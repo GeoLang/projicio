@@ -16,6 +16,9 @@ pub enum Error {
     #[error("unsupported CRS: {0}")]
     UnsupportedCrs(String),
 
+    #[error("invalid compound CRS: {0}")]
+    InvalidCompoundCrs(String),
+
     #[error("invalid WKT: {0}")]
     InvalidWkt(String),
 

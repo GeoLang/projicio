@@ -375,40 +375,46 @@ pub(super) struct NamedGeodeticDatum {
     pub(super) names_and_aliases: &'static [&'static str],
 }
 
-pub(super) fn first_geodetic_datum_named(name: &str) -> Option<NamedGeodeticDatum> {
-    // AuthorityFactory("")::createObjectsFromName(name, {GEODETIC_REFERENCE_FRAME}, true, 1).front()
+pub(super) fn geodetic_datums_named(name: &str, limit: usize) -> Vec<NamedGeodeticDatum> {
+    // AuthorityFactory("")::createObjectsFromName(name, {GEODETIC_REFERENCE_FRAME}, true, limit)
     let searched = name.strip_suffix(" (deprecated)").unwrap_or(name);
     let canonical = canonicalize_name(searched);
     // createObjectsFromNameEx returns nothing for a name that canonicalizes to one character or less
     if canonical.len() <= 1 {
-        return None;
+        return Vec::new();
     }
     let search = datum_search();
-    let index = match search.row_indices_by_canonical_name.get(&canonical) {
-        Some(indices) => indices.first().copied(),
-        None => {
-            let lowercase = searched.to_ascii_lowercase();
-            search
-                .row_indices_by_canonical_name
-                .iter()
-                .find_map(|(canonical_name, indices)| {
-                    indices.iter().copied().find(|&index| {
+    let lowercase = searched.to_ascii_lowercase();
+    let candidates: Box<dyn Iterator<Item = usize> + '_> =
+        match search.row_indices_by_canonical_name.get(&canonical) {
+            Some(indices) => Box::new(indices.iter().copied()),
+            None => Box::new(search.row_indices_by_canonical_name.iter().flat_map(
+                |(canonical_name, indices)| {
+                    indices.iter().copied().filter(|&index| {
                         search.rows[index]
                             .name
                             .to_ascii_lowercase()
                             .contains(&lowercase)
                             || canonical_name.contains(&canonical)
                     })
-                })
-        }
-    }?;
-    let row = &search.rows[index];
-    Some(NamedGeodeticDatum {
-        // AuthorityFactory::createGeodeticDatum names a datum ensemble as its datum
-        name: ensemble_name_to_non_ensemble_name(row.official_name).unwrap_or(row.official_name),
-        identifier: Identifier::new(row.code_space, row.code),
-        names_and_aliases: &search.names_by_code[row.code_key],
-    })
+                },
+            )),
+        };
+    let mut seen_codes = HashSet::new();
+    candidates
+        .filter(|&index| seen_codes.insert(search.rows[index].code_key))
+        .take(limit)
+        .map(|index| {
+            let row = &search.rows[index];
+            NamedGeodeticDatum {
+                // AuthorityFactory::createGeodeticDatum names a datum ensemble as its datum
+                name: ensemble_name_to_non_ensemble_name(row.official_name)
+                    .unwrap_or(row.official_name),
+                identifier: Identifier::new(row.code_space, row.code),
+                names_and_aliases: &search.names_by_code[row.code_key],
+            }
+        })
+        .collect()
 }
 
 pub(super) fn registered_projected_crs(identifier: &Identifier) -> Option<ProjectedCrs> {

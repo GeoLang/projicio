@@ -1,0 +1,24 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "VerticalCRS",
+  "name": "BI height",
+  "datum": {
+    "type": "VerticalReferenceFrame",
+    "name": "British Isles height ensemble"
+  },
+  "coordinate_system": {
+    "subtype": "vertical",
+    "axis": [
+      {
+        "name": "Gravity-related height",
+        "abbreviation": "",
+        "direction": "up",
+        "unit": "metre"
+      }
+    ]
+  },
+  "id": {
+    "authority": "EPSG",
+    "code": 9451
+  }
+}

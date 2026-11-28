@@ -177,22 +177,24 @@ impl GeodeticReferenceFrame {
         {
             return false;
         }
-        match (&self.dynamic, &other.dynamic) {
-            (Some(dynamic), Some(other_dynamic)) => {
-                let epoch = dynamic.frame_reference_epoch;
-                (epoch - other_dynamic.frame_reference_epoch).abs()
-                    <= DEFAULT_MAX_RELATIVE_ERROR * epoch.abs()
-                    && is_equivalent_name(
-                        dynamic.deformation_model_name.as_deref().unwrap_or(""),
-                        other_dynamic
-                            .deformation_model_name
-                            .as_deref()
-                            .unwrap_or(""),
-                    )
-            }
-            _ => true,
-        }
+        dynamic_frames_are_equivalent(self.dynamic.as_ref(), other.dynamic.as_ref())
     }
+}
+
+fn dynamic_frames_are_equivalent(
+    dynamic: Option<&DynamicFrame>,
+    other: Option<&DynamicFrame>,
+) -> bool {
+    // a frame that is not dynamic matches a dynamic one outside PROJ's STRICT criterion
+    let (Some(dynamic), Some(other)) = (dynamic, other) else {
+        return true;
+    };
+    let epoch = dynamic.frame_reference_epoch;
+    (epoch - other.frame_reference_epoch).abs() <= DEFAULT_MAX_RELATIVE_ERROR * epoch.abs()
+        && is_equivalent_name(
+            dynamic.deformation_model_name.as_deref().unwrap_or(""),
+            other.deformation_model_name.as_deref().unwrap_or(""),
+        )
 }
 
 pub(crate) fn ensemble_name_to_non_ensemble_name(name: &str) -> Option<&'static str> {
@@ -206,11 +208,26 @@ pub(crate) fn ensemble_name_to_non_ensemble_name(name: &str) -> Option<&'static 
     }
 }
 
+pub(crate) trait EnsembleMember {
+    fn name(&self) -> &str;
+    fn identifiers(&self) -> &[Identifier];
+}
+
+impl EnsembleMember for GeodeticReferenceFrame {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn identifiers(&self) -> &[Identifier] {
+        &self.identifiers
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
-pub struct DatumEnsemble {
+pub struct DatumEnsemble<Member = GeodeticReferenceFrame> {
     pub name: String,
     pub identifiers: Vec<Identifier>,
-    pub members: Vec<GeodeticReferenceFrame>,
+    pub members: Vec<Member>,
     pub accuracy: String,
 }
 
@@ -264,5 +281,107 @@ impl GeodeticDatum {
                 frame.is_equivalent_to(&ensemble.as_datum())
             }
         }
+    }
+}
+
+// OGC 01-009 CS_VD_GeoidModelDerived, the vertical datum type PROJ gives a datum that WKT1 did not type
+pub const WKT1_GEOID_MODEL_DERIVED: &str = "2005";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct VerticalReferenceFrame {
+    pub name: String,
+    pub identifiers: Vec<Identifier>,
+    pub remarks: String,
+    pub domains: Vec<ObjectDomain>,
+    pub anchor: Option<String>,
+    pub anchor_epoch: Option<f64>,
+    pub dynamic: Option<DynamicFrame>,
+    pub wkt1_datum_type: String,
+}
+
+impl VerticalReferenceFrame {
+    pub fn is_equivalent_to(&self, other: &Self) -> bool {
+        // VerticalReferenceFrame::isEquivalentToNoExactTypeCheck and DynamicVerticalReferenceFrame::_isEquivalentTo
+        is_equivalent_name(&self.name, &other.name)
+            && dynamic_frames_are_equivalent(self.dynamic.as_ref(), other.dynamic.as_ref())
+    }
+}
+
+impl EnsembleMember for VerticalReferenceFrame {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn identifiers(&self) -> &[Identifier] {
+        &self.identifiers
+    }
+}
+
+impl DatumEnsemble<VerticalReferenceFrame> {
+    pub fn as_datum(&self) -> VerticalReferenceFrame {
+        // DatumEnsemble::asDatum, which keeps the ensemble name of a vertical ensemble
+        VerticalReferenceFrame {
+            name: self.name.clone(),
+            identifiers: self.identifiers.iter().take(1).cloned().collect(),
+            remarks: String::new(),
+            domains: Vec::new(),
+            anchor: None,
+            anchor_epoch: None,
+            dynamic: None,
+            wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum VerticalDatum {
+    ReferenceFrame(VerticalReferenceFrame),
+    Ensemble(DatumEnsemble<VerticalReferenceFrame>),
+}
+
+impl VerticalDatum {
+    pub fn as_reference_frame(&self) -> VerticalReferenceFrame {
+        // SingleCRS::datumNonNull
+        match self {
+            Self::ReferenceFrame(frame) => frame.clone(),
+            Self::Ensemble(ensemble) => ensemble.as_datum(),
+        }
+    }
+
+    pub fn is_equivalent_to(&self, other: &Self) -> bool {
+        // SingleCRS::baseIsEquivalentTo, which also compares the datum an ensemble stands for
+        let ensemble_names_match = match (self, other) {
+            (Self::Ensemble(ensemble), Self::Ensemble(other_ensemble)) => {
+                is_equivalent_name(&ensemble.name, &other_ensemble.name)
+            }
+            _ => true,
+        };
+        ensemble_names_match
+            && self
+                .as_reference_frame()
+                .is_equivalent_to(&other.as_reference_frame())
+    }
+}
+
+// datum.cpp UNKNOWN_ENGINEERING_DATUM
+pub(crate) const UNKNOWN_ENGINEERING_DATUM: &str = "Unknown engineering datum";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EngineeringDatum {
+    pub name: String,
+    pub identifiers: Vec<Identifier>,
+    pub remarks: String,
+    pub domains: Vec<ObjectDomain>,
+    pub anchor: Option<String>,
+}
+
+impl EngineeringDatum {
+    pub fn is_unknown(&self) -> bool {
+        self.name.is_empty() || self.name == UNKNOWN_ENGINEERING_DATUM
+    }
+
+    pub fn is_equivalent_to(&self, other: &Self) -> bool {
+        // EngineeringDatum::_isEquivalentTo
+        (self.is_unknown() && other.is_unknown()) || is_equivalent_name(&self.name, &other.name)
     }
 }

@@ -240,7 +240,54 @@ impl CartesianCs {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct VerticalCs {
+    pub axes: Vec<CoordinateSystemAxis>,
+}
+
+impl VerticalCs {
+    pub fn gravity_related_height(unit: &UnitOfMeasure) -> Self {
+        // VerticalCS::createGravityRelatedHeight
+        Self {
+            axes: vec![CoordinateSystemAxis::new(
+                "Gravity-related height",
+                "H",
+                AxisDirection::Up,
+                unit,
+            )],
+        }
+    }
+
+    pub fn is_equivalent_to(&self, other: &Self) -> bool {
+        axes_are_equivalent(&self.axes, &other.axes)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum CoordinateSystem {
     Ellipsoidal(EllipsoidalCs),
     Cartesian(CartesianCs),
+    Vertical(VerticalCs),
+}
+
+impl CoordinateSystem {
+    pub fn axes(&self) -> &[CoordinateSystemAxis] {
+        match self {
+            Self::Ellipsoidal(cs) => &cs.axes,
+            Self::Cartesian(cs) => &cs.axes,
+            Self::Vertical(cs) => &cs.axes,
+        }
+    }
+
+    pub fn wkt2_type(&self) -> &'static str {
+        match self {
+            Self::Ellipsoidal(_) => "ellipsoidal",
+            Self::Cartesian(_) => "Cartesian",
+            Self::Vertical(_) => "vertical",
+        }
+    }
+
+    pub fn is_equivalent_to(&self, other: &Self) -> bool {
+        // CoordinateSystem::_isEquivalentTo
+        self.wkt2_type() == other.wkt2_type() && axes_are_equivalent(self.axes(), other.axes())
+    }
 }

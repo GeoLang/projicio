@@ -1,0 +1,5 @@
+VERT_CS["NAVD88 height",
+    VERT_DATUM["North American Vertical Datum 1988",2005],
+    UNIT["metre",1],
+    AXIS["Up",UP]]
+

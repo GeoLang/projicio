@@ -63,7 +63,11 @@ pub(crate) fn geodetic_datum(crs: &Crs) -> Option<&GeodeticDatum> {
     match crs {
         Crs::Geographic(geographic) => Some(&geographic.datum),
         Crs::Geodetic(geodetic) => Some(&geodetic.datum),
-        Crs::Projected(_) | Crs::Bound(_) => None,
+        Crs::Projected(_)
+        | Crs::Bound(_)
+        | Crs::Vertical(_)
+        | Crs::Compound(_)
+        | Crs::Engineering(_) => None,
     }
 }
 
@@ -89,6 +93,9 @@ pub(crate) fn axis_count(crs: &Crs) -> usize {
         Crs::Geodetic(geodetic) => geodetic.coordinate_system.axes.len(),
         Crs::Projected(projected) => projected.coordinate_system.axes.len(),
         Crs::Bound(bound) => axis_count(&bound.source_crs),
+        Crs::Vertical(vertical) => vertical.coordinate_system.axes.len(),
+        Crs::Compound(compound) => compound.components.iter().map(axis_count).sum(),
+        Crs::Engineering(engineering) => engineering.coordinate_system.axes().len(),
     }
 }
 
@@ -297,5 +304,6 @@ pub(crate) fn intermediate_geographic_crs(
         datum,
         coordinate_system,
         coordinate_system_is_implicit: false,
+        wkt1_compound_form: None,
     })
 }

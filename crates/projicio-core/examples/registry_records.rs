@@ -154,10 +154,24 @@ fn record(kind: &str, key: &str) -> Value {
                 })),
             })
         }),
+        "vertical_datum" => registry::vertical_datum(code()).map_or(Value::Null, |datum| {
+            json!({
+                "name": datum.name,
+                "frame_reference_epoch": datum.frame_reference_epoch,
+                "anchor_epoch": datum.anchor_epoch,
+                "ensemble": datum.ensemble.as_ref().map(|ensemble| json!({
+                    "accuracy": ensemble.accuracy,
+                    "member_codes": ensemble.member_codes,
+                })),
+            })
+        }),
+        "engineering_datum" => registry::engineering_datum(code())
+            .map_or(Value::Null, |datum| json!({"name": datum.name})),
         "coordinate_system" => registry::coordinate_system(code()).map_or(Value::Null, |system| {
             let system_kind = match system.kind {
                 CoordinateSystemKind::Cartesian => "Cartesian",
                 CoordinateSystemKind::Ellipsoidal => "ellipsoidal",
+                CoordinateSystemKind::Vertical => "vertical",
             };
             json!({
                 "kind": system_kind,
@@ -174,6 +188,7 @@ fn record(kind: &str, key: &str) -> Value {
                 CrsDefinitionKind::Geodetic {
                     geodetic_type,
                     datum_code,
+                    ..
                 } => {
                     let geodetic_type = match geodetic_type {
                         GeodeticCrsType::Geographic2D => "geographic 2D",
@@ -185,15 +200,30 @@ fn record(kind: &str, key: &str) -> Value {
                 CrsDefinitionKind::Projected {
                     base_crs_code,
                     conversion_code,
+                    ..
                 } => json!({
                     "type": "projected",
                     "base_crs_code": base_crs_code,
                     "conversion_code": conversion_code,
                 }),
+                CrsDefinitionKind::Vertical { datum_code, .. } => {
+                    json!({"type": "vertical", "datum_code": datum_code})
+                }
+                CrsDefinitionKind::Engineering { datum_code, .. } => {
+                    json!({"type": "engineering", "datum_code": datum_code})
+                }
+                CrsDefinitionKind::Compound {
+                    horizontal_crs_code,
+                    vertical_crs_code,
+                } => json!({
+                    "type": "compound",
+                    "horizontal_crs_code": horizontal_crs_code,
+                    "vertical_crs_code": vertical_crs_code,
+                }),
             };
             json!({
                 "kind": kind,
-                "coordinate_system_code": crs.coordinate_system_code,
+                "coordinate_system_code": crs.kind.coordinate_system_code(),
                 "extent_codes": crs.extent_codes,
             })
         }),
@@ -206,16 +236,19 @@ fn record(kind: &str, key: &str) -> Value {
             })
         }),
         "operation" => {
-            registry::coordinate_operation(operation_code(key)).map_or(Value::Null, |operation| {
-                json!({
-                    "name": operation.name,
-                    "source_crs_code": operation.source_crs_code,
-                    "target_crs_code": operation.target_crs_code,
-                    "accuracy": operation.accuracy,
-                    "extent_codes": operation.extent_codes,
-                    "kind": operation_kind(&operation.kind),
+            let code = operation_code(key);
+            registry::coordinate_operation(code)
+                .or_else(|| registry::non_geodetic_operation(code))
+                .map_or(Value::Null, |operation| {
+                    json!({
+                        "name": operation.name,
+                        "source_crs_code": operation.source_crs_code,
+                        "target_crs_code": operation.target_crs_code,
+                        "accuracy": operation.accuracy,
+                        "extent_codes": operation.extent_codes,
+                        "kind": operation_kind(&operation.kind),
+                    })
                 })
-            })
         }
         "supersession" => registry::supersessions(code())
             .iter()

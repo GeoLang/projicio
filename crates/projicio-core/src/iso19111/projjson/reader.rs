@@ -10,12 +10,16 @@ use crate::iso19111::coordinate_operation::{
 };
 use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, Meridian,
-    RangeMeaning,
+    RangeMeaning, VerticalCs,
 };
-use crate::iso19111::crs::{BoundCrs, Crs, GeodeticCrs, GeographicCrs, ProjectedCrs};
+use crate::iso19111::crs::{
+    BoundCrs, CompoundCrs, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs, GeoidModel,
+    ProjectedCrs, VerticalCrs,
+};
 use crate::iso19111::datum::{
-    DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame,
-    PrimeMeridian,
+    DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
+    GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
+    WKT1_GEOID_MODEL_DERIVED,
 };
 use crate::iso19111::metadata::{
     EPSG, Extent, GeographicBoundingBox, Identifier, TemporalExtent, VerticalExtent,
@@ -333,10 +337,10 @@ fn build_crs(j: &Object) -> Result<Crs, Error> {
         "GeodeticCRS" => Ok(Crs::Geodetic(build_geodetic_crs(j)?)),
         "ProjectedCRS" => Ok(Crs::Projected(build_projected_crs(j)?)),
         "BoundCRS" => Ok(Crs::Bound(build_bound_crs(j)?)),
-        "VerticalCRS"
-        | "CompoundCRS"
-        | "EngineeringCRS"
-        | "ParametricCRS"
+        "VerticalCRS" => Ok(Crs::Vertical(build_vertical_crs(j)?)),
+        "CompoundCRS" => Ok(Crs::Compound(build_compound_crs(j)?)),
+        "EngineeringCRS" => Ok(Crs::Engineering(build_engineering_crs(j)?)),
+        "ParametricCRS"
         | "TemporalCRS"
         | "DerivedGeodeticCRS"
         | "DerivedGeographicCRS"
@@ -349,6 +353,35 @@ fn build_crs(j: &Object) -> Result<Crs, Error> {
     }
 }
 
+fn first_deformation_model_name(j: &Object) -> Result<Option<String>, Error> {
+    // PROJ handles one deformation model
+    if !j.contains_key("deformation_models") {
+        return Ok(None);
+    }
+    match get_array(j, "deformation_models")?.first() {
+        Some(model) => {
+            let model = model.as_object().ok_or_else(|| {
+                parse_error("The value of \"deformation_models\" should be a array of objects")
+            })?;
+            Ok(Some(get_string(model, "name")?))
+        }
+        None => Ok(None),
+    }
+}
+
+fn build_dynamic_frame(
+    datum: &Object,
+    deformation_model_name: Option<String>,
+) -> Result<DynamicFrame, Error> {
+    // PROJJSON before v0.5 put the model name on the datum
+    let deformation_model_name =
+        get_optional_string(datum, "deformation_model")?.or(deformation_model_name);
+    Ok(DynamicFrame {
+        frame_reference_epoch: get_number(datum, "frame_reference_epoch")?,
+        deformation_model_name,
+    })
+}
+
 fn build_geodetic_datum(j: &Object) -> Result<GeodeticDatum, Error> {
     if !j.contains_key("datum") {
         return Ok(GeodeticDatum::Ensemble(build_datum_ensemble(get_object(
@@ -357,30 +390,11 @@ fn build_geodetic_datum(j: &Object) -> Result<GeodeticDatum, Error> {
         )?)?));
     }
     let datum = get_object(j, "datum")?;
-    // PROJ handles one deformation model
-    let deformation_model_name = if j.contains_key("deformation_models") {
-        match get_array(j, "deformation_models")?.first() {
-            Some(model) => {
-                let model = model.as_object().ok_or_else(|| {
-                    parse_error("The value of \"deformation_models\" should be a array of objects")
-                })?;
-                Some(get_string(model, "name")?)
-            }
-            None => None,
-        }
-    } else {
-        None
-    };
+    let deformation_model_name = first_deformation_model_name(j)?;
     let dynamic = match get_string(datum, "type")?.as_str() {
         "GeodeticReferenceFrame" => None,
         "DynamicGeodeticReferenceFrame" => {
-            // PROJJSON before v0.5 put the model name on the datum
-            let deformation_model_name =
-                get_optional_string(datum, "deformation_model")?.or(deformation_model_name);
-            Some(DynamicFrame {
-                frame_reference_epoch: get_number(datum, "frame_reference_epoch")?,
-                deformation_model_name,
-            })
+            Some(build_dynamic_frame(datum, deformation_model_name)?)
         }
         _ => return Err(parse_error("datum of wrong type")),
     };
@@ -423,37 +437,24 @@ fn build_reference_frame(
     })
 }
 
-fn build_datum_ensemble(j: &Object) -> Result<DatumEnsemble, Error> {
+fn build_ensemble<Member>(
+    j: &Object,
+    build_member: impl Fn(Usage) -> Member,
+) -> Result<DatumEnsemble<Member>, Error> {
+    // JSONParser::buildDatumEnsemble without a database, which builds each member from its name and id
     let name = get_string(j, "name")?;
     if !j.contains_key("members") {
         return Err(parse_error(format!(
             "Datum ensemble '{name}' has no explicit member specified and no connection to database"
         )));
     }
-    if !j.contains_key("ellipsoid") {
-        return Err(parse_error(format!(
-            "Datum ensemble '{name}' has no ellipsoid, vertical datum ensembles are not supported"
-        )));
-    }
-    let ellipsoid = build_ellipsoid(get_object(j, "ellipsoid")?)?;
     let members = get_array(j, "members")?
         .iter()
         .map(|member| {
             let member = member
                 .as_object()
                 .ok_or_else(|| parse_error("Unexpected type for value of a \"members\" member"))?;
-            let usage = build_usage(member)?;
-            Ok(GeodeticReferenceFrame {
-                name: usage.name,
-                identifiers: usage.identifiers,
-                remarks: usage.remarks,
-                domains: usage.domains,
-                anchor: None,
-                anchor_epoch: None,
-                ellipsoid: ellipsoid.clone(),
-                prime_meridian: PrimeMeridian::greenwich(),
-                dynamic: None,
-            })
+            Ok(build_member(build_usage(member)?))
         })
         .collect::<Result<Vec<_>, Error>>()?;
     if members.len() < 2 {
@@ -464,6 +465,46 @@ fn build_datum_ensemble(j: &Object) -> Result<DatumEnsemble, Error> {
         identifiers: build_identifiers(j)?,
         members,
         accuracy: get_string(j, "accuracy")?,
+    })
+}
+
+fn build_datum_ensemble(j: &Object) -> Result<DatumEnsemble, Error> {
+    if !j.contains_key("ellipsoid") {
+        return Err(parse_error(
+            "Ensemble should contain GeodeticReferenceFrame",
+        ));
+    }
+    let ellipsoid = build_ellipsoid(get_object(j, "ellipsoid")?)?;
+    build_ensemble(j, |usage| GeodeticReferenceFrame {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        remarks: usage.remarks,
+        domains: usage.domains,
+        anchor: None,
+        anchor_epoch: None,
+        ellipsoid: ellipsoid.clone(),
+        prime_meridian: PrimeMeridian::greenwich(),
+        dynamic: None,
+    })
+}
+
+fn build_vertical_datum_ensemble(
+    j: &Object,
+) -> Result<DatumEnsemble<VerticalReferenceFrame>, Error> {
+    if j.contains_key("ellipsoid") {
+        return Err(parse_error(
+            "Ensemble should contain VerticalReferenceFrame",
+        ));
+    }
+    build_ensemble(j, |usage| VerticalReferenceFrame {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        remarks: usage.remarks,
+        domains: usage.domains,
+        anchor: None,
+        anchor_epoch: None,
+        dynamic: None,
+        wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
     })
 }
 
@@ -580,7 +621,9 @@ fn build_coordinate_system(j: &Object) -> Result<CoordinateSystem, Error> {
         }
         "Cartesian" if axis_count_is_valid => Ok(CoordinateSystem::Cartesian(CartesianCs { axes })),
         "ellipsoidal" | "Cartesian" => Err(parse_error("Expected 2 or 3 axis")),
-        "affine" | "vertical" | "spherical" | "ordinal" | "parametric" | "TemporalDateTime"
+        "vertical" if axes.len() == 1 => Ok(CoordinateSystem::Vertical(VerticalCs { axes })),
+        "vertical" => Err(parse_error("Expected 1 axis")),
+        "affine" | "spherical" | "ordinal" | "parametric" | "TemporalDateTime"
         | "TemporalCount" | "TemporalMeasure" => Err(parse_error(format!(
             "{subtype} coordinate systems are not supported"
         ))),
@@ -604,6 +647,7 @@ fn build_geographic_crs(j: &Object) -> Result<GeographicCrs, Error> {
         datum,
         coordinate_system,
         coordinate_system_is_implicit: false,
+        wkt1_compound_form: None,
     })
 }
 
@@ -653,6 +697,137 @@ fn build_projected_crs(j: &Object) -> Result<ProjectedCrs, Error> {
         domains: usage.domains,
         base_crs: Box::new(base_crs),
         conversion,
+        coordinate_system,
+        wkt1_compound_form: None,
+    })
+}
+
+fn build_vertical_datum(j: &Object) -> Result<VerticalDatum, Error> {
+    if !j.contains_key("datum") {
+        return Ok(VerticalDatum::Ensemble(build_vertical_datum_ensemble(
+            get_object(j, "datum_ensemble")?,
+        )?));
+    }
+    let datum = get_object(j, "datum")?;
+    let deformation_model_name = first_deformation_model_name(j)?;
+    let (dynamic, anchor_epoch) = match get_string(datum, "type")?.as_str() {
+        "VerticalReferenceFrame" => {
+            let anchor_epoch = if datum.contains_key("anchor_epoch") {
+                Some(get_number(datum, "anchor_epoch")?)
+            } else {
+                None
+            };
+            (None, anchor_epoch)
+        }
+        // JSONParser::buildDynamicVerticalReferenceFrame reads no anchor epoch
+        "DynamicVerticalReferenceFrame" => (
+            Some(build_dynamic_frame(datum, deformation_model_name)?),
+            None,
+        ),
+        _ => return Err(parse_error("datum of wrong type")),
+    };
+    let usage = build_usage(datum)?;
+    Ok(VerticalDatum::ReferenceFrame(VerticalReferenceFrame {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        remarks: usage.remarks,
+        domains: usage.domains,
+        anchor: get_optional_string(datum, "anchor")?,
+        anchor_epoch,
+        dynamic,
+        wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
+    }))
+}
+
+fn build_geoid_model(j: &Value) -> Result<GeoidModel, Error> {
+    // the buildGeoidModel lambda of JSONParser::buildVerticalCRS
+    let j = j
+        .as_object()
+        .ok_or_else(|| parse_error("Unexpected type for a geoid model"))?;
+    let interpolation_crs = if j.contains_key("interpolation_crs") {
+        Some(Box::new(build_crs(get_object(j, "interpolation_crs")?)?))
+    } else {
+        None
+    };
+    let usage = build_usage(j)?;
+    Ok(GeoidModel {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        interpolation_crs,
+    })
+}
+
+fn build_vertical_crs(j: &Object) -> Result<VerticalCrs, Error> {
+    // JSONParser::buildVerticalCRS
+    let datum = build_vertical_datum(j)?;
+    let CoordinateSystem::Vertical(coordinate_system) =
+        build_coordinate_system(get_object(j, "coordinate_system")?)?
+    else {
+        return Err(parse_error("expected a vertical CS"));
+    };
+    let geoid_models = if j.contains_key("geoid_model") {
+        vec![build_geoid_model(get(j, "geoid_model")?)?]
+    } else if j.contains_key("geoid_models") {
+        get_array(j, "geoid_models")?
+            .iter()
+            .map(build_geoid_model)
+            .collect::<Result<Vec<_>, Error>>()?
+    } else {
+        Vec::new()
+    };
+    let usage = build_usage(j)?;
+    Ok(VerticalCrs {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        remarks: usage.remarks,
+        domains: usage.domains,
+        datum,
+        coordinate_system,
+        geoid_models,
+    })
+}
+
+fn build_compound_crs(j: &Object) -> Result<CompoundCrs, Error> {
+    // JSONParser::buildCompoundCRS
+    let components = get_array(j, "components")?
+        .iter()
+        .map(|component| {
+            let component = component
+                .as_object()
+                .ok_or_else(|| parse_error("Unexpected type for a \"components\" child"))?;
+            build_crs(component)
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    CompoundCrs::check_components(&components)?;
+    let usage = build_usage(j)?;
+    Ok(CompoundCrs {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        remarks: usage.remarks,
+        domains: usage.domains,
+        components,
+    })
+}
+
+fn build_engineering_crs(j: &Object) -> Result<EngineeringCrs, Error> {
+    // JSONParser::buildCRS<EngineeringCRS> with buildEngineeringDatum
+    let datum_object = get_object(j, "datum")?;
+    let datum_usage = build_usage(datum_object)?;
+    let datum = EngineeringDatum {
+        name: datum_usage.name,
+        identifiers: datum_usage.identifiers,
+        remarks: datum_usage.remarks,
+        domains: datum_usage.domains,
+        anchor: get_optional_string(datum_object, "anchor")?,
+    };
+    let coordinate_system = build_coordinate_system(get_object(j, "coordinate_system")?)?;
+    let usage = build_usage(j)?;
+    Ok(EngineeringCrs {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        remarks: usage.remarks,
+        domains: usage.domains,
+        datum,
         coordinate_system,
     })
 }
@@ -711,12 +886,40 @@ pub(crate) fn bound_crs_transformation_source(
     source_crs: &Crs,
     target_crs: &Crs,
 ) -> Result<Crs, Error> {
+    // createBoundCRSSourceTransformationCRS
     if !matches!(target_crs, Crs::Geographic(_)) {
         return Ok(source_crs.clone());
     }
-    let source_geographic = source_crs
-        .extract_geographic_crs()
-        .ok_or_else(|| parse_error("Cannot find GeographicCRS or VerticalCRS in sourceCRS"))?;
+    let Some(source_geographic) = source_crs.extract_geographic_crs() else {
+        let Crs::Vertical(vertical) = source_crs else {
+            return Err(parse_error(
+                "Cannot find GeographicCRS or VerticalCRS in sourceCRS",
+            ));
+        };
+        let height = &vertical.coordinate_system.axes[0];
+        if height.unit.has_same_name(&UnitOfMeasure::metre())
+            && height.direction == AxisDirection::Up
+        {
+            return Ok(source_crs.clone());
+        }
+        let name = vertical.name.as_str();
+        let name = name.strip_suffix(" (ftUS)").unwrap_or(name);
+        let name = name.strip_suffix(" depth").unwrap_or(name);
+        let name = if name.ends_with(" height") {
+            name.to_string()
+        } else {
+            format!("{name} height")
+        };
+        return Ok(Crs::Vertical(VerticalCrs {
+            name,
+            identifiers: Vec::new(),
+            remarks: String::new(),
+            domains: Vec::new(),
+            datum: vertical.datum.clone(),
+            coordinate_system: VerticalCs::gravity_related_height(&UnitOfMeasure::metre()),
+            geoid_models: Vec::new(),
+        }));
+    };
     let GeodeticDatum::ReferenceFrame(frame) = &source_geographic.datum else {
         return Ok(Crs::Geographic(source_geographic.clone()));
     };
@@ -742,6 +945,7 @@ pub(crate) fn bound_crs_transformation_source(
         })),
         coordinate_system: source_geographic.coordinate_system.clone(),
         coordinate_system_is_implicit: false,
+        wkt1_compound_form: None,
     }))
 }
 

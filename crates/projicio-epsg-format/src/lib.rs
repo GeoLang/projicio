@@ -8,10 +8,10 @@
 //!
 //! The registry carries EPSG data only: CRS names, kind, deprecation, datum
 //! links, areas of use and datum aliases, and the definitions behind them
-//! (units, ellipsoids, prime meridians, datums, coordinate systems, CRS
-//! definitions, conversions) plus every current EPSG coordinate operation
-//! between geodetic CRSs and PROJ's own operations between EPSG geodetic CRSs.
-//! It never carries transform behavior.
+//! (units, ellipsoids, prime meridians, geodetic, vertical and engineering
+//! datums, coordinate systems, CRS definitions of every kind, conversions)
+//! plus every current EPSG coordinate operation, and PROJ's own operations
+//! between EPSG geodetic CRSs. It never carries transform behavior.
 //!
 //! # Container
 //!
@@ -50,8 +50,12 @@
 //! - [`SECTION_CRS_DEFINITION`] — geodetic and projected CRS definitions
 //! - [`SECTION_CONVERSION`] — map projection conversions
 //! - [`SECTION_SUPERSESSION`] — which operation supersedes which
+//! - [`SECTION_VERTICAL_DATUM`] — vertical datums and datum ensembles
+//! - [`SECTION_ENGINEERING_DATUM`] — engineering datums
+//! - [`SECTION_NON_GEODETIC_OPERATION`] — coordinate operations whose source
+//!   or target CRS is not geodetic
 //!
-//! Tag 15 is reserved and unassigned. Tags 16 and above are free for future
+//! Tag 15 is reserved and unassigned. Tags 19 and above are free for future
 //! use.
 //!
 //! # Records
@@ -90,7 +94,7 @@
 //!
 //! # Compact records
 //!
-//! Tags 4 to 14 are encoded and decoded by [`records`]. Their fields follow
+//! Tags 4 to 14 and 16 to 18 are encoded and decoded by [`records`]. Their fields follow
 //! each other with no fixed offsets:
 //!
 //! - `varint` is unsigned LEB128. Codes, counts and string references are
@@ -120,12 +124,19 @@
 //!                  optional decimal, ensemble accuracy optional decimal,
 //!                  ensemble member codes (empty unless the accuracy is
 //!                  present)
-//! coordinate system  code, kind u8 (1 Cartesian 2 ellipsoidal), axis count
-//!                  varint, then per axis in axis order: name string,
-//!                  abbreviation string, orientation string, unit code
+//! vertical datum   code, name string, frame reference epoch optional
+//!                  decimal, anchor epoch optional decimal, ensemble accuracy
+//!                  optional decimal, ensemble member codes
+//! engineering datum  code, name string
+//! coordinate system  code, kind u8 (1 Cartesian 2 ellipsoidal 3 vertical),
+//!                  axis count varint, then per axis in axis order: name
+//!                  string, abbreviation string, orientation string, unit code
 //! CRS definition   code, kind u8 (1 geographic 2D 2 geographic 3D
-//!                  3 geocentric: datum code; 4 projected: base CRS code,
-//!                  conversion code), coordinate system code, extent codes
+//!                  3 geocentric: datum code, coordinate system code;
+//!                  4 projected: base CRS code, conversion code, coordinate
+//!                  system code; 5 vertical and 6 engineering: datum code,
+//!                  coordinate system code; 7 compound: horizontal CRS code,
+//!                  vertical CRS code), extent codes
 //! conversion       code, name string, method, parameters
 //! operation        operation code, name string, source CRS code, target
 //!                  CRS code, accuracy optional decimal, extent codes, kind
@@ -174,7 +185,7 @@ pub mod records;
 /// File magic, the first eight bytes of the container.
 pub const MAGIC: [u8; 8] = *b"EPSGMETA";
 /// Container format version. Bump on any layout or semantic change.
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
 /// Magic (8) + format version (2) + section count (2).
 pub const HEADER_SIZE: usize = 12;
 /// Tag (4) + record count (4) + byte offset (4) + byte length (4).
@@ -198,8 +209,11 @@ pub const SECTION_COORDINATE_SYSTEM: u32 = 11;
 pub const SECTION_CRS_DEFINITION: u32 = 12;
 pub const SECTION_CONVERSION: u32 = 13;
 pub const SECTION_SUPERSESSION: u32 = 14;
+pub const SECTION_VERTICAL_DATUM: u32 = 16;
+pub const SECTION_ENGINEERING_DATUM: u32 = 17;
+pub const SECTION_NON_GEODETIC_OPERATION: u32 = 18;
 /// Tags below this value are assigned or reserved by this crate.
-pub const FIRST_UNRESERVED_SECTION_TAG: u32 = 16;
+pub const FIRST_UNRESERVED_SECTION_TAG: u32 = 19;
 
 /// A CRS expressed in longitude and latitude.
 pub const CRS_KIND_GEOGRAPHIC: u8 = 1;
@@ -785,6 +799,9 @@ mod tests {
             SECTION_CRS_DEFINITION,
             SECTION_CONVERSION,
             SECTION_SUPERSESSION,
+            SECTION_VERTICAL_DATUM,
+            SECTION_ENGINEERING_DATUM,
+            SECTION_NON_GEODETIC_OPERATION,
         ];
         let mut distinct = tags.to_vec();
         distinct.sort_unstable();

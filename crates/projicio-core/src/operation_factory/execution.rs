@@ -154,7 +154,11 @@ fn geographic_axes(crs: &Crs) -> Result<GeographicAxes, NotExecutable> {
     let geographic = match crs {
         Crs::Geographic(geographic) => geographic,
         Crs::Bound(bound) => return geographic_axes(&bound.source_crs),
-        Crs::Geodetic(_) | Crs::Projected(_) => {
+        Crs::Geodetic(_)
+        | Crs::Projected(_)
+        | Crs::Vertical(_)
+        | Crs::Compound(_)
+        | Crs::Engineering(_) => {
             return Err(NotExecutable::unported(format!(
                 "{} is not a geographic CRS",
                 crs.name()
@@ -235,6 +239,9 @@ fn crs_coordinates(crs: &Crs) -> Result<CrsCoordinates, NotExecutable> {
             metres_per_unit: geodetic.coordinate_system.axes[0].unit.conversion_to_si,
         }),
         Crs::Bound(bound) => crs_coordinates(&bound.source_crs),
+        Crs::Vertical(_) | Crs::Compound(_) | Crs::Engineering(_) => Err(NotExecutable::unported(
+            format!("{} is not a geodetic or projected CRS", crs.name()),
+        )),
     }
 }
 
@@ -739,6 +746,12 @@ impl GeographicToCrs {
                     .map_err(|error| NotExecutable::unported(error.to_string()))?,
             })),
             Crs::Bound(bound) => GeographicToCrs::new(&bound.source_crs),
+            Crs::Vertical(_) | Crs::Compound(_) | Crs::Engineering(_) => {
+                Err(NotExecutable::unported(format!(
+                    "{} is not a geodetic or projected CRS",
+                    crs.name()
+                )))
+            }
         }
     }
 

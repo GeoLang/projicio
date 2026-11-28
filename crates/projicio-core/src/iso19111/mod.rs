@@ -11,5 +11,8 @@ mod projjson;
 mod wkt;
 
 pub use coordinate_operation::{ConcatenatedOperation, CoordinateOperation, PointMotionOperation};
-pub use crs::{BoundCrs, Criterion, Crs, GeodeticCrs, GeographicCrs, ProjectedCrs};
+pub use crs::{
+    BoundCrs, CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs, GeoidModel,
+    ProjectedCrs, VerticalCrs,
+};
 pub use wkt::{WktDialect, WktLayout};

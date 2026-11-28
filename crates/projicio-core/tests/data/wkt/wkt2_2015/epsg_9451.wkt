@@ -1,0 +1,9 @@
+VERTCRS["BI height",
+    VDATUM["British Isles height ensemble"],
+    CS[vertical,1],
+        AXIS["gravity-related height (H)",up,
+            LENGTHUNIT["metre",1]],
+    SCOPE["Spatial referencing."],
+    AREA["United Kingdom (UK) - offshore to boundary of UKCS within 49°45'N to 61°N and 9°W to 2°E; onshore Great Britain (England, Wales and Scotland) and Northern Ireland. Ireland onshore. Isle of Man onshore."],
+    BBOX[49.75,-10.85,61.01,2.01],
+    ID["EPSG",9451]]

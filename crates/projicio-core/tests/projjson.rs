@@ -1,13 +1,13 @@
 use projicio_core::iso19111::common::UnitOfMeasure;
 use projicio_core::iso19111::coordinate_system::{AxisDirection, EllipsoidalCs};
-use projicio_core::iso19111::datum::GeodeticDatum;
+use projicio_core::iso19111::datum::{GeodeticDatum, VerticalDatum};
 use projicio_core::iso19111::operation::ParameterValue;
 use projicio_core::iso19111::{Criterion, Crs};
 use projicio_core::{Ellipsoid, Error};
 use serde_json::Value;
 
 // projinfo -q -o PROJJSON EPSG:<code>, with the code in the file name
-const EPSG_FIXTURES: [(&str, &str); 14] = [
+const EPSG_FIXTURES: [(&str, &str); 26] = [
     ("EPSG:4326", include_str!("data/projjson/epsg_4326.json")),
     ("EPSG:4269", include_str!("data/projjson/epsg_4269.json")),
     ("EPSG:4258", include_str!("data/projjson/epsg_4258.json")),
@@ -22,7 +22,25 @@ const EPSG_FIXTURES: [(&str, &str); 14] = [
     ("EPSG:2065", include_str!("data/projjson/epsg_2065.json")),
     ("EPSG:6318", include_str!("data/projjson/epsg_6318.json")),
     ("EPSG:7912", include_str!("data/projjson/epsg_7912.json")),
+    ("EPSG:5703", include_str!("data/projjson/epsg_5703.json")),
+    ("EPSG:5773", include_str!("data/projjson/epsg_5773.json")),
+    ("EPSG:3855", include_str!("data/projjson/epsg_3855.json")),
+    ("EPSG:6360", include_str!("data/projjson/epsg_6360.json")),
+    ("EPSG:5831", include_str!("data/projjson/epsg_5831.json")),
+    ("EPSG:9451", include_str!("data/projjson/epsg_9451.json")),
+    ("EPSG:5613", include_str!("data/projjson/epsg_5613.json")),
+    ("EPSG:9245", include_str!("data/projjson/epsg_9245.json")),
+    ("EPSG:5498", include_str!("data/projjson/epsg_5498.json")),
+    ("EPSG:7405", include_str!("data/projjson/epsg_7405.json")),
+    ("EPSG:9518", include_str!("data/projjson/epsg_9518.json")),
+    ("EPSG:5800", include_str!("data/projjson/epsg_5800.json")),
 ];
+
+// projinfo -q -o PROJJSON on a VerticalCRS whose geoid_models are GEOID18 with an interpolation CRS and GEOID12B with an id
+const GEOID_MODELS: &str = include_str!("data/projjson/navd88_height_geoid_models.json");
+
+// projinfo -q -o PROJJSON of the WKT2 2019 projinfo writes for a VERT_CS whose VERT_DATUM has a PROJ4_GRIDS extension
+const GEOID_GRID_BOUND_CRS: &str = include_str!("data/wkt/projjson/navd88_height_geoid_grid.json");
 
 // projinfo -q -o PROJJSON OGC:CRS84
 const OGC_CRS84: &str = include_str!("data/projjson/ogc_crs84.json");
@@ -46,6 +64,11 @@ fn all_fixtures() -> Vec<(&'static str, &'static str)> {
     fixtures.push(("codeless LCC", CODELESS_LCC));
     fixtures.push(("+towgs84 BoundCRS", TOWGS84_BOUND_CRS));
     fixtures.push(("reread Paris BoundCRS", PARIS_TOWGS84_BOUND_CRS_REREAD));
+    fixtures.push(("NAVD88 height with geoid models", GEOID_MODELS));
+    fixtures.push((
+        "NAVD88 height BoundCRS with a geoid grid",
+        GEOID_GRID_BOUND_CRS,
+    ));
     fixtures
 }
 
@@ -197,8 +220,161 @@ fn model_ellipsoid_converts_to_the_projection_ellipsoid() {
 
 #[test]
 fn unsupported_crs_types_raise() {
-    let vertical = r#"{"type": "VerticalCRS", "name": "EGM96 height"}"#;
-    let err = Crs::from_projjson(vertical).unwrap_err();
+    let temporal = r#"{"type": "TemporalCRS", "name": "GPS time"}"#;
+    let err = Crs::from_projjson(temporal).unwrap_err();
     assert!(matches!(err, Error::InvalidProjJson(_)), "{err}");
-    assert!(err.to_string().contains("VerticalCRS"), "{err}");
+    assert!(err.to_string().contains("TemporalCRS"), "{err}");
+}
+
+#[test]
+fn vertical_crs_in_feet_is_not_the_one_in_metres() {
+    let metres = fixture("EPSG:5703");
+    let feet = fixture("EPSG:6360");
+    let Crs::Vertical(navd88) = &metres else {
+        panic!("EPSG:5703 is vertical");
+    };
+    assert!(matches!(
+        &navd88.datum,
+        VerticalDatum::ReferenceFrame(frame) if frame.name == "North American Vertical Datum 1988"
+    ));
+    assert_eq!(
+        navd88.coordinate_system.axes[0].direction,
+        AxisDirection::Up
+    );
+    assert!(!metres.is_equivalent_to(&feet, Criterion::Equivalent));
+    assert!(metres.is_equivalent_to(
+        &parse("EPSG:5703 round trip", &metres.to_projjson()),
+        Criterion::Equivalent
+    ));
+    let Crs::Vertical(depth) = fixture("EPSG:5831") else {
+        panic!("EPSG:5831 is vertical");
+    };
+    assert_eq!(
+        depth.coordinate_system.axes[0].direction,
+        AxisDirection::Down
+    );
+}
+
+#[test]
+fn vertical_frames_keep_their_epochs_and_ensembles_their_members() {
+    let Crs::Vertical(rh2000) = fixture("EPSG:5613") else {
+        panic!("EPSG:5613 is vertical");
+    };
+    let VerticalDatum::ReferenceFrame(rh2000_frame) = &rh2000.datum else {
+        panic!("EPSG:5613 has a datum");
+    };
+    assert_eq!(
+        rh2000_frame
+            .dynamic
+            .as_ref()
+            .map(|dynamic| dynamic.frame_reference_epoch),
+        Some(2000.0)
+    );
+    let Crs::Vertical(cgvd2013) = fixture("EPSG:9245") else {
+        panic!("EPSG:9245 is vertical");
+    };
+    let VerticalDatum::ReferenceFrame(cgvd2013_frame) = &cgvd2013.datum else {
+        panic!("EPSG:9245 has a datum");
+    };
+    assert_eq!(cgvd2013_frame.anchor_epoch, Some(2010.0));
+    assert!(cgvd2013_frame.dynamic.is_none());
+
+    let Crs::Vertical(bi_height) = fixture("EPSG:9451") else {
+        panic!("EPSG:9451 is vertical");
+    };
+    let VerticalDatum::Ensemble(ensemble) = &bi_height.datum else {
+        panic!("EPSG:9451 has a datum ensemble");
+    };
+    assert_eq!(ensemble.name, "British Isles height ensemble");
+    assert_eq!(ensemble.accuracy, "0.4");
+    assert_eq!(ensemble.members.len(), 9);
+    assert_eq!(ensemble.members[0].name, "Malin Head");
+    assert_eq!(ensemble.as_datum().name, "British Isles height ensemble");
+}
+
+#[test]
+fn compound_crs_holds_its_horizontal_then_vertical_component() {
+    let nad83_navd88 = fixture("EPSG:5498");
+    let Crs::Compound(compound) = &nad83_navd88 else {
+        panic!("EPSG:5498 is compound");
+    };
+    let names: Vec<&str> = compound.components.iter().map(Crs::name).collect();
+    assert_eq!(names, ["NAD83", "NAVD88 height"]);
+    assert!(matches!(compound.components[0], Crs::Geographic(_)));
+    assert!(matches!(compound.components[1], Crs::Vertical(_)));
+    assert_eq!(
+        nad83_navd88
+            .extract_geographic_crs()
+            .map(|geographic| geographic.name.as_str()),
+        Some("NAD83")
+    );
+    let british_grid_odn = fixture("EPSG:7405");
+    assert!(
+        matches!(&british_grid_odn, Crs::Compound(compound) if matches!(compound.components[0], Crs::Projected(_)))
+    );
+    assert!(!nad83_navd88.is_equivalent_to(&british_grid_odn, Criterion::Equivalent));
+}
+
+#[test]
+fn compound_of_two_vertical_crs_is_refused() {
+    let navd88: Value = json_value(include_str!("data/projjson/epsg_5703.json"));
+    let compound = serde_json::json!({
+        "type": "CompoundCRS",
+        "name": "NAVD88 height + NAVD88 height",
+        "components": [navd88.clone(), navd88],
+    });
+    let err = Crs::from_projjson(&compound.to_string()).unwrap_err();
+    assert!(matches!(err, Error::InvalidCompoundCrs(_)), "{err}");
+}
+
+#[test]
+fn geoid_models_keep_their_interpolation_crs_or_id() {
+    let Crs::Vertical(navd88) = fixture("NAVD88 height with geoid models") else {
+        panic!("the geoid model fixture is vertical");
+    };
+    let names: Vec<&str> = navd88
+        .geoid_models
+        .iter()
+        .map(|model| model.name.as_str())
+        .collect();
+    assert_eq!(names, ["GEOID18", "GEOID12B"]);
+    assert_eq!(
+        navd88.geoid_models[0]
+            .interpolation_crs
+            .as_ref()
+            .map(|crs| crs.name()),
+        Some("NAD83(2011)")
+    );
+    assert!(navd88.geoid_models[0].identifiers.is_empty());
+    assert_eq!(navd88.geoid_models[1].identifiers[0].code, "6326");
+    assert!(navd88.geoid_models[1].interpolation_crs.is_none());
+}
+
+#[test]
+fn bound_crs_of_a_vertical_crs_in_metres_transforms_from_that_crs() {
+    let Crs::Bound(bound) = fixture("NAVD88 height BoundCRS with a geoid grid") else {
+        panic!("the geoid grid fixture is a BoundCRS");
+    };
+    assert!(matches!(*bound.source_crs, Crs::Vertical(_)));
+    assert_eq!(bound.transformation.source_crs, bound.source_crs);
+    assert!(matches!(
+        &bound.transformation.parameter_values[0].value,
+        ParameterValue::Filename(filename) if filename == "us_noaa_g2018u0.tif"
+    ));
+}
+
+#[test]
+fn engineering_crs_keeps_its_local_axes() {
+    let Crs::Engineering(astra_minas) = fixture("EPSG:5800") else {
+        panic!("EPSG:5800 is engineering");
+    };
+    assert_eq!(astra_minas.datum.name, "Astra Minas");
+    let directions: Vec<AxisDirection> = astra_minas
+        .coordinate_system
+        .axes()
+        .iter()
+        .map(|axis| axis.direction)
+        .collect();
+    assert_eq!(directions, [AxisDirection::North, AxisDirection::West]);
+    assert_eq!(astra_minas.coordinate_system.wkt2_type(), "Cartesian");
 }

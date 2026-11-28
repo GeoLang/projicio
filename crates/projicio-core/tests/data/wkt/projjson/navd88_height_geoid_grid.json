@@ -1,0 +1,79 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "BoundCRS",
+  "source_crs": {
+    "type": "VerticalCRS",
+    "name": "NAVD88 height",
+    "datum": {
+      "type": "VerticalReferenceFrame",
+      "name": "North American Vertical Datum 1988"
+    },
+    "coordinate_system": {
+      "subtype": "vertical",
+      "axis": [
+        {
+          "name": "Up",
+          "abbreviation": "",
+          "direction": "up",
+          "unit": "metre"
+        }
+      ]
+    }
+  },
+  "target_crs": {
+    "type": "GeographicCRS",
+    "name": "WGS 84",
+    "datum": {
+      "type": "GeodeticReferenceFrame",
+      "name": "World Geodetic System 1984",
+      "ellipsoid": {
+        "name": "WGS 84",
+        "semi_major_axis": 6378137,
+        "inverse_flattening": 298.257223563
+      }
+    },
+    "coordinate_system": {
+      "subtype": "ellipsoidal",
+      "axis": [
+        {
+          "name": "Geodetic latitude",
+          "abbreviation": "Lat",
+          "direction": "north",
+          "unit": "degree"
+        },
+        {
+          "name": "Geodetic longitude",
+          "abbreviation": "Lon",
+          "direction": "east",
+          "unit": "degree"
+        },
+        {
+          "name": "Ellipsoidal height",
+          "abbreviation": "h",
+          "direction": "up",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 4979
+    }
+  },
+  "transformation": {
+    "name": "NAVD88 height to WGS 84 ellipsoidal height",
+    "method": {
+      "name": "GravityRelatedHeight to Geographic3D"
+    },
+    "parameters": [
+      {
+        "name": "Geoid (height correction) model file",
+        "value": "us_noaa_g2018u0.tif",
+        "id": {
+          "authority": "EPSG",
+          "code": 8666
+        }
+      }
+    ]
+  }
+}

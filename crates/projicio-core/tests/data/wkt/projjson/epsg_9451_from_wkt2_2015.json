@@ -1,0 +1,32 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "VerticalCRS",
+  "name": "BI height",
+  "datum": {
+    "type": "VerticalReferenceFrame",
+    "name": "British Isles height ensemble"
+  },
+  "coordinate_system": {
+    "subtype": "vertical",
+    "axis": [
+      {
+        "name": "Gravity-related height",
+        "abbreviation": "H",
+        "direction": "up",
+        "unit": "metre"
+      }
+    ]
+  },
+  "scope": "Spatial referencing.",
+  "area": "United Kingdom (UK) - offshore to boundary of UKCS within 49°45'N to 61°N and 9°W to 2°E; onshore Great Britain (England, Wales and Scotland) and Northern Ireland. Ireland onshore. Isle of Man onshore.",
+  "bbox": {
+    "south_latitude": 49.75,
+    "west_longitude": -10.85,
+    "north_latitude": 61.01,
+    "east_longitude": 2.01
+  },
+  "id": {
+    "authority": "EPSG",
+    "code": 9451
+  }
+}

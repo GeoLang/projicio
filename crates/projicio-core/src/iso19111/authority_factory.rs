@@ -20,11 +20,16 @@ use super::coordinate_operation::{
 };
 use super::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, Meridian,
+    VerticalCs,
 };
-use super::crs::{Criterion, Crs, GeodeticCrs, GeographicCrs, ProjectedCrs};
+use super::crs::{
+    CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs, ProjectedCrs,
+    VerticalCrs,
+};
 use super::datum::{
-    DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame,
-    PrimeMeridian, ensemble_name_to_non_ensemble_name,
+    DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
+    GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
+    WKT1_GEOID_MODEL_DERIVED, ensemble_name_to_non_ensemble_name,
 };
 use super::metadata::{EPSG, Extent, GeographicBoundingBox, Identifier};
 use super::operation::{
@@ -36,7 +41,7 @@ use crate::Error;
 use crate::registry::{
     self, CoordinateSystemKind, CrsDefinitionKind, DatumRecord, GeodeticCrsType, HelmertParameters,
     OperationCode, OperationKind, OperationRecord, OperationStep, StepDirection, StepReference,
-    TransformationParameters, UnitKind,
+    TransformationParameters, UnitKind, VerticalDatumRecord,
 };
 
 fn epsg_identifiers(code: u32) -> Vec<Identifier> {
@@ -218,6 +223,76 @@ fn create_geodetic_datum_or_ensemble(code: u32) -> Result<GeodeticDatum, Error> 
     )?)))
 }
 
+fn vertical_reference_frame(record: &VerticalDatumRecord<'_>) -> VerticalReferenceFrame {
+    VerticalReferenceFrame {
+        name: record.name.to_string(),
+        identifiers: epsg_identifiers(record.code),
+        remarks: String::new(),
+        domains: Vec::new(),
+        anchor: None,
+        anchor_epoch: record.anchor_epoch,
+        dynamic: record
+            .frame_reference_epoch
+            .map(|frame_reference_epoch| DynamicFrame {
+                frame_reference_epoch,
+                deformation_model_name: None,
+            }),
+        wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
+    }
+}
+
+pub fn create_vertical_datum(code: u32) -> Result<VerticalReferenceFrame, Error> {
+    // proj's createVerticalDatum, which turns an ensemble into a datum of the ensemble's name
+    let record = registry::vertical_datum(code).ok_or_else(|| not_found("vertical datum", code))?;
+    Ok(vertical_reference_frame(record))
+}
+
+pub fn create_vertical_datum_ensemble(
+    code: u32,
+) -> Result<DatumEnsemble<VerticalReferenceFrame>, Error> {
+    // proj's createDatumEnsemble(code, "vertical_datum")
+    let record = registry::vertical_datum(code).ok_or_else(|| not_found("datum ensemble", code))?;
+    let ensemble = record
+        .ensemble
+        .as_ref()
+        .ok_or_else(|| not_found("datum ensemble", code))?;
+    let members = ensemble
+        .member_codes
+        .iter()
+        .map(|member_code| create_vertical_datum(*member_code))
+        .collect::<Result<Vec<_>, Error>>()?;
+    Ok(DatumEnsemble {
+        name: record.name.to_string(),
+        identifiers: epsg_identifiers(code),
+        members,
+        accuracy: sqlite_real_text(ensemble.accuracy),
+    })
+}
+
+fn create_vertical_datum_or_ensemble(code: u32) -> Result<VerticalDatum, Error> {
+    let record = registry::vertical_datum(code).ok_or_else(|| not_found("vertical datum", code))?;
+    if record.ensemble.is_some() {
+        return Ok(VerticalDatum::Ensemble(create_vertical_datum_ensemble(
+            code,
+        )?));
+    }
+    Ok(VerticalDatum::ReferenceFrame(vertical_reference_frame(
+        record,
+    )))
+}
+
+pub fn create_engineering_datum(code: u32) -> Result<EngineeringDatum, Error> {
+    let record =
+        registry::engineering_datum(code).ok_or_else(|| not_found("engineering datum", code))?;
+    Ok(EngineeringDatum {
+        name: record.name.to_string(),
+        identifiers: epsg_identifiers(code),
+        remarks: String::new(),
+        domains: Vec::new(),
+        anchor: None,
+    })
+}
+
 fn meridian(text: &str) -> Option<Meridian> {
     // proj's createMeridian reads "<degrees>°E" or "<degrees>°W"
     let (degrees, sign) = match (text.strip_suffix("°E"), text.strip_suffix("°W")) {
@@ -280,17 +355,28 @@ pub fn create_coordinate_system(code: u32) -> Result<CoordinateSystem, Error> {
             })
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    if axes.len() != 2 && axes.len() != 3 {
-        return Err(cannot_build(
+    let invalid_axis_count = |kind_name: &str| {
+        Err(cannot_build(
             "coordinate system",
             format!("EPSG:{code}"),
-            format!("it has {} axes, 2 or 3 expected", axes.len()),
-        ));
+            format!("invalid number of axis for {kind_name}"),
+        ))
+    };
+    let horizontal_axis_count = matches!(axes.len(), 2 | 3);
+    match record.kind {
+        CoordinateSystemKind::Ellipsoidal if horizontal_axis_count => {
+            Ok(CoordinateSystem::Ellipsoidal(EllipsoidalCs { axes }))
+        }
+        CoordinateSystemKind::Cartesian if horizontal_axis_count => {
+            Ok(CoordinateSystem::Cartesian(CartesianCs { axes }))
+        }
+        CoordinateSystemKind::Vertical if axes.len() == 1 => {
+            Ok(CoordinateSystem::Vertical(VerticalCs { axes }))
+        }
+        CoordinateSystemKind::Ellipsoidal => invalid_axis_count("EllipsoidalCS"),
+        CoordinateSystemKind::Cartesian => invalid_axis_count("CartesianCS"),
+        CoordinateSystemKind::Vertical => invalid_axis_count("VerticalCS"),
     }
-    Ok(match record.kind {
-        CoordinateSystemKind::Ellipsoidal => CoordinateSystem::Ellipsoidal(EllipsoidalCs { axes }),
-        CoordinateSystemKind::Cartesian => CoordinateSystem::Cartesian(CartesianCs { axes }),
-    })
 }
 
 // proj pins EPSG:4326 to the usage EPSG gave it before v10.077, extent 1262
@@ -337,14 +423,53 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
     let name = crs_name(code)?.to_string();
     let identifiers = epsg_identifiers(code);
     let domains = usage_domains(extent_codes)?;
-    let coordinate_system = create_coordinate_system(definition.coordinate_system_code)?;
     let unsupported =
         |reason: &str| cannot_build("CRS", format!("EPSG:{code}"), reason.to_string());
+    let coordinate_system_code = match definition.kind {
+        CrsDefinitionKind::Compound {
+            horizontal_crs_code,
+            vertical_crs_code,
+        } => {
+            // proj's createCompoundCRS
+            let horizontal = create_coordinate_reference_system(horizontal_crs_code)?;
+            let vertical = create_coordinate_reference_system(vertical_crs_code)?;
+            if !matches!(vertical, Crs::Vertical(_)) {
+                return Err(unsupported("its vertical component is not a vertical CRS"));
+            }
+            let components = vec![horizontal, vertical];
+            CompoundCrs::check_components(&components)?;
+            return Ok(Crs::Compound(CompoundCrs {
+                name,
+                identifiers,
+                remarks: String::new(),
+                domains,
+                components,
+            }));
+        }
+        CrsDefinitionKind::Geodetic {
+            coordinate_system_code,
+            ..
+        }
+        | CrsDefinitionKind::Projected {
+            coordinate_system_code,
+            ..
+        }
+        | CrsDefinitionKind::Vertical {
+            coordinate_system_code,
+            ..
+        }
+        | CrsDefinitionKind::Engineering {
+            coordinate_system_code,
+            ..
+        } => coordinate_system_code,
+    };
+    let coordinate_system = create_coordinate_system(coordinate_system_code)?;
     match (definition.kind, coordinate_system) {
         (
             CrsDefinitionKind::Geodetic {
                 geodetic_type: GeodeticCrsType::Geographic2D | GeodeticCrsType::Geographic3D,
                 datum_code,
+                ..
             },
             CoordinateSystem::Ellipsoidal(coordinate_system),
         ) => Ok(Crs::Geographic(GeographicCrs {
@@ -355,11 +480,13 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
             datum: create_geodetic_datum_or_ensemble(datum_code)?,
             coordinate_system,
             coordinate_system_is_implicit: false,
+            wkt1_compound_form: None,
         })),
         (
             CrsDefinitionKind::Geodetic {
                 geodetic_type: GeodeticCrsType::Geocentric,
                 datum_code,
+                ..
             },
             CoordinateSystem::Cartesian(coordinate_system),
         ) => Ok(Crs::Geodetic(GeodeticCrs {
@@ -374,6 +501,7 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
             CrsDefinitionKind::Projected {
                 base_crs_code,
                 conversion_code,
+                ..
             },
             CoordinateSystem::Cartesian(coordinate_system),
         ) => {
@@ -388,6 +516,33 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
                 domains,
                 base_crs: Box::new(base_crs),
                 conversion: create_conversion(conversion_code)?,
+                coordinate_system,
+                wkt1_compound_form: None,
+            }))
+        }
+        (
+            CrsDefinitionKind::Vertical { datum_code, .. },
+            CoordinateSystem::Vertical(coordinate_system),
+        ) => {
+            // proj's createVerticalCRS
+            Ok(Crs::Vertical(VerticalCrs {
+                name,
+                identifiers,
+                remarks: String::new(),
+                domains,
+                datum: create_vertical_datum_or_ensemble(datum_code)?,
+                coordinate_system,
+                geoid_models: Vec::new(),
+            }))
+        }
+        (CrsDefinitionKind::Engineering { datum_code, .. }, coordinate_system) => {
+            // proj's createEngineeringCRS, which takes a coordinate system of any type
+            Ok(Crs::Engineering(EngineeringCrs {
+                name,
+                identifiers,
+                remarks: String::new(),
+                domains,
+                datum: create_engineering_datum(datum_code)?,
                 coordinate_system,
             }))
         }
@@ -739,11 +894,20 @@ impl<T> KnownInverse<T> {
 fn create_operation_with_known_inverse(
     code: OperationCode<'_>,
 ) -> Result<KnownInverse<CoordinateOperation>, Error> {
-    let record =
-        registry::coordinate_operation(code).ok_or_else(|| Error::NoSuchAuthorityCode {
+    let Some(record) = registry::coordinate_operation(code) else {
+        if registry::non_geodetic_operation(code).is_some() {
+            return Err(cannot_build(
+                "coordinate operation",
+                code,
+                "the factory builds no operation whose source or target CRS is not geodetic"
+                    .to_string(),
+            ));
+        }
+        return Err(Error::NoSuchAuthorityCode {
             kind: "coordinate operation",
             code: code.to_string(),
-        })?;
+        });
+    };
     match &record.kind {
         OperationKind::HelmertTransformation(helmert) => Ok(KnownInverse::alone(
             CoordinateOperation::Transformation(helmert_transformation(record, helmert)?),
@@ -1246,8 +1410,8 @@ impl ChainStep {
 
 fn crs_more_or_less_equivalent(crs: &Crs, other: &Crs) -> bool {
     // proj's areCRSMoreOrLessEquivalent, without its compound CRS case
-    let identifiers = crs_identifiers(crs);
-    let other_identifiers = crs_identifiers(other);
+    let identifiers = crs.identifiers();
+    let other_identifiers = other.identifiers();
     if let ([identifier], [other_identifier]) = (identifiers, other_identifiers) {
         if identifier.code == other_identifier.code
             && identifier.code_space == other_identifier.code_space
@@ -1256,15 +1420,6 @@ fn crs_more_or_less_equivalent(crs: &Crs, other: &Crs) -> bool {
         }
     }
     crs.is_equivalent_to(other, Criterion::Equivalent)
-}
-
-fn crs_identifiers(crs: &Crs) -> &[Identifier] {
-    match crs {
-        Crs::Geographic(crs) => &crs.identifiers,
-        Crs::Geodetic(crs) => &crs.identifiers,
-        Crs::Projected(crs) => &crs.identifiers,
-        Crs::Bound(crs) => &crs.identifiers,
-    }
 }
 
 fn geographic_and_geocentric(crs: &Crs, other: &Crs) -> bool {
@@ -1331,7 +1486,12 @@ fn conversion_matches_projected(conversion: &Conversion, crs: &Crs) -> bool {
             let ellipsoid = projected.base_crs.datum.ellipsoid();
             conversion.is_equivalent_to(&projected.conversion, ellipsoid, ellipsoid)
         }
-        Crs::Geographic(_) | Crs::Geodetic(_) | Crs::Bound(_) => false,
+        Crs::Geographic(_)
+        | Crs::Geodetic(_)
+        | Crs::Bound(_)
+        | Crs::Vertical(_)
+        | Crs::Compound(_)
+        | Crs::Engineering(_) => false,
     }
 }
 

@@ -1,0 +1,8 @@
+VERTCRS["EGM2008 height",
+    VDATUM["EGM2008 geoid"],
+    CS[vertical,1],
+        AXIS["gravity-related height (H)",up,
+            LENGTHUNIT["metre",1]],
+    GEOIDMODEL["WGS 84 to EGM2008 height (1)",
+        ID["EPSG",3858]],
+    ID["EPSG",3855]]

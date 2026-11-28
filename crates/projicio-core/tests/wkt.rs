@@ -2,7 +2,7 @@ use projicio_core::Error;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
 use projicio_core::iso19111::common::UnitOfMeasure;
 use projicio_core::iso19111::coordinate_system::AxisDirection;
-use projicio_core::iso19111::datum::{EllipsoidShape, GeodeticDatum};
+use projicio_core::iso19111::datum::{EllipsoidShape, GeodeticDatum, VerticalDatum};
 use projicio_core::iso19111::operation::ParameterValue;
 use projicio_core::iso19111::{Criterion, Crs, ProjectedCrs, WktDialect, WktLayout};
 
@@ -788,18 +788,15 @@ fn proj_wkt2_dynamic_frame_keeps_epoch_model_and_anchor() {
 fn crs_kinds_outside_the_model_raise_naming_the_kind() {
     let cases = [
         (
-            "VERTCRS[\"EGM96 height\",VDATUM[\"EGM96 geoid\"],CS[vertical,1],AXIS[\"gravity-related height (H)\",up,LENGTHUNIT[\"metre\",1]]]",
-            "VerticalCRS",
+            "VERTCRS[\"x\",BASEVERTCRS[\"y\",VDATUM[\"z\"]]]",
+            "DerivedVerticalCRS",
         ),
         (
-            "COMPOUNDCRS[\"x\",GEOGCRS[\"a\"],VERTCRS[\"b\"]]",
-            "CompoundCRS",
+            "ENGCRS[\"x\",BASEENGCRS[\"y\",EDATUM[\"z\"]]]",
+            "DerivedEngineeringCRS",
         ),
-        (
-            "ENGCRS[\"site\",EDATUM[\"site\"],CS[Cartesian,2],AXIS[\"x\",east],AXIS[\"y\",north],LENGTHUNIT[\"metre\",1]]",
-            "EngineeringCRS",
-        ),
-        ("LOCAL_CS[\"site\"]", "EngineeringCRS"),
+        ("TIMECRS[\"x\",TDATUM[\"y\"]]", "TemporalCRS"),
+        ("PARAMETRICCRS[\"x\",PDATUM[\"y\"]]", "ParametricCRS"),
         (
             "DERIVEDPROJCRS[\"x\",BASEPROJCRS[\"y\"]]",
             "DerivedProjectedCRS",
@@ -1083,4 +1080,451 @@ fn etrf2000_pl_cs92_takes_the_base_crs_of_epsg_2180() {
         assert_eq!(projected.name, "ETRF2000-PL / CS92", "{name}");
         assert_eq!(projected.base_crs.identifiers[0].code, "9702", "{name}");
     }
+}
+
+struct VerticalCompoundOrEngineeringFixture {
+    code: u32,
+    projjson: &'static str,
+    // (dialect, layout, projinfo's WKT, projinfo's PROJJSON of that WKT)
+    dialects: [(WktDialect, WktLayout, &'static str, &'static str); 4],
+}
+
+// projinfo EPSG:<code> -o PROJJSON, projinfo writing WKT2 from that PROJJSON, projinfo EPSG:<code> -o WKT1:GDAL and
+// WKT1:ESRI, and projinfo -o PROJJSON of each WKT, all -q and saved with a shell redirect
+macro_rules! vertical_compound_or_engineering_fixture {
+    ($code:literal) => {
+        VerticalCompoundOrEngineeringFixture {
+            code: $code,
+            projjson: include_str!(concat!("data/wkt/projjson/epsg_", $code, ".json")),
+            dialects: [
+                (
+                    WktDialect::Wkt2_2019,
+                    WktLayout::MultiLine,
+                    include_str!(concat!("data/wkt/wkt2_2019/epsg_", $code, ".wkt")),
+                    include_str!(concat!(
+                        "data/wkt/projjson/epsg_",
+                        $code,
+                        "_from_wkt2_2019.json"
+                    )),
+                ),
+                (
+                    WktDialect::Wkt2_2015,
+                    WktLayout::MultiLine,
+                    include_str!(concat!("data/wkt/wkt2_2015/epsg_", $code, ".wkt")),
+                    include_str!(concat!(
+                        "data/wkt/projjson/epsg_",
+                        $code,
+                        "_from_wkt2_2015.json"
+                    )),
+                ),
+                (
+                    WktDialect::Wkt1Gdal,
+                    WktLayout::MultiLine,
+                    include_str!(concat!("data/wkt/wkt1_gdal/epsg_", $code, ".wkt")),
+                    include_str!(concat!(
+                        "data/wkt/projjson/epsg_",
+                        $code,
+                        "_from_wkt1_gdal.json"
+                    )),
+                ),
+                (
+                    WktDialect::Wkt1Esri,
+                    WktLayout::SingleLine,
+                    include_str!(concat!("data/wkt/wkt1_esri/epsg_", $code, ".wkt")),
+                    include_str!(concat!(
+                        "data/wkt/projjson/epsg_",
+                        $code,
+                        "_from_wkt1_esri.json"
+                    )),
+                ),
+            ],
+        }
+    };
+}
+
+fn vertical_compound_and_engineering_fixtures() -> Vec<VerticalCompoundOrEngineeringFixture> {
+    vec![
+        // NAVD88 height, EGM96 height, EGM2008 height
+        vertical_compound_or_engineering_fixture!(5703),
+        vertical_compound_or_engineering_fixture!(5773),
+        vertical_compound_or_engineering_fixture!(3855),
+        // a depth axis
+        vertical_compound_or_engineering_fixture!(5831),
+        // a datum ensemble, a dynamic datum and an anchor epoch
+        vertical_compound_or_engineering_fixture!(9451),
+        vertical_compound_or_engineering_fixture!(5613),
+        vertical_compound_or_engineering_fixture!(9245),
+        // compound CRSs on a geographic CRS, a projected CRS and the WGS 84 ensemble with EGM2008 height
+        vertical_compound_or_engineering_fixture!(5498),
+        vertical_compound_or_engineering_fixture!(7405),
+        vertical_compound_or_engineering_fixture!(9518),
+        // engineering CRSs
+        vertical_compound_or_engineering_fixture!(5800),
+        vertical_compound_or_engineering_fixture!(6715),
+    ]
+}
+
+#[test]
+fn vertical_compound_and_engineering_wkt2_matches_projinfo_byte_for_byte() {
+    for fixture in vertical_compound_and_engineering_fixtures() {
+        let crs = Crs::from_projjson(fixture.projjson)
+            .unwrap_or_else(|e| panic!("EPSG:{}: {e}", fixture.code));
+        for (dialect, layout, expected, _) in &fixture.dialects[..2] {
+            let wkt = written(&fixture.code.to_string(), &crs, *dialect, *layout);
+            assert_eq!(
+                wkt,
+                projinfo_text(expected),
+                "EPSG:{} {dialect:?}",
+                fixture.code
+            );
+        }
+    }
+}
+
+#[test]
+fn vertical_compound_and_engineering_wkt1_from_the_registry_matches_projinfo_byte_for_byte() {
+    for fixture in vertical_compound_and_engineering_fixtures() {
+        let crs = create_coordinate_reference_system(fixture.code)
+            .unwrap_or_else(|e| panic!("EPSG:{}: {e}", fixture.code));
+        for (dialect, layout, expected, _) in &fixture.dialects[2..] {
+            let wkt = written(&fixture.code.to_string(), &crs, *dialect, *layout);
+            assert_eq!(
+                wkt,
+                projinfo_text(expected),
+                "EPSG:{} {dialect:?}",
+                fixture.code
+            );
+        }
+    }
+}
+
+#[test]
+fn vertical_compound_and_engineering_wkt_reads_as_projinfo() {
+    for fixture in vertical_compound_and_engineering_fixtures() {
+        for (dialect, _, wkt, projinfo_projjson) in &fixture.dialects {
+            assert_reads_as_projinfo(
+                &format!("EPSG:{} {dialect:?}", fixture.code),
+                wkt,
+                projinfo_projjson,
+            );
+        }
+    }
+}
+
+#[test]
+fn esri_projcs_and_vertcs_with_a_vertical_datum_read_as_a_compound_crs() {
+    let fixture = vertical_compound_or_engineering_fixture!(7405);
+    let (_, _, wkt, projinfo_projjson) = fixture.dialects[3];
+    let Crs::Compound(compound) =
+        assert_reads_as_projinfo("EPSG:7405 ESRI", wkt, projinfo_projjson)
+    else {
+        panic!("EPSG:7405 in WKT1 ESRI is a compound CRS");
+    };
+    assert_eq!(compound.name, "OSGB36 / British National Grid + ODN height");
+    let Crs::Vertical(vertical) = &compound.components[1] else {
+        panic!("the second component is vertical");
+    };
+    // projinfo reads the ESRI names Newlyn and Ordnance_Datum_Newlyn back to the EPSG ones
+    assert_eq!(vertical.name, "ODN height");
+    assert_eq!(
+        vertical.datum.as_reference_frame().name,
+        "Ordnance Datum Newlyn"
+    );
+}
+
+const EGM2008_HEIGHT_WITH_GEOID_MODEL: &str =
+    include_str!("data/wkt/wkt2_2019/egm2008_height_with_geoid_model.wkt");
+
+#[test]
+fn wkt2_2019_geoid_model_reads_and_writes_back() {
+    // projinfo -o WKT2:2019 of a VERTCRS with a GEOIDMODEL, and projinfo -o PROJJSON of its output
+    let crs = assert_reads_as_projinfo(
+        "EGM2008 height with a geoid model",
+        EGM2008_HEIGHT_WITH_GEOID_MODEL,
+        include_str!("data/wkt/projjson/egm2008_height_with_geoid_model.json"),
+    );
+    let Crs::Vertical(vertical) = &crs else {
+        panic!("EGM2008 height is vertical");
+    };
+    assert_eq!(vertical.geoid_models.len(), 1);
+    assert_eq!(
+        vertical.geoid_models[0].name,
+        "WGS 84 to EGM2008 height (1)"
+    );
+    let wkt = written(
+        "EGM2008 height",
+        &crs,
+        WktDialect::Wkt2_2019,
+        WktLayout::MultiLine,
+    );
+    assert_eq!(wkt, projinfo_text(EGM2008_HEIGHT_WITH_GEOID_MODEL));
+    let wkt2_2015 = written(
+        "EGM2008 height",
+        &crs,
+        WktDialect::Wkt2_2015,
+        WktLayout::MultiLine,
+    );
+    assert!(!wkt2_2015.contains("GEOIDMODEL"), "{wkt2_2015}");
+}
+
+#[test]
+fn proj_wkt1_lidar_navd88_vertical_crs_names_its_geoid_model() {
+    // projinfo -o PROJJSON of a USGS Lidar COMPD_CS naming GEOID12B in its VERT_CS
+    let crs = assert_reads_as_projinfo(
+        "NAVD88 height - Geoid12B (m)",
+        include_str!("data/wkt/wkt1_gdal/lidar_navd88_geoid12b.wkt"),
+        include_str!("data/wkt/projjson/lidar_navd88_geoid12b.json"),
+    );
+    let Crs::Compound(compound) = &crs else {
+        panic!("a COMPD_CS reads as a compound CRS");
+    };
+    let Crs::Vertical(vertical) = &compound.components[1] else {
+        panic!("the second component is vertical");
+    };
+    assert_eq!(vertical.name, "NAVD88 height");
+    assert_eq!(vertical.identifiers[0].code, "5703");
+    assert_eq!(vertical.geoid_models[0].name, "GEOID12B");
+}
+
+#[test]
+fn compound_crs_of_two_vertical_crs_is_refused() {
+    let vertical = "VERTCRS[\"a\",VDATUM[\"b\"],CS[vertical,1],AXIS[\"gravity-related height (H)\",up,LENGTHUNIT[\"metre\",1]]]";
+    let err = Crs::from_wkt(&format!("COMPOUNDCRS[\"x\",{vertical},{vertical}]")).unwrap_err();
+    assert!(err.to_string().contains("allowed combinations"), "{err}");
+}
+
+const WGS84_GEOGCS: &str = "GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]";
+
+#[test]
+fn compd_cs_with_ellipsoidal_heights_writes_back_as_projinfo_writes_it() {
+    // projinfo -q -o WKT1_GDAL and -o WKT1_ESRI of the COMPD_CS, saved with a shell redirect
+    let wkt = format!(
+        "COMPD_CS[\"WGS 84 + h\",{WGS84_GEOGCS},VERT_CS[\"ellipsoidal height\",VERT_DATUM[\"Ellipsoid\",2002],UNIT[\"metre\",1],AXIS[\"Up\",UP]]]"
+    );
+    let crs = parse_wkt("WGS 84 + h", &wkt);
+    let Crs::Geographic(geographic) = &crs else {
+        panic!("a COMPD_CS with ellipsoidal heights reads as a geographic 3D CRS");
+    };
+    assert_eq!(geographic.coordinate_system.axes.len(), 3);
+    assert_eq!(
+        written(
+            "WGS 84 + h",
+            &crs,
+            WktDialect::Wkt1Gdal,
+            WktLayout::MultiLine
+        ),
+        projinfo_text(include_str!(
+            "data/wkt/wkt1_gdal/wgs84_ellipsoidal_height_compd_cs.wkt"
+        ))
+    );
+    assert_eq!(
+        written(
+            "WGS 84 + h",
+            &crs,
+            WktDialect::Wkt1Esri,
+            WktLayout::SingleLine
+        ),
+        projinfo_text(include_str!(
+            "data/wkt/wkt1_esri/wgs84_ellipsoidal_height_compd_cs.wkt"
+        ))
+    );
+}
+
+#[test]
+fn esri_projcs_and_vertcs_write_back_as_projinfo_writes_them() {
+    // projinfo -q -o <dialect> of the WKT1 ESRI of EPSG:9895, saved with a shell redirect
+    let crs = parse_wkt("9895", EPSG_9895_ESRI);
+    let cases = [
+        (
+            WktDialect::Wkt1Gdal,
+            WktLayout::MultiLine,
+            include_str!("data/wkt/wkt1_gdal/epsg_9895_from_wkt1_esri.wkt"),
+        ),
+        (
+            WktDialect::Wkt1Esri,
+            WktLayout::SingleLine,
+            include_str!("data/wkt/wkt1_esri/epsg_9895_reread.wkt"),
+        ),
+        (
+            WktDialect::Wkt2_2015,
+            WktLayout::MultiLine,
+            include_str!("data/wkt/wkt2_2015/epsg_9895_from_wkt1_esri.wkt"),
+        ),
+    ];
+    for (dialect, layout, expected) in cases {
+        assert_eq!(
+            written("9895", &crs, dialect, layout),
+            projinfo_text(expected),
+            "{dialect:?}"
+        );
+    }
+}
+
+#[test]
+fn compd_cs_of_a_horizontal_crs_and_its_geographic_crs_reads_as_a_3d_crs() {
+    // projinfo -q -o WKT1_GDAL of each COMPD_CS, saved with a shell redirect
+    let transverse_mercator = format!(
+        "PROJCS[\"TM 3.5\",{WGS84_GEOGCS},PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",3.5],PARAMETER[\"scale_factor\",1],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1]]"
+    );
+    let cases = [
+        (
+            format!("COMPD_CS[\"WGS 84 + WGS 84\",{WGS84_GEOGCS},{WGS84_GEOGCS}]"),
+            include_str!("data/wkt/wkt1_gdal/wgs84_twice_compd_cs.wkt"),
+        ),
+        (
+            format!("COMPD_CS[\"TM 3.5 + WGS 84\",{transverse_mercator},{WGS84_GEOGCS}]"),
+            include_str!("data/wkt/wkt1_gdal/tm_plus_wgs84_compd_cs.wkt"),
+        ),
+    ];
+    for (wkt, expected) in cases {
+        let crs = parse_wkt(&wkt, &wkt);
+        let axis_count = match &crs {
+            Crs::Geographic(geographic) => geographic.coordinate_system.axes.len(),
+            Crs::Projected(projected) => projected.coordinate_system.axes.len(),
+            other => panic!("{wkt} reads as {other:?}"),
+        };
+        assert_eq!(axis_count, 3, "{wkt}");
+        assert_eq!(
+            written(&wkt, &crs, WktDialect::Wkt1Gdal, WktLayout::MultiLine),
+            projinfo_text(expected)
+        );
+    }
+    // projinfo raises the same message for this COMPD_CS
+    let nad27 = "GEOGCS[\"NAD27\",DATUM[\"North_American_Datum_1927\",SPHEROID[\"Clarke 1866\",6378206.4,294.978698213898]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]";
+    let err = Crs::from_wkt(&format!(
+        "COMPD_CS[\"WGS 84 + NAD27\",{WGS84_GEOGCS},{nad27}]"
+    ))
+    .unwrap_err();
+    assert!(
+        matches!(&err, Error::InvalidCompoundCrs(message) if message == "The 'vertical' geographic CRS is not equivalent to the geographic CRS of the horizontal part"),
+        "{err}"
+    );
+}
+
+#[test]
+fn wkt1_vertical_datum_type_reads_and_writes_back() {
+    // projinfo -q -o WKT1_GDAL of each VERT_CS, saved with a shell redirect
+    let cases = [
+        (
+            "2001",
+            "VERT_CS[\"Local height\",VERT_DATUM[\"Local Datum\",2001],UNIT[\"metre\",1],AXIS[\"Up\",UP]]",
+            include_str!("data/wkt/wkt1_gdal/vert_datum_2001.wkt"),
+        ),
+        (
+            "2002",
+            "VERT_CS[\"ellipsoidal height\",VERT_DATUM[\"Ellipsoid\",2002],UNIT[\"metre\",1],AXIS[\"Up\",UP]]",
+            include_str!("data/wkt/wkt1_gdal/vert_datum_2002.wkt"),
+        ),
+        (
+            "2005",
+            "VERT_CS[\"NAVD88 height\",VERT_DATUM[\"North American Vertical Datum 1988\",2005],UNIT[\"metre\",1],AXIS[\"Up\",UP]]",
+            include_str!("data/wkt/wkt1_gdal/vert_datum_2005.wkt"),
+        ),
+    ];
+    for (datum_type, wkt, expected) in cases {
+        let crs = parse_wkt(datum_type, wkt);
+        let Crs::Vertical(vertical) = &crs else {
+            panic!("a VERT_CS reads as a vertical CRS");
+        };
+        assert_eq!(
+            vertical.datum.as_reference_frame().wkt1_datum_type,
+            datum_type
+        );
+        assert_eq!(
+            written(datum_type, &crs, WktDialect::Wkt1Gdal, WktLayout::MultiLine),
+            projinfo_text(expected),
+            "{datum_type}"
+        );
+    }
+}
+
+#[test]
+fn esri_writes_an_ellipsoidal_height_datum_as_the_geodetic_datum_of_that_name() {
+    // projinfo -q -o WKT1_ESRI of each VERT_CS, saved with a shell redirect
+    let cases = [
+        (
+            "VERT_CS[\"LUREF\",VERT_DATUM[\"Luxembourg Reference Frame\",2002],UNIT[\"metre\",1],AXIS[\"ellipsoidal height\",UP]]",
+            include_str!("data/wkt/wkt1_esri/luref_ellipsoidal_height.wkt"),
+        ),
+        // proj.db has no geodetic datum named Ellipsoid
+        (
+            "VERT_CS[\"ellipsoidal height\",VERT_DATUM[\"Ellipsoid\",2002],UNIT[\"metre\",1],AXIS[\"Up\",UP]]",
+            include_str!("data/wkt/wkt1_esri/vert_datum_2002.wkt"),
+        ),
+    ];
+    for (wkt, expected) in cases {
+        let crs = parse_wkt(wkt, wkt);
+        assert_eq!(
+            written(wkt, &crs, WktDialect::Wkt1Esri, WktLayout::SingleLine),
+            projinfo_text(expected)
+        );
+    }
+}
+
+#[test]
+fn bound_crs_of_a_vertical_crs_with_a_geoid_grid_reads_as_projinfo() {
+    // projinfo -q -o WKT2_2019 of a VERT_CS whose VERT_DATUM has a PROJ4_GRIDS extension, and projinfo -q -o PROJJSON of that WKT
+    let metres = assert_reads_as_projinfo(
+        "NAVD88 height",
+        include_str!("data/wkt/wkt2_2019/navd88_height_geoid_grid.wkt"),
+        include_str!("data/wkt/projjson/navd88_height_geoid_grid.json"),
+    );
+    let Crs::Bound(bound) = &metres else {
+        panic!("a vertical CRS with a geoid grid reads as a BoundCRS");
+    };
+    assert_eq!(bound.transformation.source_crs, bound.source_crs);
+
+    let feet = assert_reads_as_projinfo(
+        "NAVD88 height (ftUS)",
+        include_str!("data/wkt/wkt2_2019/navd88_height_ftus_geoid_grid.wkt"),
+        include_str!("data/wkt/projjson/navd88_height_ftus_geoid_grid.json"),
+    );
+    let Crs::Bound(bound) = &feet else {
+        panic!("a vertical CRS with a geoid grid reads as a BoundCRS");
+    };
+    let Crs::Vertical(source) = &*bound.transformation.source_crs else {
+        panic!("the geoid grid transformation starts from a vertical CRS");
+    };
+    assert_eq!(source.name, "NAVD88 height");
+    let height = &source.coordinate_system.axes[0];
+    assert_eq!(height.name, "Gravity-related height");
+    assert_eq!(height.unit.name, "metre");
+}
+
+#[test]
+fn ensemble_members_keep_their_usage_in_both_kinds_of_ensemble() {
+    // projinfo reads both, the geodetic one included
+    let member = "MEMBER[\"a\",USAGE[SCOPE[\"s\"],AREA[\"r\"],BBOX[0,0,1,1]]],MEMBER[\"b\"]";
+    let vertical = parse_wkt(
+        "vertical ensemble",
+        &format!(
+            "VERTCRS[\"x\",ENSEMBLE[\"e\",{member},ENSEMBLEACCURACY[1]],CS[vertical,1],AXIS[\"up\",up,LENGTHUNIT[\"metre\",1]]]"
+        ),
+    );
+    let Crs::Vertical(vertical) = &vertical else {
+        panic!("a VERTCRS reads as a vertical CRS");
+    };
+    let VerticalDatum::Ensemble(vertical_ensemble) = &vertical.datum else {
+        panic!("the VERTCRS has an ensemble");
+    };
+    let geographic = parse_wkt(
+        "geodetic ensemble",
+        &format!(
+            "GEOGCRS[\"x\",ENSEMBLE[\"e\",{member},ELLIPSOID[\"WGS 84\",6378137,298.257223563,LENGTHUNIT[\"metre\",1]],ENSEMBLEACCURACY[2]],PRIMEM[\"Greenwich\",0,ANGLEUNIT[\"degree\",0.0174532925199433]],CS[ellipsoidal,2],AXIS[\"latitude\",north,ORDER[1],ANGLEUNIT[\"degree\",0.0174532925199433]],AXIS[\"longitude\",east,ORDER[2],ANGLEUNIT[\"degree\",0.0174532925199433]]]"
+        ),
+    );
+    let Crs::Geographic(geographic) = &geographic else {
+        panic!("a GEOGCRS reads as a geographic CRS");
+    };
+    let GeodeticDatum::Ensemble(geodetic_ensemble) = &geographic.datum else {
+        panic!("the GEOGCRS has an ensemble");
+    };
+    let scopes = [
+        &vertical_ensemble.members[0].domains,
+        &geodetic_ensemble.members[0].domains,
+    ]
+    .map(|domains| domains[0].scope.as_deref());
+    assert_eq!(scopes, [Some("s"), Some("s")]);
+    assert_eq!(vertical_ensemble.members[1].name, "b");
+    assert_eq!(geodetic_ensemble.members[1].name, "b");
 }

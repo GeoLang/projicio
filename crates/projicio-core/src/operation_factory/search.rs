@@ -118,16 +118,12 @@ fn base_is_equivalent(derived: &Crs, other: &Crs) -> bool {
         Crs::Projected(projected) => {
             crs_equivalent(&Crs::Geographic((*projected.base_crs).clone()), other)
         }
-        Crs::Geographic(_) | Crs::Geodetic(_) | Crs::Bound(_) => false,
-    }
-}
-
-fn crs_identifiers(crs: &Crs) -> &[crate::iso19111::metadata::Identifier] {
-    match crs {
-        Crs::Geographic(geographic) => &geographic.identifiers,
-        Crs::Geodetic(geodetic) => &geodetic.identifiers,
-        Crs::Projected(projected) => &projected.identifiers,
-        Crs::Bound(bound) => &bound.identifiers,
+        Crs::Geographic(_)
+        | Crs::Geodetic(_)
+        | Crs::Bound(_)
+        | Crs::Vertical(_)
+        | Crs::Compound(_)
+        | Crs::Engineering(_) => false,
     }
 }
 
@@ -167,7 +163,11 @@ fn geodetic_kind(crs: &Crs) -> Option<usize> {
         Crs::Geographic(geographic) if geographic.coordinate_system.axes.len() == 3 => Some(1),
         Crs::Geographic(_) => Some(0),
         Crs::Geodetic(_) => Some(2),
-        Crs::Projected(_) | Crs::Bound(_) => None,
+        Crs::Projected(_)
+        | Crs::Bound(_)
+        | Crs::Vertical(_)
+        | Crs::Compound(_)
+        | Crs::Engineering(_) => None,
     }
 }
 
@@ -240,7 +240,7 @@ fn irrelevant_pivot(operation: &CandidateOperation, source_code: u32, target_cod
     };
     let steps = &concatenated.steps;
     steps[..steps.len().saturating_sub(1)].iter().any(|step| {
-        let identifiers = crs_identifiers(step.target_crs());
+        let identifiers = step.target_crs().identifiers();
         identifiers.len() == 1
             && identifiers[0].code_space == "EPSG"
             && (identifiers[0].code == source_code.to_string()
@@ -368,6 +368,16 @@ fn geographic_crs_code(code: u32) -> bool {
     )
 }
 
+fn kind_without_operations(crs: &Crs) -> Option<&'static str> {
+    match crs {
+        Crs::Vertical(_) => Some("vertical"),
+        Crs::Compound(_) => Some("compound"),
+        Crs::Engineering(_) => Some("engineering"),
+        Crs::Bound(bound) => kind_without_operations(&bound.source_crs),
+        Crs::Geographic(_) | Crs::Geodetic(_) | Crs::Projected(_) => None,
+    }
+}
+
 impl<'a> Search<'a> {
     fn new(source: &Crs, target: &Crs, context: &'a OperationContext, database: bool) -> Self {
         Self {
@@ -432,7 +442,7 @@ impl<'a> Search<'a> {
     fn crs_codes(&mut self, crs: &Crs) -> Vec<u32> {
         // proj's buildCRSIds, without the lookup by name for a CRS that has no identifier
         let mut codes = Vec::new();
-        for identifier in crs_identifiers(crs) {
+        for identifier in crs.identifiers() {
             if !identifier.code_space.eq_ignore_ascii_case("EPSG") {
                 continue;
             }
@@ -451,6 +461,14 @@ impl<'a> Search<'a> {
     }
 
     fn operations(&mut self, source: &Crs, target: &Crs) -> Result<Vec<CandidateOperation>, Error> {
+        for crs in [source, target] {
+            if let Some(kind) = kind_without_operations(crs) {
+                return Err(Error::UnsupportedCrs(format!(
+                    "{} is a {kind} CRS, and operations to or from {kind} CRSs are not ported",
+                    crs.name()
+                )));
+            }
+        }
         if self.depth == MAX_RECURSION_DEPTH {
             return Err(Error::Factory {
                 kind: "coordinate operations",
@@ -650,9 +668,8 @@ impl<'a> Search<'a> {
         target: &Crs,
     ) -> Result<DirectOperations, Error> {
         // proj's findOpsInRegistryDirect
-        let unknown = |crs: &Crs| {
-            crs_identifiers(crs).is_empty() && crs.name().eq_ignore_ascii_case("unknown")
-        };
+        let unknown =
+            |crs: &Crs| crs.identifiers().is_empty() && crs.name().eq_ignore_ascii_case("unknown");
         if unknown(source) || unknown(target) {
             return Ok(DirectOperations::default());
         }
@@ -876,12 +893,13 @@ impl<'a> Search<'a> {
         target: &Crs,
         datum_based: bool,
     ) -> Result<Vec<CandidateOperation>, Error> {
-        let originating_authority = crs_identifiers(source)
+        let originating_authority = source
+            .identifiers()
             .first()
             .map(|identifier| identifier.code_space.clone());
         let mut found = Vec::new();
         for candidate in self.candidates_for_datum(source_datum)? {
-            let candidate_identifiers = crs_identifiers(&candidate);
+            let candidate_identifiers = candidate.identifiers();
             let same_authority = originating_authority.is_none()
                 || candidate_identifiers.len() > 1
                 || (candidate_identifiers.len() == 1

@@ -296,7 +296,11 @@ fn crs_qualifier(crs: &Crs) -> &'static str {
         Crs::Geodetic(_) => " (geocentric)",
         Crs::Geographic(geographic) if geographic.coordinate_system.axes.len() == 2 => " (geog2D)",
         Crs::Geographic(_) => " (geog3D)",
-        Crs::Projected(_) | Crs::Bound(_) => "",
+        Crs::Projected(_)
+        | Crs::Bound(_)
+        | Crs::Vertical(_)
+        | Crs::Compound(_)
+        | Crs::Engineering(_) => "",
     }
 }
 
@@ -614,6 +618,7 @@ mod tests {
             })),
             coordinate_system: EllipsoidalCs::latitude_longitude(&UnitOfMeasure::degree()),
             coordinate_system_is_implicit: false,
+            wkt1_compound_form: None,
         })
     }
 

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "EngineeringCRS",
+  "name": "Astra Minas Grid",
+  "datum": {
+    "name": "Astra Minas"
+  },
+  "coordinate_system": {
+    "subtype": "Cartesian",
+    "axis": [
+      {
+        "name": "First local axis",
+        "abbreviation": "",
+        "direction": "north",
+        "unit": "metre"
+      },
+      {
+        "name": "Second local axis",
+        "abbreviation": "",
+        "direction": "west",
+        "unit": "metre"
+      }
+    ]
+  },
+  "id": {
+    "authority": "EPSG",
+    "code": 5800
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "VerticalCRS",
+  "name": "CGVD2013a(2010) height",
+  "datum": {
+    "type": "VerticalReferenceFrame",
+    "name": "Canadian Geodetic Vertical Datum of 2013 (CGG2013a) epoch 2010"
+  },
+  "coordinate_system": {
+    "subtype": "vertical",
+    "axis": [
+      {
+        "name": "Gravity-related height",
+        "abbreviation": "",
+        "direction": "up",
+        "unit": "metre"
+      }
+    ]
+  },
+  "id": {
+    "authority": "EPSG",
+    "code": 9245
+  }
+}

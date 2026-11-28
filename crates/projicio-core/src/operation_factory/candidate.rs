@@ -478,13 +478,15 @@ pub(crate) fn crs_equivalent(crs: &Crs, other: &Crs) -> bool {
     crs.is_equivalent_to(other, Criterion::Equivalent)
 }
 
-fn source_ellipsoid(crs: &Crs) -> &Ellipsoid {
+fn source_ellipsoid(crs: &Crs) -> Option<&Ellipsoid> {
     match crs {
-        Crs::Geographic(geographic) => geographic.datum.ellipsoid(),
-        Crs::Geodetic(geodetic) => geodetic.datum.ellipsoid(),
+        Crs::Geographic(geographic) => Some(geographic.datum.ellipsoid()),
+        Crs::Geodetic(geodetic) => Some(geodetic.datum.ellipsoid()),
         // proj compares an InverseConversion through its forward conversion, whose source is the base CRS
-        Crs::Projected(projected) => projected.base_crs.datum.ellipsoid(),
+        Crs::Projected(projected) => Some(projected.base_crs.datum.ellipsoid()),
         Crs::Bound(bound) => source_ellipsoid(&bound.source_crs),
+        Crs::Compound(compound) => compound.components.first().and_then(source_ellipsoid),
+        Crs::Vertical(_) | Crs::Engineering(_) => None,
     }
 }
 
@@ -494,11 +496,12 @@ fn conversions_equivalent(
     other: &Conversion,
     other_source: &Crs,
 ) -> bool {
-    conversion.is_equivalent_to(
-        other,
-        source_ellipsoid(source),
-        source_ellipsoid(other_source),
-    )
+    match (source_ellipsoid(source), source_ellipsoid(other_source)) {
+        (Some(ellipsoid), Some(other_ellipsoid)) => {
+            conversion.is_equivalent_to(other, ellipsoid, other_ellipsoid)
+        }
+        _ => false,
+    }
 }
 
 pub(crate) fn steps_equivalent(step: &CoordinateOperation, other: &CoordinateOperation) -> bool {

@@ -550,3 +550,30 @@ fn point_outside_every_operation_raises_unless_ballpark_is_allowed() {
         assert!((value - expected).abs() <= DEGREE_TOLERANCE);
     }
 }
+
+#[test]
+fn operations_from_or_to_vertical_compound_or_engineering_crs_raise_naming_the_kind() {
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    // projinfo -q -o PROJJSON of the WKT2 2019 projinfo writes for a VERT_CS whose VERT_DATUM has a PROJ4_GRIDS extension
+    let vertical_bound = Crs::from_projjson(include_str!(
+        "data/wkt/projjson/navd88_height_geoid_grid.json"
+    ))
+    .expect("BoundCRS of NAVD88 height");
+    let cases = [
+        (crs(5703), crs(4979), "vertical"),
+        (crs(4979), crs(5703), "vertical"),
+        (crs(5498), crs(4979), "compound"),
+        (crs(4326), crs(5498), "compound"),
+        (crs(5800), crs(4326), "engineering"),
+        (vertical_bound, crs(4979), "vertical"),
+    ];
+    for (source, target, kind) in cases {
+        let err = create_operations(&source, &target, &context).unwrap_err();
+        assert!(
+            matches!(&err, Error::UnsupportedCrs(message) if message.contains(&format!("is a {kind} CRS"))),
+            "{} to {}: {err}",
+            source.name(),
+            target.name()
+        );
+    }
+}

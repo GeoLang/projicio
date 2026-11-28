@@ -6,9 +6,13 @@ use crate::iso19111::coordinate_operation::{
     ConcatenatedOperation, CoordinateOperation, PointMotionOperation,
 };
 use crate::iso19111::coordinate_system::{CoordinateSystemAxis, Meridian};
-use crate::iso19111::crs::{BoundCrs, Criterion, Crs, GeodeticCrs, GeographicCrs, ProjectedCrs};
+use crate::iso19111::crs::{
+    BoundCrs, CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs, GeoidModel,
+    ProjectedCrs, VerticalCrs,
+};
 use crate::iso19111::datum::{
-    DatumEnsemble, Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
+    DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, EnsembleMember,
+    GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
 };
 use crate::iso19111::metadata::Identifier;
 use crate::iso19111::operation::{
@@ -331,6 +335,32 @@ pub(crate) fn rounded_epoch_in_decimal_year(year: f64) -> f64 {
     year
 }
 
+fn write_anchor_and_epochs(
+    f: &mut Formatter,
+    anchor: Option<&str>,
+    anchor_epoch: Option<f64>,
+    dynamic: Option<&DynamicFrame>,
+) {
+    // Datum::Private::exportAnchorDefinition and exportAnchorEpoch, then the frame reference epoch
+    if let Some(anchor) = anchor {
+        f.key_string("anchor", anchor);
+    }
+    if let Some(anchor_epoch) = anchor_epoch {
+        f.key_double(
+            "anchor_epoch",
+            rounded_epoch_in_decimal_year(anchor_epoch),
+            DEFAULT_PRECISION,
+        );
+    }
+    if let Some(dynamic) = dynamic {
+        f.key_double(
+            "frame_reference_epoch",
+            dynamic.frame_reference_epoch,
+            DEFAULT_PRECISION,
+        );
+    }
+}
+
 fn write_reference_frame(f: &mut Formatter, frame: &GeodeticReferenceFrame) {
     let object_type = if frame.dynamic.is_some() {
         "DynamicGeodeticReferenceFrame"
@@ -339,23 +369,12 @@ fn write_reference_frame(f: &mut Formatter, frame: &GeodeticReferenceFrame) {
     };
     f.object(Some(object_type), !frame.identifiers.is_empty(), |f| {
         f.name_or_unnamed(&frame.name);
-        if let Some(anchor) = &frame.anchor {
-            f.key_string("anchor", anchor);
-        }
-        if let Some(anchor_epoch) = frame.anchor_epoch {
-            f.key_double(
-                "anchor_epoch",
-                rounded_epoch_in_decimal_year(anchor_epoch),
-                DEFAULT_PRECISION,
-            );
-        }
-        if let Some(dynamic) = &frame.dynamic {
-            f.key_double(
-                "frame_reference_epoch",
-                dynamic.frame_reference_epoch,
-                DEFAULT_PRECISION,
-            );
-        }
+        write_anchor_and_epochs(
+            f,
+            frame.anchor.as_deref(),
+            frame.anchor_epoch,
+            frame.dynamic.as_ref(),
+        );
         f.writer.add_key("ellipsoid");
         f.omit_type_in_immediate_child = true;
         write_ellipsoid(f, &frame.ellipsoid);
@@ -368,7 +387,12 @@ fn write_reference_frame(f: &mut Formatter, frame: &GeodeticReferenceFrame) {
     });
 }
 
-fn write_ensemble(f: &mut Formatter, ensemble: &DatumEnsemble) {
+fn write_ensemble<Member: EnsembleMember>(
+    f: &mut Formatter,
+    ensemble: &DatumEnsemble<Member>,
+    ellipsoid: Option<&Ellipsoid>,
+) {
+    // DatumEnsemble::_exportToJSON, which writes the ellipsoid of geodetic members only
     f.object(
         Some("DatumEnsemble"),
         !ensemble.identifiers.is_empty(),
@@ -378,14 +402,16 @@ fn write_ensemble(f: &mut Formatter, ensemble: &DatumEnsemble) {
             f.array(|f| {
                 for member in &ensemble.members {
                     f.writer.start_object();
-                    f.name_or_unnamed(&member.name);
-                    write_ids(f, &member.identifiers);
+                    f.name_or_unnamed(member.name());
+                    write_ids(f, member.identifiers());
                     f.writer.end_object();
                 }
             });
-            f.writer.add_key("ellipsoid");
-            f.omit_type_in_immediate_child = true;
-            write_ellipsoid(f, &ensemble.members[0].ellipsoid);
+            if let Some(ellipsoid) = ellipsoid {
+                f.writer.add_key("ellipsoid");
+                f.omit_type_in_immediate_child = true;
+                write_ellipsoid(f, ellipsoid);
+            }
             f.key_string("accuracy", &ensemble.accuracy);
             write_ids(f, &ensemble.identifiers);
         },
@@ -474,26 +500,27 @@ fn write_geodetic_crs_parts(f: &mut Formatter, crs: &GeodeticCrsParts) {
             GeodeticDatum::Ensemble(ensemble) => {
                 f.writer.add_key("datum_ensemble");
                 f.omit_type_in_immediate_child = true;
-                write_ensemble(f, ensemble);
+                write_ensemble(f, ensemble, Some(&ensemble.members[0].ellipsoid));
             }
         }
         f.writer.add_key("coordinate_system");
         f.omit_type_in_immediate_child = true;
         write_coordinate_system(f, crs.coordinate_system_subtype, crs.axes);
         if let GeodeticDatum::ReferenceFrame(frame) = crs.datum {
-            let deformation_model = frame
-                .dynamic
-                .as_ref()
-                .and_then(|dynamic| dynamic.deformation_model_name.as_deref());
-            if let Some(deformation_model) = deformation_model {
-                f.writer.add_key("deformation_models");
-                f.array(|f| {
-                    f.object(None, false, |f| f.key_string("name", deformation_model));
-                });
-            }
+            write_deformation_model(f, frame.dynamic.as_ref());
         }
         write_usage(f, crs.domains, crs.identifiers, crs.remarks);
     });
+}
+
+fn write_deformation_model(f: &mut Formatter, dynamic: Option<&DynamicFrame>) {
+    let deformation_model = dynamic.and_then(|dynamic| dynamic.deformation_model_name.as_deref());
+    if let Some(deformation_model) = deformation_model {
+        f.writer.add_key("deformation_models");
+        f.array(|f| {
+            f.object(None, false, |f| f.key_string("name", deformation_model));
+        });
+    }
 }
 
 fn write_geographic_crs(f: &mut Formatter, crs: &GeographicCrs) {
@@ -676,12 +703,135 @@ fn write_bound_crs(f: &mut Formatter, crs: &BoundCrs) {
     });
 }
 
+fn write_vertical_reference_frame(f: &mut Formatter, frame: &VerticalReferenceFrame) {
+    // VerticalReferenceFrame::_exportToJSON
+    let object_type = if frame.dynamic.is_some() {
+        "DynamicVerticalReferenceFrame"
+    } else {
+        "VerticalReferenceFrame"
+    };
+    f.object(Some(object_type), !frame.identifiers.is_empty(), |f| {
+        f.name_or_unnamed(&frame.name);
+        write_anchor_and_epochs(
+            f,
+            frame.anchor.as_deref(),
+            frame.anchor_epoch,
+            frame.dynamic.as_ref(),
+        );
+        write_usage(f, &frame.domains, &frame.identifiers, &frame.remarks);
+    });
+}
+
+fn write_geoid_model(f: &mut Formatter, model: &GeoidModel) {
+    // the geoidModelExport lambda of VerticalCRS::_exportToJSON
+    f.object(None, false, |f| {
+        f.key_string("name", &model.name);
+        if let (true, Some(interpolation_crs)) =
+            (model.identifiers.is_empty(), &model.interpolation_crs)
+        {
+            f.writer.add_key("interpolation_crs");
+            write_crs(f, interpolation_crs);
+        }
+        write_ids(f, &model.identifiers);
+    });
+}
+
+fn write_vertical_crs(f: &mut Formatter, crs: &VerticalCrs) {
+    // VerticalCRS::_exportToJSON
+    f.object(Some("VerticalCRS"), !crs.identifiers.is_empty(), |f| {
+        f.name_or_unnamed(&crs.name);
+        match &crs.datum {
+            VerticalDatum::ReferenceFrame(frame) => {
+                f.writer.add_key("datum");
+                write_vertical_reference_frame(f, frame);
+            }
+            VerticalDatum::Ensemble(ensemble) => {
+                f.writer.add_key("datum_ensemble");
+                f.omit_type_in_immediate_child = true;
+                write_ensemble(f, ensemble, None);
+            }
+        }
+        f.writer.add_key("coordinate_system");
+        f.omit_type_in_immediate_child = true;
+        write_coordinate_system(f, "vertical", &crs.coordinate_system.axes);
+        match crs.geoid_models.as_slice() {
+            [] => {}
+            [model] => {
+                f.writer.add_key("geoid_model");
+                write_geoid_model(f, model);
+            }
+            models => {
+                f.writer.add_key("geoid_models");
+                f.array(|f| {
+                    for model in models {
+                        write_geoid_model(f, model);
+                    }
+                });
+            }
+        }
+        if let VerticalDatum::ReferenceFrame(frame) = &crs.datum {
+            write_deformation_model(f, frame.dynamic.as_ref());
+        }
+        write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
+    });
+}
+
+fn write_compound_crs(f: &mut Formatter, crs: &CompoundCrs) {
+    // CompoundCRS::_exportToJSON
+    f.object(Some("CompoundCRS"), !crs.identifiers.is_empty(), |f| {
+        f.name_or_unnamed(&crs.name);
+        f.writer.add_key("components");
+        f.array(|f| {
+            for component in &crs.components {
+                write_crs(f, component);
+            }
+        });
+        write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
+    });
+}
+
+fn write_engineering_datum(f: &mut Formatter, datum: &EngineeringDatum) {
+    // EngineeringDatum::_exportToJSON, which writes an empty name as it is
+    f.object(
+        Some("EngineeringDatum"),
+        !datum.identifiers.is_empty(),
+        |f| {
+            f.key_string("name", &datum.name);
+            if let Some(anchor) = &datum.anchor {
+                f.key_string("anchor", anchor);
+            }
+            write_usage(f, &datum.domains, &datum.identifiers, &datum.remarks);
+        },
+    );
+}
+
+fn write_engineering_crs(f: &mut Formatter, crs: &EngineeringCrs) {
+    // EngineeringCRS::_exportToJSON
+    f.object(Some("EngineeringCRS"), !crs.identifiers.is_empty(), |f| {
+        f.name_or_unnamed(&crs.name);
+        f.writer.add_key("datum");
+        f.omit_type_in_immediate_child = true;
+        write_engineering_datum(f, &crs.datum);
+        f.writer.add_key("coordinate_system");
+        f.omit_type_in_immediate_child = true;
+        write_coordinate_system(
+            f,
+            crs.coordinate_system.wkt2_type(),
+            crs.coordinate_system.axes(),
+        );
+        write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
+    });
+}
+
 fn write_crs(f: &mut Formatter, crs: &Crs) {
     match crs {
         Crs::Geographic(crs) => write_geographic_crs(f, crs),
         Crs::Geodetic(crs) => write_geodetic_crs(f, crs),
         Crs::Projected(crs) => write_projected_crs(f, crs),
         Crs::Bound(crs) => write_bound_crs(f, crs),
+        Crs::Vertical(crs) => write_vertical_crs(f, crs),
+        Crs::Compound(crs) => write_compound_crs(f, crs),
+        Crs::Engineering(crs) => write_engineering_crs(f, crs),
     }
 }
 

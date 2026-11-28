@@ -2,10 +2,10 @@
 //!
 //! Reads the blob generated from PROJ's proj.db by `tools/gen-epsg-registry`.
 //! It carries names, kind, deprecation, datum links, areas of use, and datum
-//! aliases, plus the definitions behind EPSG's geodetic and projected CRSs,
-//! every current EPSG coordinate operation between geodetic CRSs and PROJ's
-//! own operations between EPSG geodetic CRSs, looked up by code. Nothing here
-//! takes part in transforming a coordinate.
+//! aliases, plus the definitions behind EPSG's geodetic, projected, vertical,
+//! compound and engineering CRSs, every current EPSG coordinate operation and
+//! PROJ's own operations between EPSG geodetic CRSs, looked up by code.
+//! Nothing here takes part in transforming a coordinate.
 //!
 //! The blob is parsed once on first use. The provenance file next to it
 //! records the dataset it came from and the checksum CI reproduces.
@@ -17,8 +17,9 @@ use projicio_epsg_format::{
     DATUM_ALIAS_RECORD_BASE_SIZE, EXTENT_RECORD_BASE_SIZE, FLAG_DEPRECATED, HEADER_SIZE, MAGIC,
     NO_CODE, SECTION_CONVERSION, SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM,
     SECTION_CRS, SECTION_CRS_DEFINITION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID,
-    SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE, SECTION_PRIME_MERIDIAN,
-    SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE, VERSION, read,
+    SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE,
+    SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_STRING, SECTION_SUPERSESSION,
+    SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION, read,
 };
 use std::sync::OnceLock;
 use thiserror::Error;
@@ -26,10 +27,11 @@ use thiserror::Error;
 pub use projicio_epsg_format::records::{
     Axis, ConversionRecord, CoordinateSystemKind, CoordinateSystemRecord, CrsDefinitionKind,
     CrsDefinitionRecord, DatumEnsemble, DatumRecord, EllipsoidRecord, EllipsoidShape,
-    GeodeticCrsType, GridAlternativeRecord, GridFileReference, HelmertParameters, Measure,
-    MeasuredVector, OperationCode, OperationKind, OperationMethod, OperationRecord, OperationStep,
-    ParameterValue, PrimeMeridianRecord, StepDirection, StepReference, SupersessionRecord,
-    TransformationParameters, UnitKind, UnitRecord,
+    EngineeringDatumRecord, GeodeticCrsType, GridAlternativeRecord, GridFileReference,
+    HelmertParameters, Measure, MeasuredVector, OperationCode, OperationKind, OperationMethod,
+    OperationRecord, OperationStep, ParameterValue, PrimeMeridianRecord, StepDirection,
+    StepReference, SupersessionRecord, TransformationParameters, UnitKind, UnitRecord,
+    VerticalDatumRecord,
 };
 
 static REGISTRY_BYTES: &[u8] = include_bytes!("../data/epsg.bin");
@@ -84,8 +86,8 @@ pub struct CrsMetadata {
     /// use it.
     pub deprecated: bool,
     /// The geodetic datum this CRS is referenced to, where EPSG records one.
-    /// Vertical and engineering CRS reference datums the registry does not
-    /// carry, so they report `None`.
+    /// Vertical, compound and engineering CRSs report `None`, their datums are
+    /// in their `crs_definition`.
     pub datum_code: Option<u32>,
     pub extent: Option<Extent>,
 }
@@ -157,6 +159,14 @@ pub fn geodetic_datum(code: u32) -> Option<&'static DatumRecord<'static>> {
     find_by_code(&registry().datums, code, |datum| datum.code)
 }
 
+pub fn vertical_datum(code: u32) -> Option<&'static VerticalDatumRecord<'static>> {
+    find_by_code(&registry().vertical_datums, code, |datum| datum.code)
+}
+
+pub fn engineering_datum(code: u32) -> Option<&'static EngineeringDatumRecord<'static>> {
+    find_by_code(&registry().engineering_datums, code, |datum| datum.code)
+}
+
 pub fn coordinate_system(code: u32) -> Option<&'static CoordinateSystemRecord<'static>> {
     find_by_code(&registry().coordinate_systems, code, |system| system.code)
 }
@@ -172,7 +182,19 @@ pub fn conversion(code: u32) -> Option<&'static ConversionRecord<'static>> {
 }
 
 pub fn coordinate_operation(code: OperationCode<'_>) -> Option<&'static OperationRecord<'static>> {
-    let operations = &registry().operations;
+    find_operation(&registry().operations, code)
+}
+
+pub fn non_geodetic_operation(
+    code: OperationCode<'_>,
+) -> Option<&'static OperationRecord<'static>> {
+    find_operation(&registry().non_geodetic_operations, code)
+}
+
+fn find_operation<'r>(
+    operations: &'r [OperationRecord<'static>],
+    code: OperationCode<'_>,
+) -> Option<&'r OperationRecord<'static>> {
     let index = operations
         .binary_search_by(|operation| operation.code.cmp(&code))
         .ok()?;
@@ -295,10 +317,13 @@ struct Registry {
     ellipsoids: Vec<EllipsoidRecord<'static>>,
     prime_meridians: Vec<PrimeMeridianRecord<'static>>,
     datums: Vec<DatumRecord<'static>>,
+    vertical_datums: Vec<VerticalDatumRecord<'static>>,
+    engineering_datums: Vec<EngineeringDatumRecord<'static>>,
     coordinate_systems: Vec<CoordinateSystemRecord<'static>>,
     crs_definitions: Vec<CrsDefinitionRecord>,
     conversions: Vec<ConversionRecord<'static>>,
     operations: Vec<OperationRecord<'static>>,
+    non_geodetic_operations: Vec<OperationRecord<'static>>,
     grid_alternatives: Vec<GridAlternativeRecord<'static>>,
     supersessions: Vec<SupersessionRecord>,
     operation_endpoints: Vec<OperationEndpoint>,
@@ -395,6 +420,12 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
     let datums = decode_section(&table, SECTION_DATUM, |reader| {
         DatumRecord::decode(reader, &strings)
     })?;
+    let vertical_datums = decode_section(&table, SECTION_VERTICAL_DATUM, |reader| {
+        VerticalDatumRecord::decode(reader, &strings)
+    })?;
+    let engineering_datums = decode_section(&table, SECTION_ENGINEERING_DATUM, |reader| {
+        EngineeringDatumRecord::decode(reader, &strings)
+    })?;
     let coordinate_systems = decode_section(&table, SECTION_COORDINATE_SYSTEM, |reader| {
         CoordinateSystemRecord::decode(reader, &strings)
     })?;
@@ -406,6 +437,10 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
     let operations = decode_section(&table, SECTION_COORDINATE_OPERATION, |reader| {
         OperationRecord::decode(reader, &strings)
     })?;
+    let non_geodetic_operations =
+        decode_section(&table, SECTION_NON_GEODETIC_OPERATION, |reader| {
+            OperationRecord::decode(reader, &strings)
+        })?;
     let grid_alternatives = decode_section(&table, SECTION_GRID_RESOURCE, |reader| {
         GridAlternativeRecord::decode(reader, &strings)
     })?;
@@ -422,6 +457,14 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
     )?;
     require_sorted(datums.iter().map(|datum| datum.code), SECTION_DATUM)?;
     require_sorted(
+        vertical_datums.iter().map(|datum| datum.code),
+        SECTION_VERTICAL_DATUM,
+    )?;
+    require_sorted(
+        engineering_datums.iter().map(|datum| datum.code),
+        SECTION_ENGINEERING_DATUM,
+    )?;
+    require_sorted(
         coordinate_systems.iter().map(|system| system.code),
         SECTION_COORDINATE_SYSTEM,
     )?;
@@ -433,13 +476,13 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
         conversions.iter().map(|conversion| conversion.code),
         SECTION_CONVERSION,
     )?;
-    if operations
-        .windows(2)
-        .any(|pair| pair[0].code >= pair[1].code)
-    {
-        return Err(RegistryError::UnsortedSection {
-            tag: SECTION_COORDINATE_OPERATION,
-        });
+    for (records, tag) in [
+        (&operations, SECTION_COORDINATE_OPERATION),
+        (&non_geodetic_operations, SECTION_NON_GEODETIC_OPERATION),
+    ] {
+        if records.windows(2).any(|pair| pair[0].code >= pair[1].code) {
+            return Err(RegistryError::UnsortedSection { tag });
+        }
     }
     if grid_alternatives
         .windows(2)
@@ -467,10 +510,13 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
         ellipsoids,
         prime_meridians,
         datums,
+        vertical_datums,
+        engineering_datums,
         coordinate_systems,
         crs_definitions,
         conversions,
         operations,
+        non_geodetic_operations,
         grid_alternatives,
         supersessions,
         operation_endpoints,
@@ -720,6 +766,14 @@ mod tests {
         );
         assert_eq!(registry.datums.len(), provenance_count("datums"));
         assert_eq!(
+            registry.vertical_datums.len(),
+            provenance_count("vertical_datums")
+        );
+        assert_eq!(
+            registry.engineering_datums.len(),
+            provenance_count("engineering_datums")
+        );
+        assert_eq!(
             registry.coordinate_systems.len(),
             provenance_count("coordinate_systems")
         );
@@ -731,6 +785,10 @@ mod tests {
         assert_eq!(
             registry.operations.len(),
             provenance_count("coordinate_operations")
+        );
+        assert_eq!(
+            registry.non_geodetic_operations.len(),
+            provenance_count("non_geodetic_operations")
         );
         assert_eq!(
             registry.grid_alternatives.len(),
@@ -866,9 +924,9 @@ mod tests {
             CrsDefinitionKind::Geodetic {
                 geodetic_type: GeodeticCrsType::Geographic2D,
                 datum_code: 6269,
+                coordinate_system_code: 6422,
             }
         );
-        assert_eq!(nad83.coordinate_system_code, 6422);
         assert_eq!(nad83.extent_codes, [1350]);
 
         let datum = geodetic_datum(6269).unwrap();
@@ -928,9 +986,9 @@ mod tests {
             CrsDefinitionKind::Projected {
                 base_crs_code: 4171,
                 conversion_code: 18085,
+                coordinate_system_code: 4499,
             }
         );
-        assert_eq!(lambert_93.coordinate_system_code, 4499);
 
         let system = coordinate_system(4499).unwrap();
         assert_eq!(system.kind, CoordinateSystemKind::Cartesian);
@@ -970,9 +1028,9 @@ mod tests {
             CrsDefinitionKind::Projected {
                 base_crs_code: 4326,
                 conversion_code: 16032,
+                coordinate_system_code: 4400,
             }
         );
-        assert_eq!(zone.coordinate_system_code, 4400);
         assert_eq!(zone.extent_codes, [2062]);
 
         let utm = conversion(16032).unwrap();
@@ -1309,5 +1367,158 @@ mod tests {
         assert_eq!(by_epsg_name, by_proj_name);
         assert_eq!(by_proj_name.original_name, "NTv2_0.gsb");
         assert_eq!(grid_alternative_for_file("no such grid"), None);
+    }
+
+    #[test]
+    fn navd88_height_is_vertical_on_its_datum() {
+        let navd88 = crs_definition(5703).unwrap();
+        assert_eq!(
+            navd88.kind,
+            CrsDefinitionKind::Vertical {
+                datum_code: 5103,
+                coordinate_system_code: 6499,
+            }
+        );
+        assert_eq!(navd88.extent_codes, [4161]);
+        assert_eq!(
+            vertical_datum(5103),
+            Some(&VerticalDatumRecord {
+                code: 5103,
+                name: "North American Vertical Datum 1988",
+                frame_reference_epoch: None,
+                anchor_epoch: None,
+                ensemble: None,
+            })
+        );
+        let height = coordinate_system(6499).unwrap();
+        assert_eq!(height.kind, CoordinateSystemKind::Vertical);
+        assert_eq!(
+            height.axes,
+            [Axis {
+                name: "Gravity-related height",
+                abbreviation: "H",
+                orientation: "up",
+                unit_code: 9001,
+            }]
+        );
+    }
+
+    #[test]
+    fn vertical_datums_carry_epochs_and_ensembles() {
+        assert_eq!(
+            vertical_datum(5208).unwrap().frame_reference_epoch,
+            Some(2000.0)
+        );
+        assert_eq!(vertical_datum(1256).unwrap().anchor_epoch, Some(2010.0));
+        assert_eq!(
+            vertical_datum(1288).unwrap().ensemble,
+            Some(DatumEnsemble {
+                accuracy: 0.4,
+                member_codes: vec![5130, 5131, 5101, 1164, 5138, 5140, 5144, 5148, 5147],
+            })
+        );
+        assert_eq!(vertical_datum(5130).unwrap().name, "Malin Head");
+        assert_eq!(geodetic_datum(5103), None);
+    }
+
+    #[test]
+    fn compound_and_engineering_crs_name_their_parts() {
+        let compound = crs_definition(5498).unwrap();
+        assert_eq!(
+            compound.kind,
+            CrsDefinitionKind::Compound {
+                horizontal_crs_code: 4269,
+                vertical_crs_code: 5703,
+            }
+        );
+        assert_eq!(compound.kind.coordinate_system_code(), None);
+        assert_eq!(compound.extent_codes, [3664]);
+
+        let astra_minas = crs_definition(5800).unwrap();
+        assert_eq!(
+            astra_minas.kind,
+            CrsDefinitionKind::Engineering {
+                datum_code: 9300,
+                coordinate_system_code: 6507,
+            }
+        );
+        assert_eq!(astra_minas.extent_codes, [1265]);
+        assert_eq!(engineering_datum(9300).unwrap().name, "Astra Minas");
+        // EPSG:9309 is a current engineering datum no current CRS uses
+        assert_eq!(engineering_datum(9309).unwrap().name, "El Mene");
+    }
+
+    #[test]
+    fn geoid_operation_is_held_apart_from_geodetic_operations() {
+        let code = OperationCode::Epsg(10084);
+        let operation = non_geodetic_operation(code).unwrap();
+        assert_eq!(operation.name, "WGS 84 to EGM96 height (1)");
+        assert_eq!(
+            (operation.source_crs_code, operation.target_crs_code),
+            (4979, 5773)
+        );
+        assert_eq!(operation.accuracy, Some(1.0));
+        assert_eq!(operation.extent_codes, [1262]);
+        assert_eq!(
+            operation.kind,
+            OperationKind::GridTransformation(TransformationParameters {
+                method: OperationMethod {
+                    code: 9661,
+                    name: "Geographic3D to GravityRelatedHeight (EGM)",
+                },
+                parameters: Vec::new(),
+                grids: vec![GridFileReference {
+                    parameter_code: 8666,
+                    parameter_name: "Geoid (height correction) model file",
+                    file_name: "WW15MGH.GRD",
+                }],
+                interpolation_crs_code: None,
+            })
+        );
+        assert_eq!(
+            grid_alternative("WW15MGH.GRD"),
+            Some(&GridAlternativeRecord {
+                original_name: "WW15MGH.GRD",
+                proj_grid_name: Some("us_nga_egm96_15.tif"),
+                old_proj_grid_name: Some("egm96_15.gtx"),
+                format: "GTiff",
+                proj_method: "geoid_like",
+                inverse_direction: false,
+                url: Some("https://cdn.proj.org/us_nga_egm96_15.tif"),
+                open_license: true,
+                direct_download: true,
+            })
+        );
+        assert_eq!(coordinate_operation(code), None);
+        assert!(operations_between(4979, 5773).is_empty());
+        assert!(
+            registry()
+                .non_geodetic_operations
+                .iter()
+                .all(|operation| coordinate_operation(operation.code).is_none())
+        );
+    }
+
+    #[test]
+    fn compound_geoid_operation_names_its_interpolation_crs() {
+        let operation = non_geodetic_operation(OperationCode::Epsg(9704)).unwrap();
+        assert_eq!(
+            (operation.source_crs_code, operation.target_crs_code),
+            (4979, 9518)
+        );
+        let OperationKind::GridTransformation(parameters) = &operation.kind else {
+            panic!(
+                "EPSG:9704 is not a grid transformation: {:?}",
+                operation.kind
+            );
+        };
+        assert_eq!(parameters.method.code, 1092);
+        assert_eq!(parameters.interpolation_crs_code, Some(4326));
+        assert_eq!(
+            grid_alternative(parameters.grids[0].file_name)
+                .unwrap()
+                .proj_grid_name,
+            Some("us_nga_egm08_25.tif")
+        );
     }
 }

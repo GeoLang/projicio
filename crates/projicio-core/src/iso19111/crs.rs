@@ -1,15 +1,27 @@
 // adapted from PROJ src/iso19111/crs.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::common::ObjectDomain;
-use super::coordinate_system::{AxisOrder, CartesianCs, EllipsoidalCs};
-use super::datum::GeodeticDatum;
+use super::coordinate_system::{
+    AxisDirection, AxisOrder, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs,
+    VerticalCs,
+};
+use super::datum::{EngineeringDatum, GeodeticDatum, VerticalDatum};
 use super::metadata::Identifier;
 use super::operation::{Conversion, Transformation};
+use crate::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Criterion {
     Equivalent,
     EquivalentExceptAxisOrderGeogcrs,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Wkt1CompoundForm {
+    // CRS::attachOriginalCompoundCRS attaches the COMPD_CS read by CompoundCRS::createLax
+    Original(Box<CompoundCrs>),
+    // with CRS::allowNonConformantWKT1Export, WKT1 has the horizontal CRS followed by its geographic CRS
+    HorizontalPlusGeographic,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +33,7 @@ pub struct GeographicCrs {
     pub datum: GeodeticDatum,
     pub coordinate_system: EllipsoidalCs,
     pub coordinate_system_is_implicit: bool,
+    pub wkt1_compound_form: Option<Wkt1CompoundForm>,
 }
 
 impl GeographicCrs {
@@ -83,6 +96,7 @@ pub struct ProjectedCrs {
     pub base_crs: Box<GeographicCrs>,
     pub conversion: Conversion,
     pub coordinate_system: CartesianCs,
+    pub wkt1_compound_form: Option<Wkt1CompoundForm>,
 }
 
 impl ProjectedCrs {
@@ -132,11 +146,154 @@ impl BoundCrs {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct GeoidModel {
+    pub name: String,
+    pub identifiers: Vec<Identifier>,
+    pub interpolation_crs: Option<Box<Crs>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct VerticalCrs {
+    pub name: String,
+    pub identifiers: Vec<Identifier>,
+    pub remarks: String,
+    pub domains: Vec<ObjectDomain>,
+    pub datum: VerticalDatum,
+    pub coordinate_system: VerticalCs,
+    pub geoid_models: Vec<GeoidModel>,
+}
+
+impl VerticalCrs {
+    pub fn is_equivalent_to(&self, other: &Self) -> bool {
+        // VerticalCRS::_isEquivalentTo, which leaves the geoid models out
+        self.datum.is_equivalent_to(&other.datum)
+            && self
+                .coordinate_system
+                .is_equivalent_to(&other.coordinate_system)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompoundCrs {
+    pub name: String,
+    pub identifiers: Vec<Identifier>,
+    pub remarks: String,
+    pub domains: Vec<ObjectDomain>,
+    pub components: Vec<Crs>,
+}
+
+fn without_bound(crs: &Crs) -> &Crs {
+    match crs {
+        Crs::Bound(bound) => &bound.source_crs,
+        other => other,
+    }
+}
+
+impl CompoundCrs {
+    pub fn check_components(components: &[Crs]) -> Result<(), Error> {
+        // CompoundCRS::create for spatial components, the model holds no temporal or parametric CRS
+        let invalid = |reason: &str| Err(Error::InvalidCompoundCrs(reason.to_string()));
+        let [first, second, ..] = components else {
+            return invalid("compound CRS should have at least 2 components");
+        };
+        let axis_count = |crs: &Crs| match crs {
+            Crs::Geographic(crs) => crs.coordinate_system.axes.len(),
+            Crs::Projected(crs) => crs.coordinate_system.axes.len(),
+            Crs::Engineering(crs) => crs.coordinate_system.axes().len(),
+            _ => 0,
+        };
+        let first = without_bound(first);
+        let second = without_bound(second);
+        let second_is_vertical = matches!(second, Crs::Vertical(_));
+        let second_is_vertical_or_one_axis_engineering = second_is_vertical
+            || (matches!(second, Crs::Engineering(_)) && axis_count(second) == 1);
+        let spatial = match first {
+            Crs::Geographic(_) | Crs::Projected(_) => {
+                axis_count(first) == 2 && second_is_vertical_or_one_axis_engineering
+            }
+            Crs::Engineering(_) => axis_count(first) <= 2 && second_is_vertical,
+            _ => false,
+        };
+        if !spatial {
+            return invalid(
+                "components of the compound CRS do not belong to one of the allowed combinations of http://docs.opengeospatial.org/as/18-005r5/18-005r5.html#34",
+            );
+        }
+        Ok(())
+    }
+
+    pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
+        // CompoundCRS::_isEquivalentTo
+        self.components.len() == other.components.len()
+            && self
+                .components
+                .iter()
+                .zip(&other.components)
+                .all(|(component, other_component)| {
+                    component.is_equivalent_to(other_component, criterion)
+                })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EngineeringCrs {
+    pub name: String,
+    pub identifiers: Vec<Identifier>,
+    pub remarks: String,
+    pub domains: Vec<ObjectDomain>,
+    pub datum: EngineeringDatum,
+    pub coordinate_system: CoordinateSystem,
+}
+
+fn unspecified_xy_matches_easting_northing(
+    axes: &[CoordinateSystemAxis],
+    other_axes: &[CoordinateSystemAxis],
+) -> bool {
+    // sf issue 2049: GDAL writes a local CRS with unspecified X and Y axes
+    let unspecified = |axes: &[CoordinateSystemAxis]| {
+        axes.iter()
+            .all(|axis| axis.direction == AxisDirection::Unspecified)
+    };
+    let named = |axes: &[CoordinateSystemAxis], first: &str, second: &str| {
+        axes[0].name == first && axes[1].name == second
+    };
+    axes.len() == 2
+        && other_axes.len() == 2
+        && (unspecified(axes) || unspecified(other_axes))
+        && ((named(axes, "X", "Y") && named(other_axes, "Easting", "Northing"))
+            || (named(other_axes, "X", "Y") && named(axes, "Easting", "Northing")))
+}
+
+impl EngineeringCrs {
+    pub fn is_equivalent_to(&self, other: &Self) -> bool {
+        // EngineeringCRS::_isEquivalentTo
+        if !self.datum.is_equivalent_to(&other.datum) {
+            return false;
+        }
+        if self
+            .coordinate_system
+            .is_equivalent_to(&other.coordinate_system)
+        {
+            return true;
+        }
+        match (&self.coordinate_system, &other.coordinate_system) {
+            (CoordinateSystem::Cartesian(cs), CoordinateSystem::Cartesian(other_cs)) => {
+                unspecified_xy_matches_easting_northing(&cs.axes, &other_cs.axes)
+            }
+            _ => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Crs {
     Geographic(GeographicCrs),
     Geodetic(GeodeticCrs),
     Projected(ProjectedCrs),
     Bound(BoundCrs),
+    Vertical(VerticalCrs),
+    Compound(CompoundCrs),
+    Engineering(EngineeringCrs),
 }
 
 impl Crs {
@@ -146,6 +303,21 @@ impl Crs {
             Self::Geodetic(crs) => &crs.name,
             Self::Projected(crs) => &crs.name,
             Self::Bound(crs) => &crs.name,
+            Self::Vertical(crs) => &crs.name,
+            Self::Compound(crs) => &crs.name,
+            Self::Engineering(crs) => &crs.name,
+        }
+    }
+
+    pub fn identifiers(&self) -> &[Identifier] {
+        match self {
+            Self::Geographic(crs) => &crs.identifiers,
+            Self::Geodetic(crs) => &crs.identifiers,
+            Self::Projected(crs) => &crs.identifiers,
+            Self::Bound(crs) => &crs.identifiers,
+            Self::Vertical(crs) => &crs.identifiers,
+            Self::Compound(crs) => &crs.identifiers,
+            Self::Engineering(crs) => &crs.identifiers,
         }
     }
 
@@ -161,6 +333,13 @@ impl Crs {
             (Self::Bound(crs), Self::Bound(other_crs)) => {
                 crs.is_equivalent_to(other_crs, criterion)
             }
+            (Self::Vertical(crs), Self::Vertical(other_crs)) => crs.is_equivalent_to(other_crs),
+            (Self::Compound(crs), Self::Compound(other_crs)) => {
+                crs.is_equivalent_to(other_crs, criterion)
+            }
+            (Self::Engineering(crs), Self::Engineering(other_crs)) => {
+                crs.is_equivalent_to(other_crs)
+            }
             _ => false,
         }
     }
@@ -168,9 +347,10 @@ impl Crs {
     pub fn extract_geographic_crs(&self) -> Option<&GeographicCrs> {
         match self {
             Self::Geographic(crs) => Some(crs),
-            Self::Geodetic(_) => None,
+            Self::Geodetic(_) | Self::Vertical(_) | Self::Engineering(_) => None,
             Self::Projected(crs) => Some(&*crs.base_crs),
             Self::Bound(crs) => crs.source_crs.extract_geographic_crs(),
+            Self::Compound(crs) => crs.components.iter().find_map(Crs::extract_geographic_crs),
         }
     }
 }

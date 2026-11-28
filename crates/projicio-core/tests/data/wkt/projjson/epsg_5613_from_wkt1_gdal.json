@@ -1,0 +1,24 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "VerticalCRS",
+  "name": "RH2000 height",
+  "datum": {
+    "type": "VerticalReferenceFrame",
+    "name": "Rikets hojdsystem 2000"
+  },
+  "coordinate_system": {
+    "subtype": "vertical",
+    "axis": [
+      {
+        "name": "Gravity-related height",
+        "abbreviation": "",
+        "direction": "up",
+        "unit": "metre"
+      }
+    ]
+  },
+  "id": {
+    "authority": "EPSG",
+    "code": 5613
+  }
+}

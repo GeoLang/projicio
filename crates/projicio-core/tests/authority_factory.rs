@@ -3,18 +3,19 @@
 use projicio_core::Error;
 use projicio_core::iso19111::authority_factory::{
     create_coordinate_operation, create_coordinate_reference_system, create_coordinate_system,
-    create_datum_ensemble, create_ellipsoid, create_geodetic_datum, create_prime_meridian,
-    create_unit_of_measure,
+    create_datum_ensemble, create_ellipsoid, create_engineering_datum, create_geodetic_datum,
+    create_prime_meridian, create_unit_of_measure, create_vertical_datum,
+    create_vertical_datum_ensemble,
 };
 use projicio_core::iso19111::common::UnitType;
 use projicio_core::iso19111::coordinate_system::{AxisDirection, CoordinateSystem};
-use projicio_core::iso19111::datum::{EllipsoidShape, GeodeticDatum};
+use projicio_core::iso19111::datum::{EllipsoidShape, GeodeticDatum, VerticalDatum};
 use projicio_core::iso19111::operation::ParameterValue;
 use projicio_core::iso19111::{CoordinateOperation, Crs};
 use projicio_core::registry::OperationCode;
 
 // projinfo -q -o PROJJSON EPSG:<code>, with the code in the file name
-const CRS_FIXTURES: [(u32, &str); 8] = [
+const CRS_FIXTURES: [(u32, &str); 20] = [
     (4326, include_str!("data/projjson/epsg_4326.json")),
     (4269, include_str!("data/projjson/epsg_4269.json")),
     (4807, include_str!("data/projjson/epsg_4807.json")),
@@ -23,6 +24,18 @@ const CRS_FIXTURES: [(u32, &str); 8] = [
     (32632, include_str!("data/projjson/epsg_32632.json")),
     (2154, include_str!("data/projjson/epsg_2154.json")),
     (6318, include_str!("data/projjson/epsg_6318.json")),
+    (5703, include_str!("data/projjson/epsg_5703.json")),
+    (5773, include_str!("data/projjson/epsg_5773.json")),
+    (3855, include_str!("data/projjson/epsg_3855.json")),
+    (6360, include_str!("data/projjson/epsg_6360.json")),
+    (5831, include_str!("data/projjson/epsg_5831.json")),
+    (9451, include_str!("data/projjson/epsg_9451.json")),
+    (5613, include_str!("data/projjson/epsg_5613.json")),
+    (9245, include_str!("data/projjson/epsg_9245.json")),
+    (5498, include_str!("data/projjson/epsg_5498.json")),
+    (7405, include_str!("data/projjson/epsg_7405.json")),
+    (9518, include_str!("data/projjson/epsg_9518.json")),
+    (5800, include_str!("data/projjson/epsg_5800.json")),
 ];
 
 // projinfo -q -k operation -o PROJJSON <authority>:<code>, with the code in the file name
@@ -408,5 +421,85 @@ fn unknown_codes_name_the_code_and_kind() {
     assert_eq!(
         message(create_datum_ensemble(6269).unwrap_err()),
         "datum ensemble EPSG:6269 is not in the registry"
+    );
+}
+
+#[test]
+fn vertical_datums_build_as_frames_ensembles_and_dynamic_frames() {
+    let navd88 = create_vertical_datum(5103).unwrap();
+    assert_eq!(navd88.name, "North American Vertical Datum 1988");
+    assert_eq!(navd88.identifiers[0].code, "5103");
+    assert_eq!(navd88.wkt1_datum_type, "2005");
+    assert!(navd88.dynamic.is_none());
+
+    let rh2000 = create_vertical_datum(5208).unwrap();
+    assert_eq!(
+        rh2000.dynamic.map(|dynamic| dynamic.frame_reference_epoch),
+        Some(2000.0)
+    );
+    assert_eq!(
+        create_vertical_datum(1256).unwrap().anchor_epoch,
+        Some(2010.0)
+    );
+
+    let ensemble = create_vertical_datum_ensemble(1288).unwrap();
+    assert_eq!(ensemble.name, "British Isles height ensemble");
+    assert_eq!(ensemble.accuracy, "0.4");
+    let member_codes: Vec<&str> = ensemble
+        .members
+        .iter()
+        .map(|member| member.identifiers[0].code.as_str())
+        .collect();
+    assert_eq!(
+        member_codes,
+        [
+            "5130", "5131", "5101", "1164", "5138", "5140", "5144", "5148", "5147"
+        ]
+    );
+    // proj's createVerticalDatum turns an ensemble into a datum of the ensemble's name
+    assert_eq!(
+        create_vertical_datum(1288).unwrap().name,
+        "British Isles height ensemble"
+    );
+    let Crs::Vertical(bi_height) = create_coordinate_reference_system(9451).unwrap() else {
+        panic!("EPSG:9451 is vertical");
+    };
+    assert_eq!(bi_height.datum, VerticalDatum::Ensemble(ensemble));
+}
+
+#[test]
+fn engineering_datum_and_vertical_coordinate_system_build_by_code() {
+    assert_eq!(create_engineering_datum(9309).unwrap().name, "El Mene");
+    let Ok(CoordinateSystem::Vertical(height)) = create_coordinate_system(6499) else {
+        panic!("EPSG:6499 is vertical");
+    };
+    assert_eq!(height.axes.len(), 1);
+    assert_eq!(height.axes[0].name, "Gravity-related height");
+    assert_eq!(height.axes[0].direction, AxisDirection::Up);
+}
+
+#[test]
+fn compound_crs_builds_from_its_horizontal_and_vertical_codes() {
+    let Crs::Compound(compound) = create_coordinate_reference_system(5498).unwrap() else {
+        panic!("EPSG:5498 is compound");
+    };
+    assert_eq!(compound.name, "NAD83 + NAVD88 height");
+    assert_eq!(
+        compound.components,
+        [
+            create_coordinate_reference_system(4269).unwrap(),
+            create_coordinate_reference_system(5703).unwrap()
+        ]
+    );
+}
+
+#[test]
+fn operations_touching_a_vertical_crs_are_refused_by_name() {
+    let message = create_coordinate_operation(OperationCode::Epsg(10084))
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        message,
+        "cannot build coordinate operation EPSG:10084: the factory builds no operation whose source or target CRS is not geodetic"
     );
 }

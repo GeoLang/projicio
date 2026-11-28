@@ -6,6 +6,18 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-28: the ISO 19111 model holds vertical CRSs (vertical reference frames, dynamic
+  frames, vertical datum ensembles and geoid models), compound CRSs and engineering CRSs, as
+  `Crs::Vertical`, `Crs::Compound` and `Crs::Engineering` with `is_equivalent_to` ported from
+  `crs.cpp` and `datum.cpp`. PROJJSON and WKT1 GDAL, WKT1 ESRI, WKT2 2015 and WKT2 2019 read
+  and write them as projinfo 9.8.1 does, the ESRI vertical CRS and datum names coming from
+  `data/esri_names.tsv` (1.2 to 1.3 MB). The authority factory builds all 298 current EPSG
+  vertical, 460 compound and 15 engineering CRSs and their datums by code. Registry format 3
+  adds the 264 current vertical datums, 14 engineering datums, the vertical coordinate
+  systems, and the 797 current EPSG operations whose source or target CRS is not geodetic
+  in a section of their own with their grid alternatives, which
+  `registry::non_geodetic_operation` looks up and `operations_between` leaves out. The
+  factory raises for those operations. The blob grows from 1,047,886 to 1,163,794 bytes.
 - 2026-11-27: `operation_factory::CandidateOperations` lists the operations PROJ 9.8.1's
   `proj_create_crs_to_crs` considers between two ISO 19111 CRSs and converts a point with the
   one `proj_trans` picks there, ported from `coordinateoperationfactory.cpp`, `crs_to_crs.cpp`
@@ -40,6 +52,10 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-11-28: a WKT GEOGCRS with an authority code and axes equivalent to the registry's
+  takes the registry's axes, as PROJ's `buildGeodeticCRS` does (`latitude` reads as
+  `Geodetic latitude`), and WKT1 GDAL writes an unidentified datum whose name matches one
+  EPSG datum with underscores (`WGS_1984`).
 - 2026-11-28: projicio is licensed under MPL-2.0, was AGPL-3.0-or-later. `deny.toml` no
   longer allows AGPL dependencies. The README keeps the overview and quick start, and the
   detailed sections moved to `docs/guide.md`.

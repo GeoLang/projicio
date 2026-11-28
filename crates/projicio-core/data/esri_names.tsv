@@ -7100,6 +7100,526 @@ object	unit_of_measure	EPSG:9099	British yard (Sears 1922 truncated)	Yard_Sears_
 object	unit_of_measure	EPSG:9300	British foot (Sears 1922 truncated)	Foot_Sears_1922_Truncated
 object	unit_of_measure	EPSG:9301	British chain (Sears 1922 truncated)	Chain_Sears_1922_Truncated
 object	unit_of_measure	EPSG:9302	British link (Sears 1922 truncated)	Link_Sears_1922_Truncated
+object	vertical_crs	EPSG:3855	EGM2008 height	EGM2008_height
+object	vertical_crs	EPSG:3886	Fao 1979 height	Fao_1979
+object	vertical_crs	EPSG:3900	N2000 height	N2000_height
+object	vertical_crs	EPSG:4440	NZVD2009 height	NZVD2009_height
+object	vertical_crs	EPSG:4458	Dunedin-Bluff 1960 height	Dunedin_Bluff_1960_height
+object	vertical_crs	EPSG:5193	KVD1964 height	KVD1964_Height
+object	vertical_crs	EPSG:5195	Trieste height	Trieste_height
+object	vertical_crs	EPSG:5214	Genoa 1942 height	Genoa_height
+object	vertical_crs	EPSG:5237	SLVD height	SLVD_height
+object	vertical_crs	EPSG:5317	FVR09 height	FVR09_height
+object	vertical_crs	EPSG:5336	Black Sea depth	Black_Sea_Depth
+object	vertical_crs	EPSG:5597	FCSVR10 height	FCSVR10_Height
+object	vertical_crs	EPSG:5600	NGPF height	NGPF
+object	vertical_crs	EPSG:5601	IGN 1966 height	IGN_1966
+object	vertical_crs	EPSG:5602	Moorea SAU 1981 height	Moorea_SAU_1981
+object	vertical_crs	EPSG:5603	Raiatea SAU 2001 height	Raiatea_SAU_2001
+object	vertical_crs	EPSG:5604	Maupiti SAU 2001 height	Maupiti_SAU_2001
+object	vertical_crs	EPSG:5605	Huahine SAU 2001 height	Huahine_SAU_2001
+object	vertical_crs	EPSG:5606	Tahaa SAU 2001 height	Tahaa_SAU_2001
+object	vertical_crs	EPSG:5607	Bora Bora SAU 2001 height	Bora_Bora_SAU_2001
+object	vertical_crs	EPSG:5608	IGLD 1955 height	IGLD_1955
+object	vertical_crs	EPSG:5609	IGLD 1985 height	IGLD_1985
+object	vertical_crs	EPSG:5610	HVRS71 height	HVRS_1971
+object	vertical_crs	EPSG:5611	Caspian height	Caspian_height
+object	vertical_crs	EPSG:5612	Baltic 1977 depth	Baltic_depth
+object	vertical_crs	EPSG:5613	RH2000 height	RH2000
+object	vertical_crs	EPSG:5614	KOC WD depth (ft)	KOC_WD_depth_ft
+object	vertical_crs	EPSG:5615	RH00 height	RH1900
+object	vertical_crs	EPSG:5616	IGN 1988 LS height	IGN_1988_LS
+object	vertical_crs	EPSG:5617	IGN 1988 MG height	IGN_1988_MG
+object	vertical_crs	EPSG:5618	IGN 1992 LD height	IGN_1992_LD
+object	vertical_crs	EPSG:5619	IGN 1988 SB height	IGN_1988_SB
+object	vertical_crs	EPSG:5620	IGN 1988 SM height	IGN_1988_SM
+object	vertical_crs	EPSG:5621	EVRF2007 height	EVRF_2007
+object	vertical_crs	EPSG:5701	ODN height	Newlyn
+object	vertical_crs	EPSG:5702	NGVD29 height (ftUS)	NGVD_1929
+object	vertical_crs	EPSG:5703	NAVD88 height	NAVD_1988
+object	vertical_crs	EPSG:5705	Baltic 1977 height	Baltic
+object	vertical_crs	EPSG:5706	Caspian depth	Caspian
+object	vertical_crs	EPSG:5709	NAP height	NAP
+object	vertical_crs	EPSG:5710	Ostend height	Oostende
+object	vertical_crs	EPSG:5711	AHD height	AHD
+object	vertical_crs	EPSG:5712	AHD (Tasmania) height	AHD_Tasmania
+object	vertical_crs	EPSG:5713	CGVD28 height	CGVD_1928
+object	vertical_crs	EPSG:5714	MSL height	MSL_Height
+object	vertical_crs	EPSG:5715	MSL depth	MSL_Depth
+object	vertical_crs	EPSG:5716	Piraeus height	Piraeus
+object	vertical_crs	EPSG:5717	N60 height	N60
+object	vertical_crs	EPSG:5718	RH70 height	RH70
+object	vertical_crs	EPSG:5719	NGF Lallemand height	NGF_Lallemand
+object	vertical_crs	EPSG:5720	NGF-IGN69 height	NGF_IGN69
+object	vertical_crs	EPSG:5721	NGF-IGN78 height	NGF_IGN78
+object	vertical_crs	EPSG:5722	Maputo height	Maputo
+object	vertical_crs	EPSG:5723	JSLD69 height	Japanese_Standard_Levelling_Datum_1969
+object	vertical_crs	EPSG:5724	PHD93 height	PDO_Height_Datum_1993
+object	vertical_crs	EPSG:5725	Fahud HD height	Fahud_Height_Datum_1993
+object	vertical_crs	EPSG:5726	Ha Tien 1960 height	Ha_Tien_1960
+object	vertical_crs	EPSG:5727	Hon Dau 1992 height	Hon_Dau_1992
+object	vertical_crs	EPSG:5728	LN02 height	LN_1902
+object	vertical_crs	EPSG:5729	LHN95 height	LHN95
+object	vertical_crs	EPSG:5730	EVRF2000 height	EVRS_2000
+object	vertical_crs	EPSG:5731	Malin Head height	Malin_Head
+object	vertical_crs	EPSG:5732	Belfast height	Belfast
+object	vertical_crs	EPSG:5733	DNN height	Dansk_Normal_Nul
+object	vertical_crs	EPSG:5734	AIOC95 depth	AIOC95_Depth
+object	vertical_crs	EPSG:5735	Black Sea height	Black_Sea
+object	vertical_crs	EPSG:5736	Yellow Sea 1956 height	Yellow_Sea_1956
+object	vertical_crs	EPSG:5737	Yellow Sea 1985 height	Yellow_Sea_1985
+object	vertical_crs	EPSG:5738	HKPD height	Hong_Kong_Principal_Datum
+object	vertical_crs	EPSG:5739	HKCD depth	Hong_Kong_Chart_Datum
+object	vertical_crs	EPSG:5740	ODN Orkney height	Newlyn_Orkney_Isles
+object	vertical_crs	EPSG:5741	Fair Isle height	Fair_Isle
+object	vertical_crs	EPSG:5742	Lerwick height	Lerwick
+object	vertical_crs	EPSG:5743	Foula height	Foula
+object	vertical_crs	EPSG:5744	Sule Skerry height	Sule_Skerry
+object	vertical_crs	EPSG:5745	North Rona height	North_Rona
+object	vertical_crs	EPSG:5746	Stornoway height	Stornoway
+object	vertical_crs	EPSG:5747	St. Kilda height	St_Kilda
+object	vertical_crs	EPSG:5748	Flannan Isles height	Flannan_Isles
+object	vertical_crs	EPSG:5749	St. Marys height	St_Marys
+object	vertical_crs	EPSG:5750	Douglas height	Douglas
+object	vertical_crs	EPSG:5751	Fao height	Fao
+object	vertical_crs	EPSG:5752	Bandar Abbas height	Bandar_Abbas
+object	vertical_crs	EPSG:5753	NGNC69 height	NGNC
+object	vertical_crs	EPSG:5754	Poolbeg height (ft(Br36))	Poolbeg
+object	vertical_crs	EPSG:5755	NGG1977 height	NGG_1977
+object	vertical_crs	EPSG:5756	Martinique 1987 height	IGN_1987
+object	vertical_crs	EPSG:5757	Guadeloupe 1988 height	IGN_1988
+object	vertical_crs	EPSG:5758	Reunion 1989 height	IGN_1989
+object	vertical_crs	EPSG:5759	Auckland 1946 height	Auckland
+object	vertical_crs	EPSG:5760	Bluff 1955 height	Bluff
+object	vertical_crs	EPSG:5761	Dunedin 1958 height	Dunedin
+object	vertical_crs	EPSG:5762	Gisborne 1926 height	Gisborne
+object	vertical_crs	EPSG:5763	Lyttelton 1937 height	Lyttelton
+object	vertical_crs	EPSG:5764	Moturiki 1953 height	Moturiki
+object	vertical_crs	EPSG:5765	Napier 1962 height	Napier
+object	vertical_crs	EPSG:5766	Nelson 1955 height	Nelson
+object	vertical_crs	EPSG:5767	One Tree Point 1964 height	One_Tree_Point
+object	vertical_crs	EPSG:5768	Tararu 1952 height	Tararu
+object	vertical_crs	EPSG:5769	Taranaki 1970 height	Taranaki
+object	vertical_crs	EPSG:5770	Wellington 1953 height	Wellington
+object	vertical_crs	EPSG:5771	Chatham Island 1959 height	Chatham_Island
+object	vertical_crs	EPSG:5772	Stewart Island 1977 height	Stewart_Island
+object	vertical_crs	EPSG:5773	EGM96 height	EGM96_height
+object	vertical_crs	EPSG:5774	NG95 height	NG95_height
+object	vertical_crs	EPSG:5775	Antalya height	Antalya
+object	vertical_crs	EPSG:5776	NN54 height	NN54
+object	vertical_crs	EPSG:5777	Durres height	Durres
+object	vertical_crs	EPSG:5778	GHA height	GHA
+object	vertical_crs	EPSG:5779	SVS2000 height	SVS2000
+object	vertical_crs	EPSG:5780	Cascais height	Cascais
+object	vertical_crs	EPSG:5781	Constanta height	Constanta
+object	vertical_crs	EPSG:5782	Alicante height	Alicante
+object	vertical_crs	EPSG:5783	DHHN92 height	DHHN92
+object	vertical_crs	EPSG:5784	DHHN85 height	DHHN85
+object	vertical_crs	EPSG:5785	SNN76 height	SNN76
+object	vertical_crs	EPSG:5786	Baltic 1982 height	Baltic_1982
+object	vertical_crs	EPSG:5787	EOMA 1980 height	EOMA_1980
+object	vertical_crs	EPSG:5788	Kuwait PWD height	Kuwait_PWD
+object	vertical_crs	EPSG:5789	KOC WD depth	KOC_Well_Datum
+object	vertical_crs	EPSG:5790	KOC CD height	KOC_Construction_Datum
+object	vertical_crs	EPSG:5791	NGC 1948 height	NGC_1948
+object	vertical_crs	EPSG:5792	Danger 1950 height	Danger_1950
+object	vertical_crs	EPSG:5793	Mayotte 1950 height	Mayotte_1950
+object	vertical_crs	EPSG:5794	Martinique 1955 height	Martinique_1955
+object	vertical_crs	EPSG:5795	Guadeloupe 1951 height	Guadeloupe_1951
+object	vertical_crs	EPSG:5796	Lagos 1955 height	Lagos_1955
+object	vertical_crs	EPSG:5797	AIOC95 height	AIOC95_Height
+object	vertical_crs	EPSG:5798	EGM84 height	EGM84_height
+object	vertical_crs	EPSG:5799	DVR90 height	DVR90
+object	vertical_crs	EPSG:5829	Instantaneous Water Level height	Instantaneous_Water_Level_Height
+object	vertical_crs	EPSG:5831	Instantaneous Water Level depth	Instantaneous_Water_Level_Depth
+object	vertical_crs	EPSG:5843	Ras Ghumays height	Ras_Ghumays_height
+object	vertical_crs	EPSG:5861	LAT depth	LAT_Depth
+object	vertical_crs	EPSG:5862	LLWLT depth	LLWLT_Depth
+object	vertical_crs	EPSG:5863	ISLW depth	ISLW_Depth
+object	vertical_crs	EPSG:5864	MLLWS depth	MLLWS_Depth
+object	vertical_crs	EPSG:5865	MLWS depth	MLWS_Depth
+object	vertical_crs	EPSG:5866	MLLW depth	MLLW_Depth
+object	vertical_crs	EPSG:5867	MLW depth	MLW_Depth
+object	vertical_crs	EPSG:5868	MHW height	MHW_Height
+object	vertical_crs	EPSG:5869	MHHW height	MHHW_Height
+object	vertical_crs	EPSG:5870	MHWS height	MHWS_Height
+object	vertical_crs	EPSG:5871	HHWLT height	HHWLT_Height
+object	vertical_crs	EPSG:5872	HAT height	HAT_Height
+object	vertical_crs	EPSG:5873	Low Water depth	Low_Water_Depth
+object	vertical_crs	EPSG:5874	High Water height	High_Water_Height
+object	vertical_crs	EPSG:5941	NN2000 height	NN2000_height
+object	vertical_crs	EPSG:6130	GCVD54 height (ft)	GCVD54_height
+object	vertical_crs	EPSG:6131	LCVD61 height (ft)	LCVD61_height
+object	vertical_crs	EPSG:6132	CBVD61 height (ft)	CBVD61_height
+object	vertical_crs	EPSG:6178	Cais da Pontinha height	Cais_da_Pontinha-Funchal_height
+object	vertical_crs	EPSG:6179	Cais da Vila height	Cais_da_Vila-Porto_Santo_height
+object	vertical_crs	EPSG:6180	Cais das Velas height	Cais_das_Velas_height
+object	vertical_crs	EPSG:6181	Horta height	Horta_height
+object	vertical_crs	EPSG:6182	Cais da Madalena height	Cais_da_Madalena_height
+object	vertical_crs	EPSG:6183	Santa Cruz da Graciosa height	Santa_Cruz_da_Graciosa_height
+object	vertical_crs	EPSG:6184	Cais da Figueirinha height	Cais_da_Figueirinha-Angra_do_Heroismo_height
+object	vertical_crs	EPSG:6185	Santa Cruz das Flores height	Santa_Cruz_das_Flores_height
+object	vertical_crs	EPSG:6186	Cais da Vila do Porto height	Cais_da_Vila_do_Porto_height
+object	vertical_crs	EPSG:6187	Ponta Delgada height	Ponta_Delgada_height
+object	vertical_crs	EPSG:6357	NAVD88 depth	NAVD88_depth
+object	vertical_crs	EPSG:6358	NAVD88 depth (ftUS)	NAVD88_depth_(ftUS)
+object	vertical_crs	EPSG:6359	NGVD29 depth (ftUS)	NGVD29_depth
+object	vertical_crs	EPSG:6360	NAVD88 height (ftUS)	NAVD88_height_(ftUS)
+object	vertical_crs	EPSG:6638	Tutuila 1962 height	Tutuila_1962_height
+object	vertical_crs	EPSG:6639	Guam 1963 height	Guam_1963_height
+object	vertical_crs	EPSG:6640	NMVD03 height	NMVD03_height
+object	vertical_crs	EPSG:6641	PRVD02 height	PRVD02_height
+object	vertical_crs	EPSG:6642	VIVD09 height	VIVD09_height
+object	vertical_crs	EPSG:6643	ASVD02 height	ASVD02_height
+object	vertical_crs	EPSG:6644	GUVD04 height	GUVD04_height
+object	vertical_crs	EPSG:6647	CGVD2013(CGG2013) height	CGVD2013_height
+object	vertical_crs	EPSG:6693	JSLD72 height	JSLD72_height
+object	vertical_crs	EPSG:6694	JGD2000 (vertical) height	JGD2000_vertical_height
+object	vertical_crs	EPSG:6695	JGD2011 (vertical) height	JGD2011_vertical_height
+object	vertical_crs	EPSG:6916	SHD height	SHD_height
+object	vertical_crs	EPSG:7446	Famagusta 1960 height	Famagusta_1960_(height)
+object	vertical_crs	EPSG:7447	PNG08 height	PNG08_(height)
+object	vertical_crs	EPSG:7651	Kumul 34 height	Kumul_34_(height)
+object	vertical_crs	EPSG:7652	Kiunga height	Kiunga_(height)
+object	vertical_crs	EPSG:7699	DHHN12 height	DHHN12_(height)
+object	vertical_crs	EPSG:7700	Latvia 2000 height	Latvia_2000_(height)
+object	vertical_crs	EPSG:7707	ODN (Offshore) height	ODN_(Offshore)_(height)
+object	vertical_crs	EPSG:7832	POM96 height	POM96_height
+object	vertical_crs	EPSG:7837	DHHN2016 height	DHHN2016_(height)
+object	vertical_crs	EPSG:7839	NZVD2016 height	NZVD2016_height
+object	vertical_crs	EPSG:7841	POM08 height	POM08_height
+object	vertical_crs	EPSG:7888	Jamestown 1971 height	Jamestown_1971_height
+object	vertical_crs	EPSG:7889	St. Helena Tritan 2011 height	St_Helena_Tritan_2011_height
+object	vertical_crs	EPSG:7890	SHVD2015 height	SHVD2015_height
+object	vertical_crs	EPSG:7962	Poolbeg height (m)	Poolbeg_height_(m)
+object	vertical_crs	EPSG:7968	NGVD29 height (m)	NGVD_1929_height_(m)
+object	vertical_crs	EPSG:7976	HKPD depth	HKPD_depth
+object	vertical_crs	EPSG:7979	KOC WD height	KOC_WD_height
+object	vertical_crs	EPSG:8050	MSL height (ft)	MSL_height_(ftIntl)
+object	vertical_crs	EPSG:8051	MSL depth (ft)	MSL_depth_(ftIntl)
+object	vertical_crs	EPSG:8052	MSL height (ftUS)	MSL_height_(ftUS)
+object	vertical_crs	EPSG:8053	MSL depth (ftUS)	MSL_depth_(ftUS)
+object	vertical_crs	EPSG:8089	ISH2004 height	ISH2004_height
+object	vertical_crs	EPSG:8228	NAVD88 height (ft)	NAVD88_height_(ftIntl)
+object	vertical_crs	EPSG:8266	GVR2000 height	GVR2000_height
+object	vertical_crs	EPSG:8267	GVR2016 height	GVR2016_height
+object	vertical_crs	EPSG:8357	Baltic 1957 height	Baltic_1957_height
+object	vertical_crs	EPSG:8358	Baltic 1957 depth	Baltic_1957_depth
+object	vertical_crs	EPSG:8434	Macao height	Macao_height
+object	vertical_crs	EPSG:8675	N43 height	N43_height
+object	vertical_crs	EPSG:8690	SVS2010 height	SVS2010
+object	vertical_crs	EPSG:8691	SRB_VRS12 height	SRB_VRS12_height
+object	vertical_crs	EPSG:8841	MVGC height	MVGC_height
+object	vertical_crs	EPSG:8881	Vienna height	Vienna_height
+object	vertical_crs	EPSG:8904	TWVD 2001 height	TWVD_2001_height
+object	vertical_crs	EPSG:8911	DACR52 height	DACR52_height
+object	vertical_crs	EPSG:9130	IGN 2008 LD height	IGN_2008_LD_height
+object	vertical_crs	EPSG:9245	CGVD2013a(2010) height	CGVD2013_CGG2013a_height
+object	vertical_crs	EPSG:9255	SRVN16 height	SRVN16_height
+object	vertical_crs	EPSG:9274	EVRF2000 Austria height	EVRF2000_Austria_height
+object	vertical_crs	EPSG:9279	SA LLD height	SA_LLD_height
+object	vertical_crs	EPSG:9287	LAT NL depth	LAT_NL_depth
+object	vertical_crs	EPSG:9288	MSL NL depth	MSL_NL_depth
+object	vertical_crs	EPSG:9303	HS2-VRF height	HS2-VRF_height
+object	vertical_crs	EPSG:9335	KSA-VRF14 height	KSA-VRF14_height
+object	vertical_crs	EPSG:9351	NGNC08 height	NGNC08_height
+object	vertical_crs	EPSG:9389	EVRF2019 height	EVRF_2019
+object	vertical_crs	EPSG:9390	EVRF2019 mean-tide height	EVRF_2019_mean-tide
+object	vertical_crs	EPSG:9392	Mallorca height	Mallorca_height
+object	vertical_crs	EPSG:9393	Menorca height	Menorca_height
+object	vertical_crs	EPSG:9394	Ibiza height	Ibiza_height
+object	vertical_crs	EPSG:9395	Lanzarote height	Lanzarote_height
+object	vertical_crs	EPSG:9396	Fuerteventura height	Fuerteventura_height
+object	vertical_crs	EPSG:9397	Gran Canaria height	Gran_Canaria_height
+object	vertical_crs	EPSG:9398	Tenerife height	Tenerife_height
+object	vertical_crs	EPSG:9399	La Gomera height	La_Gomera_height
+object	vertical_crs	EPSG:9400	La Palma height	La_Palma_height
+object	vertical_crs	EPSG:9401	El Hierro height	El_Hierro_height
+object	vertical_crs	EPSG:9402	Ceuta 2 height	Ceuta_2_height
+object	vertical_crs	EPSG:9451	BI height	BI_height
+object	vertical_crs	EPSG:9458	AVWS height	AVWS_height
+object	vertical_crs	EPSG:9471	INAGeoid2020 v1 height	INAGeoid2020_height
+object	vertical_crs	EPSG:9650	Baltic 1986 height	Baltic_1986_height
+object	vertical_crs	EPSG:9651	EVRF2007-PL height	EVRF_2007_PL_height
+object	vertical_crs	EPSG:9663	EH2000 height	EH2000_height
+object	vertical_crs	EPSG:9666	LAS07 height	LAS07_height
+object	vertical_crs	EPSG:9669	BGS2005 height	BGS2005_height
+object	vertical_crs	EPSG:9672	CD Norway depth	CD_Norway_depth
+object	vertical_crs	EPSG:9675	Pago Pago 2020 height	Pago_Pago_2020_height
+object	vertical_crs	EPSG:9681	NVD 1992 height	NVD_1992_height
+object	vertical_crs	EPSG:9721	Catania 1965 height	Catania_1965_height
+object	vertical_crs	EPSG:9722	Cagliari 1956 height	Cagliari_1956_height
+object	vertical_crs	EPSG:9923	GNTRANS height	GNTRANS_height
+object	vertical_crs	EPSG:9927	GNTRANS2016 height	GNTRANS2016_height
+object	vertical_crs	EPSG:10150	MSL UK & Ireland VORF08 depth	MSL_UK_Ireland_VORF08_depth
+object	vertical_crs	EPSG:10151	CD UK & Ireland VORF08 depth	CD_UK_Ireland_VORF08_depth
+object	vertical_crs	EPSG:10190	NGA 2022 height	NGA_2022_height
+object	vertical_crs	EPSG:10349	ZH Portugal depth	ZH_Portugal_depth
+object	vertical_crs	EPSG:10352	Formentera height	Formentera_height
+object	vertical_crs	EPSG:10353	Alboran height	Alboran_height
+object	vertical_crs	EPSG:10354	Melilla height	Melilla_height
+object	vertical_crs	EPSG:10482	DVR90(2000) height	DVR90(2000)_height
+object	vertical_crs	EPSG:10483	DVR90(2002) height	DVR90(2002)_height
+object	vertical_crs	EPSG:10484	DVR90(2013) height	DVR90(2013)_height
+object	vertical_crs	EPSG:10485	DVR90(2023) height	DVR90(2023)_height
+object	vertical_crs	EPSG:10547	DKMSL(2022) depth	DKMSL(2022)_depth
+object	vertical_crs	EPSG:10548	DKLAT(2022) depth	DKLAT(2022)_depth
+object	vertical_crs	EPSG:10549	DKMSL(2023) depth	DKMSL(2023)_depth
+object	vertical_crs	EPSG:10550	DKLAT(2023) depth	DKLAT(2023)_depth
+object	vertical_crs	EPSG:10551	DKMSL depth 	DKMSL_depth
+object	vertical_crs	EPSG:10552	DKLAT depth	DKLAT_depth
+object	vertical_crs	EPSG:10565	GLLMSL(2022) height	GLLMSL(2022)_height
+object	vertical_crs	EPSG:10588	CGVD28(HTv2.0) height	CGVD28(HTv2_0)_height
+object	vertical_crs	EPSG:10642	Saba height	Saba_height
+object	vertical_crs	EPSG:10649	GLMSL(2023) depth	GLMSL(2023)_depth
+object	vertical_crs	EPSG:10650	GLLAT(2023) depth	GLLAT(2023)_depth
+object	vertical_crs	EPSG:10678	BSCD2000 depth	BSCD2000_depth
+object	vertical_crs	EPSG:10740	Sint Eustatius height	Sint_Eustatius_height
+object	vertical_crs	EPSG:10763	Bonaire height	Bonaire_height
+object	vertical_crs	EPSG:10900	Asse 2025 height	Asse_2025_height
+object	vertical_crs	EPSG:10918	COH88 2025 (NAVD88) height	COH88_2025_(NAVD88)_height
+object	vertical_crs	EPSG:20000	SVD2006 height	SVD2006_height
+object	vertical_crs	EPSG:20034	CGVD2013a(2002) height	CGVD2013a(2002)_height
+object	vertical_crs	EPSG:20035	CGVD2013a(1997) height	CGVD2013a(1997)_height
+object	vertical_crs	EPSG:20036	INAGeoid2020 v2 height	INAGeoid2020_v2_height
+object	vertical_crs	ESRI:115742	KGD2002	
+object	vertical_crs	ESRI:115790	SIRGAS-Chile_2002	
+object	vertical_crs	EPSG:5704	Yellow Sea	Yellow_Sea_1956
+object	vertical_datum	EPSG:1027	EGM2008 geoid	EGM2008_Geoid
+object	vertical_datum	EPSG:1028	Fao 1979	Fao_1979
+object	vertical_datum	EPSG:1039	New Zealand Vertical Datum 2009	New_Zealand_Vertical_Datum_2009
+object	vertical_datum	EPSG:1040	Dunedin-Bluff 1960	Dunedin_Bluff_1960
+object	vertical_datum	EPSG:1049	Korean Vertical Datum 1964	Korean_Vertical_Datum_1964
+object	vertical_datum	EPSG:1051	Genoa 1942	Genoa
+object	vertical_datum	EPSG:1054	Sri Lanka Vertical Datum	Sri_Lanka_Vertical_Datum
+object	vertical_datum	EPSG:1059	Faroe Islands Vertical Reference 2009	Faroe_Islands_Vertical_Reference_2009
+object	vertical_datum	EPSG:1079	Fehmarnbelt Vertical Reference 2010	Fehmarnbelt_Vertical_Reference_2010
+object	vertical_datum	EPSG:1080	Lowest Astronomical Tide	Lowest_Astronomic_Tide
+object	vertical_datum	EPSG:1082	Highest Astronomical Tide	Highest_Astronomic_Tide
+object	vertical_datum	EPSG:1083	Lower Low Water Large Tide	Lower_Low_Water_Large_Tide
+object	vertical_datum	EPSG:1084	Higher High Water Large Tide	Higher_High_Water_Large_Tide
+object	vertical_datum	EPSG:1085	Indian Spring Low Water	Indian_Spring_Low_Water
+object	vertical_datum	EPSG:1086	Mean Lower Low Water Spring Tides	Mean_Lower_Low_Water_Spring_Tides
+object	vertical_datum	EPSG:1087	Mean Low Water Spring Tides	Mean_Low_Water_Spring_Tides
+object	vertical_datum	EPSG:1088	Mean High Water Spring Tides	Mean_High_Water_Spring_Tides
+object	vertical_datum	EPSG:1089	Mean Lower Low Water	Mean_Lower_Low_Water
+object	vertical_datum	EPSG:1090	Mean Higher High Water	Mean_Higher_High_Water
+object	vertical_datum	EPSG:1091	Mean Low Water	Mean_Low_Water
+object	vertical_datum	EPSG:1092	Mean High Water	Mean_High_Water
+object	vertical_datum	EPSG:1093	Low Water	Low_Water
+object	vertical_datum	EPSG:1094	High Water	High_Water
+object	vertical_datum	EPSG:1096	Norway Normal Null 2000	Norway_Normal_Null_2000
+object	vertical_datum	EPSG:1097	Grand Cayman Vertical Datum 1954	Grand_Cayman_Vertical_Datum_1954
+object	vertical_datum	EPSG:1098	Little Cayman Vertical Datum 1961	Little_Cayman_Vertical_Datum_1961
+object	vertical_datum	EPSG:1099	Cayman Brac Vertical Datum 1961	Cayman_Brac_Vertical_Datum_1961
+object	vertical_datum	EPSG:1101	Cais da Pontinha	Cais_da_Pontinha-Funchal
+object	vertical_datum	EPSG:1102	Cais da Vila	Cais_da_Vila-Porto_Santo
+object	vertical_datum	EPSG:1103	Cais das Velas	Cais_das_Velas
+object	vertical_datum	EPSG:1105	Cais da Madalena	Cais_da_Madalena
+object	vertical_datum	EPSG:1106	Santa Cruz da Graciosa	Santa_Cruz_da_Graciosa
+object	vertical_datum	EPSG:1107	Cais da Figueirinha	Cais_da_Figueirinha-Angra_do_Heroismo
+object	vertical_datum	EPSG:1108	Santa Cruz das Flores	Santa_Cruz_das_Flores
+object	vertical_datum	EPSG:1109	Cais da Vila do Porto	Cais_da_Vila_do_Porto
+object	vertical_datum	EPSG:1110	Ponta Delgada	Ponta_Delgada
+object	vertical_datum	EPSG:1119	Northern Marianas Vertical Datum of 2003	Northern_Marianas_Vertical_Datum_of_2003
+object	vertical_datum	EPSG:1121	Tutuila Vertical Datum of 1962	Tutuila_Vertical_Datum_of_1962
+object	vertical_datum	EPSG:1122	Guam Vertical Datum of 1963	Guam_Vertical_Datum_of_1963
+object	vertical_datum	EPSG:1123	Puerto Rico Vertical Datum of 2002	Puerto_Rico_Vertical_Datum_of_2002
+object	vertical_datum	EPSG:1124	Virgin Islands Vertical Datum of 2009	Virgin_Islands_Vertical_Datum_of_2009
+object	vertical_datum	EPSG:1125	American Samoa Vertical Datum of 2002	American_Samoa_Vertical_Datum_of_2002
+object	vertical_datum	EPSG:1126	Guam Vertical Datum of 2004	Guam_Vertical_Datum_of_2004
+object	vertical_datum	EPSG:1127	Canadian Geodetic Vertical Datum of 2013 (CGG2013)	Canadian_Geodetic_Vertical_Datum_of_2013
+object	vertical_datum	EPSG:1129	Japanese Standard Levelling Datum 1972	Japanese_Standard_Levelling_Datum_1972
+object	vertical_datum	EPSG:1130	Japanese Geodetic Datum 2000 (vertical)	Japanese_Geodetic_Datum_2000_vertical
+object	vertical_datum	EPSG:1131	Japanese Geodetic Datum 2011 (vertical)	Japanese_Geodetic_Datum_2011_vertical
+object	vertical_datum	EPSG:1140	Singapore Height Datum	Singapore_Height_Datum
+object	vertical_datum	EPSG:1146	Ras Ghumays	Ras_Ghumays
+object	vertical_datum	EPSG:1148	Famagusta 1960	Famagusta_1960
+object	vertical_datum	EPSG:1149	PNG08	Papua_New_Guinea_2008
+object	vertical_datum	EPSG:1150	Kumul 34	Kumul_34
+object	vertical_datum	EPSG:1161	Deutsches Haupthoehennetz 1912	Deutsches_Haupthoehennetz_1912
+object	vertical_datum	EPSG:1162	Latvian Height System 2000	Latvian_Height_System_2000
+object	vertical_datum	EPSG:1164	Ordnance Datum Newlyn (Offshore)	Ordnance_Datum_Newlyn_(Offshore)
+object	vertical_datum	EPSG:1169	New Zealand Vertical Datum 2016	New_Zealand_Vertical_Datum_2016
+object	vertical_datum	EPSG:1170	Deutsches Haupthoehennetz 2016	Deutsches_Haupthoehennetz_2016
+object	vertical_datum	EPSG:1171	Port Moresby 1996	Port_Moresby_1996
+object	vertical_datum	EPSG:1172	Port Moresby 2008	Port_Moresby_2008
+object	vertical_datum	EPSG:1175	Jamestown 1971	Jamestown_1971
+object	vertical_datum	EPSG:1176	St. Helena Tritan Vertical Datum 2011	St_Helena_Tritan_Vertical_Datum_2011
+object	vertical_datum	EPSG:1177	St. Helena Vertical Datum 2015	St_Helena_Vertical_Datum_2015
+object	vertical_datum	EPSG:1190	Landshaedarkerfi Islands 2004	Landshaedarkerfi_Islands_2004
+object	vertical_datum	EPSG:1199	Greenland Vertical Reference 2000	Greenland_Vertical_Reference_2000
+object	vertical_datum	EPSG:1200	Greenland Vertical Reference 2016	Greenland_Vertical_Reference_2016
+object	vertical_datum	EPSG:1202	Baltic 1957	Baltic_1957
+object	vertical_datum	EPSG:1205	EPSG example wellbore vertical datum	EPSG_example_wellbore_vertical_datum
+object	vertical_datum	EPSG:1210	Macao Height Datum	Macao_Height_Datum
+object	vertical_datum	EPSG:1213	Helsinki 1943	Helsinki_1943
+object	vertical_datum	EPSG:1215	Slovenian Vertical System 2010	Slovenian_Vertical_System_2010
+object	vertical_datum	EPSG:1216	Serbian Vertical Reference System 2012	Serbian_Vertical_Reference_System_2012
+object	vertical_datum	EPSG:1219	MOMRA Vertical Geodetic Control	MOMRA_Vertical_Geodetic_Control
+object	vertical_datum	EPSG:1224	Taiwan Vertical Datum 2001	Taiwan_Vertical_Datum_2001
+object	vertical_datum	EPSG:1226	Datum Altimetrico de Costa Rica 1952	Datum_Altimetrico_de_Costa_Rica_1952
+object	vertical_datum	EPSG:1250	IGN 2008 LD	IGN_2008_LD
+object	vertical_datum	EPSG:1255	Nivellement General de Nouvelle Caledonie 2008	Nivellement_General_de_Nouvelle_Caledonie_2008
+object	vertical_datum	EPSG:1256	Canadian Geodetic Vertical Datum of 2013 (CGG2013a) epoch 2010	Canadian_Geodetic_Vertical_Datum_of_2013_CGG2013a
+object	vertical_datum	EPSG:1260	Sistema de Referencia Vertical Nacional 2016	Sistema_de_Referencia_Vertical_Nacional_2016
+object	vertical_datum	EPSG:1261	European Vertical Reference Frame 2000 Austria	European_Vertical_Reference_Frame_2000_Austria
+object	vertical_datum	EPSG:1262	South Africa Land Levelling Datum	South_Africa_Land_Levelling_Datum
+object	vertical_datum	EPSG:1265	HS2 Vertical Reference Frame	HS2_Vertical_Reference_Frame
+object	vertical_datum	EPSG:1267	Wiener Null	Wiener_Null
+object	vertical_datum	EPSG:1269	Kingdom of Saudi Arabia Vertical Reference Frame Jeddah 2014	Kingdom_of_Saudi_Arabia_Vertical_Reference_Frame_Jeddah_2014
+object	vertical_datum	EPSG:1270	Mean Sea Level Netherlands	Mean_Sea_Level_Netherlands
+object	vertical_datum	EPSG:1274	European Vertical Reference Frame 2019	European_Vertical_Reference_Frame_2019
+object	vertical_datum	EPSG:1280	Gran Canaria	Gran_Canaria
+object	vertical_datum	EPSG:1282	La Gomera	La_Gomera
+object	vertical_datum	EPSG:1283	La Palma	La_Palma
+object	vertical_datum	EPSG:1284	El Hierro	El_Hierro
+object	vertical_datum	EPSG:1285	Ceuta 2	Ceuta_2
+object	vertical_datum	EPSG:1287	European Vertical Reference Frame 2019 mean tide	European_Vertical_Reference_Frame_2019_mean_tide
+object	vertical_datum	EPSG:1288	British Isles height ensemble	British_Isles_height_ensemble
+object	vertical_datum	EPSG:1290	Lowest Astronomical Tide Netherlands	Lowest_Astronomical_Tide_Netherlands
+object	vertical_datum	EPSG:1292	Australian Vertical Working Surface	Australian_Vertical_Working_Surface
+object	vertical_datum	EPSG:1294	Indonesian Geoid 2020 version 1	Indonesian_Geoid_2020
+object	vertical_datum	EPSG:1296	Baltic 1986	Baltic_1986
+object	vertical_datum	EPSG:1297	European Vertical Reference Frame 2007 Poland	European_Vertical_Reference_Frame_2007_Poland
+object	vertical_datum	EPSG:1298	Estonian Height System 2000	Estonian_Height_System_2000
+object	vertical_datum	EPSG:1299	Lithuanian Height System 2007	Lithuanian_Height_System_2007
+object	vertical_datum	EPSG:1300	Bulgarian Height System 2005	Bulgarian_Height_System_2005
+object	vertical_datum	EPSG:1301	Norwegian Chart Datum	Norwegian_Chart_Datum
+object	vertical_datum	EPSG:1302	Local Tidal Datum at Pago Pago 2020	Local_Tidal_Datum_at_Pago_Pago_2020
+object	vertical_datum	EPSG:1303	National Vertical Datum 1992	National_Vertical_Datum_1992
+object	vertical_datum	EPSG:1306	Catania 1965	Catania_1965
+object	vertical_datum	EPSG:1307	Cagliari 1956	Cagliari_1956
+object	vertical_datum	EPSG:1323	Svalbard vertical datum 2006	Svalbard_vertical_datum_2006
+object	vertical_datum	EPSG:1325	Canadian Geodetic Vertical Datum of 2013 (CGG2013a) epoch 2002	Canadian_Geodetic_Vertical_Datum_of_2013_(CGG2013a)_epoch_2002
+object	vertical_datum	EPSG:1326	Canadian Geodetic Vertical Datum of 2013 (CGG2013a) epoch 1997	Canadian_Geodetic_Vertical_Datum_of_2013_(CGG2013a)_epoch_1997
+object	vertical_datum	EPSG:1328	Indonesian Geoid 2020 version 2	Indonesian_Geoid_2020_version_2
+object	vertical_datum	EPSG:1330	Mean Sea Level UK & Ireland VORF08	Mean_Sea_Level_UK_Ireland_VORF08
+object	vertical_datum	EPSG:1331	Chart Datum UK & Ireland VORF08	Chart_Datum_UK_Ireland_VORF08
+object	vertical_datum	EPSG:1354	Nivellement General de l'Algerie 2022	Nivellement_General_de_l_Algerie_2022
+object	vertical_datum	EPSG:1361	Chart Datum Portugal 	Chart_Datum_Portugal
+object	vertical_datum	EPSG:1368	Dansk Vertikal Reference 1990 (2002)	Dansk_Vertikal_Reference_1990_(2002)
+object	vertical_datum	EPSG:1369	Dansk Vertikal Reference 1990 (2013)	Dansk_Vertikal_Reference_1990_(2013)
+object	vertical_datum	EPSG:1370	Dansk Vertikal Reference 1990 (2023)	Dansk_Vertikal_Reference_1990_(2023)
+object	vertical_datum	EPSG:1371	Dansk Vertikal Reference 1990 ensemble	Dansk_Vertikal_Reference_1990_ensemble
+object	vertical_datum	EPSG:1372	Denmark Mean Sea Level (2022)	Denmark_Mean_Sea_Level_(2022)
+object	vertical_datum	EPSG:1373	Denmark Lowest Astronomical Tide (2022)	Denmark_Lowest_Astronomical_Tide_(2022)
+object	vertical_datum	EPSG:1374	Denmark Mean Sea Level (2023)	Denmark_Mean_Sea_Level_(2023)
+object	vertical_datum	EPSG:1375	Denmark Lowest Astronomic Tide (2023)	Denmark_Lowest_Astronomical_Tide_(2023)
+object	vertical_datum	EPSG:1376	Denmark Mean Sea Level 	Denmark_Mean_Sea_Level
+object	vertical_datum	EPSG:1377	Denmark Lowest Astronomical Tide 	Denmark_Lowest_Astronomical_Tide
+object	vertical_datum	EPSG:1378	Greenland Local Mean Sea Level (2022)	Greenland_Local_Mean_Sea_Level_(2022)
+object	vertical_datum	EPSG:1381	Saba Vertical Datum	Saba_Vertical_Datum
+object	vertical_datum	EPSG:1384	Canadian Geodetic Vertical Datum of 1928 (Height Transformation version 2.0)	Canadian_Geodetic_Vertical_Datum_of_1928_(Height_Transformation_version_2_0)
+object	vertical_datum	EPSG:1387	Greenland Mean Sea Level (2023)	Greenland_Mean_Sea_Level_(2023)
+object	vertical_datum	EPSG:1388	Greenland Lowest Astronomic Tide (2023)	Greenland_Lowest_Astronomic_Tide_(2023)
+object	vertical_datum	EPSG:1390	Baltic Sea Chart Datum 2000	Baltic_Sea_Chart_Datum_2000
+object	vertical_datum	EPSG:1395	Sint Eustatius Vertical Datum	Sint_Eustatius_Vertical_Datum
+object	vertical_datum	EPSG:1398	Bonaire Vertical Datum	Bonaire_Vertical_Datum
+object	vertical_datum	EPSG:1415	Asse vertical datum 2025	Asse_vertical_datum_2025
+object	vertical_datum	EPSG:1416	Derived California Orthometric Heights of 1988 epoch 2025	Derived_California_Orthometric_Heights_of_1988_epoch_2025
+object	vertical_datum	EPSG:5100	Mean Sea Level	Mean_Sea_Level
+object	vertical_datum	EPSG:5101	Ordnance Datum Newlyn	Ordnance_Datum_Newlyn
+object	vertical_datum	EPSG:5102	National Geodetic Vertical Datum 1929	National_Geodetic_Vertical_Datum_1929
+object	vertical_datum	EPSG:5103	North American Vertical Datum 1988	North_American_Vertical_Datum_1988
+object	vertical_datum	EPSG:5104	Yellow Sea 1956	Yellow_Sea_1956
+object	vertical_datum	EPSG:5105	Baltic 1977	Baltic_Sea
+object	vertical_datum	EPSG:5106	Caspian Sea	Caspian_Sea
+object	vertical_datum	EPSG:5109	Normaal Amsterdams Peil	Normaal_Amsterdams_Peil
+object	vertical_datum	EPSG:5110	Ostend	Oostende
+object	vertical_datum	EPSG:5111	Australian Height Datum	Australian_Height_Datum
+object	vertical_datum	EPSG:5112	Australian Height Datum (Tasmania)	Australian_Height_Datum_Tasmania
+object	vertical_datum	EPSG:5113	Instantaneous Water Level	Sea_Level
+object	vertical_datum	EPSG:5114	Canadian Geodetic Vertical Datum of 1928	Canadian_Geodetic_Vertical_Datum_of_1928
+object	vertical_datum	EPSG:5115	Piraeus Harbour 1986	Piraeus_Harbour_1986
+object	vertical_datum	EPSG:5116	Helsinki 1960	Helsinki_1960
+object	vertical_datum	EPSG:5117	Rikets hojdsystem 1970	Rikets_Hojdsystem_1970
+object	vertical_datum	EPSG:5118	Nivellement General de la France - Lallemand	Nivellement_General_de_la_France_Lallemand
+object	vertical_datum	EPSG:5119	Nivellement General de la France - IGN69	Nivellement_General_de_la_France_IGN69
+object	vertical_datum	EPSG:5120	Nivellement General de la France - IGN78	Nivellement_General_de_la_France_IGN78
+object	vertical_datum	EPSG:5122	Japanese Standard Levelling Datum 1969	Japanese_Standard_Levelling_Datum_1969
+object	vertical_datum	EPSG:5123	PDO Height Datum 1993	PDO_Height_Datum_1993
+object	vertical_datum	EPSG:5124	Fahud Height Datum	Fahud_Height_Datum
+object	vertical_datum	EPSG:5125	Ha Tien 1960	Ha_Tien_1960
+object	vertical_datum	EPSG:5126	Hon Dau 1992	Hon_Dau_1992
+object	vertical_datum	EPSG:5127	Landesnivellement 1902	Landesnivellement_1902
+object	vertical_datum	EPSG:5128	Landeshohennetz 1995	Landeshohennetz_1995
+object	vertical_datum	EPSG:5129	European Vertical Reference Frame 2000	European_Vertical_Reference_Frame_2000
+object	vertical_datum	EPSG:5130	Malin Head	Malin_Head
+object	vertical_datum	EPSG:5131	Belfast Lough	Belfast
+object	vertical_datum	EPSG:5132	Dansk Normal Nul	Dansk_Normal_Nul
+object	vertical_datum	EPSG:5133	AIOC 1995	AIOC_1995
+object	vertical_datum	EPSG:5134	Black Sea	Black_Sea
+object	vertical_datum	EPSG:5135	Hong Kong Principal Datum	Hong_Kong_Principal_Datum
+object	vertical_datum	EPSG:5136	Hong Kong Chart Datum	Hong_Kong_Chart_Datum
+object	vertical_datum	EPSG:5137	Yellow Sea 1985	Yellow_Sea_1985
+object	vertical_datum	EPSG:5138	Ordnance Datum Newlyn (Orkney Isles)	Ordnance_Datum_Newlyn_Orkney_Isles
+object	vertical_datum	EPSG:5139	Fair Isle	Fair_Isle
+object	vertical_datum	EPSG:5142	Sule Skerry	Sule_Skerry
+object	vertical_datum	EPSG:5143	North Rona	North_Rona
+object	vertical_datum	EPSG:5145	St. Kilda	St_Kilda
+object	vertical_datum	EPSG:5146	Flannan Isles	Flannan_Isles
+object	vertical_datum	EPSG:5147	St. Marys	St_Marys
+object	vertical_datum	EPSG:5150	Bandar Abbas	Bandar_Abbas
+object	vertical_datum	EPSG:5151	Nivellement General de Nouvelle Caledonie	Nivellement_General_de_Nouvelle_Caledonie
+object	vertical_datum	EPSG:5153	Nivellement General Guyanais 1977	Nivellement_General_Guyanais_1977
+object	vertical_datum	EPSG:5154	Martinique 1987	IGN_1987
+object	vertical_datum	EPSG:5155	Guadeloupe 1988	IGN_1988
+object	vertical_datum	EPSG:5156	Reunion 1989	IGN_1989
+object	vertical_datum	EPSG:5157	Auckland 1946	Auckland
+object	vertical_datum	EPSG:5158	Bluff 1955	Bluff
+object	vertical_datum	EPSG:5159	Dunedin 1958	Dunedin
+object	vertical_datum	EPSG:5160	Gisborne 1926	Gisborne
+object	vertical_datum	EPSG:5161	Lyttelton 1937	Lyttelton
+object	vertical_datum	EPSG:5162	Moturiki 1953	Moturiki
+object	vertical_datum	EPSG:5163	Napier 1962	Napier
+object	vertical_datum	EPSG:5164	Nelson 1955	Nelson
+object	vertical_datum	EPSG:5165	One Tree Point 1964	One_Tree_Point
+object	vertical_datum	EPSG:5166	Tararu 1952	Tararu
+object	vertical_datum	EPSG:5167	Taranaki 1970	Taranaki
+object	vertical_datum	EPSG:5168	Wellington 1953	Wellington
+object	vertical_datum	EPSG:5169	Waitangi (Chatham Island) 1959	Chatham_Island
+object	vertical_datum	EPSG:5170	Stewart Island 1977	Stewart_Island
+object	vertical_datum	EPSG:5171	EGM96 geoid	EGM96_Geoid
+object	vertical_datum	EPSG:5172	Nivellement General du Luxembourg 1995	Nivellement_General_du_Luxembourg
+object	vertical_datum	EPSG:5174	Norway Normal Null 1954	Norway_Normal_Null_1954
+object	vertical_datum	EPSG:5176	Gebrauchshohen ADRIA	Gebrauchshohen_Adria
+object	vertical_datum	EPSG:5177	Slovenian Vertical System 2000	Slovenian_Vertical_System_2000
+object	vertical_datum	EPSG:5181	Deutsches Haupthoehennetz 1992	Deutsches_Haupthoehennetz_1992
+object	vertical_datum	EPSG:5182	Deutsches Haupthoehennetz 1985	Deutsches_Haupthoehennetz_1985
+object	vertical_datum	EPSG:5183	Staatlichen Nivellementnetzes 1976	SNN76
+object	vertical_datum	EPSG:5184	Baltic 1982	Baltic_1982
+object	vertical_datum	EPSG:5185	Baltic 1980	Baltic_1980
+object	vertical_datum	EPSG:5186	Kuwait PWD	Kuwait_PWD
+object	vertical_datum	EPSG:5187	KOC Well Datum	KOC_Well_Datum
+object	vertical_datum	EPSG:5188	KOC Construction Datum	KOC_Construction_Datum
+object	vertical_datum	EPSG:5189	Nivellement General de la Corse 1948	Nivellement_General_de_la_Corse_1948
+object	vertical_datum	EPSG:5190	Danger 1950	Danger_1950
+object	vertical_datum	EPSG:5191	Mayotte 1950	Mayotte_1950
+object	vertical_datum	EPSG:5192	Martinique 1955	Martinique_1955
+object	vertical_datum	EPSG:5193	Guadeloupe 1951	Guadeloupe_1951
+object	vertical_datum	EPSG:5194	Lagos 1955	Lagos_1955
+object	vertical_datum	EPSG:5195	Nivellement General de Polynesie Francaise	Nivellement_General_de_Polynesie_Francaise
+object	vertical_datum	EPSG:5196	IGN 1966	IGN_1966
+object	vertical_datum	EPSG:5197	Moorea SAU 1981	Moorea_SAU_1981
+object	vertical_datum	EPSG:5198	Raiatea SAU 2001	Raiatea_SAU_2001
+object	vertical_datum	EPSG:5199	Maupiti SAU 2001	Maupiti_SAU_2001
+object	vertical_datum	EPSG:5200	Huahine SAU 2001	Huahine_SAU_2001
+object	vertical_datum	EPSG:5201	Tahaa SAU 2001	Tahaa_SAU_2001
+object	vertical_datum	EPSG:5202	Bora Bora SAU 2001	Bora_Bora_SAU_2001
+object	vertical_datum	EPSG:5203	EGM84 geoid	EGM84_Geoid
+object	vertical_datum	EPSG:5204	International Great Lakes Datum 1955	International_Great_Lakes_Datum_1955
+object	vertical_datum	EPSG:5205	International Great Lakes Datum 1985	International_Great_Lakes_Datum_1985
+object	vertical_datum	EPSG:5206	Dansk Vertikal Reference 1990 (2000)	Dansk_Vertikal_Reference_1990
+object	vertical_datum	EPSG:5207	Croatian Vertical Reference Datum 1971	Croatian_Vertical_Reference_System_1971
+object	vertical_datum	EPSG:5208	Rikets hojdsystem 2000	Rikets_Hojdsystem_2000
+object	vertical_datum	EPSG:5209	Rikets hojdsystem 1900	Rikets_Hojdsystem_1900
+object	vertical_datum	EPSG:5210	IGN 1988 LS	IGN_1988_LS
+object	vertical_datum	EPSG:5211	IGN 1988 MG	IGN_1988_MG
+object	vertical_datum	EPSG:5212	IGN 1992 LD	IGN_1992_LD
+object	vertical_datum	EPSG:5213	IGN 1988 SB	IGN_1988_SB
+object	vertical_datum	EPSG:5214	IGN 1988 SM	IGN_1988_SM
+object	vertical_datum	EPSG:5215	European Vertical Reference Frame 2007	European_Vertical_Reference_Frame_2007
 by_name	geographic_2D_crs	1007	KGD2002_3D
 by_name	geographic_2D_crs	1009	KGD2002
 by_name	geographic_2D_crs	1011	GCS_Korean_Datum_1985
@@ -8571,6 +9091,508 @@ by_name	geodetic_datum	hermannskogel	D_MGI
 by_name	geodetic_datum	ire65	D_TM65
 by_name	geodetic_datum	nzgd49	D_New_Zealand_1949
 by_name	geodetic_datum	potsdam	D_Deutsches_Hauptdreiecksnetz
+by_name	vertical_crs	1010	KVD1964_Height
+by_name	vertical_crs	1265	CGVD28(HTv2_0)_height
+by_name	vertical_crs	214	NGVD_1929
+by_name	vertical_crs	219	VIVD09_height
+by_name	vertical_crs	238	EVRS_2000
+by_name	vertical_crs	253	GUVD04_height
+by_name	vertical_crs	256	NAVD_1988
+by_name	vertical_crs	323	CGVD_1928
+by_name	vertical_crs	328	NZVD2016_height
+by_name	vertical_crs	335	CGVD2013_CGG2013a_height
+by_name	vertical_crs	339	AHD
+by_name	vertical_crs	360	PRVD02_height
+by_name	vertical_crs	383	EGM84_height
+by_name	vertical_crs	390	JGD2000_vertical_height
+by_name	vertical_crs	391	NMVD03_height
+by_name	vertical_crs	409	EVRF_2007
+by_name	vertical_crs	423	CGVD2013_height
+by_name	vertical_crs	428	JGD2011_vertical_height
+by_name	vertical_crs	436	EGM2008_height
+by_name	vertical_crs	438	NZVD2009_height
+by_name	vertical_crs	444	EGM96_height
+by_name	vertical_crs	452	ASVD02_height
+by_name	vertical_crs	735	Yellow_Sea_1985
+by_name	vertical_crs	741	Pago_Pago_2020_height
+by_name	vertical_crs	765	EVRF_2019
+by_name	vertical_crs	766	EVRF_2019_mean-tide
+by_name	vertical_crs	770	IGLD_1955
+by_name	vertical_crs	771	IGLD_1985
+by_name	vertical_crs	780	KSA-VRF14_height
+by_name	vertical_crs	788	AVWS_height
+by_name	vertical_crs	965	CGVD2013a(1997)_height
+by_name	vertical_crs	966	CGVD2013a(2002)_height
+by_name	vertical_crs	AHD - NOHt	AHD
+by_name	vertical_crs	AHD-TAS83 height	AHD
+by_name	vertical_crs	AHD71 height	AHD
+by_name	vertical_crs	AL_DUR / NOH	Durres
+by_name	vertical_crs	ASVD02 - NOHt	ASVD02_height
+by_name	vertical_crs	AT_TRIE / NOH	GHA
+by_name	vertical_crs	AVWS - NHt	AVWS_height
+by_name	vertical_crs	Abu Dhabi height	Ras_Ghumays_height
+by_name	vertical_crs	American Samoa Vertical Datum of 2002 height (m)	ASVD02_height
+by_name	vertical_crs	Approximate HAT height	HAT_Height
+by_name	vertical_crs	Approximate HHWLT height	HHWLT_Height
+by_name	vertical_crs	Approximate High Water height	High_Water_Height
+by_name	vertical_crs	Approximate ISLW depth	ISLW_Depth
+by_name	vertical_crs	Approximate LAT depth	LAT_Depth
+by_name	vertical_crs	Approximate LLWLT depth	LLWLT_Depth
+by_name	vertical_crs	Approximate Low Water depth	Low_Water_Depth
+by_name	vertical_crs	Approximate MHHW height	MHHW_Height
+by_name	vertical_crs	Approximate MHW height	MHW_Height
+by_name	vertical_crs	Approximate MHWS height	MHWS_Height
+by_name	vertical_crs	Approximate MLLW depth	MLLW_Depth
+by_name	vertical_crs	Approximate MLLWS depth	MLLWS_Depth
+by_name	vertical_crs	Approximate MLW depth	MLW_Depth
+by_name	vertical_crs	Approximate MLWS depth	MLWS_Depth
+by_name	vertical_crs	Approximate MSL depth	MSL_Depth
+by_name	vertical_crs	Approximate MSL depth (ft)	MSL_depth_(ftIntl)
+by_name	vertical_crs	Approximate MSL depth (ftUS)	MSL_depth_(ftUS)
+by_name	vertical_crs	Approximate MSL height	MSL_Height
+by_name	vertical_crs	Approximate MSL height (ft)	MSL_height_(ftIntl)
+by_name	vertical_crs	Approximate MSL height (ftUS)	MSL_height_(ftUS)
+by_name	vertical_crs	Auckland height	Auckland
+by_name	vertical_crs	Australian Height Datum (Tasmania) height	AHD_Tasmania
+by_name	vertical_crs	Australian Height Datum height	AHD
+by_name	vertical_crs	BE_OOST / UNCOR	Oostende
+by_name	vertical_crs	BG_KRON / NH	Baltic_1982
+by_name	vertical_crs	Baltic 1980 height	EOMA_1980
+by_name	vertical_crs	Baltic depth	Baltic_depth
+by_name	vertical_crs	Baltic height	Baltic
+by_name	vertical_crs	Belfast Lough height	Belfast
+by_name	vertical_crs	Bluff height	Bluff
+by_name	vertical_crs	Bonaire KADpeil	Bonaire_height
+by_name	vertical_crs	Bora Bora 2001 height	Bora_Bora_SAU_2001
+by_name	vertical_crs	Bpv	Baltic_1957_height
+by_name	vertical_crs	Bpv depth	Baltic_1957_depth
+by_name	vertical_crs	CBVD61 height	CBVD61_height
+by_name	vertical_crs	CD Norway	CD_Norway_depth
+by_name	vertical_crs	CD Portugal depth	ZH_Portugal_depth
+by_name	vertical_crs	CGVD2013 height	CGVD2013_height
+by_name	vertical_crs	CGVD2013(CGG2013) - OHt	CGVD2013_height
+by_name	vertical_crs	CGVD2013(CGG2013a) Epoch 2010 - OHt	CGVD2013_CGG2013a_height
+by_name	vertical_crs	CGVD2013(CGG2013a) epoch 1997	CGVD2013a(1997)_height
+by_name	vertical_crs	CGVD2013(CGG2013a) epoch 1997 - OHt	CGVD2013a(1997)_height
+by_name	vertical_crs	CGVD2013(CGG2013a) epoch 2002	CGVD2013a(2002)_height
+by_name	vertical_crs	CGVD2013(CGG2013a) epoch 2002 - OHt	CGVD2013a(2002)_height
+by_name	vertical_crs	CGVD2013(CGG2013a) epoch 2010	CGVD2013_CGG2013a_height
+by_name	vertical_crs	CGVD2013(CGG2013a) height	CGVD2013_CGG2013a_height
+by_name	vertical_crs	CGVD2013a height	CGVD2013_CGG2013a_height
+by_name	vertical_crs	CGVD28 - NOHt	CGVD_1928
+by_name	vertical_crs	CGVD28(HT2)	CGVD28(HTv2_0)_height
+by_name	vertical_crs	CGVD28(HTv2.0) - OHt	CGVD28(HTv2_0)_height
+by_name	vertical_crs	CH_MARS / OH	LHN95
+by_name	vertical_crs	CH_MARS / UNCOR	LN_1902
+by_name	vertical_crs	CVD28 height	CGVD_1928
+by_name	vertical_crs	CZ_KRON / NH	Baltic_1957_height
+by_name	vertical_crs	Cais da Figueirinha - Angra do Heroísmo height	Cais_da_Figueirinha-Angra_do_Heroismo_height
+by_name	vertical_crs	Cais da Pontinha - Funchal height	Cais_da_Pontinha-Funchal_height
+by_name	vertical_crs	Cais da Vila - Porto Santo height	Cais_da_Vila-Porto_Santo_height
+by_name	vertical_crs	Canadian Geodetic Vertical Datum of 1928 height	CGVD_1928
+by_name	vertical_crs	Canadian Vertical Datum of 1928 height	CGVD_1928
+by_name	vertical_crs	Chatham Island height	Chatham_Island
+by_name	vertical_crs	Cyprus vertical system	Famagusta_1960_(height)
+by_name	vertical_crs	DE_AMST / NH	DHHN92
+by_name	vertical_crs	DE_AMST / NOH	DHHN85
+by_name	vertical_crs	DE_AMST_2016 / NH	DHHN2016_(height)
+by_name	vertical_crs	DE_KRON / NH	SNN76
+by_name	vertical_crs	DKLAT ensemble depth	DKLAT_depth
+by_name	vertical_crs	DKMSL ensemble depth	DKMSL_depth
+by_name	vertical_crs	DK_DK10 / OH	Dansk_Normal_Nul
+by_name	vertical_crs	DVR90 ensemble height	DVR90
+by_name	vertical_crs	Dansk Normal Nul height	Dansk_Normal_Nul
+by_name	vertical_crs	Dunedin height	Dunedin
+by_name	vertical_crs	Dunedin-Bluff height	Dunedin_Bluff_1960_height
+by_name	vertical_crs	EE_KRON / NH	Baltic
+by_name	vertical_crs	ES_ALIC / OH	Alicante
+by_name	vertical_crs	EVRF2000 - NHt	EVRS_2000
+by_name	vertical_crs	EVRF2007 - NHt	EVRF_2007
+by_name	vertical_crs	EVRF2007_AMST / NH	EVRF_2007
+by_name	vertical_crs	EVRF2019 - NHt	EVRF_2019
+by_name	vertical_crs	EVRF2019_AMST / NH	EVRF_2019
+by_name	vertical_crs	EVRF2019mean - NHt	EVRF_2019_mean-tide
+by_name	vertical_crs	EVRF2019mean_AMST / NH	EVRF_2019_mean-tide
+by_name	vertical_crs	EVRF_AMST / NH	EVRS_2000
+by_name	vertical_crs	FI_HELS / OH	N60
+by_name	vertical_crs	FR_MARS / NH	NGF_IGN69
+by_name	vertical_crs	Fahud Height Datum height	Fahud_Height_Datum_1993
+by_name	vertical_crs	GB_NEWL / OH	Newlyn
+by_name	vertical_crs	GCVD54 height	GCVD54_height
+by_name	vertical_crs	GNTRANS2003 height	GNTRANS_height
+by_name	vertical_crs	GUVD04 - NOHt	GUVD04_height
+by_name	vertical_crs	Genoa height	Genoa_height
+by_name	vertical_crs	Gisborne height	Gisborne
+by_name	vertical_crs	Guam Vertical Datum of 1963 height (m)	Guam_1963_height
+by_name	vertical_crs	Guam Vertical Datum of 2004 height (m)	GUVD04_height
+by_name	vertical_crs	HR_HRVD71 / NOH	HVRS_1971
+by_name	vertical_crs	HR_TRIE / NOH	Trieste_height
+by_name	vertical_crs	HU_KRON / NH	EOMA_1980
+by_name	vertical_crs	High Tide height	High_Water_Height
+by_name	vertical_crs	Higher High Water Large Tide height	HHWLT_Height
+by_name	vertical_crs	Highest Astronomical Tide height	HAT_Height
+by_name	vertical_crs	Hong Kong Chart Datum depth	Hong_Kong_Chart_Datum
+by_name	vertical_crs	Hong Kong Principal Datum depth	HKPD_depth
+by_name	vertical_crs	Hong Kong Principal Datum height	Hong_Kong_Principal_Datum
+by_name	vertical_crs	Hoogte boven Normaal Amsterdams Peil	NAP
+by_name	vertical_crs	Huang Hai 1956 height	Yellow_Sea_1956
+by_name	vertical_crs	Huang Hai 1985 height	Yellow_Sea_1985
+by_name	vertical_crs	IE_MALH / OH	Malin_Head
+by_name	vertical_crs	IGLD (1955) - DHt	IGLD_1955
+by_name	vertical_crs	IGLD (1985) - DHt	IGLD_1985
+by_name	vertical_crs	IGN 1950 height	Mayotte_1950
+by_name	vertical_crs	IGN 1951 height	Guadeloupe_1951
+by_name	vertical_crs	IGN 1955 height	Martinique_1955
+by_name	vertical_crs	IGN 1987	IGN_1987
+by_name	vertical_crs	IGN 1988 height	IGN_1988
+by_name	vertical_crs	IGN 1989 height	IGN_1989
+by_name	vertical_crs	IGN78C	NGF_IGN78
+by_name	vertical_crs	IGN89 height	IGN_1989
+by_name	vertical_crs	INAGeoid2020 height	INAGeoid2020_height
+by_name	vertical_crs	IT_GENO / OH	Genoa_height
+by_name	vertical_crs	Incheon height	KVD1964_Height
+by_name	vertical_crs	Indian Spring Low Water depth	ISLW_Depth
+by_name	vertical_crs	Indian Tidal Plane depth	ISLW_Depth
+by_name	vertical_crs	JGD2000 (vertical) - OHt	JGD2000_vertical_height
+by_name	vertical_crs	JGD2011 (vertical) - OHt	JGD2011_vertical_height
+by_name	vertical_crs	KSA-VRF14 - OHt	KSA-VRF14_height
+by_name	vertical_crs	KVD1964 - NOHt	KVD1964_Height
+by_name	vertical_crs	Kronstadt 1977 depth	Baltic_depth
+by_name	vertical_crs	Kronstadt 1977 height	Baltic
+by_name	vertical_crs	Kronstadt 1986 height	Baltic_1986_height
+by_name	vertical_crs	Kronzstad 86	Baltic_1986_height
+by_name	vertical_crs	LAS-2000 height	Latvia_2000_(height)
+by_name	vertical_crs	LCVD61 height	LCVD61_height
+by_name	vertical_crs	LT at Pago Pago - NOHt	Pago_Pago_2020_height
+by_name	vertical_crs	LT_KRON / NH	Baltic
+by_name	vertical_crs	LU_AMST / OH	NG95_height
+by_name	vertical_crs	LV_KRON / NH	Baltic
+by_name	vertical_crs	Landeshohennetz 1995 height	LHN95
+by_name	vertical_crs	Landesnivellement 1902 height	LN_1902
+by_name	vertical_crs	Low Tide depth	Low_Water_Depth
+by_name	vertical_crs	Lower Low Water Large Tide depth	LLWLT_Depth
+by_name	vertical_crs	Lowest Astronomical Tide depth	LAT_Depth
+by_name	vertical_crs	Lyttelton height	Lyttelton
+by_name	vertical_crs	MK_TRIE / NOH	Trieste_height
+by_name	vertical_crs	MSL 1971 height	Jamestown_1971_height
+by_name	vertical_crs	MSL Tritan height	St_Helena_Tritan_2011_height
+by_name	vertical_crs	Mean High Water Spring Tides height	MHWS_Height
+by_name	vertical_crs	Mean High Water height	MHW_Height
+by_name	vertical_crs	Mean Higher High Water height	MHHW_Height
+by_name	vertical_crs	Mean Low Water Spring Tides depth	MLWS_Depth
+by_name	vertical_crs	Mean Low Water depth	MLW_Depth
+by_name	vertical_crs	Mean Lower Low Water Spring Tides depth	MLLWS_Depth
+by_name	vertical_crs	Mean Lower Low Water depth	MLLW_Depth
+by_name	vertical_crs	Mean Sea Level depth	MSL_Depth
+by_name	vertical_crs	Mean Sea Level depth (ft)	MSL_depth_(ftIntl)
+by_name	vertical_crs	Mean Sea Level depth (ftUS)	MSL_depth_(ftUS)
+by_name	vertical_crs	Mean Sea Level height	MSL_Height
+by_name	vertical_crs	Mean Sea Level height (ft)	MSL_height_(ftIntl)
+by_name	vertical_crs	Mean Sea Level height (ftUS)	MSL_height_(ftUS)
+by_name	vertical_crs	Moturiki height	Moturiki
+by_name	vertical_crs	N2000	N2000_height
+by_name	vertical_crs	N43	N43_height
+by_name	vertical_crs	N60	N60
+by_name	vertical_crs	NAVD88 - OHt	NAVD_1988
+by_name	vertical_crs	NG-L height	NG95_height
+by_name	vertical_crs	NGVD29 - NOHt	NGVD_1929
+by_name	vertical_crs	NGVD29 depth	NGVD29_depth
+by_name	vertical_crs	NGVD29 height	NGVD_1929
+by_name	vertical_crs	NL_AMST / OH	NAP
+by_name	vertical_crs	NMVD03 - NOHt	NMVD03_height
+by_name	vertical_crs	NO_TREG / NOH	NN54
+by_name	vertical_crs	NVN99 height	SVS2000
+by_name	vertical_crs	NZVD2009 - NOHt	NZVD2009_height
+by_name	vertical_crs	NZVD2016 - NOHt	NZVD2016_height
+by_name	vertical_crs	Napier height	Napier
+by_name	vertical_crs	National Elevation Network height	Fao_1979
+by_name	vertical_crs	National Geodetic Vertical Datum of 1929 depth (ftUS)	NGVD29_depth
+by_name	vertical_crs	National Geodetic Vertical Datum of 1929 height (ftUS)	NGVD_1929
+by_name	vertical_crs	National Height Datum 1985 - NHt	Yellow_Sea_1985
+by_name	vertical_crs	Nelson height	Nelson
+by_name	vertical_crs	Newlyn (Offshore) height	ODN_(Offshore)_(height)
+by_name	vertical_crs	Newlyn (Orkney Isles) height	Newlyn_Orkney_Isles
+by_name	vertical_crs	Newlyn height	Newlyn
+by_name	vertical_crs	Nivellement General Guyanais 1977	NGG_1977
+by_name	vertical_crs	Nivellement General de Nouvelle Caledonie	NGNC
+by_name	vertical_crs	Normaal Amsterdams Peil height	NAP
+by_name	vertical_crs	North American Vertical Datum of 1988 depth (ftUS)	NAVD88_depth_(ftUS)
+by_name	vertical_crs	North American Vertical Datum of 1988 depth (m)	NAVD88_depth
+by_name	vertical_crs	North American Vertical Datum of 1988 height (ft)	NAVD88_height_(ftIntl)
+by_name	vertical_crs	North American Vertical Datum of 1988 height (ftUS)	NAVD88_height_(ftUS)
+by_name	vertical_crs	North American Vertical Datum of 1988 height (m)	NAVD_1988
+by_name	vertical_crs	Northern Marianas Vertical Datum of 2003 height (m)	NMVD03_height
+by_name	vertical_crs	One Tree Point height	One_Tree_Point
+by_name	vertical_crs	Oostende height	Oostende
+by_name	vertical_crs	PDO Height Datum 1993 height	PDO_Height_Datum_1993
+by_name	vertical_crs	PL-EVRF2007-NH	EVRF_2007_PL_height
+by_name	vertical_crs	PL_AMST / NH	EVRF_2007_PL_height
+by_name	vertical_crs	PL_KRON / NH	Baltic_1986_height
+by_name	vertical_crs	PRVD02 - NOHt	PRVD02_height
+by_name	vertical_crs	PT_CASC / OH	Cascais
+by_name	vertical_crs	PWD height	Kuwait_PWD
+by_name	vertical_crs	Poolbeg height	Poolbeg
+by_name	vertical_crs	Puerto Rico Vertical Datum of 2002 height (m)	PRVD02_height
+by_name	vertical_crs	QazVRF	Baltic
+by_name	vertical_crs	RO_CONST / NH	Constanta
+by_name	vertical_crs	SE_AMST / NH	RH70
+by_name	vertical_crs	SE_AMST2000 / NH	RH2000
+by_name	vertical_crs	SHOM 1953 height	Mayotte_1950
+by_name	vertical_crs	SI_KOP / NH	SVS2010
+by_name	vertical_crs	SK_KRON / NH	Baltic_1957_height
+by_name	vertical_crs	SVD2006Height	SVD2006_height
+by_name	vertical_crs	SVS2000/Trst 	SVS2000
+by_name	vertical_crs	SVS2010/Koper	SVS2010
+by_name	vertical_crs	Stewart Island height	Stewart_Island
+by_name	vertical_crs	TR_ANT / OH	Antalya
+by_name	vertical_crs	Taranaki height	Taranaki
+by_name	vertical_crs	Tararu height	Tararu
+by_name	vertical_crs	Tutuila Vertical Datum of 1962 height (m)	Tutuila_1962_height
+by_name	vertical_crs	UA_KRON / NH	Baltic
+by_name	vertical_crs	VIVD09 - NOHt	VIVD09_height
+by_name	vertical_crs	Virgin Islands Vertical Datum of 2009 height (m)	VIVD09_height
+by_name	vertical_crs	WGS 84 EGM2008 - OHt	EGM2008_height
+by_name	vertical_crs	WGS 84 EGM84 - OHt	EGM84_height
+by_name	vertical_crs	WGS 84 EGM96 - OHt	EGM96_height
+by_name	vertical_crs	Wellington height	Wellington
+by_name	vertical_crs	Wiener Null	Vienna_height
+by_name	vertical_crs	YS56 height	Yellow_Sea_1956
+by_name	vertical_crs	YS85 height	Yellow_Sea_1985
+by_name	vertical_crs	sea level depth	Instantaneous_Water_Level_Depth
+by_name	vertical_crs	sea level height	Instantaneous_Water_Level_Height
+by_name	vertical_datum	AHD	Australian_Height_Datum
+by_name	vertical_datum	AHD (Tasmania)	Australian_Height_Datum_Tasmania
+by_name	vertical_datum	AHD-TAS83	Australian_Height_Datum
+by_name	vertical_datum	AHD71	Australian_Height_Datum
+by_name	vertical_datum	AIOC95	AIOC_1995
+by_name	vertical_datum	ASVD02	American_Samoa_Vertical_Datum_of_2002
+by_name	vertical_datum	AVWS	Australian_Vertical_Working_Surface
+by_name	vertical_datum	Abu Dhabi Vertical Datum	Ras_Ghumays
+by_name	vertical_datum	Admiralty Chart Datum	Hong_Kong_Chart_Datum
+by_name	vertical_datum	Approximate High Water	High_Water
+by_name	vertical_datum	Approximate Higher High Water Large Tide	Higher_High_Water_Large_Tide
+by_name	vertical_datum	Approximate Highest Astronomical Tide	Highest_Astronomic_Tide
+by_name	vertical_datum	Approximate Indian Spring Low Water	Indian_Spring_Low_Water
+by_name	vertical_datum	Approximate Low Water	Low_Water
+by_name	vertical_datum	Approximate Lower Low Water Large Tide	Lower_Low_Water_Large_Tide
+by_name	vertical_datum	Approximate Lowest Astronomical Tide	Lowest_Astronomic_Tide
+by_name	vertical_datum	Approximate Mean High Water	Mean_High_Water
+by_name	vertical_datum	Approximate Mean High Water Spring Tides	Mean_High_Water_Spring_Tides
+by_name	vertical_datum	Approximate Mean Higher High Water	Mean_Higher_High_Water
+by_name	vertical_datum	Approximate Mean Low Water	Mean_Low_Water
+by_name	vertical_datum	Approximate Mean Low Water Spring Tides	Mean_Low_Water_Spring_Tides
+by_name	vertical_datum	Approximate Mean Lower Low Water	Mean_Lower_Low_Water
+by_name	vertical_datum	Approximate Mean Lower Low Water Spring Tides	Mean_Lower_Low_Water_Spring_Tides
+by_name	vertical_datum	Approximate Mean Sea Level	Mean_Sea_Level
+by_name	vertical_datum	Asse 2025	Asse_vertical_datum_2025
+by_name	vertical_datum	Auckland	Auckland
+by_name	vertical_datum	BGS2005	Bulgarian_Height_System_2005
+by_name	vertical_datum	BI	British_Isles_height_ensemble
+by_name	vertical_datum	BSCD2000	Baltic_Sea_Chart_Datum_2000
+by_name	vertical_datum	Baltic	Baltic_Sea
+by_name	vertical_datum	Baltic Sea	Baltic_Sea
+by_name	vertical_datum	Belfast	Belfast
+by_name	vertical_datum	Bluff	Bluff
+by_name	vertical_datum	Bonaire	Bonaire_Vertical_Datum
+by_name	vertical_datum	Bora Bora 2001	Bora_Bora_SAU_2001
+by_name	vertical_datum	CBVD61	Cayman_Brac_Vertical_Datum_1961
+by_name	vertical_datum	CD	KOC_Construction_Datum
+by_name	vertical_datum	CD Norway	Norwegian_Chart_Datum
+by_name	vertical_datum	CD UK & Ireland VORF08	Chart_Datum_UK_Ireland_VORF08
+by_name	vertical_datum	CGVD2013(CGG2013)	Canadian_Geodetic_Vertical_Datum_of_2013
+by_name	vertical_datum	CGVD2013(CGG2013a) epoch 1997	Canadian_Geodetic_Vertical_Datum_of_2013_(CGG2013a)_epoch_1997
+by_name	vertical_datum	CGVD2013(CGG2013a) epoch 2002	Canadian_Geodetic_Vertical_Datum_of_2013_(CGG2013a)_epoch_2002
+by_name	vertical_datum	CGVD2013(CGG2013a) epoch 2010	Canadian_Geodetic_Vertical_Datum_of_2013_CGG2013a
+by_name	vertical_datum	CGVD2013a(1997)	Canadian_Geodetic_Vertical_Datum_of_2013_(CGG2013a)_epoch_1997
+by_name	vertical_datum	CGVD2013a(2002)	Canadian_Geodetic_Vertical_Datum_of_2013_(CGG2013a)_epoch_2002
+by_name	vertical_datum	CGVD2013a(2010)	Canadian_Geodetic_Vertical_Datum_of_2013_CGG2013a
+by_name	vertical_datum	CGVD28	Canadian_Geodetic_Vertical_Datum_of_1928
+by_name	vertical_datum	CGVD28(HTv2.0)	Canadian_Geodetic_Vertical_Datum_of_1928_(Height_Transformation_version_2_0)
+by_name	vertical_datum	COH88 2025 (NAVD88)	Derived_California_Orthometric_Heights_of_1988_epoch_2025
+by_name	vertical_datum	CVD28	Canadian_Geodetic_Vertical_Datum_of_1928
+by_name	vertical_datum	Cais da Figueirinha - Angra do Heroísmo	Cais_da_Figueirinha-Angra_do_Heroismo
+by_name	vertical_datum	Cais da Pontinha - Funchal	Cais_da_Pontinha-Funchal
+by_name	vertical_datum	Cais da Vila - Porto Santo	Cais_da_Vila-Porto_Santo
+by_name	vertical_datum	Canadian Geodetic Vertical Datum of 2013 (CGG2013a)	Canadian_Geodetic_Vertical_Datum_of_2013_CGG2013a
+by_name	vertical_datum	Canadian Vertical Datum of 1928	Canadian_Geodetic_Vertical_Datum_of_1928
+by_name	vertical_datum	Caspian	Caspian_Sea
+by_name	vertical_datum	Chatham Island 1959	Chatham_Island
+by_name	vertical_datum	Croatian Vertical Reference System 1971	Croatian_Vertical_Reference_System_1971
+by_name	vertical_datum	DACR52	Datum_Altimetrico_de_Costa_Rica_1952
+by_name	vertical_datum	DHHN12	Deutsches_Haupthoehennetz_1912
+by_name	vertical_datum	DHHN2016	Deutsches_Haupthoehennetz_2016
+by_name	vertical_datum	DHHN85	Deutsches_Haupthoehennetz_1985
+by_name	vertical_datum	DHHN92	Deutsches_Haupthoehennetz_1992
+by_name	vertical_datum	DKLAT	Denmark_Lowest_Astronomical_Tide
+by_name	vertical_datum	DKLAT(2022)	Denmark_Lowest_Astronomical_Tide_(2022)
+by_name	vertical_datum	DKLAT(2023)	Denmark_Lowest_Astronomical_Tide_(2023)
+by_name	vertical_datum	DKMSL	Denmark_Mean_Sea_Level
+by_name	vertical_datum	DKMSL(2022)	Denmark_Mean_Sea_Level_(2022)
+by_name	vertical_datum	DKMSL(2023)	Denmark_Mean_Sea_Level_(2023)
+by_name	vertical_datum	DNN	Dansk_Normal_Nul
+by_name	vertical_datum	DVR90 ensemble	Dansk_Vertikal_Reference_1990_ensemble
+by_name	vertical_datum	DVR90(2000)	Dansk_Vertikal_Reference_1990
+by_name	vertical_datum	DVR90(2002)	Dansk_Vertikal_Reference_1990_(2002)
+by_name	vertical_datum	DVR90(2013)	Dansk_Vertikal_Reference_1990_(2013)
+by_name	vertical_datum	DVR90(2023)	Dansk_Vertikal_Reference_1990_(2023)
+by_name	vertical_datum	Dansk Vertikal Reference 1990	Dansk_Vertikal_Reference_1990
+by_name	vertical_datum	Deutsches Haupthöhennetz 1912	Deutsches_Haupthoehennetz_1912
+by_name	vertical_datum	Deutsches Haupthöhennetz 1985	Deutsches_Haupthoehennetz_1985
+by_name	vertical_datum	Deutsches Haupthöhennetz 1992	Deutsches_Haupthoehennetz_1992
+by_name	vertical_datum	Deutsches Haupthöhennetz 2016	Deutsches_Haupthoehennetz_2016
+by_name	vertical_datum	Dunedin	Dunedin
+by_name	vertical_datum	EGM2008	EGM2008_Geoid
+by_name	vertical_datum	EGM84	EGM84_Geoid
+by_name	vertical_datum	EGM96	EGM96_Geoid
+by_name	vertical_datum	EH2000	Estonian_Height_System_2000
+by_name	vertical_datum	EOMA 1980	Baltic_1980
+by_name	vertical_datum	EVRF2000	European_Vertical_Reference_Frame_2000
+by_name	vertical_datum	EVRF2000 Austria	European_Vertical_Reference_Frame_2000_Austria
+by_name	vertical_datum	EVRF2007	European_Vertical_Reference_Frame_2007
+by_name	vertical_datum	EVRF2007-PL	European_Vertical_Reference_Frame_2007_Poland
+by_name	vertical_datum	EVRF2019	European_Vertical_Reference_Frame_2019
+by_name	vertical_datum	EVRF2019mean	European_Vertical_Reference_Frame_2019_mean_tide
+by_name	vertical_datum	FCSVR10	Fehmarnbelt_Vertical_Reference_2010
+by_name	vertical_datum	FVR09	Faroe_Islands_Vertical_Reference_2009
+by_name	vertical_datum	Fahud HD	Fahud_Height_Datum
+by_name	vertical_datum	GCVD54	Grand_Cayman_Vertical_Datum_1954
+by_name	vertical_datum	GHA	Gebrauchshohen_Adria
+by_name	vertical_datum	GLLAT(2023)	Greenland_Lowest_Astronomic_Tide_(2023)
+by_name	vertical_datum	GLLMSL(2022)	Greenland_Local_Mean_Sea_Level_(2022)
+by_name	vertical_datum	GLMSL(2023)	Greenland_Mean_Sea_Level_(2023)
+by_name	vertical_datum	GUVD04	Guam_Vertical_Datum_of_2004
+by_name	vertical_datum	GUVD63	Guam_Vertical_Datum_of_1963
+by_name	vertical_datum	GVR2000	Greenland_Vertical_Reference_2000
+by_name	vertical_datum	GVR2016	Greenland_Vertical_Reference_2016
+by_name	vertical_datum	Genoa	Genoa
+by_name	vertical_datum	Gisborne	Gisborne
+by_name	vertical_datum	HAT	Highest_Astronomic_Tide
+by_name	vertical_datum	HHWLT	Higher_High_Water_Large_Tide
+by_name	vertical_datum	HKPD	Hong_Kong_Principal_Datum
+by_name	vertical_datum	HS2-VRF	HS2_Vertical_Reference_Frame
+by_name	vertical_datum	HVRD71	Croatian_Vertical_Reference_System_1971
+by_name	vertical_datum	HVRS71	Croatian_Vertical_Reference_System_1971
+by_name	vertical_datum	High Tide	High_Water
+by_name	vertical_datum	Highest Astronomic Tide	Highest_Astronomic_Tide
+by_name	vertical_datum	Huang Hai 1956	Yellow_Sea_1956
+by_name	vertical_datum	Huang Hai 1985	Yellow_Sea_1985
+by_name	vertical_datum	IGLD 1955	International_Great_Lakes_Datum_1955
+by_name	vertical_datum	IGLD 1985	International_Great_Lakes_Datum_1985
+by_name	vertical_datum	IGN 1950	Mayotte_1950
+by_name	vertical_datum	IGN 1955	Martinique_1955
+by_name	vertical_datum	IGN 1988	IGN_1988
+by_name	vertical_datum	IGN78	Nivellement_General_de_la_France_IGN78
+by_name	vertical_datum	IGN87	IGN_1987
+by_name	vertical_datum	IGN89	IGN_1989
+by_name	vertical_datum	INAGEOID2020 v2	Indonesian_Geoid_2020_version_2
+by_name	vertical_datum	INAGeoid2020 v1	Indonesian_Geoid_2020
+by_name	vertical_datum	ISH2004	Landshaedarkerfi_Islands_2004
+by_name	vertical_datum	ISLW	Indian_Spring_Low_Water
+by_name	vertical_datum	Incheon	Korean_Vertical_Datum_1964
+by_name	vertical_datum	Indian Tidal Plane	Indian_Spring_Low_Water
+by_name	vertical_datum	JGD2000 (vertical)	Japanese_Geodetic_Datum_2000_vertical
+by_name	vertical_datum	JGD2011 (vertical)	Japanese_Geodetic_Datum_2011_vertical
+by_name	vertical_datum	JSLD69	Japanese_Standard_Levelling_Datum_1969
+by_name	vertical_datum	JSLD72	Japanese_Standard_Levelling_Datum_1972
+by_name	vertical_datum	KSA-VRF14	Kingdom_of_Saudi_Arabia_Vertical_Reference_Frame_Jeddah_2014
+by_name	vertical_datum	KVD1964	Korean_Vertical_Datum_1964
+by_name	vertical_datum	LAS-2000	Latvian_Height_System_2000
+by_name	vertical_datum	LAS07	Lithuanian_Height_System_2007
+by_name	vertical_datum	LAT	Lowest_Astronomic_Tide
+by_name	vertical_datum	LAT NL	Lowest_Astronomical_Tide_Netherlands
+by_name	vertical_datum	LCVD61	Little_Cayman_Vertical_Datum_1961
+by_name	vertical_datum	LHN95	Landeshohennetz_1995
+by_name	vertical_datum	LLWLT	Lower_Low_Water_Large_Tide
+by_name	vertical_datum	LN02	Landesnivellement_1902
+by_name	vertical_datum	Landshæðarkerfi Islands 2004	Landshaedarkerfi_Islands_2004
+by_name	vertical_datum	Low tide	Low_Water
+by_name	vertical_datum	Lowest Astronomic Tide	Lowest_Astronomic_Tide
+by_name	vertical_datum	Lyttelton	Lyttelton
+by_name	vertical_datum	MHHW	Mean_Higher_High_Water
+by_name	vertical_datum	MHW	Mean_High_Water
+by_name	vertical_datum	MHWS	Mean_High_Water_Spring_Tides
+by_name	vertical_datum	MLLW	Mean_Lower_Low_Water
+by_name	vertical_datum	MLLWS	Mean_Lower_Low_Water_Spring_Tides
+by_name	vertical_datum	MLW	Mean_Low_Water
+by_name	vertical_datum	MLWS	Mean_Low_Water_Spring_Tides
+by_name	vertical_datum	MSL	Mean_Sea_Level
+by_name	vertical_datum	MSL 1971	Jamestown_1971
+by_name	vertical_datum	MSL NL	Mean_Sea_Level_Netherlands
+by_name	vertical_datum	MSL Tritan	St_Helena_Tritan_Vertical_Datum_2011
+by_name	vertical_datum	MSL UK & Ireland VORF08	Mean_Sea_Level_UK_Ireland_VORF08
+by_name	vertical_datum	MVGC	MOMRA_Vertical_Geodetic_Control
+by_name	vertical_datum	Moturiki	Moturiki
+by_name	vertical_datum	N43	Helsinki_1943
+by_name	vertical_datum	N60	Helsinki_1960
+by_name	vertical_datum	NAP	Normaal_Amsterdams_Peil
+by_name	vertical_datum	NAVD88	North_American_Vertical_Datum_1988
+by_name	vertical_datum	NG-L	Nivellement_General_du_Luxembourg
+by_name	vertical_datum	NG95	Nivellement_General_du_Luxembourg
+by_name	vertical_datum	NGA 2022	Nivellement_General_de_l_Algerie_2022
+by_name	vertical_datum	NGC	Nivellement_General_de_la_Corse_1948
+by_name	vertical_datum	NGF - Lallemand	Nivellement_General_de_la_France_Lallemand
+by_name	vertical_datum	NGF-IGN69	Nivellement_General_de_la_France_IGN69
+by_name	vertical_datum	NGF-IGN78	Nivellement_General_de_la_France_IGN78
+by_name	vertical_datum	NGG1977	Nivellement_General_Guyanais_1977
+by_name	vertical_datum	NGNC08	Nivellement_General_de_Nouvelle_Caledonie_2008
+by_name	vertical_datum	NGNC69	Nivellement_General_de_Nouvelle_Caledonie
+by_name	vertical_datum	NGPF	Nivellement_General_de_Polynesie_Francaise
+by_name	vertical_datum	NGVD29	National_Geodetic_Vertical_Datum_1929
+by_name	vertical_datum	NMVD03	Northern_Marianas_Vertical_Datum_of_2003
+by_name	vertical_datum	NN1954	Norway_Normal_Null_1954
+by_name	vertical_datum	NN2000	Norway_Normal_Null_2000
+by_name	vertical_datum	NVD 1992	National_Vertical_Datum_1992
+by_name	vertical_datum	NVN99	Slovenian_Vertical_System_2000
+by_name	vertical_datum	NZVD2009	New_Zealand_Vertical_Datum_2009
+by_name	vertical_datum	NZVD2016	New_Zealand_Vertical_Datum_2016
+by_name	vertical_datum	Napier	Napier
+by_name	vertical_datum	National Vertical Network 1999	Slovenian_Vertical_System_2000
+by_name	vertical_datum	Nelson	Nelson
+by_name	vertical_datum	Newlyn	Ordnance_Datum_Newlyn
+by_name	vertical_datum	Nivellement General du Luxembourg	Nivellement_General_du_Luxembourg
+by_name	vertical_datum	ODN	Ordnance_Datum_Newlyn
+by_name	vertical_datum	ODN (Offshore)	Ordnance_Datum_Newlyn_(Offshore)
+by_name	vertical_datum	ODN Orkney	Ordnance_Datum_Newlyn_Orkney_Isles
+by_name	vertical_datum	One Tree Point	One_Tree_Point
+by_name	vertical_datum	Oostende	Oostende
+by_name	vertical_datum	Ordnance Datum	Hong_Kong_Principal_Datum
+by_name	vertical_datum	PHD93	PDO_Height_Datum_1993
+by_name	vertical_datum	POM08	Port_Moresby_2008
+by_name	vertical_datum	POM96	Port_Moresby_1996
+by_name	vertical_datum	PRVD02	Puerto_Rico_Vertical_Datum_of_2002
+by_name	vertical_datum	PWD	Kuwait_PWD
+by_name	vertical_datum	Pago Pago 2020	Local_Tidal_Datum_at_Pago_Pago_2020
+by_name	vertical_datum	Piraeus86	Piraeus_Harbour_1986
+by_name	vertical_datum	RH00	Rikets_Hojdsystem_1900
+by_name	vertical_datum	RH2000	Rikets_Hojdsystem_2000
+by_name	vertical_datum	RH70	Rikets_Hojdsystem_1970
+by_name	vertical_datum	SA LLD	South_Africa_Land_Levelling_Datum
+by_name	vertical_datum	SHD	Singapore_Height_Datum
+by_name	vertical_datum	SHOM 1953	Mayotte_1950
+by_name	vertical_datum	SHVD2015	St_Helena_Vertical_Datum_2015
+by_name	vertical_datum	SLVD	Sri_Lanka_Vertical_Datum
+by_name	vertical_datum	SNN76	SNN76
+by_name	vertical_datum	SRB_VRS12	Serbian_Vertical_Reference_System_2012
+by_name	vertical_datum	SRVN16	Sistema_de_Referencia_Vertical_Nacional_2016
+by_name	vertical_datum	SVD2006	Svalbard_vertical_datum_2006
+by_name	vertical_datum	SVS2010	Slovenian_Vertical_System_2010
+by_name	vertical_datum	Sea Level	Sea_Level
+by_name	vertical_datum	Sint Eustatius	Sint_Eustatius_Vertical_Datum
+by_name	vertical_datum	Spring High Water	Mean_High_Water_Spring_Tides
+by_name	vertical_datum	Spring Low Water	Mean_Low_Water_Spring_Tides
+by_name	vertical_datum	St. Helena Tritan 2011	St_Helena_Tritan_Vertical_Datum_2011
+by_name	vertical_datum	Stewart Island	Stewart_Island
+by_name	vertical_datum	TWVD 2001	Taiwan_Vertical_Datum_2001
+by_name	vertical_datum	Taranaki	Taranaki
+by_name	vertical_datum	Tararu	Tararu
+by_name	vertical_datum	Tutuila62	Tutuila_Vertical_Datum_of_1962
+by_name	vertical_datum	VIVD09	Virgin_Islands_Vertical_Datum_of_2009
+by_name	vertical_datum	WD	KOC_Well_Datum
+by_name	vertical_datum	Wellington	Wellington
+by_name	vertical_datum	Yellow Sea	Yellow_Sea_1956
+by_name	vertical_datum	ZH Portugal	Chart_Datum_Portugal
+by_name	vertical_datum	Zero Depth Point (ZDP)	EPSG_example_wellbore_vertical_datum
+by_name	vertical_datum	Zero Hidrográfico Portugal	Chart_Datum_Portugal
 esri_object	geodetic_crs	1_ceres_2015	
 esri_object	geodetic_crs	4_vesta_2015	
 esri_object	geodetic_crs	aegaeon_2015	
@@ -11918,6 +12940,532 @@ esri_object	ellipsoid	walbeck
 esri_object	ellipsoid	wgs_1966	
 esri_object	ellipsoid	wgs_1984_major_auxiliary_sphere	
 esri_object	prime_meridian	reference_meridian	
+esri_object	vertical_crs	atrf2014	
+esri_object	vertical_crs	australian_1966	
+esri_object	vertical_crs	australian_1984	
+esri_object	vertical_crs	australian_antarctic_1998	
+esri_object	vertical_crs	bbt2000	
+esri_object	vertical_crs	bermuda_2000	
+esri_object	vertical_crs	bes2020_saba	
+esri_object	vertical_crs	bes2020_sint_eustatius	
+esri_object	vertical_crs	bgs2005	
+esri_object	vertical_crs	bh_etrs89	
+esri_object	vertical_crs	bonaire_2004	
+esri_object	vertical_crs	cadastre_1997	
+esri_object	vertical_crs	california_srs_epoch_2017.50_(nad83)	
+esri_object	vertical_crs	cgrs_1993	
+esri_object	vertical_crs	ch1903+	
+esri_object	vertical_crs	china_geodetic_coordinate_system_2000	
+esri_object	vertical_crs	cigd11	
+esri_object	vertical_crs	cr-sirgas	
+esri_object	vertical_crs	cr05	
+esri_object	vertical_crs	csrn_epoch_2025.0_(itrf2020)	
+esri_object	vertical_crs	csrn_epoch_2025.0_(nad83_2011)	
+esri_object	vertical_crs	db_ref	
+esri_object	vertical_crs	dgn_1995	
+esri_object	vertical_crs	drukref_03	
+esri_object	vertical_crs	dunedin_bluff_1960_height	
+esri_object	vertical_crs	dvr90	
+esri_object	vertical_crs	egm2008_height	
+esri_object	vertical_crs	egm96_height_(ftintl)	
+esri_object	vertical_crs	egm96_height_(ftus)	
+esri_object	vertical_crs	estonia_1997	
+esri_object	vertical_crs	etrf2000	
+esri_object	vertical_crs	etrf2000-pl	
+esri_object	vertical_crs	etrf2005	
+esri_object	vertical_crs	etrf2014	
+esri_object	vertical_crs	etrf2020	
+esri_object	vertical_crs	etrf90	
+esri_object	vertical_crs	etrf91	
+esri_object	vertical_crs	etrf92	
+esri_object	vertical_crs	etrf93	
+esri_object	vertical_crs	etrf94	
+esri_object	vertical_crs	etrf96	
+esri_object	vertical_crs	etrf97	
+esri_object	vertical_crs	etrf_1989	
+esri_object	vertical_crs	etrs89_dref91_2016	
+esri_object	vertical_crs	etrs_1989	
+esri_object	vertical_crs	euref_fin	
+esri_object	vertical_crs	fao_1979	
+esri_object	vertical_crs	feh2010	
+esri_object	vertical_crs	gda2020	
+esri_object	vertical_crs	gda_1994	
+esri_object	vertical_crs	gdbd2009	
+esri_object	vertical_crs	gdm_2000	
+esri_object	vertical_crs	ggd	
+esri_object	vertical_crs	gr96(1996)	
+esri_object	vertical_crs	gr96(2021)	
+esri_object	vertical_crs	greenland_1996	
+esri_object	vertical_crs	gsk-2011	
+esri_object	vertical_crs	hartebeesthoek_1994	
+esri_object	vertical_crs	hong_kong_geodetic_cs	
+esri_object	vertical_crs	htrs07	
+esri_object	vertical_crs	htrs96	
+esri_object	vertical_crs	hvd_height	
+esri_object	vertical_crs	ig05(2012)_intermediate_crs	
+esri_object	vertical_crs	ig05_intermediate_crs	
+esri_object	vertical_crs	igb00	
+esri_object	vertical_crs	igb08	
+esri_object	vertical_crs	igb14	
+esri_object	vertical_crs	igb20	
+esri_object	vertical_crs	igd05	
+esri_object	vertical_crs	igd05(2012)	
+esri_object	vertical_crs	igm_1995	
+esri_object	vertical_crs	igrs	
+esri_object	vertical_crs	igs00	
+esri_object	vertical_crs	igs05	
+esri_object	vertical_crs	igs08	
+esri_object	vertical_crs	igs14	
+esri_object	vertical_crs	igs20	
+esri_object	vertical_crs	igs97	
+esri_object	vertical_crs	irenet95	
+esri_object	vertical_crs	isn2016	
+esri_object	vertical_crs	isn_1993	
+esri_object	vertical_crs	isn_2004	
+esri_object	vertical_crs	itrf2014	
+esri_object	vertical_crs	itrf2020	
+esri_object	vertical_crs	itrf2020-u2023	
+esri_object	vertical_crs	itrf_1988	
+esri_object	vertical_crs	itrf_1989	
+esri_object	vertical_crs	itrf_1990	
+esri_object	vertical_crs	itrf_1991	
+esri_object	vertical_crs	itrf_1992	
+esri_object	vertical_crs	itrf_1993	
+esri_object	vertical_crs	itrf_1994	
+esri_object	vertical_crs	itrf_1996	
+esri_object	vertical_crs	itrf_1997	
+esri_object	vertical_crs	itrf_2000	
+esri_object	vertical_crs	itrf_2005	
+esri_object	vertical_crs	itrf_2008	
+esri_object	vertical_crs	jad_2001	
+esri_object	vertical_crs	jgd2024_vertical_height	
+esri_object	vertical_crs	jgd_2000	
+esri_object	vertical_crs	jgd_2011	
+esri_object	vertical_crs	jgd_2024	
+esri_object	vertical_crs	kgd2002	
+esri_object	vertical_crs	korea_2000	
+esri_object	vertical_crs	kosovaref01	
+esri_object	vertical_crs	ksa-grf17	
+esri_object	vertical_crs	kyrg-06	
+esri_object	vertical_crs	lao_1993	
+esri_object	vertical_crs	lao_1997	
+esri_object	vertical_crs	las07_height	
+esri_object	vertical_crs	lgd2006	
+esri_object	vertical_crs	lks-2020	
+esri_object	vertical_crs	lks_1992	
+esri_object	vertical_crs	lks_1994	
+esri_object	vertical_crs	ltf2004(g)	
+esri_object	vertical_crs	luref	
+esri_object	vertical_crs	macao_2008	
+esri_object	vertical_crs	magna	
+esri_object	vertical_crs	magna-sirgas_2018	
+esri_object	vertical_crs	marcario_solis	
+esri_object	vertical_crs	margen	
+esri_object	vertical_crs	mauritania_1999	
+esri_object	vertical_crs	mexican_datum_of_1993	
+esri_object	vertical_crs	mexico_itrf2008	
+esri_object	vertical_crs	mgi	
+esri_object	vertical_crs	moldref99	
+esri_object	vertical_crs	monref_1997	
+esri_object	vertical_crs	moznet	
+esri_object	vertical_crs	msl_hawaii_height_(ftus)	
+esri_object	vertical_crs	msl_hawaii_height_(m)	
+esri_object	vertical_crs	mtrf-2000	
+esri_object	vertical_crs	n2000_height	
+esri_object	vertical_crs	nad83(csrs)v2	
+esri_object	vertical_crs	nad83(csrs)v3	
+esri_object	vertical_crs	nad83(csrs)v4	
+esri_object	vertical_crs	nad83(csrs)v5	
+esri_object	vertical_crs	nad83(csrs)v6	
+esri_object	vertical_crs	nad83(csrs)v7	
+esri_object	vertical_crs	nad83(csrs)v8	
+esri_object	vertical_crs	nad83(csrs96)	
+esri_object	vertical_crs	nad_1983	
+esri_object	vertical_crs	nad_1983_(fbn)	
+esri_object	vertical_crs	nad_1983_(harn_corrected)	
+esri_object	vertical_crs	nad_1983_2011	
+esri_object	vertical_crs	nad_1983_cors96	
+esri_object	vertical_crs	nad_1983_ma11	
+esri_object	vertical_crs	nad_1983_marp00	
+esri_object	vertical_crs	nad_1983_nsrs2007	
+esri_object	vertical_crs	nad_1983_pa11	
+esri_object	vertical_crs	nad_1983_pacp00	
+esri_object	vertical_crs	navd88_height_(ftus)	
+esri_object	vertical_crs	nepal_nagarkot	
+esri_object	vertical_crs	north_american_1983_csrs	
+esri_object	vertical_crs	north_american_1983_harn	
+esri_object	vertical_crs	nzgd_2000	
+esri_object	vertical_crs	nzvd2009_height	
+esri_object	vertical_crs	ongd14	
+esri_object	vertical_crs	ongd17	
+esri_object	vertical_crs	pal-grf2023	
+esri_object	vertical_crs	peru96	
+esri_object	vertical_crs	png94	
+esri_object	vertical_crs	posgar	
+esri_object	vertical_crs	posgar_1994	
+esri_object	vertical_crs	posgar_1998	
+esri_object	vertical_crs	posgar_2007	
+esri_object	vertical_crs	prs_1992	
+esri_object	vertical_crs	ptra08	
+esri_object	vertical_crs	pz-90.02	
+esri_object	vertical_crs	pz-90.11	
+esri_object	vertical_crs	pz_1990	
+esri_object	vertical_crs	qaztrf-23	
+esri_object	vertical_crs	qvd_height	
+esri_object	vertical_crs	rdn2008	
+esri_object	vertical_crs	redgeomin	
+esri_object	vertical_crs	rednap_height	
+esri_object	vertical_crs	regcan95	
+esri_object	vertical_crs	regven	
+esri_object	vertical_crs	rgaf09	
+esri_object	vertical_crs	rgaf09_(lon-lat)	
+esri_object	vertical_crs	rgf93_(lon-lat)	
+esri_object	vertical_crs	rgf93_v2	
+esri_object	vertical_crs	rgf93_v2_(lon-lat)	
+esri_object	vertical_crs	rgf93_v2b	
+esri_object	vertical_crs	rgf93_v2b_(lon-lat)	
+esri_object	vertical_crs	rgf_1993	
+esri_object	vertical_crs	rgfg95_(lon-lat)	
+esri_object	vertical_crs	rgfg_1995	
+esri_object	vertical_crs	rgm04_(lon-lat)	
+esri_object	vertical_crs	rgm23	
+esri_object	vertical_crs	rgm23_(lon-lat)	
+esri_object	vertical_crs	rgm_2004	
+esri_object	vertical_crs	rgnc15	
+esri_object	vertical_crs	rgnc15_(lon-lat)	
+esri_object	vertical_crs	rgnc_1991	
+esri_object	vertical_crs	rgnc_1991-93	
+esri_object	vertical_crs	rgnc_1991-93_(lon-lat)	
+esri_object	vertical_crs	rgpf	
+esri_object	vertical_crs	rgr92_(lon-lat)	
+esri_object	vertical_crs	rgr_1992	
+esri_object	vertical_crs	rgrdc_2005	
+esri_object	vertical_crs	rgsh2020	
+esri_object	vertical_crs	rgspm06_(lon-lat)	
+esri_object	vertical_crs	rgspm_2006	
+esri_object	vertical_crs	rgtaaf07	
+esri_object	vertical_crs	rgtaaf07_(lon-lat)	
+esri_object	vertical_crs	rgwf96	
+esri_object	vertical_crs	rgwf96_(lon-lat)	
+esri_object	vertical_crs	rh2000	
+esri_object	vertical_crs	rraf_1991	
+esri_object	vertical_crs	rsao13	
+esri_object	vertical_crs	rsrgd2000	
+esri_object	vertical_crs	s-jtsk_[jtsk03]	
+esri_object	vertical_crs	s_jtsk/05	
+esri_object	vertical_crs	s_jtsk/05_ferro	
+esri_object	vertical_crs	saba	
+esri_object	vertical_crs	shgd2015	
+esri_object	vertical_crs	sint_eustatius	
+esri_object	vertical_crs	sirgas	
+esri_object	vertical_crs	sirgas-chile	
+esri_object	vertical_crs	sirgas-chile_2002	
+esri_object	vertical_crs	sirgas-chile_2010	
+esri_object	vertical_crs	sirgas-chile_2013	
+esri_object	vertical_crs	sirgas-chile_2016	
+esri_object	vertical_crs	sirgas-con_dgf00p01	
+esri_object	vertical_crs	sirgas-con_dgf01p01	
+esri_object	vertical_crs	sirgas-con_dgf01p02	
+esri_object	vertical_crs	sirgas-con_dgf02p01	
+esri_object	vertical_crs	sirgas-con_dgf04p01	
+esri_object	vertical_crs	sirgas-con_dgf05p01	
+esri_object	vertical_crs	sirgas-con_dgf06p01	
+esri_object	vertical_crs	sirgas-con_dgf07p01	
+esri_object	vertical_crs	sirgas-con_dgf08p01	
+esri_object	vertical_crs	sirgas-con_sir09p01	
+esri_object	vertical_crs	sirgas-con_sir10p01	
+esri_object	vertical_crs	sirgas-con_sir11p01	
+esri_object	vertical_crs	sirgas-con_sir13p01	
+esri_object	vertical_crs	sirgas-con_sir14p01	
+esri_object	vertical_crs	sirgas-con_sir15p01	
+esri_object	vertical_crs	sirgas-con_sir17p01	
+esri_object	vertical_crs	sirgas-rou98	
+esri_object	vertical_crs	sirgas_2000	
+esri_object	vertical_crs	sirgas_chile_2021_height	
+esri_object	vertical_crs	sirgas_es2007.8	
+esri_object	vertical_crs	sld99	
+esri_object	vertical_crs	slovenia_1996	
+esri_object	vertical_crs	srb_etrs89	
+esri_object	vertical_crs	sref98	
+esri_object	vertical_crs	srgi2013	
+esri_object	vertical_crs	st_helena_tritan	
+esri_object	vertical_crs	sweref99	
+esri_object	vertical_crs	swiss_trf_1995	
+esri_object	vertical_crs	tgd2005	
+esri_object	vertical_crs	turef	
+esri_object	vertical_crs	twd_1997	
+esri_object	vertical_crs	ugrf	
+esri_object	vertical_crs	ukraine_2000	
+esri_object	vertical_crs	unknown_height_system_(intl_feet)	
+esri_object	vertical_crs	unknown_height_system_(meters)	
+esri_object	vertical_crs	unknown_height_system_(us_survey_feet)	
+esri_object	vertical_crs	uzgd2024	
+esri_object	vertical_crs	wgs_1966	
+esri_object	vertical_crs	wgs_1972	
+esri_object	vertical_crs	wgs_1972_be	
+esri_object	vertical_crs	wgs_1984	
+esri_object	vertical_crs	wgs_1984_(g1150)	
+esri_object	vertical_crs	wgs_1984_(g1674)	
+esri_object	vertical_crs	wgs_1984_(g1762)	
+esri_object	vertical_crs	wgs_1984_(g2139)_height	
+esri_object	vertical_crs	wgs_1984_(g2296)	
+esri_object	vertical_crs	wgs_1984_(g730)	
+esri_object	vertical_crs	wgs_1984_(g873)	
+esri_object	vertical_crs	wgs_1984_(transit)	
+esri_object	vertical_crs	wgs_1984_geoid	
+esri_object	vertical_crs	yemen_ngn_1996	
+esri_object	vertical_datum	australian_terrestrial_reference_frame_2014	
+esri_object	vertical_datum	bes2020_saba	
+esri_object	vertical_datum	bes2020_sint_eustatius	
+esri_object	vertical_datum	bh_etrs89	
+esri_object	vertical_datum	bonaire_2004	
+esri_object	vertical_datum	brenner_base_tunnel_2000	
+esri_object	vertical_datum	bulgaria_geodetic_system_2005	
+esri_object	vertical_datum	california_spatial_reference_network_epoch_2025.0_(itrf2020)	
+esri_object	vertical_datum	california_spatial_reference_network_epoch_2025.0_(nad83_2011)	
+esri_object	vertical_datum	california_srs_epoch_2017.50_(nad83)	
+esri_object	vertical_datum	cr-sirgas	
+esri_object	vertical_datum	d_australian_1966	
+esri_object	vertical_datum	d_australian_1984	
+esri_object	vertical_datum	d_australian_antarctic_1998	
+esri_object	vertical_datum	d_bermuda_2000	
+esri_object	vertical_datum	d_bhutan_national_geodetic_datum	
+esri_object	vertical_datum	d_cadastre_1997	
+esri_object	vertical_datum	d_cayman_islands_geodetic_datum_2011	
+esri_object	vertical_datum	d_ch1903+	
+esri_object	vertical_datum	d_china_2000	
+esri_object	vertical_datum	d_costa_rica_2005	
+esri_object	vertical_datum	d_croatian_terrestrial_reference_system	
+esri_object	vertical_datum	d_cyprus_geodetic_reference_system_1993	
+esri_object	vertical_datum	d_datum_geodesi_nasional_1995	
+esri_object	vertical_datum	d_deutsche_bahn_reference_system	
+esri_object	vertical_datum	d_estonia_1997	
+esri_object	vertical_datum	d_etrf_1989	
+esri_object	vertical_datum	d_etrs_1989	
+esri_object	vertical_datum	d_fehmarnbelt_datum_2010	
+esri_object	vertical_datum	d_gda_1994	
+esri_object	vertical_datum	d_gdbd2009	
+esri_object	vertical_datum	d_gdm_2000	
+esri_object	vertical_datum	d_hartebeesthoek_1994	
+esri_object	vertical_datum	d_igm_1995	
+esri_object	vertical_datum	d_iraqi_geospatial_reference_system	
+esri_object	vertical_datum	d_irenet95	
+esri_object	vertical_datum	d_islands_network_1993	
+esri_object	vertical_datum	d_islands_network_2004	
+esri_object	vertical_datum	d_itrf_1988	
+esri_object	vertical_datum	d_itrf_1989	
+esri_object	vertical_datum	d_itrf_1990	
+esri_object	vertical_datum	d_itrf_1991	
+esri_object	vertical_datum	d_itrf_1992	
+esri_object	vertical_datum	d_itrf_1993	
+esri_object	vertical_datum	d_itrf_1994	
+esri_object	vertical_datum	d_itrf_1996	
+esri_object	vertical_datum	d_itrf_1997	
+esri_object	vertical_datum	d_itrf_2000	
+esri_object	vertical_datum	d_itrf_2005	
+esri_object	vertical_datum	d_itrf_2008	
+esri_object	vertical_datum	d_jamaica_2001	
+esri_object	vertical_datum	d_jgd_2000	
+esri_object	vertical_datum	d_jgd_2011	
+esri_object	vertical_datum	d_korea_geodetic_datum_2002	
+esri_object	vertical_datum	d_kyrgyz_republic_2006	
+esri_object	vertical_datum	d_lao_1993	
+esri_object	vertical_datum	d_lao_national_datum_1997	
+esri_object	vertical_datum	d_latvia_1992	
+esri_object	vertical_datum	d_libyan_geodetic_datum_2006	
+esri_object	vertical_datum	d_lithuania_1994	
+esri_object	vertical_datum	d_luxembourg_reference_frame	
+esri_object	vertical_datum	d_macao_2008	
+esri_object	vertical_datum	d_magna	
+esri_object	vertical_datum	d_marco_geodesico_nacional	
+esri_object	vertical_datum	d_mauritania_1999	
+esri_object	vertical_datum	d_mexican_datum_of_1993	
+esri_object	vertical_datum	d_mexico_itrf2008	
+esri_object	vertical_datum	d_mgi	
+esri_object	vertical_datum	d_moldref99	
+esri_object	vertical_datum	d_moznet	
+esri_object	vertical_datum	d_nad_1983_2011	
+esri_object	vertical_datum	d_nad_1983_cors96	
+esri_object	vertical_datum	d_nad_1983_ma11	
+esri_object	vertical_datum	d_nad_1983_marp00	
+esri_object	vertical_datum	d_nad_1983_nsrs2007	
+esri_object	vertical_datum	d_nad_1983_pa11	
+esri_object	vertical_datum	d_nad_1983_pacp00	
+esri_object	vertical_datum	d_nepal_nagarkot	
+esri_object	vertical_datum	d_north_american_1983	
+esri_object	vertical_datum	d_north_american_1983_csrs	
+esri_object	vertical_datum	d_north_american_1983_harn	
+esri_object	vertical_datum	d_nzgd_2000	
+esri_object	vertical_datum	d_papua_new_guinea_geodetic_datum_1994	
+esri_object	vertical_datum	d_parametrop_zemp_1990	
+esri_object	vertical_datum	d_peru96	
+esri_object	vertical_datum	d_philippine_reference_system_1992	
+esri_object	vertical_datum	d_posgar	
+esri_object	vertical_datum	d_posgar_1994	
+esri_object	vertical_datum	d_posgar_1998	
+esri_object	vertical_datum	d_posgar_2007	
+esri_object	vertical_datum	d_ptra08	
+esri_object	vertical_datum	d_red_geodesica_de_canarias_1995	
+esri_object	vertical_datum	d_regven	
+esri_object	vertical_datum	d_reseau_geodesique_de_la_polynesie_francaise	
+esri_object	vertical_datum	d_reseau_geodesique_de_la_rdc_2005	
+esri_object	vertical_datum	d_reseau_geodesique_de_mayotte_2004	
+esri_object	vertical_datum	d_reseau_geodesique_de_nouvelle_caledonie_1991-93	
+esri_object	vertical_datum	d_reseau_geodesique_de_st_pierre_et_miquelon_2006	
+esri_object	vertical_datum	d_reseau_geodesique_des_terres_australes_et_antarctiques_francaises_2007	
+esri_object	vertical_datum	d_rete_dinamica_nazionale_2008	
+esri_object	vertical_datum	d_rgf_1993	
+esri_object	vertical_datum	d_rgfg_1995	
+esri_object	vertical_datum	d_rgnc_1991	
+esri_object	vertical_datum	d_rgr_1992	
+esri_object	vertical_datum	d_ross_sea_region_geodetic_datum_2000	
+esri_object	vertical_datum	d_rraf_1991	
+esri_object	vertical_datum	d_s_jtsk_05	
+esri_object	vertical_datum	d_serbian_reference_network_1998	
+esri_object	vertical_datum	d_sgnp_marcario_solis	
+esri_object	vertical_datum	d_sirgas	
+esri_object	vertical_datum	d_sirgas-rou98	
+esri_object	vertical_datum	d_sirgas_2000	
+esri_object	vertical_datum	d_sirgas_es2007.8	
+esri_object	vertical_datum	d_slovenia_geodetic_datum_1996	
+esri_object	vertical_datum	d_sri_lanka_datum_1999	
+esri_object	vertical_datum	d_sweref99	
+esri_object	vertical_datum	d_swiss_trf_1995	
+esri_object	vertical_datum	d_tonga_geodetic_datum_2005	
+esri_object	vertical_datum	d_turkish_national_reference_frame	
+esri_object	vertical_datum	d_twd_1997	
+esri_object	vertical_datum	d_ukraine_2000	
+esri_object	vertical_datum	d_wgs_1966	
+esri_object	vertical_datum	d_wgs_1972	
+esri_object	vertical_datum	d_wgs_1972_be	
+esri_object	vertical_datum	d_wgs_1984	
+esri_object	vertical_datum	d_yemen_ngn_1996	
+esri_object	vertical_datum	dunedin_bluff_1960	
+esri_object	vertical_datum	egm2008_geoid	
+esri_object	vertical_datum	etrf2000_poland	
+esri_object	vertical_datum	etrs89_dref91_realization_2016	
+esri_object	vertical_datum	euref-fin	
+esri_object	vertical_datum	european_terrestrial_reference_frame_1990	
+esri_object	vertical_datum	european_terrestrial_reference_frame_1991	
+esri_object	vertical_datum	european_terrestrial_reference_frame_1992	
+esri_object	vertical_datum	european_terrestrial_reference_frame_1993	
+esri_object	vertical_datum	european_terrestrial_reference_frame_1994	
+esri_object	vertical_datum	european_terrestrial_reference_frame_1996	
+esri_object	vertical_datum	european_terrestrial_reference_frame_1997	
+esri_object	vertical_datum	european_terrestrial_reference_frame_2000	
+esri_object	vertical_datum	european_terrestrial_reference_frame_2005	
+esri_object	vertical_datum	european_terrestrial_reference_frame_2014	
+esri_object	vertical_datum	european_terrestrial_reference_frame_2020	
+esri_object	vertical_datum	fao_1979	
+esri_object	vertical_datum	gda2020	
+esri_object	vertical_datum	geodezicheskaya_sistema_koordinat_2011	
+esri_object	vertical_datum	georgia_geodetic_datum	
+esri_object	vertical_datum	greenland_reference_1996_(1996)	
+esri_object	vertical_datum	greenland_reference_1996_(2021)	
+esri_object	vertical_datum	greenland_reference_1996_ensemble	
+esri_object	vertical_datum	hellenic_terrestrial_reference_system_2007	
+esri_object	vertical_datum	hellenic_vertical_datum	
+esri_object	vertical_datum	hong_kong_geodetic	
+esri_object	vertical_datum	ig05(2012)_intermediate_datum	
+esri_object	vertical_datum	ig05_intermediate_datum	
+esri_object	vertical_datum	igb00	
+esri_object	vertical_datum	igb08	
+esri_object	vertical_datum	igb14	
+esri_object	vertical_datum	igb20	
+esri_object	vertical_datum	igs00	
+esri_object	vertical_datum	igs05	
+esri_object	vertical_datum	igs08	
+esri_object	vertical_datum	igs14	
+esri_object	vertical_datum	igs20	
+esri_object	vertical_datum	igs97	
+esri_object	vertical_datum	international_terrestrial_reference_frame_2014	
+esri_object	vertical_datum	international_terrestrial_reference_frame_2020	
+esri_object	vertical_datum	international_terrestrial_reference_frame_2020-u2023	
+esri_object	vertical_datum	islands_net_2016	
+esri_object	vertical_datum	israel_geodetic_datum_2005	
+esri_object	vertical_datum	israeli_geodetic_datum_2005(2012)	
+esri_object	vertical_datum	japanese_geodetic_datum_2024	
+esri_object	vertical_datum	japanese_geodetic_datum_2024_vertical	
+esri_object	vertical_datum	kazakhstan_terrestrial_reference_frame_2023	
+esri_object	vertical_datum	kingdom_of_saudi_arabia_geodetic_reference_frame_2017	
+esri_object	vertical_datum	kosovo_reference_system_2001	
+esri_object	vertical_datum	latvian_coordinate_system_2020	
+esri_object	vertical_datum	lithuanian_height_system_2007	
+esri_object	vertical_datum	lyon_turin_ferroviaire_2004	
+esri_object	vertical_datum	marco_geocentrico_nacional_de_referencia_2018	
+esri_object	vertical_datum	mayotte_geodetic_reference_frame_2023	
+esri_object	vertical_datum	mean_sea_level_hawaii	
+esri_object	vertical_datum	momra_terrestrial_reference_frame_2000	
+esri_object	vertical_datum	n2000	
+esri_object	vertical_datum	nad_1983_(federal_base_network)	
+esri_object	vertical_datum	nad_1983_(high_accuracy_reference_network-corrected)	
+esri_object	vertical_datum	new_zealand_vertical_datum_2009	
+esri_object	vertical_datum	north_american_datum_of_1983_(csrs)_version_2	
+esri_object	vertical_datum	north_american_datum_of_1983_(csrs)_version_3	
+esri_object	vertical_datum	north_american_datum_of_1983_(csrs)_version_4	
+esri_object	vertical_datum	north_american_datum_of_1983_(csrs)_version_5	
+esri_object	vertical_datum	north_american_datum_of_1983_(csrs)_version_6	
+esri_object	vertical_datum	north_american_datum_of_1983_(csrs)_version_7	
+esri_object	vertical_datum	north_american_datum_of_1983_(csrs)_version_8	
+esri_object	vertical_datum	north_american_datum_of_1983_(csrs96)	
+esri_object	vertical_datum	oman_national_geodetic_datum_2014	
+esri_object	vertical_datum	oman_national_geodetic_datum_2017	
+esri_object	vertical_datum	pal-grf2023	
+esri_object	vertical_datum	parametry_zemli_1990.02	
+esri_object	vertical_datum	parametry_zemli_1990.11	
+esri_object	vertical_datum	qatari_vertical_datum	
+esri_object	vertical_datum	red_espanola_de_nivelacion_de_alta_precision	
+esri_object	vertical_datum	red_geodesica_para_mineria_en_chile	
+esri_object	vertical_datum	reference_system_de_angola_2013	
+esri_object	vertical_datum	reseau_geodesique_de_nouvelle_caledonie_2015	
+esri_object	vertical_datum	reseau_geodesique_de_wallis_et_futuna_1996	
+esri_object	vertical_datum	reseau_geodesique_des_antilles_francaises_2009	
+esri_object	vertical_datum	reseau_geodesique_francais_1993_v2	
+esri_object	vertical_datum	reseau_geodesique_francais_1993_v2b	
+esri_object	vertical_datum	rikets_hojdsystem_2000	
+esri_object	vertical_datum	s-jtsk_[jtsk03]	
+esri_object	vertical_datum	saba	
+esri_object	vertical_datum	serbian_spatial_reference_system_2000	
+esri_object	vertical_datum	sint_eustatius	
+esri_object	vertical_datum	sirgas-chile_realization_1_epoch_2002	
+esri_object	vertical_datum	sirgas-chile_realization_2_epoch_2010	
+esri_object	vertical_datum	sirgas-chile_realization_3_epoch_2013	
+esri_object	vertical_datum	sirgas-chile_realization_4_epoch_2016	
+esri_object	vertical_datum	sirgas-chile_realization_5_epoch_2021	
+esri_object	vertical_datum	sirgas_continuously_operating_network_dgf00p01	
+esri_object	vertical_datum	sirgas_continuously_operating_network_dgf01p01	
+esri_object	vertical_datum	sirgas_continuously_operating_network_dgf01p02	
+esri_object	vertical_datum	sirgas_continuously_operating_network_dgf02p01	
+esri_object	vertical_datum	sirgas_continuously_operating_network_dgf04p01	
+esri_object	vertical_datum	sirgas_continuously_operating_network_dgf05p01	
+esri_object	vertical_datum	sirgas_continuously_operating_network_dgf06p01	
+esri_object	vertical_datum	sirgas_continuously_operating_network_dgf07p01	
+esri_object	vertical_datum	sirgas_continuously_operating_network_dgf08p01	
+esri_object	vertical_datum	sirgas_continuously_operating_network_sir09p01	
+esri_object	vertical_datum	sirgas_continuously_operating_network_sir10p01	
+esri_object	vertical_datum	sirgas_continuously_operating_network_sir11p01	
+esri_object	vertical_datum	sirgas_continuously_operating_network_sir13p01	
+esri_object	vertical_datum	sirgas_continuously_operating_network_sir14p01	
+esri_object	vertical_datum	sirgas_continuously_operating_network_sir15p01	
+esri_object	vertical_datum	sirgas_continuously_operating_network_sir17p01	
+esri_object	vertical_datum	sistem_referensi_geospasial_indonesia_2013	
+esri_object	vertical_datum	sonatrach_reference_frame_2020	
+esri_object	vertical_datum	st_helena_geodetic_datum_2015	
+esri_object	vertical_datum	st_helena_tritan	
+esri_object	vertical_datum	uganda_geodetic_reference_frame	
+esri_object	vertical_datum	unknown_height_system_(intl_feet)	
+esri_object	vertical_datum	unknown_height_system_(meters)	
+esri_object	vertical_datum	unknown_height_system_(us_survey_feet)	
+esri_object	vertical_datum	uzbekistan_geodetic_datum_2024	
+esri_object	vertical_datum	wgs_1984_(g2139)	
+esri_object	vertical_datum	wgs_1984_geoid	
+esri_object	vertical_datum	world_geodetic_system_1984_(g1150)	
+esri_object	vertical_datum	world_geodetic_system_1984_(g1674)	
+esri_object	vertical_datum	world_geodetic_system_1984_(g1762)	
+esri_object	vertical_datum	world_geodetic_system_1984_(g2296)	
+esri_object	vertical_datum	world_geodetic_system_1984_(g730)	
+esri_object	vertical_datum	world_geodetic_system_1984_(g873)	
+esri_object	vertical_datum	world_geodetic_system_1984_(transit)	
 epsg_old	geographic_2D_crs	EPSG:4918	IGS97
 epsg_old	geographic_2D_crs	EPSG:7789	IGS14
 epsg_old	geographic_2D_crs	EPSG:7908	IGS97
@@ -12043,6 +13591,24 @@ official	geodetic_datum	D_SIRGAS-Chile	SIRGAS-Chile realization 1 epoch 2002	EPS
 official	geodetic_datum	D_Tahaa	Tahaa 54	EPSG:6629
 official	geodetic_datum	D_Tahiti	Tahiti 52	EPSG:6628
 official	geodetic_datum	S_JTSK_JTSK03	System of the Unified Trigonometrical Cadastral Network [JTSK03]	EPSG:1201
+official	vertical_crs	EGM2008_Geoid	EGM2008 height	EPSG:3855
+official	vertical_crs	EGM84_Geoid	EGM84 height	EPSG:5798
+official	vertical_crs	EGM96_Geoid	EGM96 height	EPSG:5773
+official	vertical_crs	Incheon_Height	KVD1964 height	EPSG:5193
+official	vertical_crs	Incheon_height	KVD1964 height	EPSG:5193
+official	vertical_crs	Japanese_Standard_Levelling_Datum_1949	JSLD69 height	EPSG:5723
+official	vertical_crs	Korea_2000	KGD2002	ESRI:115742
+official	vertical_crs	Lyttleton	Lyttelton 1937 height	EPSG:5763
+official	vertical_crs	NG_L	NG95 height	EPSG:5774
+official	vertical_crs	NVN99	SVS2000 height	EPSG:5779
+official	vertical_crs	NVN99 height	SVS2000 height	EPSG:5779
+official	vertical_crs	SIRGAS-Chile	SIRGAS-Chile_2002	ESRI:115790
+official	vertical_datum	Deutches_Haupthoehennetz_1985	Deutsches Haupthoehennetz 1985	EPSG:5182
+official	vertical_datum	Deutches_Haupthoehennetz_1992	Deutsches Haupthoehennetz 1992	EPSG:5181
+official	vertical_datum	Incheon	Korean Vertical Datum 1964	EPSG:1049
+official	vertical_datum	Japanese_Standard_Levelling_Datum_1949	Japanese Standard Levelling Datum 1969	EPSG:5122
+official	vertical_datum	Lyttleton	Lyttelton 1937	EPSG:5161
+official	vertical_datum	National_Vertical_Network_1999	Slovenian Vertical System 2000	EPSG:5177
 datum_name	geodetic_datum	System of the Unified Trigonometrical Cadastral Network/05 (Ferro)	
 datum_name	geodetic_datum	NAD83 (National Spatial Reference System 2011)	
 datum_name	geodetic_datum	NAD83 (National Spatial Reference System PA11)	

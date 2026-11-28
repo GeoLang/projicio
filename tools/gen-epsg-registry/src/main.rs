@@ -15,17 +15,19 @@ use projicio_epsg_format::checksum::sha256_hex;
 use projicio_epsg_format::records::{
     Axis, ConversionRecord, CoordinateSystemKind, CoordinateSystemRecord, CrsDefinitionKind,
     CrsDefinitionRecord, DatumEnsemble, DatumRecord, EllipsoidRecord, EllipsoidShape,
-    GeodeticCrsType, GridAlternativeRecord, GridFileReference, HelmertParameters, Measure,
-    MeasuredVector, OperationCode, OperationKind, OperationMethod, OperationRecord, OperationStep,
-    ParameterValue, PrimeMeridianRecord, StepDirection, StepReference, StringIndex,
-    SupersessionRecord, TransformationParameters, UnitKind, UnitRecord,
+    EngineeringDatumRecord, GeodeticCrsType, GridAlternativeRecord, GridFileReference,
+    HelmertParameters, Measure, MeasuredVector, OperationCode, OperationKind, OperationMethod,
+    OperationRecord, OperationStep, ParameterValue, PrimeMeridianRecord, StepDirection,
+    StepReference, StringIndex, SupersessionRecord, TransformationParameters, UnitKind, UnitRecord,
+    VerticalDatumRecord,
 };
 use projicio_epsg_format::{
     CRS_KIND_GEOGRAPHIC, CRS_KIND_OTHER, CRS_KIND_PROJECTED, FLAG_DEPRECATED, HEADER_SIZE, MAGIC,
     NO_CODE, SECTION_CONVERSION, SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM,
     SECTION_CRS, SECTION_CRS_DEFINITION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID,
-    SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE, SECTION_PRIME_MERIDIAN,
-    SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE, VERSION, write,
+    SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE,
+    SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_STRING, SECTION_SUPERSESSION,
+    SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION, write,
 };
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, Row};
@@ -159,10 +161,13 @@ fn main() {
         ellipsoids: selection.ellipsoids.len(),
         prime_meridians: selection.prime_meridians.len(),
         datums: selection.datums.len(),
+        vertical_datums: selection.vertical_datums.len(),
+        engineering_datums: selection.engineering_datums.len(),
         coordinate_systems: selection.coordinate_systems.len(),
         crs_definitions: selection.crs_definitions.len(),
         conversions: selection.conversions.len(),
         coordinate_operations: selection.operations.len(),
+        non_geodetic_operations: selection.non_geodetic_operations.len(),
         grid_alternatives: selection.grid_alternatives.len(),
         supersessions: selection.supersessions.len(),
     };
@@ -671,6 +676,9 @@ struct EpsgTables {
     ellipsoids: BTreeMap<u32, EllipsoidRecord<'static>>,
     prime_meridians: BTreeMap<u32, PrimeMeridianRecord<'static>>,
     datums: BTreeMap<u32, DatumRecord<'static>>,
+    vertical_datums: BTreeMap<u32, VerticalDatumRecord<'static>>,
+    engineering_datums: BTreeMap<u32, EngineeringDatumRecord<'static>>,
+    current_vertical_and_engineering_datum_codes: BTreeSet<u32>,
     coordinate_systems: BTreeMap<u32, CoordinateSystemRecord<'static>>,
     crs_definitions: BTreeMap<u32, CrsDefinitionRecord>,
     current_crs_codes: BTreeSet<u32>,
@@ -688,7 +696,26 @@ fn load_epsg_tables(connection: &Connection, extents: &BTreeMap<u32, ExtentRecor
     let mut current_crs_codes = BTreeSet::new();
     let crs_rows = load_geodetic_crs(connection, &usages("geodetic_crs"))
         .into_iter()
-        .chain(load_projected_crs(connection, &usages("projected_crs")));
+        .chain(load_projected_crs(connection, &usages("projected_crs")))
+        .chain(load_crs_on_datum(
+            connection,
+            "vertical_crs",
+            &usages("vertical_crs"),
+            |datum_code, coordinate_system_code| CrsDefinitionKind::Vertical {
+                datum_code,
+                coordinate_system_code,
+            },
+        ))
+        .chain(load_crs_on_datum(
+            connection,
+            "engineering_crs",
+            &usages("engineering_crs"),
+            |datum_code, coordinate_system_code| CrsDefinitionKind::Engineering {
+                datum_code,
+                coordinate_system_code,
+            },
+        ))
+        .chain(load_compound_crs(connection, &usages("compound_crs")));
     for crs_row in crs_rows {
         let code = crs_row.definition.code;
         if !crs_row.deprecated {
@@ -722,6 +749,17 @@ fn load_epsg_tables(connection: &Connection, extents: &BTreeMap<u32, ExtentRecor
         ellipsoids: load_ellipsoids(connection),
         prime_meridians: load_prime_meridians(connection),
         datums: load_datums(connection),
+        vertical_datums: load_vertical_datums(connection),
+        engineering_datums: load_engineering_datums(connection),
+        current_vertical_and_engineering_datum_codes: query_single_column(
+            connection,
+            "SELECT CAST(code AS TEXT) FROM vertical_datum WHERE auth_name = 'EPSG' AND deprecated = 0
+             UNION ALL
+             SELECT CAST(code AS TEXT) FROM engineering_datum WHERE auth_name = 'EPSG' AND deprecated = 0",
+        )
+        .iter()
+        .map(|code| parse_code(code, "datum"))
+        .collect(),
         coordinate_systems: load_coordinate_systems(connection),
         crs_definitions,
         current_crs_codes,
@@ -863,14 +901,17 @@ fn load_prime_meridians(connection: &Connection) -> BTreeMap<u32, PrimeMeridianR
     prime_meridians
 }
 
-fn load_datums(connection: &Connection) -> BTreeMap<u32, DatumRecord<'static>> {
+fn load_ensemble_members(connection: &Connection, table: &str) -> BTreeMap<u32, Vec<u32>> {
     let mut members = BTreeMap::<u32, Vec<u32>>::new();
     for_each_row(
         connection,
-        "SELECT ensemble_code, member_auth_name, member_code
-         FROM geodetic_datum_ensemble_member
-         WHERE ensemble_auth_name = 'EPSG'
-         ORDER BY ensemble_code, sequence",
+        &format!(
+            "SELECT ensemble_code, member_auth_name, member_code
+             FROM {}
+             WHERE ensemble_auth_name = 'EPSG'
+             ORDER BY ensemble_code, sequence",
+            quote_identifier(table)
+        ),
         |row| {
             members
                 .entry(column_code(row, 0))
@@ -878,7 +919,28 @@ fn load_datums(connection: &Connection) -> BTreeMap<u32, DatumRecord<'static>> {
                 .push(required_epsg_reference(row, 1));
         },
     );
+    members
+}
 
+fn ensemble_of(
+    code: u32,
+    accuracy: Option<f64>,
+    members: &mut BTreeMap<u32, Vec<u32>>,
+) -> Option<DatumEnsemble> {
+    match (accuracy, members.remove(&code)) {
+        (Some(accuracy), Some(member_codes)) => Some(DatumEnsemble {
+            accuracy,
+            member_codes,
+        }),
+        (None, None) => None,
+        _ => fatal(format!(
+            "EPSG datum {code} needs both an ensemble accuracy and ensemble members, or neither"
+        )),
+    }
+}
+
+fn load_datums(connection: &Connection) -> BTreeMap<u32, DatumRecord<'static>> {
+    let mut members = load_ensemble_members(connection, "geodetic_datum_ensemble_member");
     let mut datums = BTreeMap::new();
     for_each_row(
         connection,
@@ -888,16 +950,7 @@ fn load_datums(connection: &Connection) -> BTreeMap<u32, DatumRecord<'static>> {
          WHERE auth_name = 'EPSG'",
         |row| {
             let code = column_code(row, 0);
-            let ensemble = match (column_optional_number(row, 7), members.remove(&code)) {
-                (Some(accuracy), Some(member_codes)) => Some(DatumEnsemble {
-                    accuracy,
-                    member_codes,
-                }),
-                (None, None) => None,
-                _ => fatal(format!(
-                    "EPSG datum {code} needs both an ensemble accuracy and ensemble members, or neither"
-                )),
-            };
+            let ensemble = ensemble_of(code, column_optional_number(row, 7), &mut members);
             let datum = DatumRecord {
                 code,
                 name: column_text(row, 1),
@@ -913,9 +966,53 @@ fn load_datums(connection: &Connection) -> BTreeMap<u32, DatumRecord<'static>> {
     datums
 }
 
-const COORDINATE_SYSTEM_KINDS_BY_NAME: [(&str, CoordinateSystemKind); 2] = [
+fn load_vertical_datums(connection: &Connection) -> BTreeMap<u32, VerticalDatumRecord<'static>> {
+    let mut members = load_ensemble_members(connection, "vertical_datum_ensemble_member");
+    let mut datums = BTreeMap::new();
+    for_each_row(
+        connection,
+        "SELECT code, name, frame_reference_epoch, ensemble_accuracy, anchor_epoch
+         FROM vertical_datum
+         WHERE auth_name = 'EPSG'",
+        |row| {
+            let code = column_code(row, 0);
+            let datum = VerticalDatumRecord {
+                code,
+                name: column_text(row, 1),
+                frame_reference_epoch: column_optional_number(row, 2),
+                anchor_epoch: column_optional_number(row, 4),
+                ensemble: ensemble_of(code, column_optional_number(row, 3), &mut members),
+            };
+            insert_unique(&mut datums, code, datum, "vertical datum");
+        },
+    );
+    datums
+}
+
+fn load_engineering_datums(
+    connection: &Connection,
+) -> BTreeMap<u32, EngineeringDatumRecord<'static>> {
+    let mut datums = BTreeMap::new();
+    for_each_row(
+        connection,
+        "SELECT code, name
+         FROM engineering_datum
+         WHERE auth_name = 'EPSG'",
+        |row| {
+            let datum = EngineeringDatumRecord {
+                code: column_code(row, 0),
+                name: column_text(row, 1),
+            };
+            insert_unique(&mut datums, datum.code, datum, "engineering datum");
+        },
+    );
+    datums
+}
+
+const COORDINATE_SYSTEM_KINDS_BY_NAME: [(&str, CoordinateSystemKind); 3] = [
     ("Cartesian", CoordinateSystemKind::Cartesian),
     ("ellipsoidal", CoordinateSystemKind::Ellipsoidal),
+    ("vertical", CoordinateSystemKind::Vertical),
 ];
 
 fn load_coordinate_systems(
@@ -933,7 +1030,7 @@ fn load_coordinate_systems(
            ON axis.coordinate_system_auth_name = coordinate_system.auth_name
           AND axis.coordinate_system_code = coordinate_system.code
          WHERE coordinate_system.auth_name = 'EPSG'
-           AND coordinate_system.type IN ('Cartesian', 'ellipsoidal')
+           AND coordinate_system.type IN ('Cartesian', 'ellipsoidal', 'vertical')
          ORDER BY coordinate_system.code, axis.coordinate_system_order",
         |row| {
             let code = column_code(row, 0);
@@ -1003,8 +1100,8 @@ fn load_geodetic_crs(connection: &Connection, usages: &BTreeMap<String, Vec<u32>
                         "geodetic CRS type",
                     ),
                     datum_code: required_epsg_reference(row, 4),
+                    coordinate_system_code: required_epsg_reference(row, 2),
                 },
-                coordinate_system_code: required_epsg_reference(row, 2),
                 extent_codes: extent_codes_of(usages, &code.to_string()),
             };
             rows.push(CrsRow {
@@ -1032,13 +1129,75 @@ fn load_projected_crs(connection: &Connection, usages: &BTreeMap<String, Vec<u32
                 kind: CrsDefinitionKind::Projected {
                     base_crs_code: required_epsg_reference(row, 3),
                     conversion_code: required_epsg_reference(row, 5),
+                    coordinate_system_code: required_epsg_reference(row, 1),
                 },
-                coordinate_system_code: required_epsg_reference(row, 1),
                 extent_codes: extent_codes_of(usages, &code.to_string()),
             };
             rows.push(CrsRow {
                 definition,
                 deprecated: column_flag(row, 7),
+            });
+        },
+    );
+    rows
+}
+
+fn load_crs_on_datum(
+    connection: &Connection,
+    table: &str,
+    usages: &BTreeMap<String, Vec<u32>>,
+    kind_of: impl Fn(u32, u32) -> CrsDefinitionKind,
+) -> Vec<CrsRow> {
+    let mut rows = Vec::new();
+    for_each_row(
+        connection,
+        &format!(
+            "SELECT code, coordinate_system_auth_name, coordinate_system_code,
+                    datum_auth_name, datum_code, deprecated
+             FROM {}
+             WHERE auth_name = 'EPSG'",
+            quote_identifier(table)
+        ),
+        |row| {
+            let code = column_code(row, 0);
+            let definition = CrsDefinitionRecord {
+                code,
+                kind: kind_of(
+                    required_epsg_reference(row, 3),
+                    required_epsg_reference(row, 1),
+                ),
+                extent_codes: extent_codes_of(usages, &code.to_string()),
+            };
+            rows.push(CrsRow {
+                definition,
+                deprecated: column_flag(row, 5),
+            });
+        },
+    );
+    rows
+}
+
+fn load_compound_crs(connection: &Connection, usages: &BTreeMap<String, Vec<u32>>) -> Vec<CrsRow> {
+    let mut rows = Vec::new();
+    for_each_row(
+        connection,
+        "SELECT code, horiz_crs_auth_name, horiz_crs_code, vertical_crs_auth_name,
+                vertical_crs_code, deprecated
+         FROM compound_crs
+         WHERE auth_name = 'EPSG'",
+        |row| {
+            let code = column_code(row, 0);
+            let definition = CrsDefinitionRecord {
+                code,
+                kind: CrsDefinitionKind::Compound {
+                    horizontal_crs_code: required_epsg_reference(row, 1),
+                    vertical_crs_code: required_epsg_reference(row, 3),
+                },
+                extent_codes: extent_codes_of(usages, &code.to_string()),
+            };
+            rows.push(CrsRow {
+                definition,
+                deprecated: column_flag(row, 5),
             });
         },
     );
@@ -1445,10 +1604,13 @@ struct Selection<'t> {
     ellipsoids: Vec<&'t EllipsoidRecord<'static>>,
     prime_meridians: Vec<&'t PrimeMeridianRecord<'static>>,
     datums: Vec<&'t DatumRecord<'static>>,
+    vertical_datums: Vec<&'t VerticalDatumRecord<'static>>,
+    engineering_datums: Vec<&'t EngineeringDatumRecord<'static>>,
     coordinate_systems: Vec<&'t CoordinateSystemRecord<'static>>,
     crs_definitions: Vec<&'t CrsDefinitionRecord>,
     conversions: Vec<&'t ConversionRecord<'static>>,
     operations: Vec<&'t OperationRecord<'static>>,
+    non_geodetic_operations: Vec<&'t OperationRecord<'static>>,
     grid_alternatives: Vec<&'t GridAlternativeRecord<'static>>,
     supersessions: Vec<&'t SupersessionRecord>,
     extent_codes: BTreeSet<u32>,
@@ -1515,42 +1677,127 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         "current coordinate operation",
     );
 
+    let mut pending: Vec<OperationCode<'static>> = tables
+        .current_operations
+        .values()
+        .filter(|operation| {
+            matches!(operation.code, OperationCode::Epsg(_))
+                && !(is_geodetic(operation.source_crs_code)
+                    && is_geodetic(operation.target_crs_code))
+        })
+        .map(|operation| operation.code)
+        .collect();
+    let mut non_geodetic_operation_codes = BTreeSet::new();
+    while let Some(code) = pending.pop() {
+        if operation_codes.contains(&code) || !non_geodetic_operation_codes.insert(code) {
+            continue;
+        }
+        let operation = lookup(
+            &tables.current_operations,
+            code,
+            "current coordinate operation",
+        );
+        if let OperationKind::ConcatenatedOperation(steps) = &operation.kind {
+            for step in steps {
+                match step.reference {
+                    StepReference::Operation(step_code) => pending.push(step_code),
+                    StepReference::Conversion(step_code) => {
+                        conversion_codes.insert(step_code);
+                    }
+                }
+            }
+        }
+    }
+    let non_geodetic_operations = lookup_all(
+        &tables.current_operations,
+        &non_geodetic_operation_codes,
+        "current coordinate operation",
+    );
+    let all_operations = || operations.iter().chain(&non_geodetic_operations);
+
     let mut crs_codes = tables.current_crs_codes.clone();
-    for operation in &operations {
+    for operation in all_operations() {
         crs_codes.extend([operation.source_crs_code, operation.target_crs_code]);
         crs_codes.extend(
             transformation_parameters(operation)
                 .and_then(|parameters| parameters.interpolation_crs_code),
         );
     }
-    let mut base_crs_codes = Vec::new();
-    for code in &crs_codes {
-        if let CrsDefinitionKind::Projected {
-            base_crs_code,
-            conversion_code,
-        } = lookup(&tables.crs_definitions, *code, "CRS").kind
-        {
-            base_crs_codes.push(base_crs_code);
-            conversion_codes.insert(conversion_code);
+    let mut pending: Vec<u32> = crs_codes.iter().copied().collect();
+    while let Some(code) = pending.pop() {
+        let referenced = match lookup(&tables.crs_definitions, code, "CRS").kind {
+            CrsDefinitionKind::Projected {
+                base_crs_code,
+                conversion_code,
+                ..
+            } => {
+                conversion_codes.insert(conversion_code);
+                vec![base_crs_code]
+            }
+            CrsDefinitionKind::Compound {
+                horizontal_crs_code,
+                vertical_crs_code,
+            } => vec![horizontal_crs_code, vertical_crs_code],
+            CrsDefinitionKind::Geodetic { .. }
+            | CrsDefinitionKind::Vertical { .. }
+            | CrsDefinitionKind::Engineering { .. } => Vec::new(),
+        };
+        for referenced_code in referenced {
+            if crs_codes.insert(referenced_code) {
+                pending.push(referenced_code);
+            }
         }
     }
-    crs_codes.extend(base_crs_codes);
     let crs_definitions = lookup_all(&tables.crs_definitions, &crs_codes, "CRS");
 
-    let mut datum_codes: BTreeSet<u32> = crs_definitions
-        .iter()
-        .filter_map(|definition| match definition.kind {
-            CrsDefinitionKind::Geodetic { datum_code, .. } => Some(datum_code),
-            CrsDefinitionKind::Projected { .. } => None,
-        })
-        .collect();
+    let mut datum_codes = BTreeSet::new();
+    let (mut vertical_datum_codes, mut engineering_datum_codes): (BTreeSet<u32>, BTreeSet<u32>) =
+        tables
+            .current_vertical_and_engineering_datum_codes
+            .iter()
+            .copied()
+            .partition(|code| tables.vertical_datums.contains_key(code));
+    for definition in &crs_definitions {
+        match definition.kind {
+            CrsDefinitionKind::Geodetic { datum_code, .. } => {
+                datum_codes.insert(datum_code);
+            }
+            CrsDefinitionKind::Vertical { datum_code, .. } => {
+                vertical_datum_codes.insert(datum_code);
+            }
+            CrsDefinitionKind::Engineering { datum_code, .. } => {
+                engineering_datum_codes.insert(datum_code);
+            }
+            CrsDefinitionKind::Projected { .. } | CrsDefinitionKind::Compound { .. } => {}
+        }
+    }
     let member_codes: Vec<u32> = datum_codes
         .iter()
         .filter_map(|code| lookup(&tables.datums, *code, "datum").ensemble.as_ref())
         .flat_map(|ensemble| ensemble.member_codes.iter().copied())
         .collect();
     datum_codes.extend(member_codes);
+    let vertical_member_codes: Vec<u32> = vertical_datum_codes
+        .iter()
+        .filter_map(|code| {
+            lookup(&tables.vertical_datums, *code, "vertical datum")
+                .ensemble
+                .as_ref()
+        })
+        .flat_map(|ensemble| ensemble.member_codes.iter().copied())
+        .collect();
+    vertical_datum_codes.extend(vertical_member_codes);
     let datums = lookup_all(&tables.datums, &datum_codes, "datum");
+    let vertical_datums = lookup_all(
+        &tables.vertical_datums,
+        &vertical_datum_codes,
+        "vertical datum",
+    );
+    let engineering_datums = lookup_all(
+        &tables.engineering_datums,
+        &engineering_datum_codes,
+        "engineering datum",
+    );
     let ellipsoids = lookup_all(
         &tables.ellipsoids,
         &datums.iter().map(|datum| datum.ellipsoid_code).collect(),
@@ -1568,7 +1815,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         &tables.coordinate_systems,
         &crs_definitions
             .iter()
-            .map(|definition| definition.coordinate_system_code)
+            .filter_map(|definition| definition.kind.coordinate_system_code())
             .collect(),
         "coordinate system",
     );
@@ -1588,15 +1835,10 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
             .iter()
             .map(|parameter| parameter.unit_code)
     }));
-    unit_codes.extend(
-        operations
-            .iter()
-            .flat_map(|operation| operation_unit_codes(operation)),
-    );
+    unit_codes.extend(all_operations().flat_map(|operation| operation_unit_codes(operation)));
     let units = lookup_all(&tables.units, &unit_codes, "unit of measure");
 
-    let grid_file_names: BTreeSet<&str> = operations
-        .iter()
+    let grid_file_names: BTreeSet<&str> = all_operations()
         .filter_map(|operation| transformation_parameters(operation))
         .flat_map(|parameters| parameters.grids.iter().map(|grid| grid.file_name))
         .collect();
@@ -1608,18 +1850,16 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
     let extent_codes = crs_definitions
         .iter()
         .flat_map(|definition| definition.extent_codes.iter().copied())
-        .chain(
-            operations
-                .iter()
-                .flat_map(|operation| operation.extent_codes.iter().copied()),
-        )
+        .chain(all_operations().flat_map(|operation| operation.extent_codes.iter().copied()))
         .collect();
 
     let supersessions = tables
         .supersessions
         .iter()
         .filter(|supersession| {
-            operation_codes.contains(&OperationCode::Epsg(supersession.superseded_code))
+            let superseded = OperationCode::Epsg(supersession.superseded_code);
+            operation_codes.contains(&superseded)
+                || non_geodetic_operation_codes.contains(&superseded)
         })
         .collect();
 
@@ -1628,10 +1868,13 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         ellipsoids,
         prime_meridians,
         datums,
+        vertical_datums,
+        engineering_datums,
         coordinate_systems,
         crs_definitions,
         conversions,
         operations,
+        non_geodetic_operations,
         grid_alternatives,
         supersessions,
         extent_codes,
@@ -1760,6 +2003,20 @@ fn encode_string_referencing_sections(
             payload: encode_each(&selection.datums, |record, out| record.encode(out, strings)),
         },
         Section {
+            tag: SECTION_VERTICAL_DATUM,
+            record_count: selection.vertical_datums.len(),
+            payload: encode_each(&selection.vertical_datums, |record, out| {
+                record.encode(out, strings)
+            }),
+        },
+        Section {
+            tag: SECTION_ENGINEERING_DATUM,
+            record_count: selection.engineering_datums.len(),
+            payload: encode_each(&selection.engineering_datums, |record, out| {
+                record.encode(out, strings)
+            }),
+        },
+        Section {
             tag: SECTION_COORDINATE_SYSTEM,
             record_count: selection.coordinate_systems.len(),
             payload: encode_each(&selection.coordinate_systems, |record, out| {
@@ -1777,6 +2034,13 @@ fn encode_string_referencing_sections(
             tag: SECTION_COORDINATE_OPERATION,
             record_count: selection.operations.len(),
             payload: encode_each(&selection.operations, |record, out| {
+                record.encode(out, strings)
+            }),
+        },
+        Section {
+            tag: SECTION_NON_GEODETIC_OPERATION,
+            record_count: selection.non_geodetic_operations.len(),
+            payload: encode_each(&selection.non_geodetic_operations, |record, out| {
                 record.encode(out, strings)
             }),
         },
@@ -2089,10 +2353,13 @@ struct Counts {
     ellipsoids: usize,
     prime_meridians: usize,
     datums: usize,
+    vertical_datums: usize,
+    engineering_datums: usize,
     coordinate_systems: usize,
     crs_definitions: usize,
     conversions: usize,
     coordinate_operations: usize,
+    non_geodetic_operations: usize,
     grid_alternatives: usize,
     supersessions: usize,
 }

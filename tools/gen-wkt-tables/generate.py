@@ -419,6 +419,8 @@ OBJECT_TABLES = {
     "ellipsoid": ("ellipsoid", ""),
     "prime_meridian": ("prime_meridian", ""),
     "unit_of_measure": ("unit_of_measure", ""),
+    "vertical_crs": ("vertical_crs", ""),
+    "vertical_datum": ("vertical_datum", ""),
 }
 
 
@@ -552,6 +554,8 @@ def generate_tsv(proj_db):
         "geodetic_datum": {"geodetic_datum"},
         "ellipsoid": {"ellipsoid"},
         "prime_meridian": {"prime_meridian"},
+        "vertical_crs": {"vertical_crs"},
+        "vertical_datum": {"vertical_datum"},
     }
     for table, object_tables in by_name_tables.items():
         derived = derived_by_name(objects, object_tables)
@@ -577,6 +581,8 @@ def generate_tsv(proj_db):
         ("geodetic_datum", None),
         ("ellipsoid", None),
         ("prime_meridian", None),
+        ("vertical_crs", None),
+        ("vertical_datum", None),
     ):
         for name in esri_object_names(db, table, type_constraint):
             rows.append(("esri_object", table, name, ""))
@@ -598,6 +604,8 @@ def generate_tsv(proj_db):
         "ellipsoid": {"ellipsoid"},
         "prime_meridian": {"prime_meridian"},
         "unit_of_measure": {"unit_of_measure"},
+        "vertical_crs": {"vertical_crs"},
+        "vertical_datum": {"vertical_datum"},
     }
     for table, object_tables in official_tables.items():
         derived = derived_official(objects, object_tables)

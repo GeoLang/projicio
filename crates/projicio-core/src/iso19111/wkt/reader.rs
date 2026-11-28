@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
+use super::WKT1_ELLIPSOIDAL;
 use super::database::{
-    first_geodetic_datum_named, geodetic_datum_aliases, geographic_crs_coordinate_system,
+    geodetic_datum_aliases, geodetic_datums_named, geographic_crs_coordinate_system,
     is_known_datum_name, official_name_from_esri_alias, projected_crs_named,
     registered_geodetic_datum, registered_geographic_crs_with_axes, registered_projected_crs,
 };
@@ -34,15 +35,21 @@ use super::methods::{
 };
 use super::node::{WktNode, as_double, parse_error, strip_quotes};
 use super::other_method::conversion_from_method_code;
+use super::writer::demoted_geographic_crs;
 use crate::Error;
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use crate::iso19111::coordinate_system::{
-    AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, Meridian, RangeMeaning,
+    AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, Meridian,
+    RangeMeaning, VerticalCs,
 };
-use crate::iso19111::crs::{BoundCrs, Criterion, Crs, GeodeticCrs, GeographicCrs, ProjectedCrs};
+use crate::iso19111::crs::{
+    BoundCrs, CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs, GeoidModel,
+    ProjectedCrs, VerticalCrs, Wkt1CompoundForm,
+};
 use crate::iso19111::datum::{
-    DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame,
-    PrimeMeridian, ensemble_name_to_non_ensemble_name,
+    DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
+    GeodeticReferenceFrame, PrimeMeridian, UNKNOWN_ENGINEERING_DATUM, VerticalDatum,
+    VerticalReferenceFrame, WKT1_GEOID_MODEL_DERIVED, ensemble_name_to_non_ensemble_name,
 };
 use crate::iso19111::metadata::{
     EPSG, Extent, GeographicBoundingBox, Identifier, TemporalExtent, VerticalExtent,
@@ -173,6 +180,7 @@ fn wgs84_geographic_crs() -> GeographicCrs {
         datum: GeodeticDatum::ReferenceFrame(Box::new(wgs84_datum())),
         coordinate_system: EllipsoidalCs::latitude_longitude(&UnitOfMeasure::degree()),
         coordinate_system_is_implicit: false,
+        wkt1_compound_form: None,
     }
 }
 
@@ -279,6 +287,7 @@ fn promoted_geographic_crs(
         datum: crs.datum,
         coordinate_system: EllipsoidalCs { axes },
         coordinate_system_is_implicit: false,
+        wkt1_compound_form: None,
     }
 }
 
@@ -314,6 +323,7 @@ fn promoted_projected_crs(
         )),
         conversion: crs.conversion,
         coordinate_system: CartesianCs { axes },
+        wkt1_compound_form: None,
     }
 }
 
@@ -327,6 +337,7 @@ impl Crs {
             towgs84_parameters: Vec::new(),
             datum_proj4_grids: None,
             property_count: 0,
+            compound_geographic_crs_name: None,
         };
         if maybe_esri_style && text.contains("PARAMETER[\"X_Scale\",") {
             parser.esri_style = true;
@@ -340,7 +351,17 @@ impl Crs {
                 if starts_with_ignoring_case(vertical_text, "VERTCS") {
                     let horizontal = parser.build_crs(&root)?;
                     let (vertical_node, _) = WktNode::parse_prefix(vertical_text)?;
-                    return parser.build_esri_compound_crs(horizontal, &vertical_node);
+                    let vertical = parser.build_vertical_crs(&vertical_node)?;
+                    let properties = Properties {
+                        name: format!("{} + {}", horizontal.name(), vertical.name),
+                        identifiers: Vec::new(),
+                        remarks: String::new(),
+                        domains: Vec::new(),
+                    };
+                    return create_compound_crs_lax(
+                        properties,
+                        vec![horizontal, Crs::Vertical(vertical)],
+                    );
                 }
             }
         }
@@ -366,21 +387,23 @@ impl Properties {
     }
 }
 
-enum CoordinateSystem {
-    Ellipsoidal(EllipsoidalCs),
-    Cartesian(CartesianCs),
-}
-
 struct Parser {
     esri_style: bool,
     maybe_esri_style: bool,
     towgs84_parameters: Vec<f64>,
     datum_proj4_grids: Option<String>,
     property_count: usize,
+    compound_geographic_crs_name: Option<String>,
 }
 
 impl Parser {
     fn build_crs(&mut self, node: &WktNode) -> Result<Crs, Error> {
+        self.build_crs_if_keyword(node)?
+            .ok_or_else(|| parse_error(format!("{} is not a CRS", node.value)))
+    }
+
+    fn build_crs_if_keyword(&mut self, node: &WktNode) -> Result<Option<Crs>, Error> {
+        // WKTParser::Private::buildCRS, which gives no CRS for a node of another kind
         let name = node.value.as_str();
         if is_keyword(
             name,
@@ -400,7 +423,7 @@ impl Parser {
                 return Err(unsupported("DerivedGeodeticCRS"));
             }
             let crs = self.build_geodetic_crs(node)?;
-            return self.apply_horizontal_bound_crs_parameters(crs);
+            return self.apply_horizontal_bound_crs_parameters(crs).map(Some);
         }
         if is_keyword(name, &["PROJCS", "PROJCRS", "PROJECTEDCRS"]) {
             let ob_tran = extension_proj4(node)
@@ -409,44 +432,53 @@ impl Parser {
                 return Err(unsupported("DerivedGeographicCRS"));
             }
             let crs = Crs::Projected(self.build_projected_crs(node)?);
-            return self.apply_horizontal_bound_crs_parameters(crs);
+            return self.apply_horizontal_bound_crs_parameters(crs).map(Some);
+        }
+        if is_keyword(name, &["VERT_CS", "VERTCS", "VERTCRS", "VERTICALCRS"]) {
+            if node.look_for_child(&["BASEVERTCRS"]).is_some() {
+                return Err(unsupported("DerivedVerticalCRS"));
+            }
+            return Ok(Some(Crs::Vertical(self.build_vertical_crs(node)?)));
+        }
+        if is_keyword(name, &["COMPD_CS", "COMPOUNDCRS"]) {
+            return self.build_compound_crs(node).map(Some);
         }
         if is_keyword(name, &["BOUNDCRS"]) {
-            return Ok(Crs::Bound(self.build_bound_crs(node)?));
+            return Ok(Some(Crs::Bound(self.build_bound_crs(node)?)));
         }
-        let unsupported_kind = if is_keyword(name, &["VERT_CS", "VERTCS", "VERTCRS", "VERTICALCRS"])
-        {
-            if node.look_for_child(&["BASEVERTCRS"]).is_some() {
-                "DerivedVerticalCRS"
-            } else {
-                "VerticalCRS"
-            }
-        } else if is_keyword(name, &["COMPD_CS", "COMPOUNDCRS"]) {
-            "CompoundCRS"
-        } else if is_keyword(name, &["TIMECRS"]) {
-            if node.look_for_child(&["BASETIMECRS"]).is_some() {
-                "DerivedTemporalCRS"
-            } else {
-                "TemporalCRS"
-            }
-        } else if is_keyword(name, &["DERIVEDPROJCRS"]) {
-            "DerivedProjectedCRS"
-        } else if is_keyword(name, &["ENGCRS", "ENGINEERINGCRS", "LOCAL_CS"]) {
+        if is_keyword(name, &["TIMECRS"]) {
+            return Err(unsupported(
+                if node.look_for_child(&["BASETIMECRS"]).is_some() {
+                    "DerivedTemporalCRS"
+                } else {
+                    "TemporalCRS"
+                },
+            ));
+        }
+        if is_keyword(name, &["DERIVEDPROJCRS"]) {
+            return Err(unsupported("DerivedProjectedCRS"));
+        }
+        if is_keyword(name, &["ENGCRS", "ENGINEERINGCRS"]) {
             if node.look_for_child(&["BASEENGCRS"]).is_some() {
-                "DerivedEngineeringCRS"
-            } else {
-                "EngineeringCRS"
+                return Err(unsupported("DerivedEngineeringCRS"));
             }
-        } else if is_keyword(name, &["PARAMETRICCRS"]) {
-            if node.look_for_child(&["BASEPARAMCRS"]).is_some() {
-                "DerivedParametricCRS"
-            } else {
-                "ParametricCRS"
-            }
-        } else {
-            return Err(parse_error(format!("{name} is not a CRS")));
-        };
-        Err(unsupported(unsupported_kind))
+            return Ok(Some(Crs::Engineering(self.build_engineering_crs(node)?)));
+        }
+        if is_keyword(name, &["LOCAL_CS"]) {
+            return Ok(Some(Crs::Engineering(
+                self.build_engineering_crs_from_local_cs(node)?,
+            )));
+        }
+        if is_keyword(name, &["PARAMETRICCRS"]) {
+            return Err(unsupported(
+                if node.look_for_child(&["BASEPARAMCRS"]).is_some() {
+                    "DerivedParametricCRS"
+                } else {
+                    "ParametricCRS"
+                },
+            ));
+        }
+        Ok(None)
     }
 
     fn apply_horizontal_bound_crs_parameters(&mut self, crs: Crs) -> Result<Crs, Error> {
@@ -460,79 +492,371 @@ impl Parser {
         Ok(crs)
     }
 
-    fn build_esri_compound_crs(
+    fn build_vertical_reference_frame(
         &mut self,
-        horizontal: Crs,
-        vertical_node: &WktNode,
-    ) -> Result<Crs, Error> {
-        // PROJ's buildVerticalCRS reads a VERTCS holding a DATUM as ellipsoidal heights, datum type 2002
-        if vertical_node.look_for_child(&["DATUM"]).is_none() {
-            let vertical_datum = vertical_node.look_for_child(&[
-                "VDATUM",
-                "VERT_DATUM",
-                "VERTICALDATUM",
-                "VRF",
-                "ENSEMBLE",
-            ]);
-            return Err(match vertical_datum {
-                Some(_) => unsupported("CompoundCRS"),
-                None => parse_error("Missing VDATUM or ENSEMBLE node"),
+        node: &WktNode,
+        dynamic_node: Option<&WktNode>,
+    ) -> Result<VerticalReferenceFrame, Error> {
+        // WKTParser::Private::buildVerticalReferenceFrame
+        let mut properties = self.build_properties(node, true)?;
+        let anchor = anchor_of(node);
+        if let Some(dynamic_node) = dynamic_node {
+            return Ok(VerticalReferenceFrame {
+                name: properties.name,
+                identifiers: properties.identifiers,
+                remarks: properties.remarks,
+                domains: properties.domains,
+                anchor,
+                anchor_epoch: None,
+                dynamic: Some(parse_dynamic(dynamic_node)?),
+                wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
             });
         }
-        if vertical_node.look_for_child(&["AXIS"]).is_some() {
-            return Err(unsupported("ESRI VERTCS with AXIS"));
-        }
-        let parameters: Vec<(&str, &str)> = vertical_node
-            .children
-            .iter()
-            .filter(|child| child.children.len() == 2 && is_keyword(&child.value, &["PARAMETER"]))
-            .map(|child| {
-                (
-                    child.children[0].value.as_str(),
-                    child.children[1].value.as_str(),
-                )
-            })
-            .collect();
-        if parameters
-            .iter()
-            .any(|(name, _)| *name == "\"Vertical_Shift\"")
-        {
-            self.esri_style = true;
-        }
-        let mut direction = AxisDirection::Up;
-        for (name, value) in &parameters {
-            if *name == "\"Direction\"" && as_double(value)? == -1.0 {
-                direction = AxisDirection::Down;
+        if let (true, Some(first)) = (self.esri_style, node.children.first()) {
+            if let Some(official) =
+                official_name_from_esri_alias(strip_quotes(&first.value), "vertical_datum")
+            {
+                properties.name = official.name.to_string();
             }
         }
-        let mut unit = self.build_unit_in_sub_node(vertical_node, UnitType::Linear)?;
-        if unit.has_same_name(&UnitOfMeasure::none()) {
-            unit = UnitOfMeasure::metre();
-        }
-        // TODO: PROJ also renames the VERTCS through its ESRI vertical CRS aliases and the NAVD88 geoid names
-        let vertical_name = self.build_properties(vertical_node, true)?.name;
-        let in_metres_up =
-            unit.is_equivalent_to(&UnitOfMeasure::metre()) && direction == AxisDirection::Up;
-        let name = if in_metres_up {
-            horizontal.name().to_string()
-        } else {
-            format!("{} ({vertical_name})", horizontal.name())
+        // a WKT1 VERT_DATUM has a datum type after its name
+        let wkt1_datum_type = match node.children.get(1) {
+            Some(datum_type) if node.value.eq_ignore_ascii_case("VERT_DATUM") => {
+                datum_type.value.clone()
+            }
+            _ => WKT1_GEOID_MODEL_DERIVED.to_string(),
         };
-        let vertical_axis = axis("Ellipsoidal height", "h", direction, &unit);
-        match horizontal {
-            Crs::Geographic(geographic) => Ok(Crs::Geographic(promoted_geographic_crs(
-                geographic,
-                name,
-                vertical_axis,
-            ))),
-            Crs::Projected(projected) => Ok(Crs::Projected(promoted_projected_crs(
-                projected,
-                name,
-                vertical_axis,
-            ))),
-            Crs::Bound(_) => Err(unsupported("BoundCRS promoted to 3D")),
-            Crs::Geodetic(_) => Err(unsupported("CompoundCRS")),
+        Ok(VerticalReferenceFrame {
+            name: properties.name,
+            identifiers: properties.identifiers,
+            remarks: properties.remarks,
+            domains: properties.domains,
+            anchor,
+            anchor_epoch: anchor_epoch_of(node)?,
+            dynamic: None,
+            wkt1_datum_type,
+        })
+    }
+
+    fn build_ensemble<Member>(
+        &mut self,
+        node: &WktNode,
+        mut build_member: impl FnMut(&mut Self, Properties) -> Result<Member, Error>,
+    ) -> Result<DatumEnsemble<Member>, Error> {
+        // WKTParser::Private::buildDatumEnsemble, with the REMARK and USAGE of each member read into it
+        let (name, identifiers) = self
+            .build_properties(node, true)?
+            .without_usage(&node.value)?;
+        let mut members = Vec::new();
+        for child in &node.children {
+            if !child.value.eq_ignore_ascii_case("MEMBER") {
+                continue;
+            }
+            if child.children.is_empty() {
+                return Err(parse_error("Invalid MEMBER node"));
+            }
+            let properties = self.build_properties(child, true)?;
+            members.push(build_member(self, properties)?);
         }
+        if members.is_empty() {
+            // TODO: PROJ finds the members of a known ensemble in its database
+            return Err(parse_error(format!(
+                "Datum ensemble '{name}' has no explicit member specified and no connection to database"
+            )));
+        }
+        let accuracy = node
+            .look_for_child(&["ENSEMBLEACCURACY"])
+            .and_then(|accuracy| accuracy.children.first())
+            .map(|accuracy| accuracy.value.clone())
+            .ok_or_else(|| parse_error("missing ENSEMBLEACCURACY node"))?;
+        if members.len() < 2 {
+            return Err(parse_error("ensemble should have at least 2 datums"));
+        }
+        Ok(DatumEnsemble {
+            name,
+            identifiers,
+            members,
+            accuracy,
+        })
+    }
+
+    fn build_vertical_crs(&mut self, node: &WktNode) -> Result<VerticalCrs, Error> {
+        // WKTParser::Private::buildVerticalCRS
+        let node_name = node.value.as_str();
+        let vertical_datum_node =
+            node.look_for_child(&["VDATUM", "VERT_DATUM", "VERTICALDATUM", "VRF"]);
+        let ensemble_node = node.look_for_child(&["ENSEMBLE"]);
+        // ESRI writes ellipsoidal heights as VERTCS["WGS_1984",DATUM["D_WGS_1984",SPHEROID[...]],...]
+        let geodetic_datum_node = if node_name.eq_ignore_ascii_case("VERTCS") {
+            node.look_for_child(&["DATUM"])
+        } else {
+            None
+        };
+        if vertical_datum_node.is_none() && geodetic_datum_node.is_none() && ensemble_node.is_none()
+        {
+            return Err(parse_error("Missing VDATUM or ENSEMBLE node"));
+        }
+        let vertical_shift = node.children.iter().any(|child| {
+            child.children.len() == 2
+                && child.value.eq_ignore_ascii_case("PARAMETER")
+                && child.children[0].value == "\"Vertical_Shift\""
+        });
+        if vertical_shift {
+            self.esri_style = true;
+        }
+
+        let dynamic_node = node.look_for_child(&["DYNAMIC"]);
+        let mut frame = match (geodetic_datum_node, vertical_datum_node) {
+            (Some(geodetic_datum_node), _) => {
+                let geodetic = self.build_geodetic_reference_frame(
+                    geodetic_datum_node,
+                    &PrimeMeridian::greenwich(),
+                    None,
+                )?;
+                Some(VerticalReferenceFrame {
+                    name: geodetic.name,
+                    identifiers: Vec::new(),
+                    remarks: String::new(),
+                    domains: Vec::new(),
+                    anchor: None,
+                    anchor_epoch: None,
+                    dynamic: None,
+                    wkt1_datum_type: WKT1_ELLIPSOIDAL.to_string(),
+                })
+            }
+            (None, Some(vertical_datum_node)) => {
+                Some(self.build_vertical_reference_frame(vertical_datum_node, dynamic_node)?)
+            }
+            (None, None) => None,
+        };
+        let ensemble = match ensemble_node {
+            Some(ensemble_node) => Some(self.build_ensemble(ensemble_node, |_, properties| {
+                Ok(VerticalReferenceFrame {
+                    name: properties.name,
+                    identifiers: properties.identifiers,
+                    remarks: properties.remarks,
+                    domains: properties.domains,
+                    anchor: None,
+                    anchor_epoch: None,
+                    dynamic: None,
+                    wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
+                })
+            })?),
+            None => None,
+        };
+
+        let cs_node = node.look_for_child(&["CS"]);
+        if cs_node.is_none() && !is_keyword(node_name, &["VERT_CS", "VERTCS", "BASEVERTCRS"]) {
+            return Err(parse_error("missing CS node"));
+        }
+        let CoordinateSystem::Vertical(mut coordinate_system) =
+            self.build_cs(cs_node, node, &UnitOfMeasure::none())?
+        else {
+            return Err(parse_error("CS node is not of type vertical"));
+        };
+        let ellipsoidal_up = frame
+            .as_ref()
+            .is_some_and(|frame| frame.wkt1_datum_type == WKT1_ELLIPSOIDAL)
+            && coordinate_system.axes[0].direction == AxisDirection::Up;
+        if ellipsoidal_up {
+            let unit = coordinate_system.axes[0].unit.clone();
+            coordinate_system = VerticalCs {
+                axes: vec![axis("ellipsoidal height", "h", AxisDirection::Up, &unit)],
+            };
+        }
+
+        let mut properties = self.build_properties(node, true)?;
+        if self.esri_style {
+            let crs_name = node
+                .children
+                .first()
+                .map(|first| strip_quotes(&first.value))
+                .unwrap_or_default();
+            if let Some(official) = official_name_from_esri_alias(crs_name, "vertical_crs") {
+                properties.name = official.name.to_string();
+            }
+        }
+
+        let mut geoid_models = Vec::new();
+        if is_keyword(node_name, &["VERT_CS", "VERTCS"]) {
+            // USGS Lidar WKT1 names the geoid model in the vertical CRS name, tm11-B4 page 9
+            let geoid_name = navd88_geoid_name(
+                &properties.name,
+                self.compound_geographic_crs_name.as_deref(),
+            );
+            if let Some(geoid_name) = geoid_name {
+                let height = &coordinate_system.axes[0];
+                if height.direction == AxisDirection::Up {
+                    if height.unit.has_same_name(&UnitOfMeasure::metre()) {
+                        properties.name = "NAVD88 height".to_string();
+                        properties.identifiers = vec![epsg_identifier(5703)];
+                    } else if height.unit.name == "US survey foot" {
+                        properties.name = "NAVD88 height (ftUS)".to_string();
+                        properties.identifiers = vec![epsg_identifier(6360)];
+                    }
+                }
+                frame = Some(VerticalReferenceFrame {
+                    name: "North American Vertical Datum 1988".to_string(),
+                    identifiers: vec![epsg_identifier(5103)],
+                    remarks: String::new(),
+                    domains: Vec::new(),
+                    anchor: None,
+                    anchor_epoch: None,
+                    dynamic: None,
+                    wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
+                });
+                geoid_models = vec![GeoidModel {
+                    name: geoid_name.to_ascii_uppercase(),
+                    identifiers: Vec::new(),
+                    interpolation_crs: None,
+                }];
+            }
+        }
+        if node.look_for_child(&["GEOIDMODEL"]).is_some() {
+            geoid_models.clear();
+            for child in &node.children {
+                if !child.children.is_empty() && child.value.eq_ignore_ascii_case("GEOIDMODEL") {
+                    let model = self.build_properties(child, true)?;
+                    geoid_models.push(GeoidModel {
+                        name: model.name,
+                        identifiers: model.identifiers,
+                        interpolation_crs: None,
+                    });
+                }
+            }
+        }
+
+        let datum = match (frame, ensemble) {
+            (Some(frame), None) => VerticalDatum::ReferenceFrame(frame),
+            (None, Some(ensemble)) => VerticalDatum::Ensemble(ensemble),
+            (Some(_), Some(_)) => {
+                return Err(parse_error("Datum and DatumEnsemble should not be defined"));
+            }
+            (None, None) => {
+                return Err(parse_error(
+                    "One of Datum or DatumEnsemble should be defined",
+                ));
+            }
+        };
+
+        if let Some(extension) =
+            vertical_datum_node.and_then(|datum| datum.look_for_child(&["EXTENSION"]))
+        {
+            let grids = (extension.children.len() == 2
+                && strip_quotes(&extension.children[0].value).eq_ignore_ascii_case("PROJ4_GRIDS"))
+            .then(|| strip_quotes(&extension.children[1].value));
+            // old GDAL expanded EPSG:5703 to these grids, which PROJ ignores
+            let ignored = [
+                "g2003conus.gtx,g2003alaska.gtx,g2003h01.gtx,g2003p01.gtx",
+                "g2012a_conus.gtx,g2012a_alaska.gtx,g2012a_guam.gtx,g2012a_hawaii.gtx,g2012a_puertorico.gtx,g2012a_samoa.gtx",
+            ];
+            if grids.is_some_and(|grids| !ignored.contains(&grids)) {
+                return Err(unsupported(
+                    "BoundCRS of a vertical CRS from a PROJ4_GRIDS extension",
+                ));
+            }
+        }
+
+        Ok(VerticalCrs {
+            name: properties.name,
+            identifiers: properties.identifiers,
+            remarks: properties.remarks,
+            domains: properties.domains,
+            datum,
+            coordinate_system,
+            geoid_models,
+        })
+    }
+
+    fn build_compound_crs(&mut self, node: &WktNode) -> Result<Crs, Error> {
+        // WKTParser::Private::buildCompoundCRS
+        let mut components = Vec::new();
+        for child in &node.children {
+            let Some(crs) = self.build_crs_if_keyword(child)? else {
+                continue;
+            };
+            if components.is_empty() {
+                self.compound_geographic_crs_name = crs
+                    .extract_geographic_crs()
+                    .map(|geographic| geographic.name.clone());
+            }
+            components.push(crs);
+        }
+        let properties = self.build_properties(node, true)?;
+        if node.value.eq_ignore_ascii_case("COMPD_CS") {
+            return create_compound_crs_lax(properties, components);
+        }
+        create_compound_crs(properties, components).map(Crs::Compound)
+    }
+
+    fn build_engineering_datum(&mut self, node: &WktNode) -> Result<EngineeringDatum, Error> {
+        // WKTParser::Private::buildEngineeringDatum
+        let properties = self.build_properties(node, true)?;
+        Ok(EngineeringDatum {
+            name: properties.name,
+            identifiers: properties.identifiers,
+            remarks: properties.remarks,
+            domains: properties.domains,
+            anchor: anchor_of(node),
+        })
+    }
+
+    fn build_engineering_crs(&mut self, node: &WktNode) -> Result<EngineeringCrs, Error> {
+        // WKTParser::Private::buildEngineeringCRS
+        let datum_node = node
+            .look_for_child(&["EDATUM", "ENGINEERINGDATUM"])
+            .ok_or_else(|| parse_error("Missing EDATUM / ENGINEERINGDATUM node"))?;
+        let cs_node = node.look_for_child(&["CS"]);
+        if cs_node.is_none() {
+            return Err(parse_error("missing CS node"));
+        }
+        let coordinate_system = self.build_cs(cs_node, node, &UnitOfMeasure::none())?;
+        let properties = self.build_properties(node, true)?;
+        Ok(EngineeringCrs {
+            name: properties.name,
+            identifiers: properties.identifiers,
+            remarks: properties.remarks,
+            domains: properties.domains,
+            datum: self.build_engineering_datum(datum_node)?,
+            coordinate_system,
+        })
+    }
+
+    fn build_engineering_crs_from_local_cs(
+        &mut self,
+        node: &WktNode,
+    ) -> Result<EngineeringCrs, Error> {
+        // WKTParser::Private::buildEngineeringCRSFromLocalCS
+        let coordinate_system = self.build_cs(None, node, &UnitOfMeasure::none())?;
+        let datum = match node.look_for_child(&["LOCAL_DATUM"]) {
+            Some(datum_node) => {
+                let properties = self.build_properties(datum_node, true)?;
+                EngineeringDatum {
+                    name: properties.name,
+                    identifiers: properties.identifiers,
+                    remarks: properties.remarks,
+                    domains: properties.domains,
+                    anchor: None,
+                }
+            }
+            // OGC 01-009 requires LOCAL_DATUM, GDAL has a tradition of writing just LOCAL_CS["foo"]
+            None => EngineeringDatum {
+                name: UNKNOWN_ENGINEERING_DATUM.to_string(),
+                identifiers: Vec::new(),
+                remarks: String::new(),
+                domains: Vec::new(),
+                anchor: None,
+            },
+        };
+        let properties = self.build_properties(node, true)?;
+        Ok(EngineeringCrs {
+            name: properties.name,
+            identifiers: properties.identifiers,
+            remarks: properties.remarks,
+            domains: properties.domains,
+            datum,
+            coordinate_system,
+        })
     }
 
     fn build_id(
@@ -992,7 +1316,7 @@ impl Parser {
         properties: &mut Properties,
     ) -> bool {
         // the identifyFromName lambda of WKTParser::Private::buildGeodeticReferenceFrame
-        if let Some(datum) = first_geodetic_datum_named(name) {
+        if let Some(datum) = geodetic_datums_named(name, 1).into_iter().next() {
             let found = is_equivalent_name(name, datum.name)
                 || datum
                     .names_and_aliases
@@ -1145,16 +1469,10 @@ impl Parser {
             Some(dynamic_node) => Some(parse_dynamic(dynamic_node)?),
             None => None,
         };
-        let anchor = node
-            .look_for_child(&["ANCHOR"])
-            .filter(|anchor| anchor.children.len() == 1)
-            .map(|anchor| strip_quotes(&anchor.children[0].value).to_string());
-        let anchor_epoch = match node
-            .look_for_child(&["ANCHOREPOCH"])
-            .filter(|epoch| epoch.children.len() == 1)
-        {
-            Some(epoch) if dynamic.is_none() => Some(as_double(&epoch.children[0].value)?),
-            _ => None,
+        let anchor = anchor_of(node);
+        let anchor_epoch = match dynamic {
+            None => anchor_epoch_of(node)?,
+            Some(_) => None,
         };
         Ok(GeodeticReferenceFrame {
             name: properties.name,
@@ -1177,51 +1495,18 @@ impl Parser {
         let ellipsoid_node = node
             .look_for_child(&["ELLIPSOID", "SPHEROID"])
             .ok_or_else(|| parse_error("missing ELLIPSOID node"))?;
-        let (name, identifiers) = self
-            .build_properties(node, true)?
-            .without_usage(&node.value)?;
-        let mut members = Vec::new();
-        for child in &node.children {
-            if !child.value.eq_ignore_ascii_case("MEMBER") {
-                continue;
-            }
-            if child.children.is_empty() {
-                return Err(parse_error("Invalid MEMBER node"));
-            }
-            let (member_name, member_identifiers) = self
-                .build_properties(child, true)?
-                .without_usage(&child.value)?;
-            members.push(GeodeticReferenceFrame {
-                name: member_name,
-                identifiers: member_identifiers,
-                remarks: String::new(),
-                domains: Vec::new(),
+        self.build_ensemble(node, |parser, properties| {
+            Ok(GeodeticReferenceFrame {
+                name: properties.name,
+                identifiers: properties.identifiers,
+                remarks: properties.remarks,
+                domains: properties.domains,
                 anchor: None,
                 anchor_epoch: None,
-                ellipsoid: self.build_ellipsoid(ellipsoid_node)?,
+                ellipsoid: parser.build_ellipsoid(ellipsoid_node)?,
                 prime_meridian: prime_meridian.clone(),
                 dynamic: None,
-            });
-        }
-        if members.is_empty() {
-            // TODO: PROJ finds the members of a known ensemble in its database
-            return Err(parse_error(format!(
-                "Datum ensemble '{name}' has no explicit member specified and no connection to database"
-            )));
-        }
-        let accuracy = node
-            .look_for_child(&["ENSEMBLEACCURACY"])
-            .and_then(|accuracy| accuracy.children.first())
-            .map(|accuracy| accuracy.value.clone())
-            .ok_or_else(|| parse_error("missing ENSEMBLEACCURACY node"))?;
-        if members.len() < 2 {
-            return Err(parse_error("ensemble should have at least 2 datums"));
-        }
-        Ok(DatumEnsemble {
-            name,
-            identifiers,
-            members,
-            accuracy,
+            })
         })
     }
 
@@ -1455,6 +1740,54 @@ impl Parser {
                 return Ok(CoordinateSystem::Cartesian(easting_northing(&unit)));
             }
             "Cartesian".to_string()
+        } else if is_keyword(parent_name, &["VERT_CS", "VERTCS", "BASEVERTCRS"]) {
+            // an ESRI VERTCS gives the axis direction as a Direction parameter
+            let mut down = false;
+            if parent_name.eq_ignore_ascii_case("VERTCS") {
+                for child in &parent.children {
+                    let is_direction = child.children.len() == 2
+                        && child.value.eq_ignore_ascii_case("PARAMETER")
+                        && child.children[0].value == "\"Direction\"";
+                    if !is_direction {
+                        continue;
+                    }
+                    let value = &child.children[1].value;
+                    let direction = as_double(value).map_err(|_| {
+                        parse_error(format!("unhandled parameter value type : {value}"))
+                    })?;
+                    if direction == -1.0 {
+                        down = true;
+                    }
+                }
+            }
+            if axis_count == 0 {
+                let mut unit = self.build_unit_in_sub_node(parent, UnitType::Linear)?;
+                if unit.has_same_name(&UnitOfMeasure::none()) {
+                    unit = UnitOfMeasure::metre();
+                }
+                let coordinate_system = if down {
+                    VerticalCs {
+                        axes: vec![axis("depth", "D", AxisDirection::Down, &unit)],
+                    }
+                } else {
+                    VerticalCs::gravity_related_height(&unit)
+                };
+                return Ok(CoordinateSystem::Vertical(coordinate_system));
+            }
+            "vertical".to_string()
+        } else if parent_name.eq_ignore_ascii_case("LOCAL_CS") {
+            match axis_count {
+                0 => {
+                    let mut unit = self.build_unit_in_sub_node(parent, UnitType::Linear)?;
+                    if unit.has_same_name(&UnitOfMeasure::none()) {
+                        unit = UnitOfMeasure::metre();
+                    }
+                    return Ok(CoordinateSystem::Cartesian(easting_northing(&unit)));
+                }
+                1 => "vertical".to_string(),
+                2 | 3 => "Cartesian".to_string(),
+                _ => return Err(parse_error("buildCS: unexpected AXIS count for LOCAL_CS")),
+            }
         } else {
             return Err(parse_error(format!(
                 "buildCS: unexpected parent node: {parent_name}"
@@ -1492,7 +1825,12 @@ impl Parser {
         } else {
             UnitType::Unknown
         };
-        let unit = self.build_unit_in_sub_node(parent, unit_type)?;
+        let mut unit = self.build_unit_in_sub_node(parent, unit_type)?;
+        if unit.has_same_name(&UnitOfMeasure::none())
+            && is_keyword(parent_name, &["VERT_CS", "VERTCS"])
+        {
+            unit = UnitOfMeasure::metre();
+        }
         let axes = (0..axis_count)
             .map(|index| {
                 let axis_node = parent
@@ -1509,11 +1847,13 @@ impl Parser {
         if cs_type.eq_ignore_ascii_case("Cartesian") && has_two_or_three_axes {
             return Ok(CoordinateSystem::Cartesian(CartesianCs { axes }));
         }
+        if cs_type.eq_ignore_ascii_case("vertical") && axis_count == 1 {
+            return Ok(CoordinateSystem::Vertical(VerticalCs { axes }));
+        }
         if is_keyword(
             &cs_type,
             &[
                 "affine",
-                "vertical",
                 "spherical",
                 "ordinal",
                 "parametric",
@@ -1525,7 +1865,7 @@ impl Parser {
         ) {
             return Err(unsupported(&format!("{cs_type} coordinate system")));
         }
-        if is_keyword(&cs_type, &["ellipsoidal", "Cartesian"]) {
+        if is_keyword(&cs_type, &["ellipsoidal", "Cartesian", "vertical"]) {
             return Err(parse_error(format!(
                 "buildCS: invalid CS axis count for {cs_type}"
             )));
@@ -1611,10 +1951,8 @@ impl Parser {
                     .and_then(geographic_crs_coordinate_system);
                 if let Some(database_cs) = database_cs {
                     let has_axes = cs_node.is_some() || node.count_children_of_name("AXIS") != 0;
-                    if has_axes {
-                        if !ellipsoidal.is_equivalent_to(&database_cs) {
-                            identifiers.clear();
-                        }
+                    if has_axes && !ellipsoidal.is_equivalent_to(&database_cs) {
+                        identifiers.clear();
                     } else {
                         let mut altered = database_cs.clone();
                         if node.look_for_child(&["UNIT"]).is_some() {
@@ -1634,8 +1972,10 @@ impl Parser {
                     datum,
                     coordinate_system: ellipsoidal,
                     coordinate_system_is_implicit,
+                    wkt1_compound_form: None,
                 }))
             }
+            CoordinateSystem::Vertical(_) => Err(parse_error("unhandled CS type: vertical")),
             CoordinateSystem::Cartesian(cartesian) => {
                 if is_keyword(node_name, &["GEOGCRS", "GEOGRAPHICCRS", "BASEGEOGCRS"]) {
                     return Err(parse_error("ellipsoidal CS expected, but found Cartesian"));
@@ -2102,7 +2442,7 @@ impl Parser {
         let coordinate_system = self.build_cs(cs_node, node, &UnitOfMeasure::none())?;
         let mut cartesian = match coordinate_system {
             CoordinateSystem::Cartesian(cartesian) => Some(cartesian),
-            CoordinateSystem::Ellipsoidal(_) => None,
+            CoordinateSystem::Ellipsoidal(_) | CoordinateSystem::Vertical(_) => None,
         };
 
         let etrf2000_pl_cs92 = if self.esri_style {
@@ -2248,6 +2588,7 @@ impl Parser {
             base_crs: Box::new(base),
             conversion,
             coordinate_system: cartesian,
+            wkt1_compound_form: None,
         })
     }
 
@@ -2377,6 +2718,154 @@ fn with_datum_alias_resolved(crs: &GeographicCrs, reference: &GeographicCrs) -> 
     resolved
 }
 
+fn anchor_of(node: &WktNode) -> Option<String> {
+    // WKTParser::Private::getAnchor
+    node.look_for_child(&["ANCHOR"])
+        .filter(|anchor| anchor.children.len() == 1)
+        .map(|anchor| strip_quotes(&anchor.children[0].value).to_string())
+}
+
+fn anchor_epoch_of(node: &WktNode) -> Result<Option<f64>, Error> {
+    // WKTParser::Private::getAnchorEpoch
+    match node
+        .look_for_child(&["ANCHOREPOCH"])
+        .filter(|epoch| epoch.children.len() == 1)
+    {
+        Some(epoch) => as_double(&epoch.children[0].value).map(Some),
+        None => Ok(None),
+    }
+}
+
+fn navd88_geoid_name(crs_name: &str, compound_geographic_crs_name: Option<&str>) -> Option<String> {
+    // the Lidar branch of WKTParser::Private::buildVerticalCRS
+    let prefixes = [
+        "NAVD88 - ",
+        "NAVD88 via ",
+        "NAVD88 height - ",
+        "NAVD88 height (ftUS) - ",
+    ];
+    if let Some(rest) = prefixes
+        .iter()
+        .find_map(|prefix| crs_name.strip_prefix(prefix))
+    {
+        let end = rest.find([' ', '(']).unwrap_or(rest.len());
+        return Some(rest[..end].to_string()).filter(|name| !name.is_empty());
+    }
+    // vertical CRS names like "Geoid 2012A" under a NAD83 horizontal CRS
+    let under_nad83 = compound_geographic_crs_name.is_some_and(|name| name.starts_with("NAD83"));
+    if !under_nad83 || !starts_with_ignoring_case(crs_name, "Geoid") {
+        return None;
+    }
+    let squeezed = crs_name.replace(' ', "");
+    let bytes = squeezed.as_bytes();
+    let year_digits = bytes.len() >= 9
+        && starts_with_ignoring_case(&squeezed, "Geoid20")
+        && bytes[7].is_ascii_digit()
+        && bytes[8].is_ascii_digit();
+    if year_digits {
+        return Some(format!("Geoid{}", &squeezed[7..]));
+    }
+    Some(squeezed)
+}
+
+fn create_compound_crs(properties: Properties, components: Vec<Crs>) -> Result<CompoundCrs, Error> {
+    // CompoundCRS::create
+    CompoundCrs::check_components(&components)?;
+    Ok(CompoundCrs {
+        name: properties.name,
+        identifiers: properties.identifiers,
+        remarks: properties.remarks,
+        domains: properties.domains,
+        components,
+    })
+}
+
+fn promoted_with_wkt1_compound_form(
+    horizontal: Crs,
+    name: String,
+    vertical_axis: CoordinateSystemAxis,
+    wkt1_compound_form: Wkt1CompoundForm,
+) -> Result<Crs, Error> {
+    // CRS::promoteTo3D, then CRS::allowNonConformantWKT1Export or CRS::attachOriginalCompoundCRS
+    match horizontal {
+        Crs::Geographic(geographic) => Ok(Crs::Geographic(GeographicCrs {
+            wkt1_compound_form: Some(wkt1_compound_form),
+            ..promoted_geographic_crs(geographic, name, vertical_axis)
+        })),
+        Crs::Projected(projected) => Ok(Crs::Projected(ProjectedCrs {
+            wkt1_compound_form: Some(wkt1_compound_form),
+            ..promoted_projected_crs(projected, name, vertical_axis)
+        })),
+        Crs::Bound(_) => Err(unsupported("BoundCRS promoted to 3D")),
+        _ => Err(unsupported("CompoundCRS promoted to 3D")),
+    }
+}
+
+fn create_compound_crs_lax(properties: Properties, components: Vec<Crs>) -> Result<Crs, Error> {
+    // CompoundCRS::createLax, which turns a horizontal CRS followed by its geographic CRS or by ellipsoidal heights into a 3D CRS
+    if let [horizontal, Crs::Geographic(geographic)] = components.as_slice() {
+        let horizontal_base = match horizontal {
+            Crs::Bound(bound) => &*bound.source_crs,
+            other => other,
+        };
+        let horizontal_geographic = match horizontal_base {
+            Crs::Geographic(crs) => Some(crs),
+            Crs::Projected(crs) => Some(&*crs.base_crs),
+            _ => None,
+        };
+        if let Some(horizontal_geographic) = horizontal_geographic {
+            // PROJ compares with its STRICT criterion, which is not ported
+            let equivalent = horizontal_geographic
+                .is_equivalent_to(&demoted_geographic_crs(geographic), Criterion::Equivalent);
+            if !equivalent {
+                return Err(Error::InvalidCompoundCrs(
+                    "The 'vertical' geographic CRS is not equivalent to the geographic CRS of the horizontal part".to_string(),
+                ));
+            }
+            let height = axis(
+                "Ellipsoidal height",
+                "h",
+                AxisDirection::Up,
+                &UnitOfMeasure::metre(),
+            );
+            return promoted_with_wkt1_compound_form(
+                horizontal.clone(),
+                horizontal.name().to_string(),
+                height,
+                Wkt1CompoundForm::HorizontalPlusGeographic,
+            );
+        }
+    }
+    let ellipsoidal_vertical = match components.as_slice() {
+        [_, Crs::Vertical(vertical)] => match &vertical.datum {
+            VerticalDatum::ReferenceFrame(frame) if frame.wkt1_datum_type == WKT1_ELLIPSOIDAL => {
+                Some(vertical)
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some(vertical) = ellipsoidal_vertical else {
+        return create_compound_crs(properties, components).map(Crs::Compound);
+    };
+    let height = &vertical.coordinate_system.axes[0];
+    let in_metres_up = height.unit.is_equivalent_to(&UnitOfMeasure::metre())
+        && height.direction == AxisDirection::Up;
+    let mut name = components[0].name().to_string();
+    if !in_metres_up {
+        name = format!("{name} ({})", vertical.name);
+    }
+    let vertical_axis = axis("Ellipsoidal height", "h", height.direction, &height.unit);
+    let horizontal = components[0].clone();
+    let original = create_compound_crs(properties, components)?;
+    promoted_with_wkt1_compound_form(
+        horizontal,
+        name,
+        vertical_axis,
+        Wkt1CompoundForm::Original(Box::new(original)),
+    )
+}
+
 fn normalize_axis_name(name: &str) -> String {
     // CoordinateSystemAxis::normalizeAxisName turns the WKT2 "longitude" into EPSG's "Longitude"
     let mut chars = name.chars();
@@ -2482,6 +2971,7 @@ fn pseudo_mercator(properties: Properties, coordinate_system: CartesianCs) -> Pr
             ..conversion
         },
         coordinate_system,
+        wkt1_compound_form: None,
     }
 }
 
@@ -2852,7 +3342,14 @@ fn geodetic_source_of(crs: &Crs) -> Result<Crs, Error> {
         Crs::Geographic(geographic) => Ok(Crs::Geographic(geographic.clone())),
         Crs::Geodetic(geodetic) => Ok(Crs::Geodetic(geodetic.clone())),
         Crs::Projected(projected) => Ok(Crs::Geographic((*projected.base_crs).clone())),
-        Crs::Bound(_) => Err(parse_error(
+        Crs::Compound(compound) => compound
+            .components
+            .iter()
+            .find_map(|component| geodetic_source_of(component).ok())
+            .ok_or_else(|| {
+                parse_error("Cannot find GeodeticCRS in sourceCRS of TOWGS84 transformation")
+            }),
+        Crs::Bound(_) | Crs::Vertical(_) | Crs::Engineering(_) => Err(parse_error(
             "Cannot find GeodeticCRS in sourceCRS of TOWGS84 transformation",
         )),
     }
@@ -2952,6 +3449,7 @@ fn bound_crs_from_nadgrids(base: Crs, filename: String) -> Result<BoundCrs, Erro
                     })),
                     coordinate_system: EllipsoidalCs::latitude_longitude(&UnitOfMeasure::degree()),
                     coordinate_system_is_implicit: false,
+                    wkt1_compound_form: None,
                 })
             }
         }

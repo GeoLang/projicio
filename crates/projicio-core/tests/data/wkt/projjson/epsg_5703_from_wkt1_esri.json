@@ -1,0 +1,20 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "VerticalCRS",
+  "name": "NAVD88 height",
+  "datum": {
+    "type": "VerticalReferenceFrame",
+    "name": "North American Vertical Datum 1988"
+  },
+  "coordinate_system": {
+    "subtype": "vertical",
+    "axis": [
+      {
+        "name": "Gravity-related height",
+        "abbreviation": "H",
+        "direction": "up",
+        "unit": "metre"
+      }
+    ]
+  }
+}

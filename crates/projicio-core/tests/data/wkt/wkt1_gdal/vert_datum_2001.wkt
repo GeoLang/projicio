@@ -1,0 +1,5 @@
+VERT_CS["Local height",
+    VERT_DATUM["Local Datum",2001],
+    UNIT["metre",1],
+    AXIS["Up",UP]]
+

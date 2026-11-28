@@ -251,6 +251,25 @@ pub struct DatumEnsemble {
     pub member_codes: Vec<u32>,
 }
 
+fn write_ensemble(out: &mut Vec<u8>, ensemble: Option<&DatumEnsemble>) {
+    write::optional_decimal(out, ensemble.map(|ensemble| ensemble.accuracy));
+    let member_codes = ensemble.map_or(&[][..], |ensemble| ensemble.member_codes.as_slice());
+    write_codes(out, member_codes);
+}
+
+fn read_ensemble(reader: &mut Reader<'_>) -> Option<Option<DatumEnsemble>> {
+    let accuracy = reader.optional_decimal()?;
+    let member_codes = read_codes(reader)?;
+    match accuracy {
+        Some(accuracy) if !member_codes.is_empty() => Some(Some(DatumEnsemble {
+            accuracy,
+            member_codes,
+        })),
+        None if member_codes.is_empty() => Some(None),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct DatumRecord<'a> {
     pub code: u32,
@@ -271,42 +290,68 @@ impl<'a> DatumRecord<'a> {
         write_code(out, self.prime_meridian_code);
         write::optional_decimal(out, self.frame_reference_epoch);
         write::optional_decimal(out, self.anchor_epoch);
-        write::optional_decimal(
-            out,
-            self.ensemble.as_ref().map(|ensemble| ensemble.accuracy),
-        );
-        let member_codes = self
-            .ensemble
-            .as_ref()
-            .map_or(&[][..], |ensemble| ensemble.member_codes.as_slice());
-        write_codes(out, member_codes);
+        write_ensemble(out, self.ensemble.as_ref());
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
-        let code = reader.code()?;
-        let name = strings.string(reader)?;
-        let ellipsoid_code = reader.code()?;
-        let prime_meridian_code = reader.code()?;
-        let frame_reference_epoch = reader.optional_decimal()?;
-        let anchor_epoch = reader.optional_decimal()?;
-        let ensemble_accuracy = reader.optional_decimal()?;
-        let member_codes = read_codes(reader)?;
-        let ensemble = match ensemble_accuracy {
-            Some(accuracy) if !member_codes.is_empty() => Some(DatumEnsemble {
-                accuracy,
-                member_codes,
-            }),
-            None if member_codes.is_empty() => None,
-            _ => return None,
-        };
         Some(Self {
-            code,
-            name,
-            ellipsoid_code,
-            prime_meridian_code,
-            frame_reference_epoch,
-            anchor_epoch,
-            ensemble,
+            code: reader.code()?,
+            name: strings.string(reader)?,
+            ellipsoid_code: reader.code()?,
+            prime_meridian_code: reader.code()?,
+            frame_reference_epoch: reader.optional_decimal()?,
+            anchor_epoch: reader.optional_decimal()?,
+            ensemble: read_ensemble(reader)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct VerticalDatumRecord<'a> {
+    pub code: u32,
+    pub name: &'a str,
+    // set only for dynamic datums
+    pub frame_reference_epoch: Option<f64>,
+    pub anchor_epoch: Option<f64>,
+    pub ensemble: Option<DatumEnsemble>,
+}
+
+impl<'a> VerticalDatumRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        write_code(out, self.code);
+        write_string(out, self.name, strings);
+        write::optional_decimal(out, self.frame_reference_epoch);
+        write::optional_decimal(out, self.anchor_epoch);
+        write_ensemble(out, self.ensemble.as_ref());
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            code: reader.code()?,
+            name: strings.string(reader)?,
+            frame_reference_epoch: reader.optional_decimal()?,
+            anchor_epoch: reader.optional_decimal()?,
+            ensemble: read_ensemble(reader)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EngineeringDatumRecord<'a> {
+    pub code: u32,
+    pub name: &'a str,
+}
+
+impl<'a> EngineeringDatumRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        write_code(out, self.code);
+        write_string(out, self.name, strings);
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            code: reader.code()?,
+            name: strings.string(reader)?,
         })
     }
 }
@@ -316,11 +361,13 @@ impl<'a> DatumRecord<'a> {
 pub enum CoordinateSystemKind {
     Cartesian = 1,
     Ellipsoidal = 2,
+    Vertical = 3,
 }
 
-const COORDINATE_SYSTEM_KINDS: [CoordinateSystemKind; 2] = [
+const COORDINATE_SYSTEM_KINDS: [CoordinateSystemKind; 3] = [
     CoordinateSystemKind::Cartesian,
     CoordinateSystemKind::Ellipsoidal,
+    CoordinateSystemKind::Vertical,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -385,24 +432,64 @@ const GEODETIC_CRS_TYPES: [GeodeticCrsType; 3] = [
 ];
 
 const PROJECTED_CRS_TAG: u8 = 4;
+const VERTICAL_CRS_TAG: u8 = 5;
+const ENGINEERING_CRS_TAG: u8 = 6;
+const COMPOUND_CRS_TAG: u8 = 7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CrsDefinitionKind {
     Geodetic {
         geodetic_type: GeodeticCrsType,
         datum_code: u32,
+        coordinate_system_code: u32,
     },
     Projected {
         base_crs_code: u32,
         conversion_code: u32,
+        coordinate_system_code: u32,
     },
+    Vertical {
+        datum_code: u32,
+        coordinate_system_code: u32,
+    },
+    Engineering {
+        datum_code: u32,
+        coordinate_system_code: u32,
+    },
+    Compound {
+        horizontal_crs_code: u32,
+        vertical_crs_code: u32,
+    },
+}
+
+impl CrsDefinitionKind {
+    pub fn coordinate_system_code(&self) -> Option<u32> {
+        match *self {
+            Self::Geodetic {
+                coordinate_system_code,
+                ..
+            }
+            | Self::Projected {
+                coordinate_system_code,
+                ..
+            }
+            | Self::Vertical {
+                coordinate_system_code,
+                ..
+            }
+            | Self::Engineering {
+                coordinate_system_code,
+                ..
+            } => Some(coordinate_system_code),
+            Self::Compound { .. } => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CrsDefinitionRecord {
     pub code: u32,
     pub kind: CrsDefinitionKind,
-    pub coordinate_system_code: u32,
     // in the order proj gives the crs domains
     pub extent_codes: Vec<u32>,
 }
@@ -410,45 +497,79 @@ pub struct CrsDefinitionRecord {
 impl CrsDefinitionRecord {
     pub fn encode(&self, out: &mut Vec<u8>) {
         write_code(out, self.code);
-        match self.kind {
+        let (tag, codes) = match self.kind {
             CrsDefinitionKind::Geodetic {
                 geodetic_type,
                 datum_code,
-            } => {
-                write::u8(out, geodetic_type as u8);
-                write_code(out, datum_code);
-            }
+                coordinate_system_code,
+            } => (
+                geodetic_type as u8,
+                vec![datum_code, coordinate_system_code],
+            ),
             CrsDefinitionKind::Projected {
                 base_crs_code,
                 conversion_code,
-            } => {
-                write::u8(out, PROJECTED_CRS_TAG);
-                write_code(out, base_crs_code);
-                write_code(out, conversion_code);
-            }
+                coordinate_system_code,
+            } => (
+                PROJECTED_CRS_TAG,
+                vec![base_crs_code, conversion_code, coordinate_system_code],
+            ),
+            CrsDefinitionKind::Vertical {
+                datum_code,
+                coordinate_system_code,
+            } => (VERTICAL_CRS_TAG, vec![datum_code, coordinate_system_code]),
+            CrsDefinitionKind::Engineering {
+                datum_code,
+                coordinate_system_code,
+            } => (
+                ENGINEERING_CRS_TAG,
+                vec![datum_code, coordinate_system_code],
+            ),
+            CrsDefinitionKind::Compound {
+                horizontal_crs_code,
+                vertical_crs_code,
+            } => (
+                COMPOUND_CRS_TAG,
+                vec![horizontal_crs_code, vertical_crs_code],
+            ),
+        };
+        write::u8(out, tag);
+        for code in codes {
+            write_code(out, code);
         }
-        write_code(out, self.coordinate_system_code);
         write_codes(out, &self.extent_codes);
     }
 
     pub fn decode(reader: &mut Reader<'_>) -> Option<Self> {
         let code = reader.code()?;
         let tag = reader.u8()?;
-        let kind = if tag == PROJECTED_CRS_TAG {
-            CrsDefinitionKind::Projected {
+        let kind = match tag {
+            PROJECTED_CRS_TAG => CrsDefinitionKind::Projected {
                 base_crs_code: reader.code()?,
                 conversion_code: reader.code()?,
-            }
-        } else {
-            CrsDefinitionKind::Geodetic {
+                coordinate_system_code: reader.code()?,
+            },
+            VERTICAL_CRS_TAG => CrsDefinitionKind::Vertical {
+                datum_code: reader.code()?,
+                coordinate_system_code: reader.code()?,
+            },
+            ENGINEERING_CRS_TAG => CrsDefinitionKind::Engineering {
+                datum_code: reader.code()?,
+                coordinate_system_code: reader.code()?,
+            },
+            COMPOUND_CRS_TAG => CrsDefinitionKind::Compound {
+                horizontal_crs_code: reader.code()?,
+                vertical_crs_code: reader.code()?,
+            },
+            _ => CrsDefinitionKind::Geodetic {
                 geodetic_type: find_tagged(&GEODETIC_CRS_TYPES, tag, |kind| kind as u8)?,
                 datum_code: reader.code()?,
-            }
+                coordinate_system_code: reader.code()?,
+            },
         };
         Some(Self {
             code,
             kind,
-            coordinate_system_code: reader.code()?,
             extent_codes: read_codes(reader)?,
         })
     }
@@ -1309,8 +1430,8 @@ mod tests {
             kind: CrsDefinitionKind::Projected {
                 base_crs_code: 4171,
                 conversion_code: 18085,
+                coordinate_system_code: 4499,
             },
-            coordinate_system_code: 4499,
             extent_codes: vec![1096],
         };
         let geocentric = CrsDefinitionRecord {
@@ -1318,8 +1439,8 @@ mod tests {
             kind: CrsDefinitionKind::Geodetic {
                 geodetic_type: GeodeticCrsType::Geocentric,
                 datum_code: 6326,
+                coordinate_system_code: 6500,
             },
-            coordinate_system_code: 6500,
             extent_codes: vec![1262],
         };
         let alternative = GridAlternativeRecord {
@@ -1352,6 +1473,108 @@ mod tests {
             }),
             Some(vec![alternative])
         );
+    }
+
+    #[test]
+    fn vertical_compound_and_engineering_crs_definitions_roundtrip() {
+        let definitions = vec![
+            CrsDefinitionRecord {
+                code: 5703,
+                kind: CrsDefinitionKind::Vertical {
+                    datum_code: 5103,
+                    coordinate_system_code: 6499,
+                },
+                extent_codes: vec![4161],
+            },
+            CrsDefinitionRecord {
+                code: 5498,
+                kind: CrsDefinitionKind::Compound {
+                    horizontal_crs_code: 4269,
+                    vertical_crs_code: 5703,
+                },
+                extent_codes: vec![1323],
+            },
+            CrsDefinitionRecord {
+                code: 5800,
+                kind: CrsDefinitionKind::Engineering {
+                    datum_code: 9300,
+                    coordinate_system_code: 6507,
+                },
+                extent_codes: vec![1265],
+            },
+        ];
+        let mut payload = Vec::new();
+        for definition in &definitions {
+            definition.encode(&mut payload);
+        }
+
+        let decoded = decode_records(&payload, 3, CrsDefinitionRecord::decode).unwrap();
+
+        assert_eq!(decoded, definitions);
+        assert_eq!(decoded[0].kind.coordinate_system_code(), Some(6499));
+        assert_eq!(decoded[1].kind.coordinate_system_code(), None);
+    }
+
+    #[test]
+    fn vertical_and_engineering_datums_roundtrip() {
+        let ensemble = VerticalDatumRecord {
+            code: 1288,
+            name: "British Isles height ensemble",
+            frame_reference_epoch: None,
+            anchor_epoch: None,
+            ensemble: Some(DatumEnsemble {
+                accuracy: 0.4,
+                member_codes: vec![5130, 5131, 5101],
+            }),
+        };
+        let dynamic = VerticalDatumRecord {
+            code: 5208,
+            name: "Rikets hojdsystem 2000",
+            frame_reference_epoch: Some(2000.0),
+            anchor_epoch: None,
+            ensemble: None,
+        };
+        let engineering = EngineeringDatumRecord {
+            code: 9300,
+            name: "Astra Minas",
+        };
+        let vertical_system = CoordinateSystemRecord {
+            code: 6499,
+            kind: CoordinateSystemKind::Vertical,
+            axes: vec![Axis {
+                name: "Gravity-related height",
+                abbreviation: "H",
+                orientation: "up",
+                unit_code: 9001,
+            }],
+        };
+
+        let encoded = encode(|out, strings| {
+            ensemble.encode(out, &mut |text| strings(text));
+            dynamic.encode(out, &mut |text| strings(text));
+            engineering.encode(out, &mut |text| strings(text));
+            vertical_system.encode(out, &mut |text| strings(text));
+        });
+        let strings = StringTable::decode(&encoded.strings, encoded.string_count).unwrap();
+        let mut reader = Reader::new(&encoded.payload);
+
+        assert_eq!(
+            VerticalDatumRecord::decode(&mut reader, &strings),
+            Some(ensemble)
+        );
+        assert_eq!(
+            VerticalDatumRecord::decode(&mut reader, &strings),
+            Some(dynamic)
+        );
+        assert_eq!(
+            EngineeringDatumRecord::decode(&mut reader, &strings),
+            Some(engineering)
+        );
+        assert_eq!(
+            CoordinateSystemRecord::decode(&mut reader, &strings),
+            Some(vertical_system)
+        );
+        assert!(reader.is_exhausted());
     }
 
     #[test]

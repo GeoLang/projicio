@@ -75,16 +75,22 @@ metadata only. Which engine transforms a code, and whether it can, is still
 `epsg::support`.
 
 The `projicio_core::registry` module also looks up, by EPSG code, the definitions behind
-every current geodetic and projected CRS and every current EPSG coordinate operation
-between geodetic CRSs: units of measure, ellipsoids, prime meridians, datums and datum
-ensembles, coordinate systems with their axes, CRS definitions, conversions with their
-method and parameters, Helmert, grid, other and concatenated operations with their
-accuracy and areas of use, which operation supersedes which, and PROJ's CDN file for
-each grid an operation names. It also holds proj.db's own operations between EPSG
-geodetic CRSs (22 Helmert, 62 concatenated), coded `PROJ:<code>`. An operation is looked
-up by `OperationCode::Epsg(code)` or `OperationCode::Proj(code)`.
-`registry::operations_between(source, target)` lists the operations between two CRSs in
-either direction. These are plain records, nothing in the transform path reads them yet.
+every current geodetic, projected, vertical, compound and engineering CRS and every
+current EPSG coordinate operation: units of measure, ellipsoids, prime meridians, geodetic
+datums and datum ensembles, vertical datums and ensembles (`registry::vertical_datum`),
+engineering datums (`registry::engineering_datum`), coordinate systems with their axes,
+CRS definitions, conversions with their method and parameters, Helmert, grid, other and
+concatenated operations with their accuracy and areas of use, which operation supersedes
+which, and PROJ's CDN file for each grid an operation names, geoid grids included. It
+also holds proj.db's own operations between EPSG geodetic CRSs (22 Helmert, 62
+concatenated), coded `PROJ:<code>`. An operation is looked up by `OperationCode::Epsg(code)`
+or `OperationCode::Proj(code)`. `registry::coordinate_operation` answers operations between
+two geodetic CRSs and the steps they chain, and `registry::operations_between(source,
+target)` lists those between two CRSs in either direction. The 797 operations whose source
+or target CRS is not geodetic (geoid models, vertical offsets, compound to geographic 3D,
+transformations between projected CRSs) are looked up by `registry::non_geodetic_operation`
+and are in neither list. proj.db's 46 own operations that touch a vertical or compound
+CRS are not held. These are plain records, nothing in the transform path reads them yet.
 
 ```rust
 use projicio_core::registry::{self, OperationCode};
@@ -96,7 +102,10 @@ assert_eq!(nad83_to_wgs84.accuracy, Some(4.0));
 `iso19111::authority_factory` turns these records into the ISO 19111 model, following
 PROJ's `factory.cpp`: names, identifiers, units, accuracies, areas of use, ensemble
 members, dynamic frame epochs, PROJ's grid file names in place of EPSG's, and the
-direction of each step of a concatenated operation. Unknown codes raise
+direction of each step of a concatenated operation. It builds every CRS kind above, with
+`create_vertical_datum`, `create_vertical_datum_ensemble` and `create_engineering_datum`
+for their datums. `create_coordinate_operation` raises `Error::Factory` for an operation
+held by `registry::non_geodetic_operation`. Unknown codes raise
 `Error::NoSuchAuthorityCode` naming the kind and code. The registry carries no scope text,
 remarks or extent descriptions, so an object's area of use is named by the EPSG extent
 name, where projinfo writes the extent description.
@@ -134,7 +143,7 @@ release tarball and regenerates the blob with `--check` to prove it still matche
 for byte.
 
 The WKT method and parameter tables (`src/iso19111/wkt/mappings.rs`) and the ESRI name
-table (`data/esri_names.tsv`, 1.2 MB, embedded with the `registry` feature) come from a
+table (`data/esri_names.tsv`, 1.3 MB, embedded with the `registry` feature) come from a
 PROJ 9.8.1 source checkout and its proj.db:
 
 ```bash
@@ -434,7 +443,14 @@ grids in NTv2, CTable2 and NTv1 form from PROJ 9.8.1's `data/tests`.
 `Crs::to_wkt(dialect, layout)` writes them as projinfo 9.8.1 does. projinfo prints WKT1
 ESRI on one line, which is `WktLayout::SingleLine`. A WKT1 TOWGS84 reads as a BoundCRS to
 WGS 84. An ESRI projected 3D CRS writes as `PROJCS[...],VERTCS[...]` and reads back as a
-projected 3D CRS. Vertical, compound, engineering and derived CRSs raise. With the
+projected 3D CRS. Vertical CRSs (frames, dynamic frames, ensembles and WKT2 2019 geoid
+models), compound and engineering CRSs read and write in all four dialects, and in
+PROJJSON through `Crs::from_projjson` and `Crs::to_projjson`. An ESRI compound CRS writes as
+its two components one after the other, as projinfo writes it. A COMPD_CS whose VERT_CS has
+the ellipsoidal datum type 2002, or whose second component is the geographic CRS of the
+first, reads as the 3D CRS PROJ makes of it and writes back as a COMPD_CS in WKT1 GDAL. A
+BOUNDCRS or PROJJSON BoundCRS from a vertical CRS reads. A vertical datum with a
+PROJ4_GRIDS extension, derived, temporal and parametric CRSs raise. With the
 `registry` feature, EPSG identifiers give a WKT1 geographic CRS its EPSG axes, ESRI
 names map to and from EPSG names, and a WKT1 datum name takes the name of the first datum
 of any authority in proj.db that PROJ's name search finds. `Transform` still reads WKT
@@ -471,6 +487,7 @@ answers with a ballpark operation where no other exists, so `tools/proj-agreemen
 --projicio-bin` scores it, and `examples/gie_report.rs --candidate-operations` runs the `crs_src`/`crs_dst` gie cases
 on it.
 
-Left out: vertical and compound CRSs, point motion between epochs, CRSs identified by name
+Left out: vertical, compound and engineering CRSs (a search from or to one, or a BoundCRS
+of one, raises `Error::UnsupportedCrs` naming its kind), point motion between epochs, CRSs identified by name
 only, NKG operations, datum publication dates in the pivot searches, and PROJ's count of
 steps in its pipeline string as a sort criterion.

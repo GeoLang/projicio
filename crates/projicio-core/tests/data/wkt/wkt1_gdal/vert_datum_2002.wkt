@@ -1,0 +1,5 @@
+VERT_CS["ellipsoidal height",
+    VERT_DATUM["Ellipsoid",2002],
+    UNIT["metre",1],
+    AXIS["ellipsoidal height",UP]]
+

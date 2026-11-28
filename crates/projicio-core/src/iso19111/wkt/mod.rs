@@ -20,3 +20,6 @@ pub enum WktLayout {
     MultiLine,
     SingleLine,
 }
+
+// OGC 01-009 CS_VD_Ellipsoidal, the WKT1 vertical datum type of ellipsoidal heights
+const WKT1_ELLIPSOIDAL: &str = "2002";

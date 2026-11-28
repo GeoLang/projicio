@@ -1,9 +1,10 @@
 // adapted from PROJ src/iso19111/crs.cpp, datum.cpp, coordinatesystem.cpp, common.cpp, metadata.cpp and operation/*.cpp _exportToWKT (MIT), see LICENSES/PROJ-MIT.txt
 
+use super::WKT1_ELLIPSOIDAL;
 use super::database::{
     datum_with_esri_vertical_crs, esri_alias_from_official_name, esri_alias_of_code,
-    esri_alias_through_epsg_old_name, esri_projected_definition, is_single_esri_object_name,
-    registered_geodetic_datum, registered_geographic_crs_with_axes,
+    esri_alias_through_epsg_old_name, esri_projected_definition, geodetic_datums_named,
+    is_single_esri_object_name, registered_geodetic_datum, registered_geographic_crs_with_axes,
 };
 use super::formatter::{Formatter, OutputAxisRule, morph_name_to_esri};
 use super::mappings::{
@@ -35,11 +36,15 @@ use crate::iso19111::common::{ObjectDomain, UnitOfMeasure, UnitType, leading_int
 use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, Meridian,
 };
-use crate::iso19111::crs::{BoundCrs, Criterion, Crs, GeodeticCrs, GeographicCrs, ProjectedCrs};
-use crate::iso19111::datum::{
-    DatumEnsemble, Ellipsoid, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
+use crate::iso19111::crs::{
+    BoundCrs, CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs,
+    ProjectedCrs, VerticalCrs, Wkt1CompoundForm,
 };
-use crate::iso19111::metadata::Identifier;
+use crate::iso19111::datum::{
+    DatumEnsemble, DynamicFrame, Ellipsoid, EngineeringDatum, EnsembleMember, GeodeticDatum,
+    GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
+};
+use crate::iso19111::metadata::{Identifier, is_equivalent_name};
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
     towgs84_parameters,
@@ -60,10 +65,13 @@ impl Crs {
 
 fn write_crs(f: &mut Formatter, crs: &Crs) -> Result<(), Error> {
     match crs {
-        Crs::Geographic(crs) => write_geodetic_crs(f, &GeodeticCrsParts::geographic(crs)),
+        Crs::Geographic(crs) => write_geographic_crs(f, crs),
         Crs::Geodetic(crs) => write_geodetic_crs(f, &GeodeticCrsParts::geocentric(crs)),
         Crs::Projected(crs) => write_projected_crs(f, crs),
         Crs::Bound(crs) => write_bound_crs(f, crs),
+        Crs::Vertical(crs) => write_vertical_crs(f, crs),
+        Crs::Compound(crs) => write_compound_crs(f, crs),
+        Crs::Engineering(crs) => write_engineering_crs(f, crs),
     }
 }
 
@@ -359,7 +367,13 @@ fn esri_datum_name(frame: &GeodeticReferenceFrame) -> String {
 fn wkt1_gdal_datum_name(frame: &GeodeticReferenceFrame) -> String {
     // GDAL before 3 replaced the spaces of EPSG datum names with underscores
     let epsg_identified = frame.identifiers.len() == 1 && frame.identifiers[0].code_space == "EPSG";
-    let name = if epsg_identified {
+    let named_as_one_epsg_datum = frame.identifiers.is_empty() && {
+        let matches = geodetic_datums_named(&frame.name, 2);
+        matches.len() == 1
+            && matches[0].identifier.code_space == "EPSG"
+            && is_equivalent_name(&frame.name, matches[0].name)
+    };
+    let name = if epsg_identified || named_as_one_epsg_datum {
         morph_name_to_esri(&frame.name)
     } else {
         frame.name.clone()
@@ -374,24 +388,7 @@ fn wkt1_gdal_datum_name(frame: &GeodeticReferenceFrame) -> String {
 fn write_reference_frame(f: &mut Formatter, frame: &GeodeticReferenceFrame) {
     // DynamicGeodeticReferenceFrame::_exportToWKT and GeodeticReferenceFrame::_exportToWKT
     let wkt2 = f.is_wkt2();
-    if let Some(dynamic) = &frame.dynamic {
-        if wkt2 && f.use_2019_keywords {
-            f.start_node("DYNAMIC", false);
-            f.start_node("FRAMEEPOCH", false);
-            f.add_double(dynamic.frame_reference_epoch);
-            f.end_node();
-            if let Some(model) = dynamic
-                .deformation_model_name
-                .as_deref()
-                .filter(|model| !model.is_empty())
-            {
-                f.start_node("MODEL", false);
-                f.add_quoted_string(model);
-                f.end_node();
-            }
-            f.end_node();
-        }
-    }
+    write_dynamic(f, frame.dynamic.as_ref());
     f.start_node("DATUM", !frame.identifiers.is_empty());
     let name = if frame.name.is_empty() {
         "unnamed".to_string()
@@ -405,15 +402,9 @@ fn write_reference_frame(f: &mut Formatter, frame: &GeodeticReferenceFrame) {
     f.add_quoted_string(&name);
     write_ellipsoid(f, &frame.ellipsoid);
     if wkt2 {
-        if let Some(anchor) = &frame.anchor {
-            f.start_node("ANCHOR", false);
-            f.add_quoted_string(anchor);
-            f.end_node();
-        }
-        if let (true, Some(anchor_epoch)) = (f.use_2019_keywords, frame.anchor_epoch) {
-            f.start_node("ANCHOREPOCH", false);
-            f.add_double(rounded_epoch_in_decimal_year(anchor_epoch));
-            f.end_node();
+        write_anchor(f, frame.anchor.as_deref());
+        if f.use_2019_keywords {
+            write_anchor_epoch(f, frame.anchor_epoch);
         }
     } else {
         if let Some(parameters) = f.towgs84_parameters {
@@ -436,31 +427,71 @@ fn write_reference_frame(f: &mut Formatter, frame: &GeodeticReferenceFrame) {
     f.end_node();
 }
 
-fn write_ensemble(f: &mut Formatter, ensemble: &DatumEnsemble) {
-    // DatumEnsemble::_exportToWKT, which writes the datum the ensemble stands for before WKT2 2019
+fn write_dynamic(f: &mut Formatter, dynamic: Option<&DynamicFrame>) {
+    // the DYNAMIC node of DynamicGeodeticReferenceFrame and DynamicVerticalReferenceFrame::_exportToWKT
+    let Some(dynamic) = dynamic else {
+        return;
+    };
     if !f.is_wkt2() || !f.use_2019_keywords {
-        write_reference_frame(f, &ensemble.as_datum());
         return;
     }
+    f.start_node("DYNAMIC", false);
+    f.start_node("FRAMEEPOCH", false);
+    f.add_double(dynamic.frame_reference_epoch);
+    f.end_node();
+    if let Some(model) = dynamic
+        .deformation_model_name
+        .as_deref()
+        .filter(|model| !model.is_empty())
+    {
+        f.start_node("MODEL", false);
+        f.add_quoted_string(model);
+        f.end_node();
+    }
+    f.end_node();
+}
+
+fn write_anchor(f: &mut Formatter, anchor: Option<&str>) {
+    // Datum::Private::exportAnchorDefinition
+    if let Some(anchor) = anchor {
+        f.start_node("ANCHOR", false);
+        f.add_quoted_string(anchor);
+        f.end_node();
+    }
+}
+
+fn write_anchor_epoch(f: &mut Formatter, anchor_epoch: Option<f64>) {
+    // Datum::Private::exportAnchorEpoch
+    if let Some(anchor_epoch) = anchor_epoch {
+        f.start_node("ANCHOREPOCH", false);
+        f.add_double(rounded_epoch_in_decimal_year(anchor_epoch));
+        f.end_node();
+    }
+}
+
+fn name_or_unnamed(name: &str) -> &str {
+    if name.is_empty() { "unnamed" } else { name }
+}
+
+fn write_ensemble_2019<Member: EnsembleMember>(
+    f: &mut Formatter,
+    ensemble: &DatumEnsemble<Member>,
+    ellipsoid: Option<&Ellipsoid>,
+) {
+    // DatumEnsemble::_exportToWKT in WKT2 2019, which writes the ellipsoid of geodetic members only
     f.start_node("ENSEMBLE", false);
-    f.add_quoted_string(if ensemble.name.is_empty() {
-        "unnamed"
-    } else {
-        &ensemble.name
-    });
+    f.add_quoted_string(name_or_unnamed(&ensemble.name));
     for member in &ensemble.members {
-        f.start_node("MEMBER", !member.identifiers.is_empty());
-        f.add_quoted_string(if member.name.is_empty() {
-            "unnamed"
-        } else {
-            &member.name
-        });
+        f.start_node("MEMBER", !member.identifiers().is_empty());
+        f.add_quoted_string(name_or_unnamed(member.name()));
         if f.output_id() {
-            write_ids(f, &member.identifiers);
+            write_ids(f, member.identifiers());
         }
         f.end_node();
     }
-    write_ellipsoid(f, &ensemble.members[0].ellipsoid);
+    if let Some(ellipsoid) = ellipsoid {
+        write_ellipsoid(f, ellipsoid);
+    }
     f.start_node("ENSEMBLEACCURACY", false);
     f.add_raw(&ensemble.accuracy);
     f.end_node();
@@ -468,6 +499,15 @@ fn write_ensemble(f: &mut Formatter, ensemble: &DatumEnsemble) {
         write_ids(f, &ensemble.identifiers);
     }
     f.end_node();
+}
+
+fn write_ensemble(f: &mut Formatter, ensemble: &DatumEnsemble) {
+    // DatumEnsemble::_exportToWKT, which writes the datum the ensemble stands for before WKT2 2019
+    if !f.is_wkt2() || !f.use_2019_keywords {
+        write_reference_frame(f, &ensemble.as_datum());
+        return;
+    }
+    write_ensemble_2019(f, ensemble, Some(&ensemble.members[0].ellipsoid));
 }
 
 fn write_datum(f: &mut Formatter, datum: &GeodeticDatum) {
@@ -714,9 +754,6 @@ fn write_geodetic_crs(f: &mut Formatter, crs: &GeodeticCrsParts) -> Result<(), E
             "Geocentric CRS not supported in WKT1_ESRI",
         ));
     }
-    if !wkt2 && !esri && geographic_3d && old_axis_rule != OutputAxisRule::No {
-        return Err(formatting_error("WKT1 does not support Geographic 3D CRS."));
-    }
     let keyword = if wkt2 {
         if f.use_2019_keywords && crs.is_geographic {
             "GEOGCRS"
@@ -759,6 +796,34 @@ fn write_geodetic_crs(f: &mut Formatter, crs: &GeodeticCrsParts) -> Result<(), E
     write_usage(f, crs.domains, crs.identifiers, crs.remarks);
     f.end_node();
     Ok(())
+}
+
+fn write_geographic_crs(f: &mut Formatter, crs: &GeographicCrs) -> Result<(), Error> {
+    // the geographic 3D branch of GeodeticCRS::_exportToWKT in WKT1 GDAL
+    let wkt1_gdal_3d = !f.is_wkt2()
+        && !f.use_esri_dialect
+        && crs.coordinate_system.axes.len() == 3
+        && f.output_axis != OutputAxisRule::No;
+    if !wkt1_gdal_3d {
+        return write_geodetic_crs(f, &GeodeticCrsParts::geographic(crs));
+    }
+    match &crs.wkt1_compound_form {
+        Some(Wkt1CompoundForm::HorizontalPlusGeographic) => {
+            // TODO: PROJ writes the registry CRS that identify matches fully in place of the 2D CRS
+            let geographic_2d = demoted_geographic_crs(crs);
+            f.start_node("COMPD_CS", false);
+            f.add_quoted_string(&format!("{} + {}", crs.name, crs.name));
+            write_geodetic_crs(f, &GeodeticCrsParts::geographic(&geographic_2d))?;
+            let towgs84_parameters = f.towgs84_parameters.take();
+            let result = write_geodetic_crs(f, &GeodeticCrsParts::geographic(&geographic_2d));
+            f.towgs84_parameters = towgs84_parameters;
+            result?;
+            f.end_node();
+            Ok(())
+        }
+        Some(Wkt1CompoundForm::Original(compound)) => write_compound_crs(f, compound),
+        None => Err(formatting_error("WKT1 does not support Geographic 3D CRS.")),
+    }
 }
 
 struct ConversionContext<'a> {
@@ -1281,8 +1346,7 @@ fn write_popular_visualisation_crs(f: &mut Formatter, crs: &ProjectedCrs) -> Res
     f.start_node("PROJCS", !crs.identifiers.is_empty());
     f.add_quoted_string(&crs.name);
     f.towgs84_parameters = Some([0.0; 7]);
-    let base = GeodeticCrsParts::geographic(&crs.base_crs);
-    let result = write_geodetic_crs(f, &base);
+    let result = write_geographic_crs(f, &crs.base_crs);
     f.towgs84_parameters = None;
     result?;
     f.start_node("PROJECTION", false);
@@ -1309,7 +1373,7 @@ fn write_popular_visualisation_crs(f: &mut Formatter, crs: &ProjectedCrs) -> Res
 
 const PROJECTED_3D_NEEDS_WKT2_2019: &str = "Projected 3D CRS can only be exported since WKT2:2019";
 
-fn demoted_geographic_crs(crs: &GeographicCrs) -> GeographicCrs {
+pub(super) fn demoted_geographic_crs(crs: &GeographicCrs) -> GeographicCrs {
     // GeographicCRS::demoteTo2D
     let axes = &crs.coordinate_system.axes;
     if axes.len() != 3 {
@@ -1331,6 +1395,7 @@ fn demoted_geographic_crs(crs: &GeographicCrs) -> GeographicCrs {
             axes: horizontal_axes.to_vec(),
         },
         coordinate_system_is_implicit: false,
+        wkt1_compound_form: None,
     }
 }
 
@@ -1346,6 +1411,7 @@ fn demoted_projected_crs(crs: &ProjectedCrs) -> ProjectedCrs {
         coordinate_system: CartesianCs {
             axes: crs.coordinate_system.axes[..2].to_vec(),
         },
+        wkt1_compound_form: None,
     }
 }
 
@@ -1415,7 +1481,19 @@ fn write_projected_crs(f: &mut Formatter, crs: &ProjectedCrs) -> Result<(), Erro
         if f.use_esri_dialect {
             return write_esri_projected_crs_with_ellipsoidal_height(f, crs);
         }
-        return Err(formatting_error(PROJECTED_3D_NEEDS_WKT2_2019));
+        return match &crs.wkt1_compound_form {
+            Some(Wkt1CompoundForm::HorizontalPlusGeographic) => {
+                // TODO: PROJ writes the registry CRS that identify matches fully in place of the 2D projected CRS
+                f.start_node("COMPD_CS", false);
+                f.add_quoted_string(&format!("{} + {}", crs.name, crs.base_crs.name));
+                write_projected_crs(f, &demoted_projected_crs(crs))?;
+                write_geographic_crs(f, &demoted_geographic_crs(&crs.base_crs))?;
+                f.end_node();
+                Ok(())
+            }
+            Some(Wkt1CompoundForm::Original(compound)) => write_compound_crs(f, compound),
+            None => Err(formatting_error(PROJECTED_3D_NEEDS_WKT2_2019)),
+        };
     }
 
     let esri_name = if f.use_esri_dialect {
@@ -1571,4 +1649,179 @@ fn write_bound_crs(f: &mut Formatter, crs: &BoundCrs) -> Result<(), Error> {
     let result = write_crs(f, &crs.source_crs);
     f.towgs84_parameters = None;
     result
+}
+
+fn write_vertical_reference_frame(f: &mut Formatter, frame: &VerticalReferenceFrame) {
+    // DynamicVerticalReferenceFrame::_exportToWKT and VerticalReferenceFrame::_exportToWKT
+    let wkt2 = f.is_wkt2();
+    write_dynamic(f, frame.dynamic.as_ref());
+    let keyword = if wkt2 || f.use_esri_dialect {
+        "VDATUM"
+    } else {
+        "VERT_DATUM"
+    };
+    f.start_node(keyword, !frame.identifiers.is_empty());
+    let name = if frame.name.is_empty() {
+        "unnamed".to_string()
+    } else if !wkt2 && f.use_esri_dialect {
+        esri_name_of_object(&frame.name, "vertical_datum")
+    } else {
+        frame.name.clone()
+    };
+    f.add_quoted_string(&name);
+    if wkt2 {
+        write_anchor(f, frame.anchor.as_deref());
+        if f.use_2019_keywords {
+            write_anchor_epoch(f, frame.anchor_epoch);
+        }
+    } else if !f.use_esri_dialect {
+        f.add_raw(&frame.wkt1_datum_type);
+    }
+    if f.output_id() {
+        write_ids(f, &frame.identifiers);
+    }
+    f.end_node();
+}
+
+fn write_esri_ellipsoidal_height_datum(f: &mut Formatter, frame: &VerticalReferenceFrame) {
+    // the ESRI branch of VerticalCRS::_exportToWKT for a datum of type 2002, which writes the geodetic datum of that name
+    let esri_datum_name =
+        esri_alias_from_official_name(&frame.name, "geodetic_datum").unwrap_or(frame.name.as_str());
+    let geodetic = datum_with_esri_vertical_crs(esri_datum_name)
+        .and_then(|found| registered_geodetic_datum(&found.datum));
+    match geodetic {
+        Some(geodetic) => write_reference_frame(f, &geodetic),
+        // PROJ: we should export a geodetic datum, but we cannot really do better
+        None => write_vertical_reference_frame(f, frame),
+    }
+}
+
+fn write_vertical_crs(f: &mut Formatter, crs: &VerticalCrs) -> Result<(), Error> {
+    // VerticalCRS::_exportToWKT
+    let wkt2 = f.is_wkt2();
+    let keyword = if wkt2 {
+        "VERTCRS"
+    } else if f.use_esri_dialect {
+        "VERTCS"
+    } else {
+        "VERT_CS"
+    };
+    f.start_node(keyword, !crs.identifiers.is_empty());
+    let name = if f.use_esri_dialect {
+        esri_name_of_object(&crs.name, "vertical_crs")
+    } else {
+        crs.name.clone()
+    };
+    f.add_quoted_string(&name);
+    match &crs.datum {
+        VerticalDatum::ReferenceFrame(frame)
+            if f.use_esri_dialect && frame.wkt1_datum_type == WKT1_ELLIPSOIDAL =>
+        {
+            write_esri_ellipsoidal_height_datum(f, frame);
+        }
+        VerticalDatum::ReferenceFrame(frame) => write_vertical_reference_frame(f, frame),
+        VerticalDatum::Ensemble(ensemble) if wkt2 && f.use_2019_keywords => {
+            write_ensemble_2019(f, ensemble, None);
+        }
+        VerticalDatum::Ensemble(ensemble) => {
+            write_vertical_reference_frame(f, &ensemble.as_datum());
+        }
+    }
+    let axes = &crs.coordinate_system.axes;
+    if f.use_esri_dialect {
+        let direction = if axes[0].direction == AxisDirection::Up {
+            1.0
+        } else {
+            -1.0
+        };
+        for (parameter, value) in [("Vertical_Shift", 0.0), ("Direction", direction)] {
+            f.start_node("PARAMETER", false);
+            f.add_quoted_string(parameter);
+            f.add_double(value);
+            f.end_node();
+        }
+    }
+    if !wkt2 {
+        write_unit(f, &axes[0].unit, None);
+    }
+    let old_axis_rule = f.output_axis;
+    if old_axis_rule == OutputAxisRule::Wkt1GdalEpsgStyle {
+        f.output_axis = OutputAxisRule::Yes;
+    }
+    write_coordinate_system(f, "vertical", axes);
+    f.output_axis = old_axis_rule;
+    if wkt2 && f.use_2019_keywords {
+        for model in &crs.geoid_models {
+            f.start_node("GEOIDMODEL", false);
+            f.add_quoted_string(&model.name);
+            write_ids(f, &model.identifiers);
+            f.end_node();
+        }
+    }
+    write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
+    f.end_node();
+    Ok(())
+}
+
+fn write_compound_crs(f: &mut Formatter, crs: &CompoundCrs) -> Result<(), Error> {
+    // CompoundCRS::_exportToWKT, whose ESRI form is the two components one after the other
+    let wkt2 = f.is_wkt2();
+    if !wkt2 && f.use_esri_dialect && crs.components.len() == 2 {
+        for component in &crs.components {
+            write_crs(f, component)?;
+        }
+        return Ok(());
+    }
+    f.start_node(
+        if wkt2 { "COMPOUNDCRS" } else { "COMPD_CS" },
+        !crs.identifiers.is_empty(),
+    );
+    f.add_quoted_string(&crs.name);
+    for component in &crs.components {
+        write_crs(f, component)?;
+    }
+    write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
+    f.end_node();
+    Ok(())
+}
+
+fn write_engineering_datum(f: &mut Formatter, datum: &EngineeringDatum) {
+    // EngineeringDatum::_exportToWKT, which writes no identifier
+    let wkt2 = f.is_wkt2();
+    f.start_node(
+        if wkt2 { "EDATUM" } else { "LOCAL_DATUM" },
+        !datum.identifiers.is_empty(),
+    );
+    f.add_quoted_string(&datum.name);
+    if wkt2 {
+        write_anchor(f, datum.anchor.as_deref());
+    } else {
+        // OGC 01-009 CS_LD_Max, the highest local datum type
+        f.add_integer(32767);
+    }
+    f.end_node();
+}
+
+fn write_engineering_crs(f: &mut Formatter, crs: &EngineeringCrs) -> Result<(), Error> {
+    // EngineeringCRS::_exportToWKT
+    let wkt2 = f.is_wkt2();
+    f.start_node(
+        if wkt2 { "ENGCRS" } else { "LOCAL_CS" },
+        !crs.identifiers.is_empty(),
+    );
+    f.add_quoted_string(&crs.name);
+    if wkt2 || !crs.datum.is_unknown() {
+        write_engineering_datum(f, &crs.datum);
+    }
+    let axes = crs.coordinate_system.axes();
+    if !wkt2 {
+        write_unit(f, &axes[0].unit, None);
+    }
+    let old_axis_rule = f.output_axis;
+    f.output_axis = OutputAxisRule::Yes;
+    write_coordinate_system(f, crs.coordinate_system.wkt2_type(), axes);
+    f.output_axis = old_axis_rule;
+    write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
+    f.end_node();
+    Ok(())
 }

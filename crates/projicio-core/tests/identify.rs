@@ -1,5 +1,3 @@
-#![cfg(feature = "registry")]
-
 use projicio_core::Error;
 use projicio_core::iso19111::{Criterion, Crs, WktDialect, WktLayout};
 

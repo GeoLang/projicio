@@ -1,0 +1,30 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "GeographicCRS",
+  "name": "unknown",
+  "datum": {
+    "type": "GeodeticReferenceFrame",
+    "name": "unknown",
+    "ellipsoid": {
+      "name": "unknown",
+      "radius": 6371000
+    }
+  },
+  "coordinate_system": {
+    "subtype": "ellipsoidal",
+    "axis": [
+      {
+        "name": "Longitude",
+        "abbreviation": "lon",
+        "direction": "east",
+        "unit": "degree"
+      },
+      {
+        "name": "Latitude",
+        "abbreviation": "lat",
+        "direction": "north",
+        "unit": "degree"
+      }
+    ]
+  }
+}

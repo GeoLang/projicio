@@ -196,6 +196,10 @@ impl HorizontalShiftGridSet {
         Some(grid)
     }
 
+    pub fn covers(&self, point: LambdaPhi) -> bool {
+        self.grid_at(point).is_some()
+    }
+
     fn first_interpolation(&self, point: LambdaPhi) -> Result<FirstInterpolation<'_>, Error> {
         let grid = self
             .grid_at(point)

@@ -2,8 +2,9 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
 
-use projicio_core::operation_factory::CandidateOperations;
-use projicio_core::{Ellipsoid, Error, Transform, geodetic_to_geocentric, grids};
+use projicio_core::{
+    Ellipsoid, Error, GeocentricConversion, GeodeticCoord, Transform, horizontal_shift_grid,
+};
 
 pub const SUITES: [(&str, &str); 2] = [("GIGS", "gigs"), ("test/gie", "proj-gie")];
 
@@ -36,12 +37,6 @@ pub enum Setup {
     CrsPair { source: u32, target: u32 },
     InitPair { source: u32, target: u32 },
     ProjString,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Engine {
-    Transform,
-    CandidateOperations,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -102,7 +97,6 @@ impl fmt::Display for Failure {
 pub enum SkipReason {
     ProjString,
     RequiredGridNotRegistered,
-    DefinitionGridNotRegistered,
     ThirdCoordinate,
     Time,
     ErrorCode,
@@ -113,7 +107,6 @@ impl SkipReason {
         match self {
             SkipReason::ProjString => "PROJ string operation",
             SkipReason::RequiredGridNotRegistered => "require_grid not registered",
-            SkipReason::DefinitionGridNotRegistered => "unregistered grid in projicio's definition",
             SkipReason::ThirdCoordinate => "height or geocentric coordinate",
             SkipReason::Time => "time coordinate",
             SkipReason::ErrorCode => "PROJ error code expected",
@@ -573,15 +566,18 @@ impl Side {
             return (a.0 - b.0).hypot(a.1 - b.1);
         }
         // the chord on GRS80 is within a micrometre of gie's geodesic distance below 1 km
+        let grs80 = GeocentricConversion::new(&Ellipsoid::GRS80).expect("GRS80 is an ellipsoid");
         let geocentric = |(longitude, latitude): (f64, f64)| {
-            geodetic_to_geocentric(
-                latitude.to_radians(),
-                longitude.to_radians(),
-                0.0,
-                &Ellipsoid::GRS80,
-            )
+            grs80.forward(GeodeticCoord {
+                longitude: longitude.to_radians(),
+                latitude: latitude.to_radians(),
+                height: 0.0,
+            })
         };
-        let (p, q) = (geocentric(a), geocentric(b));
+        // a latitude past the pole has no geocentric point, and matches nothing
+        let (Ok(p), Ok(q)) = (geocentric(a), geocentric(b)) else {
+            return f64::INFINITY;
+        };
         ((p.x - q.x).powi(2) + (p.y - q.y).powi(2) + (p.z - q.z).powi(2)).sqrt()
     }
 }
@@ -675,64 +671,15 @@ fn within(error: f64, tolerance: f64) -> Outcome {
     }
 }
 
-enum Converter {
-    Transform(Transform),
-    CandidateOperations {
-        operations: Box<CandidateOperations>,
-        source_swap_axes: bool,
-        target_swap_axes: bool,
-    },
-}
-
-impl Converter {
-    fn new(engine: Engine, crs_pair: bool, source: &Side, target: &Side) -> Result<Self, Error> {
-        if engine == Engine::CandidateOperations && crs_pair {
-            return Ok(Converter::CandidateOperations {
-                operations: Box::new(CandidateOperations::from_epsg(source.code, target.code)?),
-                source_swap_axes: source.swap_axes,
-                target_swap_axes: target.swap_axes,
-            });
-        }
-        Ok(Converter::Transform(Transform::new(
-            &source.spec(),
-            &target.spec(),
-        )?))
-    }
-
-    fn convert(&self, (x, y): (f64, f64)) -> Result<(f64, f64), Error> {
-        match self {
-            Converter::Transform(transform) => transform.convert(x, y),
-            Converter::CandidateOperations {
-                operations,
-                source_swap_axes,
-                target_swap_axes,
-            } => {
-                // CandidateOperations takes and gives coordinates in each CRS's own axis order
-                let native = if *source_swap_axes {
-                    [y, x, 0.0]
-                } else {
-                    [x, y, 0.0]
-                };
-                let [first, second, _] = operations.convert(native)?;
-                Ok(if *target_swap_axes {
-                    (second, first)
-                } else {
-                    (first, second)
-                })
-            }
-        }
-    }
-}
-
 fn roundtrip_distance(
-    forward: &Converter,
-    inverse: &Converter,
+    forward: &Transform,
+    inverse: &Transform,
     source: &Side,
     start: (f64, f64),
     trips: u32,
 ) -> Result<f64, Error> {
-    let there = |point: (f64, f64)| forward.convert(point);
-    let back = |point: (f64, f64)| inverse.convert(point);
+    let there = |(x, y): (f64, f64)| forward.convert(x, y);
+    let back = |(x, y): (f64, f64)| inverse.convert(x, y);
     // proj_roundtrip takes half a step forward, trips - 1 full steps, then half a step back
     let mut point = there(start)?;
     for _ in 1..trips {
@@ -741,8 +688,7 @@ fn roundtrip_distance(
     Ok(source.distance(start, back(point)?))
 }
 
-pub fn run(case: &Case, axes: &AxisTable, engine: Engine) -> Outcome {
-    let crs_pair = matches!(case.setup, Setup::CrsPair { .. });
+pub fn run(case: &Case, axes: &AxisTable) -> Outcome {
     let (source, target) = match case.setup {
         Setup::CrsPair { source, target } => (axes.crs_side(source), axes.crs_side(target)),
         Setup::InitPair { source, target } => (axes.init_side(source), axes.init_side(target)),
@@ -751,7 +697,7 @@ pub fn run(case: &Case, axes: &AxisTable, engine: Engine) -> Outcome {
     if case
         .required_grids
         .iter()
-        .any(|grid| !grids::is_registered(grid))
+        .any(|grid| !horizontal_shift_grid::is_available(grid))
     {
         return Outcome::Skipped(SkipReason::RequiredGridNotRegistered);
     }
@@ -766,29 +712,26 @@ pub fn run(case: &Case, axes: &AxisTable, engine: Engine) -> Outcome {
         return Outcome::Skipped(SkipReason::ErrorCode);
     }
 
-    let forward = match Converter::new(engine, crs_pair, &source, &target) {
-        Ok(converter) => converter,
+    let forward = match Transform::new(&source.spec(), &target.spec()) {
+        Ok(transform) => transform,
         Err(_) if matches!(case.check, Check::Failure { .. }) => return Outcome::Passed,
-        Err(Error::GridError(_)) => {
-            return Outcome::Skipped(SkipReason::DefinitionGridNotRegistered);
-        }
         Err(error) => return Outcome::Failed(Failure::Raised(error)),
     };
     let (x, y) = source.in_projicio_order(&case.accept);
     match &case.check {
-        Check::Coordinate(expected) => match forward.convert((x, y)) {
+        Check::Coordinate(expected) => match forward.convert(x, y) {
             Ok(output) => within(
                 target.distance(output, target.in_projicio_order(expected)),
                 case.tolerance,
             ),
             Err(error) => Outcome::Failed(Failure::Raised(error)),
         },
-        Check::Failure { .. } => match forward.convert((x, y)) {
+        Check::Failure { .. } => match forward.convert(x, y) {
             Ok(_) => Outcome::Failed(Failure::DidNotFail),
             Err(_) => Outcome::Passed,
         },
         Check::Roundtrip { trips, tolerance } => {
-            let distance = Converter::new(engine, crs_pair, &target, &source).and_then(|inverse| {
+            let distance = Transform::new(&target.spec(), &source.spec()).and_then(|inverse| {
                 roundtrip_distance(&forward, &inverse, &source, (x, y), *trips)
             });
             match distance {

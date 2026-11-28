@@ -1,5 +1,3 @@
-#![cfg(feature = "registry")]
-
 use std::path::Path;
 
 use projicio_core::GeodeticCoord;

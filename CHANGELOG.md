@@ -10,8 +10,8 @@ All notable changes to this project will be documented in this file.
   `GeodeticCRS::identify` and `ProjectedCRS::identify` with an EPSG authority factory and the
   `factory.cpp` searches they call, answers registry CRSs with PROJ's confidence in PROJ's
   order. `examples/identify_batch.rs` prints the matches of one PROJJSON per line. A WKT1
-  PROJCS without AXIS reads with PROJ's implicit coordinate system flag, and with the
-  `registry` feature geodetic datum names match through proj.db's datum aliases.
+  PROJCS without AXIS reads with PROJ's implicit coordinate system flag, and geodetic
+  datum names match through proj.db's datum aliases.
   `Criterion::Strict` ports PROJ's STRICT criterion to `is_equivalent_to`, except for the
   datum publication date and conventional RS, the vertical frame realization method, the
   coordinate system name and the PROJ4 extension string, which the model does not hold, and
@@ -114,6 +114,28 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-11-28: `Transform` runs on the ISO 19111 model and `CandidateOperations`, so it picks
+  the operation PROJ 9.8.1's `proj_create_crs_to_crs` picks and NAD83 is no longer WGS 84.
+  Each side is an EPSG code, WKT, PROJJSON, or a PROJ string read by a port of io.cpp's
+  `PROJStringParser` (geographic, geocentric and projected CRSs for every method
+  `from_epsg_method` implements, `+datum`, `+ellps`, `+towgs84` and `+nadgrids` as BoundCRSs,
+  `+pm`, `+units`, `+axis`), legacy input only, which drops the parameters PROJ never reads and
+  raises for the ones PROJ keeps in a PROJ4 extension. `Transform::new` raises
+  `Error::UnsupportedCrs` naming the CRS for geocentric, 3D, vertical, compound and
+  engineering CRSs. `convert` swaps a CRS whose first axis points north to longitude or
+  easting first, as `proj_normalize_for_visualization` does, and raises `Error::NoOperation`
+  naming the pair where PROJ's answer is a ballpark one, `convert_allowing_ballpark` returns
+  it, and `Transform::at_epoch` takes a coordinate epoch. Grids register into
+  `horizontal_shift_grid` before `Transform::new`, EPSG grid operations and `+nadgrids` lists
+  run on them, and operation selection counts a registered grid as available.
+  `transform_batch` and `candidate_operations_batch` take a grid directory as their first
+  argument, which `compare.py --proj-data` passes, and `candidate_operations_batch` converts
+  lines with a height.
+  `missing_grids(spec)` lists the grids the candidate operations to WGS 84 need, and raises
+  for a spec it cannot read. The wasm build embeds the registry and keeps
+  `transform_coordinates`, `register_grid`, `registered_grids` and `missing_grids`, which
+  now throws for an unreadable spec. The CLI loses `projicio info` and gains
+  `--allow-ballpark`. The gie runner and `proj_parity` run on the new `Transform`.
 - 2026-11-28: a WKT GEOGCRS with an authority code and axes equivalent to the registry's
   takes the registry's axes, as PROJ's `buildGeodeticCRS` does (`latitude` reads as
   `Geodetic latitude`), and WKT1 GDAL writes an unidentified datum whose name matches one
@@ -284,6 +306,14 @@ All notable changes to this project will be documented in this file.
 
 ### Removed
 
+- 2026-11-28: crs-definitions, proj4rs and proj4wkt, and with them the fallback engine,
+  `projstring`, the hand-written projections (`WebMercator`, `TransverseMercator`,
+  `Mercator`, `LambertConformalConic`, `AlbersEqualArea`, `PolarStereographic`,
+  `CassiniSoldner`, `HotineObliqueMercator`, `AmericanPolyconic`, `EqualEarth`, `Laborde`,
+  `LambertAzimuthalEqualArea`), `HelmertTransform`, `transform_datum`,
+  `geodetic_to_geocentric` and `geocentric_to_geodetic` (use `GeocentricConversion`), the
+  `grids` module, `Transform::path`, `Support`, `epsg::support`, `epsg::is_native`,
+  `epsg::lookup` and `epsg::proj4_definition`, and the `registry` and `aeqd` features.
 - The standalone `NTv2Grid` and `SubGrid` reader. Nothing used it, and grid shifts now
   run through the registration path, which parses with proj4rs.
 

@@ -1,0 +1,127 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "ProjectedCRS",
+  "name": "unknown",
+  "base_crs": {
+    "type": "GeographicCRS",
+    "name": "unknown",
+    "datum": {
+      "type": "GeodeticReferenceFrame",
+      "name": "Unknown based on Everest 1969 ellipsoid",
+      "ellipsoid": {
+        "name": "Everest 1969",
+        "semi_major_axis": 6377295.664,
+        "inverse_flattening": 300.8017
+      }
+    },
+    "coordinate_system": {
+      "subtype": "ellipsoidal",
+      "axis": [
+        {
+          "name": "Longitude",
+          "abbreviation": "lon",
+          "direction": "east",
+          "unit": "degree"
+        },
+        {
+          "name": "Latitude",
+          "abbreviation": "lat",
+          "direction": "north",
+          "unit": "degree"
+        }
+      ]
+    }
+  },
+  "conversion": {
+    "name": "unknown",
+    "method": {
+      "name": "Hotine Oblique Mercator (variant A)",
+      "id": {
+        "authority": "EPSG",
+        "code": 9812
+      }
+    },
+    "parameters": [
+      {
+        "name": "Latitude of projection centre",
+        "value": 4,
+        "unit": "degree",
+        "id": {
+          "authority": "EPSG",
+          "code": 8811
+        }
+      },
+      {
+        "name": "Longitude of projection centre",
+        "value": 102.25,
+        "unit": "degree",
+        "id": {
+          "authority": "EPSG",
+          "code": 8812
+        }
+      },
+      {
+        "name": "Azimuth at projection centre",
+        "value": 323.0257905,
+        "unit": "degree",
+        "id": {
+          "authority": "EPSG",
+          "code": 8813
+        }
+      },
+      {
+        "name": "Angle from Rectified to Skew Grid",
+        "value": 323.130102361111,
+        "unit": "degree",
+        "id": {
+          "authority": "EPSG",
+          "code": 8814
+        }
+      },
+      {
+        "name": "Scale factor at projection centre",
+        "value": 0.99984,
+        "unit": "unity",
+        "id": {
+          "authority": "EPSG",
+          "code": 8815
+        }
+      },
+      {
+        "name": "False easting",
+        "value": 804671,
+        "unit": "metre",
+        "id": {
+          "authority": "EPSG",
+          "code": 8806
+        }
+      },
+      {
+        "name": "False northing",
+        "value": 0,
+        "unit": "metre",
+        "id": {
+          "authority": "EPSG",
+          "code": 8807
+        }
+      }
+    ]
+  },
+  "coordinate_system": {
+    "subtype": "Cartesian",
+    "axis": [
+      {
+        "name": "Easting",
+        "abbreviation": "E",
+        "direction": "east",
+        "unit": "metre"
+      },
+      {
+        "name": "Northing",
+        "abbreviation": "N",
+        "direction": "north",
+        "unit": "metre"
+      }
+    ]
+  }
+}

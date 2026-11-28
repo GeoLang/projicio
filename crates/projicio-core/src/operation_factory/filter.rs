@@ -8,6 +8,7 @@ use super::candidate::{
 use super::context::{GridAvailabilityUse, OperationContext};
 use super::execution::{pipeline_key, proj_exportable};
 use super::extent::{AreaOfUse, pseudo_area};
+use crate::horizontal_shift_grid::NULL_GRID;
 use crate::iso19111::CoordinateOperation;
 
 pub(crate) struct GridInfo {
@@ -16,8 +17,8 @@ pub(crate) struct GridInfo {
 }
 
 pub(crate) fn grid_info(file_name: &str, consider_known_grids_as_available: bool) -> GridInfo {
-    // proj's lookForGridInfo with no grid file readable and the network off
-    if file_name == "null" {
+    // proj's lookForGridInfo with the network off
+    if file_name == NULL_GRID {
         return GridInfo {
             available: true,
             known: true,
@@ -29,7 +30,9 @@ pub(crate) fn grid_info(file_name: &str, consider_known_grids_as_available: bool
     });
     let downloadable = alternative
         .is_some_and(|alternative| alternative.url.is_some() && alternative.open_license);
-    let available = consider_known_grids_as_available && downloadable;
+    // proj counts a grid it can open as available, here a registered one
+    let available = crate::horizontal_shift_grid::is_available(file_name)
+        || (consider_known_grids_as_available && downloadable);
     GridInfo {
         available,
         known: downloadable || available,

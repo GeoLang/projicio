@@ -55,6 +55,13 @@ const HELMERT_METHODS: [(u32, HelmertTerms); 25] = {
 };
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GeocentricCoord {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GeodeticCoord {
     pub longitude: f64,
     pub latitude: f64,

@@ -11,10 +11,5 @@ rust-version.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# no aeqd: proj4rs-geodesic does not compile on wasm32
-# no registry either, default-features = false keeps the EPSG blob out
-projicio-core = { workspace = true, default-features = false }
+projicio-core.workspace = true
 wasm-bindgen = "0.2"
-
-[dev-dependencies]
-projicio-epsg-format.workspace = true

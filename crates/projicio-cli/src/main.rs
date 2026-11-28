@@ -1,11 +1,10 @@
 use clap::Parser;
-use projicio_core::Support;
 
 #[derive(Parser)]
 #[command(name = "projicio", about = "Coordinate transformation CLI")]
 struct Cli {
-    /// Register an NTv2 datum shift grid as NAME=PATH, repeatable
-    /// (e.g. --grid conus=/data/conus.gsb)
+    /// Register a datum shift grid file (NTv2, NTv1, CTable2 or PROJ GeoTIFF) as NAME=PATH,
+    /// repeatable (e.g. --grid us_noaa_conus.tif=/data/us_noaa_conus.tif)
     #[arg(long, global = true, value_name = "NAME=PATH")]
     grid: Vec<String>,
 
@@ -15,24 +14,30 @@ struct Cli {
 
 #[derive(clap::Subcommand)]
 enum Commands {
-    /// Transform coordinates between CRS
+    /// Transform a coordinate between two CRSs, with PROJ 9.8.1's choice of operation.
+    /// Each CRS is an EPSG code, WKT, PROJJSON, or a legacy PROJ string starting with +.
+    /// A CRS whose first axis points north takes and prints longitude then latitude, or
+    /// easting then northing. Other CRSs keep their own axis order.
     Transform {
-        /// Source CRS (EPSG code, or a proj4 projstring starting with +)
+        /// Source CRS
         #[arg(long)]
         from: String,
-        /// Target CRS (EPSG code, or a proj4 projstring starting with +)
+        /// Target CRS
         #[arg(long)]
         to: String,
         /// X coordinate (or longitude)
         x: f64,
         /// Y coordinate (or latitude)
         y: f64,
+        /// Answer with PROJ's ballpark operation where no EPSG operation covers the point
+        #[arg(long)]
+        allow_ballpark: bool,
     },
-    /// Report whether a CRS is supported and which engine handles it
-    Info {
-        /// CRS to look up (e.g. EPSG:27700)
-        crs: String,
-    },
+}
+
+fn fail(error: impl std::fmt::Display) -> ! {
+    eprintln!("Error: {error}");
+    std::process::exit(1);
 }
 
 fn main() {
@@ -40,50 +45,29 @@ fn main() {
 
     for spec in &cli.grid {
         let Some((name, path)) = spec.split_once('=') else {
-            eprintln!("Error: --grid wants NAME=PATH, got {spec:?}");
-            std::process::exit(1);
+            fail(format!("--grid wants NAME=PATH, got {spec:?}"));
         };
-        if let Err(e) = projicio_core::grids::register_file(name, path) {
-            eprintln!("Error: {e}");
-            std::process::exit(1);
+        if let Err(error) = projicio_core::horizontal_shift_grid::register_file(name, path) {
+            fail(error);
         }
     }
 
-    match cli.command {
-        Commands::Transform { from, to, x, y } => {
-            match projicio_core::Transform::new(&from, &to).and_then(|t| t.convert(x, y)) {
-                Ok((rx, ry)) => println!("{rx} {ry}"),
-                Err(e) => {
-                    eprintln!("Error: {e}");
-                    std::process::exit(1);
-                }
-            }
+    let Commands::Transform {
+        from,
+        to,
+        x,
+        y,
+        allow_ballpark,
+    } = cli.command;
+    let result = projicio_core::Transform::new(&from, &to).and_then(|transform| {
+        if allow_ballpark {
+            transform.convert_allowing_ballpark(x, y)
+        } else {
+            transform.convert(x, y)
         }
-        Commands::Info { crs } => info(&crs),
-    }
-}
-
-fn info(crs: &str) {
-    let Some(code) = projicio_core::epsg::parse_wkt_epsg(crs).or_else(|| crs.parse().ok()) else {
-        eprintln!("Error: could not read an EPSG code from {crs:?}");
-        std::process::exit(1);
-    };
-
-    let support = projicio_core::epsg::support(code);
-    println!("EPSG:{code}");
-    match support {
-        Support::Native => println!("support: native"),
-        Support::Fallback => println!("support: fallback (proj4rs)"),
-        Support::NeedsGrid => println!("support: needs an unregistered datum shift grid"),
-        Support::Unsupported => println!("support: none"),
-    }
-    if let Some(name) = projicio_core::epsg::lookup(code).map(|d| d.name) {
-        println!("name: {name}");
-    }
-    if let Some(proj4) = projicio_core::epsg::proj4_definition(code) {
-        println!("proj4: {proj4}");
-    }
-    if support == Support::Unsupported || support == Support::NeedsGrid {
-        std::process::exit(1);
+    });
+    match result {
+        Ok((rx, ry)) => println!("{rx} {ry}"),
+        Err(error) => fail(error),
     }
 }

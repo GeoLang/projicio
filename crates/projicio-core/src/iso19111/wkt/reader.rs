@@ -37,7 +37,6 @@ use super::node::{WktNode, as_double, parse_error, strip_quotes};
 use super::other_method::conversion_from_method_code;
 use super::writer::demoted_geographic_crs;
 use crate::Error;
-#[cfg(feature = "registry")]
 use crate::iso19111::authority_factory::create_coordinate_reference_system;
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use crate::iso19111::coordinate_system::{
@@ -58,7 +57,9 @@ use crate::iso19111::metadata::{
     is_equivalent_name,
 };
 use crate::iso19111::method_and_parameter_codes::{
-    METHOD_NTV2, PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
+    METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D,
+    METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D, METHOD_NTV2,
+    PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
 };
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue,
@@ -94,11 +95,11 @@ fn contains_ignoring_case(text: &str, needle: &str) -> bool {
         .contains(&needle.to_ascii_lowercase())
 }
 
-fn epsg_identifier(code: i32) -> Identifier {
+pub(in crate::iso19111) fn epsg_identifier(code: i32) -> Identifier {
     Identifier::new(EPSG, &code.to_string())
 }
 
-fn grad() -> UnitOfMeasure {
+pub(in crate::iso19111) fn grad() -> UnitOfMeasure {
     UnitOfMeasure {
         name: "grad".to_string(),
         conversion_to_si: PI / 200.0,
@@ -108,7 +109,7 @@ fn grad() -> UnitOfMeasure {
     }
 }
 
-fn axis(
+pub(in crate::iso19111) fn axis(
     name: &str,
     abbreviation: &str,
     direction: AxisDirection,
@@ -127,7 +128,10 @@ fn axis(
     }
 }
 
-fn with_meridian(mut axis: CoordinateSystemAxis, longitude_degrees: f64) -> CoordinateSystemAxis {
+pub(in crate::iso19111) fn with_meridian(
+    mut axis: CoordinateSystemAxis,
+    longitude_degrees: f64,
+) -> CoordinateSystemAxis {
     axis.meridian = Some(Meridian {
         longitude: Measure::new(longitude_degrees, UnitOfMeasure::degree()),
     });
@@ -144,7 +148,7 @@ fn easting_northing(unit: &UnitOfMeasure) -> CartesianCs {
     }
 }
 
-fn geocentric(unit: &UnitOfMeasure) -> CartesianCs {
+pub(in crate::iso19111) fn geocentric(unit: &UnitOfMeasure) -> CartesianCs {
     // CartesianCS::createGeocentric
     CartesianCs {
         axes: vec![
@@ -155,7 +159,7 @@ fn geocentric(unit: &UnitOfMeasure) -> CartesianCs {
     }
 }
 
-fn wgs84_datum() -> GeodeticReferenceFrame {
+pub(in crate::iso19111) fn wgs84_datum() -> GeodeticReferenceFrame {
     // GeodeticReferenceFrame::EPSG_6326
     GeodeticReferenceFrame {
         name: "World Geodetic System 1984".to_string(),
@@ -175,7 +179,7 @@ fn wgs84_datum() -> GeodeticReferenceFrame {
     }
 }
 
-fn wgs84_geographic_crs() -> GeographicCrs {
+pub(in crate::iso19111) fn wgs84_geographic_crs() -> GeographicCrs {
     // GeographicCRS::EPSG_4326
     GeographicCrs {
         name: "WGS 84".to_string(),
@@ -3359,21 +3363,45 @@ fn geodetic_source_of(crs: &Crs) -> Result<Crs, Error> {
     }
 }
 
-fn bound_crs_from_towgs84(base: Crs, parameters: &[f64]) -> Result<BoundCrs, Error> {
-    // BoundCRS::createFromTOWGS84 and Transformation::createTOWGS84, seven position vector parameters
+pub(in crate::iso19111) fn bound_crs_from_towgs84(
+    base: Crs,
+    parameters: &[f64],
+) -> Result<BoundCrs, Error> {
+    // BoundCRS::createFromTOWGS84 and Transformation::createTOWGS84, three geocentric translations or seven position vector parameters
     let source = geodetic_source_of(&base)?;
-    let (target, method_code) = match &source {
-        Crs::Geodetic(_) => (
+    let translations_only = match parameters.len() {
+        3 => true,
+        7 => false,
+        _ => {
+            return Err(parse_error(
+                "Invalid number of elements in TOWGS84Parameters",
+            ));
+        }
+    };
+    let (target, method_code) = match (&source, translations_only) {
+        (Crs::Geodetic(_), false) => (
             Crs::Geodetic(wgs84_geocentric_crs()),
             METHOD_POSITION_VECTOR_GEOCENTRIC,
         ),
-        Crs::Geographic(geographic) if geographic.coordinate_system.axes.len() == 2 => (
+        (Crs::Geodetic(_), true) => (
+            Crs::Geodetic(wgs84_geocentric_crs()),
+            METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC,
+        ),
+        (Crs::Geographic(geographic), false) if geographic.coordinate_system.axes.len() == 2 => (
             Crs::Geographic(wgs84_geographic_crs()),
             METHOD_POSITION_VECTOR_GEOGRAPHIC_2D,
         ),
-        _ => (
+        (Crs::Geographic(geographic), true) if geographic.coordinate_system.axes.len() == 2 => (
+            Crs::Geographic(wgs84_geographic_crs()),
+            METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D,
+        ),
+        (_, false) => (
             Crs::Geographic(wgs84_geographic_crs()),
             METHOD_POSITION_VECTOR_GEOGRAPHIC_3D,
+        ),
+        (_, true) => (
+            Crs::Geographic(wgs84_geographic_crs()),
+            METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D,
         ),
     };
     let units = [
@@ -3418,7 +3446,10 @@ fn bound_crs_from_towgs84(base: Crs, parameters: &[f64]) -> Result<BoundCrs, Err
     })
 }
 
-fn bound_crs_from_nadgrids(base: Crs, filename: String) -> Result<BoundCrs, Error> {
+pub(in crate::iso19111) fn bound_crs_from_nadgrids(
+    base: Crs,
+    filename: String,
+) -> Result<BoundCrs, Error> {
     // BoundCRS::createFromNadgrids
     let source = match base.extract_geographic_crs() {
         None => base.clone(),
@@ -3496,7 +3527,6 @@ pub(in crate::iso19111) fn is_epsg_code_for_interpolation_parameter(
         || code == PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS
 }
 
-#[cfg(feature = "registry")]
 pub(in crate::iso19111) fn interpolation_crs_from_epsg_code_parameter(
     parameter_values: &mut Vec<OperationParameterValue>,
 ) -> Result<Option<Box<Crs>>, Error> {
@@ -3526,14 +3556,6 @@ pub(in crate::iso19111) fn interpolation_crs_from_epsg_code_parameter(
     };
     parameter_values.remove(index);
     Ok(Some(Box::new(Crs::Geographic(crs))))
-}
-
-#[cfg(not(feature = "registry"))]
-pub(in crate::iso19111) fn interpolation_crs_from_epsg_code_parameter(
-    _parameter_values: &mut Vec<OperationParameterValue>,
-) -> Result<Option<Box<Crs>>, Error> {
-    // PROJ resolves the code only with a database
-    Ok(None)
 }
 
 // Transformation::isGeographic3DToGravityRelatedHeight's EPSG method codes

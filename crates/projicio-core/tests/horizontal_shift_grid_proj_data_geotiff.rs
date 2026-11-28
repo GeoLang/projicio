@@ -1,5 +1,3 @@
-#![cfg(feature = "registry")]
-
 mod cct_fixtures;
 
 use std::env::VarError;

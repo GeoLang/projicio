@@ -9,6 +9,8 @@ cargo build --release --example transform_batch -p projicio-core
 python3 tools/proj-agreement/compare.py --projicio-bin target/release/examples/transform_batch --out /tmp/proj-agreement
 ```
 
+`--proj-data /usr/share/proj` passes that directory to the batch binary, which registers each candidate operation's grids found there, so projicio runs on the grids cs2cs reads. Without it projicio has no grids.
+
 ## Scores
 
 The full scope has two parts:
@@ -39,7 +41,7 @@ The source height is 100 in the source CRS's height unit, or 0 where only the ta
 from to c1 c2 [c3 [epoch]]
 ```
 
-The answer is `error <reason>` or as many values as coordinates came in. `from` and `to` are CRS strings such as `EPSG:4326`. c1 and c2 are easting before northing, longitude before latitude in degrees, each axis signed as the CRS defines it. c3 is the height in the CRS's height unit, and for a geocentric CRS c1 c2 c3 are X Y Z. For a vertical CRS c1 c2 are the point's longitude and latitude in degrees, and only c3 is compared. A case with an epoch always sends c3, 0 where the source has no height, and the third value back is compared only where the target has a height. Lines with c3 or an epoch get `error`, a refusal, until `Transform` has heights and epochs.
+The answer is `error <reason>` or as many values as coordinates came in. `from` and `to` are CRS strings such as `EPSG:4326`. c1 and c2 are easting before northing, longitude before latitude in degrees, each axis signed as the CRS defines it. c3 is the height in the CRS's height unit, and for a geocentric CRS c1 c2 c3 are X Y Z. For a vertical CRS c1 c2 are the point's longitude and latitude in degrees, and only c3 is compared. A case with an epoch always sends c3, 0 where the source has no height, and the third value back is compared only where the target has a height. `transform_batch` answers `error`, a refusal, for lines with c3 or an epoch, since `Transform` converts two coordinates. `candidate_operations_batch` converts lines with c3 and refuses lines with an epoch. Either takes an optional grid directory as its first argument.
 
 ## Refusals
 

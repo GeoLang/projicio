@@ -4,7 +4,6 @@ use super::common::{
     DEFAULT_MAX_RELATIVE_ERROR, Measure, ObjectDomain, UnitOfMeasure, names_are_equivalent,
 };
 use super::metadata::{EPSG, Identifier, is_equivalent_name};
-#[cfg(feature = "registry")]
 use super::wkt::{
     geodetic_datum_aliases_of_code, geodetic_datum_aliases_of_name, geodetic_datum_official_name,
 };
@@ -176,7 +175,6 @@ fn starts_with_ignoring_case(text: &str, prefix: &str) -> bool {
         && text.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
 }
 
-#[cfg(feature = "registry")]
 fn names_match_through_aliases(
     frame: &GeodeticReferenceFrame,
     other: &GeodeticReferenceFrame,
@@ -206,17 +204,6 @@ fn names_match_through_aliases(
         || compare_from_id(other, other_name, frame_name)
         || compare_from_name(frame_name, other_name)
         || compare_from_name(other_name, frame_name)
-}
-
-#[cfg(not(feature = "registry"))]
-fn names_match_through_aliases(
-    _frame: &GeodeticReferenceFrame,
-    _other: &GeodeticReferenceFrame,
-    _frame_name: &str,
-    _other_name: &str,
-) -> bool {
-    // PROJ looks aliases up only with a database
-    false
 }
 
 fn has_equivalent_name_using_alias(

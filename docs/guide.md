@@ -4,48 +4,59 @@ How projicio resolves CRSs, what it embeds, how datum shifts and grids work, how
 
 ## CRS Coverage
 
-`Transform` uses one of two engines, both reading the same embedded proj4 definition table
-([`crs-definitions`](https://crates.io/crates/crs-definitions)). Codes projicio can build
-itself take its own projection math, either from its hand-written table or by parsing the
-definition. Everything else is transformed by [`proj4rs`](https://crates.io/crates/proj4rs),
-a pure-Rust port of proj4. Both crates embed their data at compile time, so there is still
-nothing to install and nothing to read from disk.
+`Transform::new(from, to)` reads each side into the ISO 19111 model and builds the
+candidate operations PROJ 9.8.1's `proj_create_crs_to_crs` builds between the two, see
+[choosing an operation](#choosing-an-operation-between-two-crss). A side is one of:
+
+- an EPSG code, `"EPSG:27700"` or `"27700"`, built from the embedded registry, which holds
+  every current EPSG geodetic and projected CRS (6426)
+- WKT1 (GDAL or ESRI) or WKT2, such as the content of a `.prj` file
+- PROJJSON
+- a PROJ string, legacy input read as PROJ's `PROJStringParser` reads it
+
+`convert(x, y)` swaps a CRS whose first axis points north, such as EPSG:4326, to longitude
+before latitude or easting before northing, as PROJ's `proj_normalize_for_visualization`
+does. Other axis orders are kept, so Krovak (EPSG:5513) stays southing and westing and a
+south-oriented Transverse Mercator stays westing and southing. Coordinates are in the CRS's
+own units. `convert` raises `Error::NoOperation` naming the
+pair where PROJ's answer at that point is a ballpark one, `convert_allowing_ballpark`
+returns it, and `Transform::at_epoch(from, to, epoch)` makes time-dependent operations
+candidates.
 
 ```rust
-use projicio_core::{Support, epsg};
+use projicio_core::Transform;
 
-assert_eq!(epsg::support(4326), Support::Native);
-assert_eq!(epsg::support(27700), Support::Fallback);
-assert_eq!(epsg::support(4267), Support::NeedsGrid);   // NAD27, see Datum shift grids
-assert_eq!(epsg::support(99999), Support::Unsupported);
+let t = Transform::new("EPSG:4277", "EPSG:27700").unwrap();
+let (e, n) = t.convert(0.5, 50.5).unwrap();
 ```
 
-| | Codes | With common grids registered |
-|---|---|---|
-| Native | 209 | 209 |
-| Fallback | 5726 | 5930 |
-| **Total resolvable** | **5935** | **6139** |
-| Needs a datum-shift grid | 237 | 33 |
-| No usable projection method | 12 | 12 |
+`Transform` converts two coordinates. `Transform::new` raises `Error::UnsupportedCrs`
+naming the CRS for a geocentric CRS, a CRS with three axes such as EPSG:4979, and vertical,
+compound and engineering CRSs, which all read into the model.
+`operation_factory::CandidateOperations` converts them.
 
-`epsg::support` builds the definition before answering, so it never promises a transform
-that fails later.
+### PROJ strings
 
-64 of the native codes are ones proj4rs cannot build. projicio parses their embedded
-definition itself and projects them with its own math, which is how Cassini-Soldner,
-Hotine Oblique Mercator, American Polyconic, Equal Earth and Laborde grids resolve. 23
-more are Lambert Azimuthal Equal Area and Equidistant Cylindrical codes proj4rs can build
-but with the formulas PROJ replaced in 9.7 and 9.8. projicio runs those through
-`from_epsg_method`, ported from current PROJ. The parser rejects any definition carrying a
-parameter it does not fully implement, so a code either transforms exactly as its
-definition says or keeps reporting that it cannot.
+A PROJ string reads into the same model and is never produced. `+proj=longlat` makes a
+geographic CRS, `+proj=geocent` a geocentric one, and any projection whose PROJ name maps to
+an EPSG method `from_epsg_method` implements makes a projected CRS, with `+proj=utm`,
+`etmerc` and `somerc` as PROJ reads them. `+datum=WGS84`, `NAD83` and `NAD27` are the EPSG
+datums, the other `+datum` names those of PROJ's table, `+ellps` PROJ's ellipsoids, and
+`+a`, `+b`, `+rf`, `+f`, `+e`, `+es` and `+R` an ellipsoid of those values. `+towgs84` makes a
+BoundCRS to WGS 84 with three geocentric translations or a seven parameter position vector
+Helmert, and `+nadgrids` a BoundCRS with an NTv2 transformation over the listed grids, a
+leading `@` marking a grid that may be missing and `null` a zero shift. `+pm`, `+units`,
+`+to_meter`, `+axis` and `+vunits` read as PROJ reads them.
 
-The 12 remaining gaps break down as four for a projection method nobody here implements
-(three `cea`, one `nzmg`), four for a prime meridian other than Greenwich (two on Ferro,
-two on Paris), two empty definitions, and two `omerc` definitions projicio does implement
-but rejects on a parameter: one carries `+vunits=m`, which nothing consumes and so the
-projstring parser refuses outright, and the other is `+units=us-ft`, which is not in the
-three-entry units table. The 237 codes outside that 12 need a grid file you supply.
+Refused, naming what is refused: a projection with no EPSG method projicio implements
+(`robin`, `sinu` and the rest), pipelines, `+init`, `+inv`, `+geoc`, `+geoidgrids`,
+`+approx`, `+lon_0` on a geographic CRS, and any parameter PROJ reads but the CRS does not
+consume, such as `+lon_wrap`, `+over` or `+k` on `utm`, which PROJ keeps in a PROJ string
+extension projicio does not have. A parameter PROJ never reads, such as `+lat_ts` on `utm`,
+is dropped as PROJ drops it. `+type=crs` is not required. Non-Earth radii are read as Earth
+ellipsoids. A seven-value `+towgs84` is read with the signs given: `projinfo` flips the
+rotation signs of one that equals an EPSG Coordinate Frame transformation, and `cs2cs`, like
+projicio, does not.
 
 ## EPSG metadata
 
@@ -70,9 +81,7 @@ A coordinate outside a CRS's area of use still transforms. `applies_at` reports 
 intends the code for, not what projicio will do with it, and answers `None` when EPSG
 records no area of use.
 
-`epsg::datum_aliases(datum_code)` lists every name EPSG records for a datum. This is
-metadata only. Which engine transforms a code, and whether it can, is still
-`epsg::support`.
+`epsg::datum_aliases(datum_code)` lists every name EPSG records for a datum.
 
 The `projicio_core::registry` module also looks up, by EPSG code, the definitions behind
 every current geodetic, projected, vertical, compound and engineering CRS and every
@@ -146,15 +155,14 @@ release tarball and regenerates the blob with `--check` to prove it still matche
 for byte.
 
 The WKT method and parameter tables (`src/iso19111/wkt/mappings.rs`) and the ESRI name
-table (`data/esri_names.tsv`, 2.2 MB, embedded with the `registry` feature) come from a
+table (`data/esri_names.tsv`, 2.2 MB, embedded) come from a
 PROJ 9.8.1 source checkout and its proj.db:
 
 ```bash
 uv run tools/gen-wkt-tables/generate.py <PROJ 9.8.1 source> /usr/share/proj/proj.db
 ```
 
-Turn the `registry` feature off to leave the blob out. The wasm bindings and the CLI
-already do, so `projicio info` prints the proj4 definition but no EPSG metadata.
+The blob and the ESRI table are embedded in every build, the wasm bindings included.
 
 Contains data from the EPSG Dataset, © IOGP, at the version recorded in the provenance
 file, obtained through PROJ's proj.db. Terms of use are at
@@ -162,35 +170,29 @@ file, obtained through PROJ's proj.db. Terms of use are at
 
 ## Datum shift grids
 
-projicio embeds no grid data. A definition that names a grid transforms only once you
-register the matching NTv2 `.gsb` file, which you download yourself:
+projicio embeds no grid data. An operation that needs a grid runs only once you register
+the grid, which you download yourself, from [cdn.proj.org](https://cdn.proj.org) or the
+publisher:
 
 ```rust
-use projicio_core::{Support, Transform, epsg, grids};
+use projicio_core::{Transform, horizontal_shift_grid};
 
-// 204 NAD27 codes, including most 1927 State Plane zones, are behind this one grid.
-grids::register_file("conus", "/data/proj/conus").unwrap();
-assert_eq!(epsg::support(4267), Support::Fallback);
-let t = Transform::new("EPSG:4267", "EPSG:4326").unwrap();
+horizontal_shift_grid::register_file("us_noaa_conus.tif", "/data/us_noaa_conus.tif").unwrap();
+let t = Transform::new("EPSG:4267", "EPSG:4269").unwrap();
 ```
 
-`register_bytes` takes the file contents instead, for embedding or fetching your own way.
-The name is the one the definition uses, which is not always a file name: `+datum=NAD27`
-names `conus`, `alaska`, `ntv2_0.gsb` and `ntv1_can.dat`, while `+nadgrids=` names
-whatever you write. Registration is process wide, and a name can be registered once.
-`grids::missing_grids("EPSG:4267")` names what a CRS is still waiting on, and returns an
-empty list once it transforms.
-
-`grids` reads NTv2 only. PROJ's GeoTIFF grids from proj-data register with
-`horizontal_shift_grid` instead, which `Transform` does not use yet, see
+`register_bytes` takes the file contents instead. NTv2, NTv1, CTable2 and PROJ's GeoTIFF
+grids read. A grid registers under any name PROJ accepts for it: the proj-data file name
+(`us_noaa_conus.tif`), its old PROJ name (`conus`), or EPSG's file name (`conus.las`), see
 [horizontal grid transformations by EPSG method](#horizontal-grid-transformations-by-epsg-method).
+Registration is process wide, and a name can be registered once. `Transform::new` reads the
+grids of its candidate operations, so register every grid before `Transform::new`. An
+operation whose grid was not registered then is skipped where a point reaches it, as `cs2cs`
+skips an operation whose grid is missing, and the next one PROJ would try runs.
 
-Grids the embedded table asks for, by number of codes waiting on them:
-
-| Grid | Codes | Source |
-|---|---|---|
-| `conus` and friends (NAD27) | 204 | NOAA NGS / the PROJ data package |
-| `nzgd2kgrid0005.gsb` (NZGD49) | 33 | Land Information New Zealand |
+`missing_grids(spec)` lists, for the operations PROJ would consider from that CRS to WGS 84,
+every name that satisfies a grid they need and that is not registered, in the order of the
+operations. Any one name of a grid satisfies it.
 
 ### In the browser
 
@@ -202,30 +204,28 @@ fetch it once per session and every later transform sees it.
 import init, { register_grid, missing_grids, transform_coordinates } from "projicio-wasm";
 
 await init();
-missing_grids("EPSG:4267"); // ["alaska", "conus", "ntv1_can.dat", "ntv2_0.gsb"]
+const spec = "+proj=longlat +ellps=clrk66 +nadgrids=@conus,@alaska";
+missing_grids(spec); // every name that serves conus, then every one that serves alaska
 
-const gsb = await fetch("/grids/conus").then((r) => r.arrayBuffer());
-register_grid("conus", new Uint8Array(gsb));
+const grid = await fetch("/grids/conus").then((r) => r.arrayBuffer());
+register_grid("conus", new Uint8Array(grid));
 
-missing_grids("EPSG:4267"); // []
-transform_coordinates("EPSG:4267", "EPSG:4326", new Float64Array([-100, 35]));
+missing_grids(spec); // []
+transform_coordinates(spec, "EPSG:4326", new Float64Array([-100, 35]));
 ```
 
-`registered_grids()` lists what this instance holds. NTv2 parsing on wasm32 comes from a
-patched proj4rs, pinned under `[patch.crates-io]` in the workspace `Cargo.toml` until
-proj4rs 0.2.0 ships the same change.
+`registered_grids()` lists what this instance holds.
 
 ### OSTN15 for the British National Grid
 
-EPSG:27700's embedded definition carries the classic 7-parameter OSGB36 Helmert shift,
-which is good to a few metres. For the OSTN15 accuracy that Ordnance Survey publishes,
-register the OS grid and name it in a projstring, which `Transform::new` accepts wherever
-an EPSG code goes:
+PROJ's best operation from ETRS89 to EPSG:27700 is OSGB36 to ETRS89 (2), OSTN15 as a grid.
+Without the grid the next operation, a seven parameter Helmert good to a few metres, runs.
+Register the OS grid under the name proj.db gives it, or name it in a PROJ string:
 
 ```rust
-use projicio_core::{Transform, grids};
+use projicio_core::{Transform, horizontal_shift_grid};
 
-grids::register_file("OSTN15_NTv2_OSGBtoETRS.gsb", "/data/OSTN15_NTv2_OSGBtoETRS.gsb").unwrap();
+horizontal_shift_grid::register_file("OSTN15_NTv2_OSGBtoETRS.gsb", "/data/OSTN15_NTv2_OSGBtoETRS.gsb").unwrap();
 
 let bng = "+proj=tmerc +lat_0=49 +lon_0=-2 +k=0.9996012717 +x_0=400000 +y_0=-100000 \
            +ellps=airy +nadgrids=OSTN15_NTv2_OSGBtoETRS.gsb +units=m +no_defs";
@@ -257,11 +257,8 @@ file.
 
 ## Accuracy
 
-Projections within one datum follow the published formulas. The test suite checks them
-against IOGP Guidance Note 7-2 worked examples, NOAA NGS datasheets and IGN's published
-Lambert-93 constants. Transverse Mercator sums a sixth-order series where PROJ solves
-exactly, which differs by 0.8 mm at the edge of a UTM zone at 60 degrees north and more
-further out. `from_epsg_method` runs PROJ's own Poder/Engsager algorithm instead.
+Projections are ported from PROJ 9.8.1. The test suite checks them against IOGP Guidance
+Note 7-2 worked examples, NOAA NGS datasheets and IGN's published Lambert-93 constants.
 
 The parity suite compares transforms against C PROJ's `cs2cs`. CI runs it weekly against
 PROJ 9.8.1 (`.github/workflows/parity.yml`), and locally it runs with:
@@ -276,24 +273,22 @@ operation, see [its README](../tools/proj-agreement/README.md). On its two origi
 EPSG:4326 and 68.3% of the operations between geographic 2D CRSs. Most of the remaining
 cases need a GeoTIFF grid, or are Helmert and concatenated operations that still differ.
 
-Between two different datums the accuracy depends on what the definition carries: a
-registered grid where one is named, otherwise the 7-parameter Helmert shift in the
-embedded definition, which is metre-level. A definition with neither applies no shift at
-all, and `epsg::support` will still report `Fallback` for it, since that is what the
-definition itself asks for.
+Between two different datums the accuracy is the accuracy of the operation PROJ picks,
+which is often a grid. Where its grid is not registered, the next operation runs, as in
+`cs2cs` with the grid missing.
 
 ### PROJ's gie tests
 
 `crates/projicio-core/tests/data` has PROJ's declarative tests: `test/gie` and the IOGP
 GIGS 5100 and 5200 series, whose expected values are IOGP's. Parsing matches PROJ's
 `gie.cpp`, quirks included, and each case goes through `Transform::new` and `convert`.
-Cases between two EPSG CRSs run: `crs_src` with `crs_dst`, in the CRSs' EPSG axis order,
-and an `operation` of the form `proj=pipeline step init=epsg:A inv step init=epsg:B`, in
-longitude, latitude order. These cases are skipped with a reason:
+Cases between two EPSG CRSs run: `crs_src` with `crs_dst`, given in the CRSs' EPSG axis
+order and swapped into longitude, latitude order for `Transform`, and an `operation` of the
+form `proj=pipeline step init=epsg:A inv step init=epsg:B`, in longitude, latitude order.
+These cases are skipped with a reason:
 
-- any other `operation`, since projicio does not run PROJ strings
-- a `require_grid` that is not registered with `grids`, or an EPSG pair whose projicio
-  definition names an unregistered grid
+- any other `operation`, since a PROJ pipeline is an operation, not a pair of CRSs
+- a `require_grid` that is not registered with `horizontal_shift_grid`
 - a nonzero height in the accepted or expected coordinate, or a geocentric CRS on either side
 - a nonzero time coordinate
 - `expect failure errno`, since projicio errors have no PROJ error code
@@ -313,7 +308,7 @@ that many degrees, so their cases fail here unless the error is under 0.28 micro
 ## Architecture
 
 ```
-projicio-core:         projection math, ellipsoids, datum transforms, NTv2, CRS registry, fallback engine, ISO 19111 CRS model and PROJJSON
+projicio-core:         ISO 19111 CRS model, WKT, PROJJSON and PROJ string readers, EPSG registry, operation selection, projections, datum transforms and grids
 projicio-epsg-format:  binary layout of the embedded EPSG registry, with typed record decoding
 projicio-cli:          command-line interface
 projicio-wasm:         WebAssembly bindings, built with wasm-pack build --target web
@@ -321,34 +316,8 @@ projicio-wasm:         WebAssembly bindings, built with wasm-pack build --target
 
 ## Supported CRS
 
-Native path, projicio's own projection math:
-
-| Family | EPSG Codes |
-|--------|------------|
-| WGS84 Geographic | 4326 |
-| Web Mercator | 3857 |
-| UTM North | 32601-32660 |
-| UTM South | 32701-32760 |
-| Cassini-Soldner | 30200, 3377-3385, 28191 |
-| Hotine Oblique Mercator | 29873, 3376, 6808, 8065 |
-| American Polyconic | 5880, 29101 |
-| Equal Earth | 8857-8859 |
-| Laborde | 8441 |
-
-The projection types below are implemented natively and usable directly, but
-`Transform` routes their EPSG codes through the fallback engine, which handles the
-axis units and datum shift those codes carry:
-
-| Family | Example codes |
-|--------|---------------|
-| Mercator | 3395 |
-| Transverse Mercator | 27700, 25832, 31370 |
-| Lambert Conformal Conic | 2154, 26985, 2229 |
-| Lambert Azimuthal Equal Area | 3035 |
-| Albers Equal Area | 5070 |
-| Polar Stereographic | 3031, 3413 |
-
-Ask for any other code with `projicio info EPSG:<code>` or `epsg::support(code)`.
+Every current EPSG geodetic and projected CRS builds from the registry. A projected CRS
+transforms when `from_epsg_method` implements its conversion method, see below.
 
 ### Projections by EPSG method
 
@@ -356,7 +325,6 @@ Ask for any other code with `projicio info EPSG:<code>` or `epsg::support(code)`
 conversion method code and its parameters as `(EPSG parameter code, value)` pairs in
 radians, metres and unity. It returns easting and northing in metres before any axis
 swap or unit change, with longitudes relative to the base CRS's prime meridian.
-`Transform` does not route through it yet.
 
 The math is ported from PROJ 9.8's `src/projections` and follows the method mapping in
 PROJ's `conversion.cpp`. It covers 38 of the 43 methods that current EPSG projected CRSs
@@ -377,14 +345,6 @@ The other five have no PROJ implementation and return an error: Tunisia Mining G
 1 mm forward and 1e-9 degrees inverse.
 
 ## Datum Transforms
-
-| Method | Description |
-|--------|-------------|
-| Helmert 7-parameter | 3 translations + 3 rotations + scale factor |
-| NTv2 grid shift | Bilinear interpolation from binary grid files |
-| Geocentric pipeline | Geodetic → ECEF → Helmert → ECEF → Geodetic |
-
-`Transform` uses the table above. The functions below are not wired into it yet.
 
 ### Datum transformations by EPSG method
 
@@ -419,9 +379,8 @@ both directions.
 
 ### Horizontal grid transformations by EPSG method
 
-`horizontal_shift_grid` is projicio's own grid store, separate from `grids` above.
-`Transform` does not use it until it moves off proj4rs, and the wasm bindings still
-register into `grids`. `horizontal_shift_grid::register_file(name, path)` and
+`horizontal_shift_grid` is projicio's grid store, which `Transform` and the wasm bindings
+register into. `horizontal_shift_grid::register_file(name, path)` and
 `register_bytes(name, bytes)` read an NTv2, NTv1 or CTable2 grid or one of PROJ's GeoTIFF
 grids, subgrids included. An NTv2, NTv1 or CTable2 file is read whole, and any error in it
 raises at registration. GeoTIFF grids are read through
@@ -496,27 +455,24 @@ PROJJSON through `Crs::from_projjson` and `Crs::to_projjson`. An ESRI compound C
 its two components one after the other, as projinfo writes it. A COMPD_CS whose VERT_CS has
 the ellipsoidal datum type 2002, or whose second component is the geographic CRS of the
 first under PROJ's STRICT criterion, reads as the 3D CRS PROJ makes of it and writes back as
-a COMPD_CS in WKT1 GDAL. With the `registry` feature its horizontal CRS writes as the
-registry CRS `identify` matches at 100%, so UTM 31N + WGS 84 keeps its AUTHORITY. A
-BOUNDCRS or PROJJSON BoundCRS from a vertical CRS reads, and a Geographic3D to
-GravityRelatedHeight method in it becomes GravityRelatedHeight to Geographic3D as PROJ makes
-it. With the `registry` feature a BOUNDCRS's `EPSG code for Interpolation CRS` parameter
-becomes its interpolation CRS and writes back as that parameter. A vertical datum with a
-PROJ4_GRIDS extension, derived, temporal and parametric CRSs raise. With the
-`registry` feature, EPSG identifiers give a WKT1 geographic CRS its EPSG axes, ESRI
+a COMPD_CS in WKT1 GDAL. Its horizontal CRS writes as the registry CRS `identify` matches at
+100%, so UTM 31N + WGS 84 keeps its AUTHORITY. A BOUNDCRS or PROJJSON BoundCRS from a
+vertical CRS reads, and a Geographic3D to GravityRelatedHeight method in it becomes
+GravityRelatedHeight to Geographic3D as PROJ makes it. A BOUNDCRS's `EPSG code for
+Interpolation CRS` parameter becomes its interpolation CRS and writes back as that
+parameter. A vertical datum with a PROJ4_GRIDS extension, derived, temporal and parametric
+CRSs raise. EPSG identifiers give a WKT1 geographic CRS its EPSG axes, ESRI
 names map to and from EPSG names, and a WKT1 datum name takes the name of the first datum
-of any authority in proj.db that PROJ's name search finds. `Transform` still reads WKT
-through proj4wkt.
+of any authority in proj.db that PROJ's name search finds.
 
 `Crs::is_equivalent_to(other, criterion)` takes PROJ's three criteria. `Criterion::Strict`
 also compares names without case, abbreviations, anchors, unit names and exact values, and
-never equates a datum with a datum ensemble. With the `registry` feature, the other two
-criteria also match geodetic datum names through proj.db's datum aliases, EPSG_OLD ones
+never equates a datum with a datum ensemble. The other two criteria also match geodetic datum names through proj.db's datum aliases, EPSG_OLD ones
 included, as PROJ does with a database.
 
 ## Identifying a CRS
 
-With the `registry` feature, `Crs::identify()` finds the registry CRSs a geographic,
+`Crs::identify()` finds the registry CRSs a geographic,
 geocentric or projected CRS matches, each an `IdentifiedCrs` with PROJ's confidence: 100 for
 an equivalent CRS of the same name, 90 for an equivalent CRS of an equivalent name, 70 for an
 equivalent CRS, 60 when the ellipsoid, prime meridian and axes match or a projected CRS's datum
@@ -556,10 +512,10 @@ compound and engineering CRSs follow `createOperationsVertToVert`, `createOperat
 operations, a vertical CRS through another one of its datum, geographic 2D CRSs promoted to
 3D, and between compound CRSs the vertical operation run at the longitude and latitude of its
 interpolation CRS, which PROJ builds as a PROJ-based operation and projicio holds as
-`CoordinateOperation::ProjBased` with its steps. Known grids count as available while the
-list is built. Grids registered in `horizontal_shift_grid` are read when a point reaches an
-operation, and an operation whose grid is not registered is skipped there, as `cs2cs` does
-with a missing grid.
+`CoordinateOperation::ProjBased` with its steps. Registered grids and grids proj.db knows on
+the CDN count as available while the list is built, so an operation whose grid is not
+registered stays a candidate and is skipped when a point reaches it, as `cs2cs` does with a
+missing grid. `Transform` is built on it.
 
 `convert([x, y, z])` takes and returns coordinates in each CRS's own axis order and units
 (EPSG:4326 is latitude first, EPSG:4807 is in grads). It picks the operation `proj_trans`
@@ -576,11 +532,13 @@ epoch in decimal years. Without one they are left out, where PROJ uses the refer
 
 `create_operations(source, target, &context)` returns the sorted list for an
 `OperationContext`, the subset of PROJ's `CoordinateOperationContext` its tests use.
-`examples/candidate_operations_batch.rs` reads `from to x y` lines as
+`examples/candidate_operations_batch.rs` reads `from to x y [z]` lines as
 `examples/transform_batch.rs` does and converts with `convert_allowing_ballpark`, since `cs2cs`
 answers with a ballpark operation where no other exists, so `tools/proj-agreement/compare.py
---projicio-bin` scores it, and `examples/gie_report.rs --candidate-operations` runs the `crs_src`/`crs_dst` gie cases
-on it.
+--projicio-bin` scores it. Both examples take an optional grid directory as their first
+argument and register each candidate operation's grids found there before converting, which
+`compare.py --proj-data` passes. `CandidateOperations` reads the grids of its candidates when it
+is built.
 
 A pair with a vertical CRS alone, such as EPSG:4979 to EPSG:5703, raises unless exactly one
 operation exists, as `proj_create_crs_to_crs` finds no geodetic CRS to place the others.

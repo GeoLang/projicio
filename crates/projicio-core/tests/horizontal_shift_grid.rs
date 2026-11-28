@@ -1,5 +1,3 @@
-#![cfg(feature = "registry")]
-
 use projicio_core::horizontal_shift_grid::InterpolationCrs;
 use projicio_core::{
     DatumTransformation, Ellipsoid, Error, GeodeticCoord, grid_transformation_from_epsg_method,

@@ -1,13 +1,10 @@
-// Runtime NTv2 grid registration.
+// Datum shift grids driving Transform.
 //
-// This is its own test binary on purpose. Registering a grid puts it in a process wide
-// catalog that cannot be emptied, so these tests must not share a process with the ones
-// that assert a code is unsupported without a grid (see tests/fallback_crs.rs).
-//
-// Within this file, every test uses its own grid name, and the one test that registers
-// "conus" does the before and after assertions in sequence so it does not race.
+// This is its own test binary on purpose. A registered grid stays registered for the life
+// of the process, so every test uses grid names of its own, and the tests that check a
+// refusal before registering do so in sequence within one test.
 
-use projicio_core::{Support, Transform, epsg, grids};
+use projicio_core::{Transform, horizontal_shift_grid, missing_grids};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Synthetic NTv2 builder
@@ -98,57 +95,32 @@ fn synthetic_ntv2(
 }
 
 const SEC: f64 = 1.0 / 3600.0;
-
-// ═══════════════════════════════════════════════════════════════════════════
-// NAD27, the codes a grid unlocks
-// ═══════════════════════════════════════════════════════════════════════════
+// PROJ's NTv2Grid::valueAt casts each shift in radians to float, which moves a constant shift by up to 1e-10 degrees
+const GRID_SHIFT_TOLERANCE_DEGREES: f64 = 1e-9;
 
 #[test]
-fn test_nad27_codes_before_and_after_registering_conus() {
-    // Before: the definition behind +datum=NAD27 names a grid list, and nothing is
-    // registered, so these codes must report the specific reason.
-    assert_eq!(epsg::support(4267), Support::NeedsGrid);
-    assert_eq!(epsg::support(32040), Support::NeedsGrid);
-    let err = Transform::new("EPSG:4267", "EPSG:4326").unwrap_err();
-    assert!(err.to_string().contains("not registered"), "{err}");
-    assert!(!grids::is_registered("conus"));
-
-    // A grid over the lower 48, 130W to 60W and 20N to 50N, shifting every point by
-    // 1 arc second north and 2 arc seconds west.
-    let grid = synthetic_ntv2(20.0, 50.0, 60.0, 130.0, 10.0, 1.0, 2.0);
-    grids::register_bytes("conus", grid).unwrap();
-
-    // After: the same codes resolve, through the fallback engine.
-    assert!(grids::is_registered("conus"));
-    assert!(grids::registered().contains(&"conus".to_string()));
-    assert_eq!(epsg::support(4267), Support::Fallback);
-    assert_eq!(epsg::support(32040), Support::Fallback);
-
-    // And the shift is applied, exactly, because the grid is constant.
-    let t = Transform::new("EPSG:4267", "EPSG:4326").unwrap();
-    let (lon, lat) = t.convert(-100.0, 35.0).unwrap();
-    assert!((lat - (35.0 + 1.0 * SEC)).abs() < 1e-12, "lat {lat}");
-    assert!((lon - (-100.0 - 2.0 * SEC)).abs() < 1e-12, "lon {lon}");
-}
-
-#[test]
-fn test_point_outside_the_grid_errors_cleanly() {
-    // The grid this test needs covers only a small box, and every NAD27 definition
-    // shares the "conus" name, so use a projstring naming this test's own grid.
+fn point_outside_the_grid_errors_naming_it() {
     let grid = synthetic_ntv2(0.0, 4.0, 0.0, 4.0, 1.0, 1.0, 1.0);
-    grids::register_bytes("projicio-test-tinybox.gsb", grid).unwrap();
+    horizontal_shift_grid::register_bytes("projicio-test-tinybox.gsb", &grid).unwrap();
 
     let src = "+proj=longlat +ellps=clrk66 +nadgrids=projicio-test-tinybox.gsb";
     let t = Transform::new(src, "EPSG:4326").unwrap();
 
-    // Inside the box, which spans 4W to 0 and 0N to 4N.
-    assert!(t.convert(-2.0, 2.0).is_ok());
-
-    // Far outside it.
-    let err = t.convert(50.0, 50.0).unwrap_err();
+    // inside the box, which spans 4W to 0 and 0N to 4N
+    let (lon, lat) = t.convert(-2.0, 2.0).unwrap();
     assert!(
-        err.to_string().to_lowercase().contains("outside"),
-        "expected an out of area error, got {err}"
+        (lat - (2.0 + SEC)).abs() < GRID_SHIFT_TOLERANCE_DEGREES,
+        "lat {lat}"
+    );
+    assert!(
+        (lon - (-2.0 - SEC)).abs() < GRID_SHIFT_TOLERANCE_DEGREES,
+        "lon {lon}"
+    );
+
+    let err = t.convert(50.0, 50.0).unwrap_err().to_string();
+    assert!(
+        err.contains("outside") && err.contains("projicio-test-tinybox.gsb"),
+        "{err}"
     );
 }
 
@@ -191,7 +163,7 @@ fn gb_grid() -> Vec<u8> {
 #[test]
 fn test_ostn15_shaped_grid_drives_the_datum_shift() {
     let name = "projicio-test-ostn15-shift.gsb";
-    grids::register_bytes(name, gb_grid()).unwrap();
+    horizontal_shift_grid::register_bytes(name, &gb_grid()).unwrap();
 
     let (lon, lat) = (-0.1275, 51.50722); // central London
     let gridded = Transform::new("EPSG:4258", &bng_via_grid(name)).unwrap();
@@ -207,8 +179,8 @@ fn test_ostn15_shaped_grid_drives_the_datum_shift() {
     assert!((e - want_e).abs() < 1e-3, "easting {e} vs {want_e}");
     assert!((n - want_n).abs() < 1e-3, "northing {n} vs {want_n}");
 
-    // And the grid genuinely changed the answer: the embedded EPSG:27700 definition
-    // uses a Helmert shift instead, and these two must land tens of metres apart.
+    // And the grid genuinely changed the answer: with no OSTN15 registered, EPSG:27700
+    // falls back on a Helmert shift, and these two must land tens of metres apart.
     let helmert = Transform::new("EPSG:4258", "EPSG:27700").unwrap();
     let (he, hn) = helmert.convert(lon, lat).unwrap();
     let moved = (e - he).hypot(n - hn);
@@ -223,7 +195,7 @@ fn test_gridded_bng_roundtrips() {
     // Its own grid name, since a name can only be registered once per process and
     // tests run in parallel.
     let name = "projicio-test-ostn15-roundtrip.gsb";
-    grids::register_bytes(name, gb_grid()).unwrap();
+    horizontal_shift_grid::register_bytes(name, &gb_grid()).unwrap();
 
     let spec = bng_via_grid(name);
     let forward = Transform::new("EPSG:4258", &spec).unwrap();
@@ -255,7 +227,7 @@ fn test_ostn15_real_grid_os_test_point_tp01() {
     };
 
     let name = "OSTN15_NTv2_OSGBtoETRS.gsb";
-    grids::register_file(name, &path).unwrap();
+    horizontal_shift_grid::register_file(name, &path).unwrap();
 
     let t = Transform::new("EPSG:4258", &bng_via_grid(name)).unwrap();
     let (e, n) = t.convert(-6.299_777_520_14, 49.922_263_937_30).unwrap();
@@ -266,81 +238,107 @@ fn test_ostn15_real_grid_os_test_point_tp01() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Registration errors
-// ═══════════════════════════════════════════════════════════════════════════
-
-// ═══════════════════════════════════════════════════════════════════════════
-// What a definition still needs
+// What a CRS still needs
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn test_missing_grids_empties_once_the_named_grid_is_registered() {
+fn missing_grids_empties_once_the_named_grid_is_registered() {
     let name = "projicio-test-missing-grids.gsb";
     let spec = format!("+proj=longlat +ellps=clrk66 +nadgrids={name}");
-    assert_eq!(grids::missing_grids(&spec), [name]);
+    assert_eq!(missing_grids(&spec).unwrap(), [name]);
 
-    grids::register_bytes(name, synthetic_ntv2(0.0, 2.0, 0.0, 2.0, 1.0, 1.0, 1.0)).unwrap();
-    assert!(grids::missing_grids(&spec).is_empty());
+    horizontal_shift_grid::register_bytes(name, &synthetic_ntv2(0.0, 2.0, 0.0, 2.0, 1.0, 1.0, 1.0))
+        .unwrap();
+    assert!(missing_grids(&spec).unwrap().is_empty());
 }
 
 #[test]
-fn test_registering_garbage_reports_a_grid_error() {
-    let err = grids::register_bytes("projicio-test-garbage.gsb", vec![0u8; 500]).unwrap_err();
-    assert!(err.to_string().contains("grid error"), "{err}");
-    assert!(!grids::is_registered("projicio-test-garbage.gsb"));
+fn test_nad27_codes_before_and_after_registering_conus() {
+    // EPSG:1241, NAD27 to NAD83 (1), reads us_noaa_conus.tif, and NADCON5's EPSG:8555 grid is never registered here
+    let conus_names = ["us_noaa_conus.tif", "conus"];
+    let missing = missing_grids("EPSG:4267").unwrap();
+    for name in conus_names {
+        assert!(missing.iter().any(|listed| listed == name), "{missing:?}");
+    }
+    // cs2cs -d 9 EPSG:4267 EPSG:4269 with only proj.db in PROJ_DATA prints 35.000081672 -100.000388755
+    let (lon, lat) = Transform::new("EPSG:4267", "EPSG:4269")
+        .unwrap()
+        .convert(-100.0, 35.0)
+        .unwrap();
+    assert!((lat - 35.000_081_672).abs() < 1e-9, "lat {lat}");
+    assert!((lon + 100.000_388_755).abs() < 1e-9, "lon {lon}");
+
+    // 30N to 40N and 95W to 105W, 3 arc seconds north and 2 arc seconds west
+    horizontal_shift_grid::register_bytes(
+        "us_noaa_conus.tif",
+        &synthetic_ntv2(30.0, 40.0, 95.0, 105.0, 1.0, 3.0, 2.0),
+    )
+    .unwrap();
+
+    let missing = missing_grids("EPSG:4267").unwrap();
+    for name in conus_names {
+        assert!(!missing.iter().any(|listed| listed == name), "{missing:?}");
+    }
+    let (lon, lat) = Transform::new("EPSG:4267", "EPSG:4269")
+        .unwrap()
+        .convert(-100.0, 35.0)
+        .unwrap();
+    assert!(
+        (lat - (35.0 + 3.0 * SEC)).abs() < GRID_SHIFT_TOLERANCE_DEGREES,
+        "lat {lat}"
+    );
+    assert!(
+        (lon - (-100.0 - 2.0 * SEC)).abs() < GRID_SHIFT_TOLERANCE_DEGREES,
+        "lon {lon}"
+    );
 }
 
 #[test]
-fn test_registering_a_truncated_grid_reports_a_grid_error() {
-    let mut grid = synthetic_ntv2(0.0, 2.0, 0.0, 2.0, 1.0, 1.0, 1.0);
-    grid.truncate(200); // header claims nodes that are not there
-    let err = grids::register_bytes("projicio-test-truncated.gsb", grid).unwrap_err();
-    assert!(err.to_string().contains("grid error"), "{err}");
+fn missing_grids_raises_for_a_spec_it_cannot_read() {
+    assert!(missing_grids("+proj=robin +datum=WGS84").is_err());
 }
 
 #[test]
-fn test_registering_a_missing_file_reports_the_path() {
-    let err = grids::register_file("projicio-test-absent.gsb", "/no/such/grid.gsb").unwrap_err();
-    assert!(err.to_string().contains("/no/such/grid.gsb"), "{err}");
-}
-
-#[test]
-fn test_register_from_a_file_on_disk() {
+fn register_from_a_file_on_disk() {
     let dir = std::env::temp_dir().join("projicio-grid-test");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("fromdisk.gsb");
     std::fs::write(&path, synthetic_ntv2(0.0, 2.0, 0.0, 2.0, 1.0, 4.0, 0.0)).unwrap();
 
-    grids::register_file("projicio-test-fromdisk.gsb", &path).unwrap();
-    assert!(grids::is_registered("projicio-test-fromdisk.gsb"));
+    horizontal_shift_grid::register_file("projicio-test-fromdisk.gsb", &path).unwrap();
+    assert!(horizontal_shift_grid::is_registered(
+        "projicio-test-fromdisk.gsb"
+    ));
 
     let src = "+proj=longlat +ellps=clrk66 +nadgrids=projicio-test-fromdisk.gsb";
     let t = Transform::new(src, "EPSG:4326").unwrap();
     let (_, lat) = t.convert(-1.0, 1.0).unwrap();
-    assert!((lat - (1.0 + 4.0 * SEC)).abs() < 1e-12, "lat {lat}");
+    assert!(
+        (lat - (1.0 + 4.0 * SEC)).abs() < GRID_SHIFT_TOLERANCE_DEGREES,
+        "lat {lat}"
+    );
 }
 
 #[test]
-fn test_a_name_cannot_be_registered_twice() {
-    let name = "projicio-test-twice.gsb";
-    grids::register_bytes(name, synthetic_ntv2(0.0, 2.0, 0.0, 2.0, 1.0, 1.0, 1.0)).unwrap();
-    let err =
-        grids::register_bytes(name, synthetic_ntv2(0.0, 2.0, 0.0, 2.0, 1.0, 9.0, 0.0)).unwrap_err();
-    assert!(err.to_string().contains("already registered"), "{err}");
+fn unregistered_grid_in_a_proj_string_errors_at_convert_naming_it() {
+    let name = "projicio-test-never-registered.gsb";
+    let src = format!("+proj=longlat +ellps=clrk66 +nadgrids={name}");
+    let t = Transform::new(&src, "EPSG:4326").unwrap();
+    let err = t.convert(-100.0, 35.0).unwrap_err().to_string();
+    assert!(
+        err.contains("not registered") && err.contains(name),
+        "{err}"
+    );
 }
 
 #[test]
-fn test_unregistered_grid_in_a_projstring_errors_cleanly() {
-    let src = "+proj=longlat +ellps=clrk66 +nadgrids=projicio-test-never-registered.gsb";
-    let err = Transform::new(src, "EPSG:4326").unwrap_err();
-    assert!(err.to_string().contains("not registered"), "{err}");
-}
-
-#[test]
-fn test_null_grid_definition_still_permits_no_shift() {
-    // A definition ending in @null says an ungridded result is acceptable, and that
-    // must keep working rather than being turned into an error.
+fn null_grid_in_a_list_permits_no_shift() {
+    // grids.cpp's null grid is a zero shift over the world, so an optional missing grid before it changes nothing
     let src = "+proj=longlat +ellps=clrk66 +nadgrids=@projicio-test-absent,@null";
     let t = Transform::new(src, "EPSG:4326").unwrap();
-    assert!(t.convert(-100.0, 35.0).is_ok());
+    let (lon, lat) = t.convert(-100.0, 35.0).unwrap();
+    assert!(
+        (lon + 100.0).abs() < 1e-12 && (lat - 35.0).abs() < 1e-12,
+        "{lon} {lat}"
+    );
 }

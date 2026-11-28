@@ -1,9 +1,9 @@
-// Known-value tests for national grids served by the embedded EPSG table.
+// Known-value tests for national grids built from the embedded EPSG registry.
 //
 // The projection-only cases use a source CRS on the same datum as the target so
 // no datum shift is involved and the published numbers apply exactly.
 
-use projicio_core::{Support, Transform, epsg, grids};
+use projicio_core::{Transform, missing_grids};
 
 /// Degrees from a degree/minute/second triple, so test inputs can be written the
 /// way the source documents print them.
@@ -143,23 +143,20 @@ fn test_state_plane_2248_ngs_datasheet_us_survey_feet() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Cross-engine agreement
+// Agreement between two CRSs on the same grid
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn test_etrs89_utm32n_agrees_with_native_utm() {
+fn test_etrs89_utm32n_agrees_with_wgs84_utm32n() {
     // EPSG:25832 (ETRS89 / UTM 32N, GRS80) and EPSG:32632 (WGS84 / UTM 32N) share the
     // same grid definition and their ellipsoids differ only in the 9th digit of the
-    // flattening, so the two engines must agree to well under a millimetre. This
-    // checks the fallback against projicio's own Transverse Mercator series.
-    let fallback = Transform::new("EPSG:4258", "EPSG:25832").unwrap();
-    let native = Transform::new("EPSG:4326", "EPSG:32632").unwrap();
-    assert_eq!(fallback.path(), Support::Fallback);
-    assert_eq!(native.path(), Support::Native);
+    // flattening, so the two must agree to well under a millimetre.
+    let etrs89 = Transform::new("EPSG:4258", "EPSG:25832").unwrap();
+    let wgs84 = Transform::new("EPSG:4326", "EPSG:32632").unwrap();
 
     for (lon, lat) in [(9.0, 52.0), (6.5, 47.5), (11.9, 58.0), (7.1, 50.7)] {
-        let (fe, fn_) = fallback.convert(lon, lat).unwrap();
-        let (ne, nn) = native.convert(lon, lat).unwrap();
+        let (fe, fn_) = etrs89.convert(lon, lat).unwrap();
+        let (ne, nn) = wgs84.convert(lon, lat).unwrap();
         assert!(
             (fe - ne).abs() < 0.001,
             "easting {fe} vs {ne} at {lon},{lat}"
@@ -184,11 +181,11 @@ fn test_etrs89_utm32n_natural_origin() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Roundtrips through the fallback engine
+// Roundtrips
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn test_fallback_roundtrips() {
+fn test_roundtrips() {
     let cases: &[(&str, &str, f64, f64)] = &[
         ("EPSG:4277", "EPSG:27700", -2.5, 53.4),
         ("EPSG:4258", "EPSG:3035", 5.0, 50.0),
@@ -209,64 +206,29 @@ fn test_fallback_roundtrips() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Support reporting
+// Grids a CRS still needs
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn test_support_reports_native_codes() {
-    for code in [4326, 3857, 32601, 32632, 32660, 32701, 32755, 32760] {
-        assert_eq!(epsg::support(code), Support::Native, "EPSG:{code}");
-        assert!(epsg::is_native(code));
-    }
-}
-
-#[test]
-fn test_support_reports_fallback_codes() {
-    for code in [27700, 2154, 25832, 2229, 31370, 3006, 28992] {
-        assert_eq!(epsg::support(code), Support::Fallback, "EPSG:{code}");
-        assert!(!epsg::is_native(code));
-        assert!(epsg::proj4_definition(code).is_some());
-    }
-}
-
-#[test]
-fn test_support_reports_unsupported_for_garbage_codes() {
-    for code in [0, 1, 99999, 900_913, u32::MAX] {
-        assert_eq!(epsg::support(code), Support::Unsupported, "EPSG:{code}");
-        assert!(epsg::proj4_definition(code).is_none(), "EPSG:{code}");
-    }
-}
-
-#[test]
-fn test_support_reports_needs_grid_when_definition_needs_a_grid() {
-    // NAD27 resolves to a nadgrids definition and projicio embeds no grids, so these
-    // codes have a definition but no working transform until a grid is registered.
-    // No grid is registered in this test binary, see tests/grids.rs for the other half.
-    assert!(epsg::proj4_definition(4267).is_some());
-    assert_eq!(epsg::support(4267), Support::NeedsGrid);
-    assert_eq!(epsg::support(32040), Support::NeedsGrid);
-}
-
-#[test]
-fn test_missing_grids_names_what_a_nad27_code_waits_on() {
-    // No grid is registered in this test binary, so both NAD27 codes report the whole
-    // nadgrids list behind +datum=NAD27. See tests/grids.rs for the registered half.
-    let expected = ["alaska", "conus", "ntv1_can.dat", "ntv2_0.gsb"];
-    assert_eq!(grids::missing_grids("EPSG:4267"), expected);
-    assert_eq!(grids::missing_grids("EPSG:32040"), expected);
-}
-
-#[test]
 fn test_missing_grids_is_empty_when_no_grid_is_involved() {
-    for spec in ["EPSG:4326", "EPSG:27700", "+proj=merc +ellps=WGS84"] {
-        assert!(grids::missing_grids(spec).is_empty(), "{spec}");
+    for spec in ["EPSG:4326", "EPSG:32632", "+proj=merc +ellps=WGS84"] {
+        assert!(missing_grids(spec).unwrap().is_empty(), "{spec}");
     }
 }
 
 #[test]
-fn test_missing_grids_is_empty_for_a_spec_no_grid_would_fix() {
+fn test_missing_grids_names_ostn15_for_british_national_grid() {
+    let missing = missing_grids("EPSG:27700").unwrap();
+    assert!(
+        missing.iter().any(|name| name.contains("OSTN15")),
+        "{missing:?}"
+    );
+}
+
+#[test]
+fn test_missing_grids_raises_for_a_spec_it_cannot_read() {
     for spec in ["EPSG:99999", "nonsense", "+proj=nonsuch"] {
-        assert!(grids::missing_grids(spec).is_empty(), "{spec}");
+        assert!(missing_grids(spec).is_err(), "{spec}");
     }
 }
 
@@ -279,7 +241,7 @@ fn test_garbage_code_errors_cleanly() {
     for bad in ["EPSG:99999", "EPSG:0", "EPSG:900913", "EPSG:4294967295"] {
         let err = Transform::new("EPSG:4326", bad).unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("unsupported CRS"), "{bad} gave {msg}");
+        assert!(msg.contains("not in the registry"), "{bad} gave {msg}");
     }
 }
 
@@ -298,11 +260,13 @@ fn test_non_numeric_crs_errors_cleanly() {
 }
 
 #[test]
-fn test_projstring_source_is_accepted() {
-    // A projstring is how a caller reaches a CRS the embedded table does not describe,
-    // including one that names its own datum shift grid.
-    let t = Transform::new("+proj=longlat +ellps=GRS80", "EPSG:3035").unwrap();
-    assert_eq!(t.path(), Support::Fallback);
+fn test_projstring_pair_is_accepted() {
+    // two PROJ strings on the same ellipsoid name the same datum, so only the projection runs
+    let t = Transform::new(
+        "+proj=longlat +ellps=GRS80",
+        "+proj=laea +lat_0=52 +lon_0=10 +x_0=4321000 +y_0=3210000 +ellps=GRS80 +units=m",
+    )
+    .unwrap();
     let (e, n) = t.convert(5.0, 50.0).unwrap();
     // Same IOGP worked example as above, reached without an EPSG code.
     assert!((e - 3_962_799.45).abs() < 0.01, "easting {e}");
@@ -312,7 +276,7 @@ fn test_projstring_source_is_accepted() {
 #[test]
 fn test_aeqd_projstring_keeps_distance_from_center() {
     // geodukt buffers in a local aeqd plane so metric distances hold in any crs
-    let t = Transform::new("EPSG:4326", "+proj=aeqd +lat_0=45 +lon_0=7 +ellps=WGS84").unwrap();
+    let t = Transform::new("EPSG:4326", "+proj=aeqd +lat_0=45 +lon_0=7 +datum=WGS84").unwrap();
     let (x, y) = t.convert(7.0, 45.0).unwrap();
     assert!(
         x.abs() < 1e-6 && y.abs() < 1e-6,
@@ -329,7 +293,12 @@ fn test_aeqd_projstring_keeps_distance_from_center() {
 
 #[test]
 fn test_bad_projstring_errors_cleanly() {
-    for bad in ["+proj=nonsuch", "+proj=", "+ellps=WGS84"] {
+    for bad in [
+        "+proj=nonsuch",
+        "+proj=",
+        "+ellps=WGS84",
+        "+proj=robin +datum=WGS84",
+    ] {
         let err = Transform::new(bad, "EPSG:4326").unwrap_err();
         assert!(
             err.to_string().contains("unsupported CRS"),
@@ -339,60 +308,40 @@ fn test_bad_projstring_errors_cleanly() {
 }
 
 #[test]
-fn test_grid_backed_code_reports_a_grid_error() {
-    let err = Transform::new("EPSG:4326", "EPSG:4267").unwrap_err();
-    let msg = err.to_string();
-    assert!(msg.contains("grid error"), "{msg}");
-    assert!(msg.contains("4267"), "{msg}");
-    assert!(msg.contains("not registered"), "{msg}");
+fn test_a_datum_known_only_by_its_ellipsoid_has_only_a_ballpark_answer() {
+    // PROJ has no operation from a datum named by its ellipsoid alone to WGS 84, only its ballpark offset
+    let t = Transform::new("+proj=utm +zone=32 +ellps=intl", "EPSG:4326").unwrap();
+    let err = t.convert(500_000.0, 5_000_000.0).unwrap_err();
+    assert!(err.to_string().contains("WGS 84"), "{err}");
+    assert!(t.convert_allowing_ballpark(500_000.0, 5_000_000.0).is_ok());
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Native path is unaffected by the fallback
+// Agreement with cs2cs
 // ═══════════════════════════════════════════════════════════════════════════
 
 #[test]
-fn test_native_pairs_still_take_the_native_path() {
-    let pairs = [
-        ("EPSG:4326", "EPSG:3857"),
-        ("EPSG:3857", "EPSG:4326"),
-        ("EPSG:4326", "EPSG:4326"),
-        ("EPSG:4326", "EPSG:32618"),
-        ("EPSG:32618", "EPSG:4326"),
-        ("EPSG:32755", "EPSG:3857"),
-    ];
-    for (from, to) in pairs {
-        let t = Transform::new(from, to).unwrap();
-        assert_eq!(t.path(), Support::Native, "{from} -> {to}");
-    }
-}
-
-#[test]
-fn test_native_results_unchanged() {
-    // Values recorded from projicio's own projection math before the fallback engine
-    // was added. These must not move: the fallback is additive only.
+fn test_wgs84_projections_match_cs2cs() {
+    // these WGS 84 pairs need no datum shift, the expected values are cs2cs 9.8.1's
     let t = Transform::new("EPSG:4326", "EPSG:3857").unwrap();
     let (x, y) = t.convert(-74.006, 40.7128).unwrap();
     assert!((x - -8_238_310.235_647_004).abs() < 1e-6, "x {x}");
-    assert!((y - 4_970_071.579_142_425).abs() < 1e-6, "y {y}");
+    assert!((y - 4_970_071.579_142_427).abs() < 1e-6, "y {y}");
 
     let t = Transform::new("EPSG:4326", "EPSG:32618").unwrap();
     let (e, n) = t.convert(-74.006, 40.7128).unwrap();
-    assert!((e - 583_959.372_324_113).abs() < 1e-6, "easting {e}");
-    assert!((n - 4_507_350.998_397_536).abs() < 1e-6, "northing {n}");
+    assert!((e - 583_959.372_324_085).abs() < 1e-6, "easting {e}");
+    assert!((n - 4_507_350.998_243_321).abs() < 1e-6, "northing {n}");
 
     let t = Transform::new("EPSG:4326", "EPSG:32755").unwrap();
     let (e, n) = t.convert(151.2093, -33.8688).unwrap();
-    assert!((e - 889_449.997_565_021).abs() < 1e-6, "easting {e}");
-    assert!((n - 6_244_409.977_205_008).abs() < 1e-6, "northing {n}");
+    assert!((e - 889_449.997_062_198).abs() < 1e-6, "easting {e}");
+    assert!((n - 6_244_409.977_258_302).abs() < 1e-6, "northing {n}");
 }
 
 #[test]
-fn test_mixed_native_and_fallback_pair_works() {
-    // A native code paired with a fallback code hands the whole transform to the
-    // fallback so the datum shift is applied once, consistently.
+fn test_wgs84_to_british_national_grid_shifts_datum() {
     let t = Transform::new("EPSG:4326", "EPSG:27700").unwrap();
-    assert_eq!(t.path(), Support::Fallback);
     let (e, n) = t.convert(-0.1275, 51.50722).unwrap();
     // Central London, roughly 530 km east and 180 km north of the grid origin.
     assert!((e - 530_000.0).abs() < 1_000.0, "easting {e}");

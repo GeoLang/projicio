@@ -24,7 +24,10 @@ const PARAMETER_LATITUDE_2ND_STD_PARALLEL: i32 = 8824;
 const PARAMETER_EASTING_FALSE_ORIGIN: i32 = 8826;
 const PARAMETER_NORTHING_FALSE_ORIGIN: i32 = 8827;
 
-pub(super) fn conversion_from_method_code(method_code: i32, values: Vec<Measure>) -> Conversion {
+pub(in crate::iso19111) fn conversion_from_method_code(
+    method_code: i32,
+    values: Vec<Measure>,
+) -> Conversion {
     // Conversion::create(properties, method_epsg_code, values), which names the method and parameters from PROJ's mapping
     let mapping = mapping_by_code(method_code).expect("the method code has a PROJ mapping");
     let epsg_identifiers = |code: i32| {

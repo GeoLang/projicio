@@ -7,18 +7,17 @@ mod other_method;
 mod reader;
 mod writer;
 
-#[cfg(feature = "registry")]
 pub(super) use database::{
     canonicalize_name, crs_aliases, geodetic_datum_aliases_of_code, geodetic_datum_aliases_of_name,
     geodetic_datum_official_name, geodetic_datum_rows,
 };
-#[cfg(feature = "registry")]
 pub(super) use methods::{method_epsg_code, parameter_epsg_code};
-#[cfg(feature = "registry")]
-pub(super) use reader::{UtmZone, identified, utm_zone};
+pub(super) use other_method::conversion_from_method_code;
 pub(super) use reader::{
-    interpolation_crs_from_epsg_code_parameter, is_epsg_code_for_interpolation_parameter,
-    transformation_for_bound_crs,
+    UtmZone, axis, bound_crs_from_nadgrids, bound_crs_from_towgs84, epsg_identifier, geocentric,
+    grad, identified, interpolation_crs_from_epsg_code_parameter,
+    is_epsg_code_for_interpolation_parameter, transformation_for_bound_crs, utm_zone, wgs84_datum,
+    wgs84_geographic_crs, with_meridian,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

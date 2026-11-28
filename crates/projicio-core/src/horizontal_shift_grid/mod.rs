@@ -208,6 +208,32 @@ pub fn register_from_directory(directory: &Path, file_name: &str) -> Result<(), 
     }
 }
 
+pub(crate) struct GridListEntry<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) optional: bool,
+}
+
+pub(crate) fn grid_list_entries(list: &str) -> impl Iterator<Item = GridListEntry<'_>> {
+    // PROJ string grid lists: names separated by commas, a leading @ marking a grid that may be missing
+    list.split(',').map(|entry| match entry.strip_prefix('@') {
+        Some(name) => GridListEntry {
+            name,
+            optional: true,
+        },
+        None => GridListEntry {
+            name: entry,
+            optional: false,
+        },
+    })
+}
+
+pub(crate) fn is_grid_list(file_name: &str) -> bool {
+    file_name.contains(',') || file_name.starts_with('@') || file_name == NULL_GRID
+}
+
+// grids.cpp's implicit "null" grid, a zero shift over the whole world
+pub(crate) const NULL_GRID: &str = "null";
+
 fn finite_input(point: GeodeticCoord) -> Result<LambdaPhi, Error> {
     // inv.cpp inv_prepare and gridshift.cpp grid_apply_internal turn HUGE_VAL input into an error
     if !(point.longitude.is_finite() && point.latitude.is_finite()) {
@@ -259,6 +285,100 @@ impl DatumTransformation for HorizontalOffsetGrids {
         let (shifted, height) = self.apply_inverse(finite_input(point)?, point.height)?;
         Ok(with_height(shifted, height))
     }
+}
+
+enum GridListMember {
+    Null,
+    Grids(Arc<HorizontalShiftGridSet>),
+}
+
+struct HorizontalGridShiftList {
+    members: Vec<GridListMember>,
+    list: String,
+}
+
+impl HorizontalGridShiftList {
+    fn member_at(&self, point: LambdaPhi) -> Result<&GridListMember, Error> {
+        // grids.cpp findGrid takes the first grid set holding the point
+        self.members
+            .iter()
+            .find(|member| match member {
+                GridListMember::Null => true,
+                GridListMember::Grids(grids) => grids.covers(point),
+            })
+            .ok_or_else(|| {
+                Error::GridError(format!(
+                    "longitude {} latitude {} is outside every grid of {}",
+                    point.lambda.to_degrees(),
+                    point.phi.to_degrees(),
+                    self.list
+                ))
+            })
+    }
+}
+
+impl DatumTransformation for HorizontalGridShiftList {
+    fn forward(&self, point: GeodeticCoord, _epoch: Option<f64>) -> Result<GeodeticCoord, Error> {
+        let prepared = prepare_angular_input(point.longitude, point.latitude)?;
+        match self.member_at(prepared)? {
+            GridListMember::Null => Ok(point),
+            GridListMember::Grids(grids) => {
+                Ok(with_height(grids.apply_forward(prepared)?, point.height))
+            }
+        }
+    }
+
+    fn inverse(&self, point: GeodeticCoord, _epoch: Option<f64>) -> Result<GeodeticCoord, Error> {
+        let input = finite_input(point)?;
+        match self.member_at(input)? {
+            GridListMember::Null => Ok(point),
+            GridListMember::Grids(grids) => {
+                Ok(with_height(grids.apply_inverse(input)?, point.height))
+            }
+        }
+    }
+}
+
+fn horizontal_grid_shift_list(
+    list: &str,
+) -> Result<Box<dyn DatumTransformation + Send + Sync>, Error> {
+    // grids.cpp getListOfGridSets: a missing grid marked optional is left out, any other missing grid fails the list
+    let mut members = Vec::new();
+    for entry in grid_list_entries(list) {
+        if entry.name == NULL_GRID {
+            members.push(GridListMember::Null);
+            continue;
+        }
+        match registered_grid(entry.name) {
+            Some(grid) => members.push(GridListMember::Grids(
+                grid.file
+                    .horizontal_shift_grids(&grid.name)
+                    .map_err(|reason| {
+                        Error::GridError(format!(
+                            "grid {} cannot serve {list}: {reason}",
+                            grid.name
+                        ))
+                    })?,
+            )),
+            None if entry.optional => {}
+            None => {
+                return Err(Error::GridError(format!(
+                    "grid {} is not registered, register it under any of {}",
+                    entry.name,
+                    accepted_names(entry.name).join(", ")
+                )));
+            }
+        }
+    }
+    if members.is_empty() {
+        return Err(Error::GridError(format!(
+            "none of the grids {list} is registered"
+        )));
+    }
+    Ok(Box::new(HorizontalGridShiftList {
+        members,
+        list: list.to_string(),
+    }))
 }
 
 struct ReversedFile(Box<dyn DatumTransformation + Send + Sync>);
@@ -344,6 +464,9 @@ pub fn grid_transformation_from_epsg_method(
     interpolation_crs: Option<InterpolationCrs>,
 ) -> Result<Box<dyn DatumTransformation + Send + Sync>, Error> {
     let (method, file_name) = method_and_grid_file(method_code, grid_files)?;
+    if matches!(method, GridMethod::HorizontalShift) && is_grid_list(file_name) {
+        return horizontal_grid_shift_list(file_name);
+    }
     let grid = required_grid(file_name)?;
     let unusable = |reason: String| {
         Error::GridError(format!(

@@ -587,12 +587,16 @@ pub fn from_epsg_method(
             )?;
             boxed(ellipsoid, sphere.a, Origin::natural(&p)?, cea)
         }
-        // EPSG's method has no latitude of origin and eqc.cpp defaults lat_0 to zero
+        // EPSG's method has no latitude of origin, PROJ's mapping adds one, and eqc.cpp defaults lat_0 to zero
         1028 => {
+            let latitude_of_origin = parameters
+                .iter()
+                .find(|(code, _)| *code == LATITUDE_OF_NATURAL_ORIGIN)
+                .map_or(0.0, |(_, value)| *value);
             let eqc = eqc::EquidistantCylindrical::new(
                 &shape,
                 p.get(LATITUDE_OF_FIRST_STANDARD_PARALLEL)?,
-                0.0,
+                latitude_of_origin,
             )?;
             boxed(ellipsoid, a, Origin::natural(&p)?, eqc)
         }

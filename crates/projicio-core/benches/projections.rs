@@ -3,32 +3,28 @@ use projicio_core::*;
 use std::hint::black_box;
 
 fn bench_web_mercator_forward(c: &mut Criterion) {
-    let wm = WebMercator::new();
-    let geo = Geographic::new(-0.1_f64.to_radians(), 51.5_f64.to_radians());
-
+    let transform = Transform::new("EPSG:4326", "EPSG:3857").unwrap();
     c.bench_function("web_mercator_forward", |b| {
-        b.iter(|| wm.forward(black_box(geo)))
+        b.iter(|| transform.convert(black_box(-0.1), black_box(51.5)))
     });
 }
 
 fn bench_utm_forward(c: &mut Criterion) {
-    let tm = TransverseMercator::utm(30, true);
-    let geo = Geographic::new(-0.1_f64.to_radians(), 51.5_f64.to_radians());
-
+    let transform = Transform::new("EPSG:4326", "EPSG:32630").unwrap();
     c.bench_function("utm_zone30_forward", |b| {
-        b.iter(|| tm.forward(black_box(geo)))
+        b.iter(|| transform.convert(black_box(-0.1), black_box(51.5)))
     });
 }
 
-fn bench_geodetic_to_geocentric(c: &mut Criterion) {
-    c.bench_function("geodetic_to_geocentric", |b| {
+fn bench_geocentric_conversion_forward(c: &mut Criterion) {
+    let conversion = GeocentricConversion::new(&Ellipsoid::WGS84).unwrap();
+    c.bench_function("geocentric_conversion_forward", |b| {
         b.iter(|| {
-            geodetic_to_geocentric(
-                black_box(51.5_f64.to_radians()),
-                black_box(-0.1_f64.to_radians()),
-                black_box(0.0),
-                black_box(&Ellipsoid::WGS84),
-            )
+            conversion.forward(black_box(GeodeticCoord {
+                longitude: -0.1_f64.to_radians(),
+                latitude: 51.5_f64.to_radians(),
+                height: 0.0,
+            }))
         })
     });
 }
@@ -37,6 +33,6 @@ criterion_group!(
     benches,
     bench_web_mercator_forward,
     bench_utm_forward,
-    bench_geodetic_to_geocentric
+    bench_geocentric_conversion_forward
 );
 criterion_main!(benches);

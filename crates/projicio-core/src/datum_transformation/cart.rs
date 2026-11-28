@@ -2,10 +2,10 @@
 
 use std::f64::consts::FRAC_PI_2;
 
-use super::GeodeticCoord;
+use super::{GeocentricCoord, GeodeticCoord};
 use crate::projection::epsg_method::EllipsoidConstants;
 use crate::projection::epsg_method::math::prepare_angular_input;
-use crate::{Ellipsoid, Error, GeocentricCoord};
+use crate::{Ellipsoid, Error};
 
 #[derive(Debug, Clone, Copy)]
 pub struct GeocentricConversion {

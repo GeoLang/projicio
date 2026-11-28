@@ -24,14 +24,11 @@ struct EsriNames {
     datum_search_lines: Vec<[&'static str; 4]>,
     geodetic_crs_remarks: HashMap<&'static str, &'static str>,
     // table, EPSG code, alias
-    #[cfg(feature = "registry")]
     crs_aliases: Vec<(&'static str, u32, &'static str)>,
     // authority and code, alias, source
-    #[cfg(feature = "registry")]
     datum_aliases: Vec<(&'static str, &'static str, &'static str)>,
 }
 
-#[cfg(feature = "registry")]
 fn genuine_table(object_table: &'static str) -> &'static str {
     match object_table {
         "geographic_2D_crs" | "geographic_3D_crs" | "geocentric_crs" => "geodetic_crs",
@@ -39,7 +36,6 @@ fn genuine_table(object_table: &'static str) -> &'static str {
     }
 }
 
-#[cfg(feature = "registry")]
 impl EsriNames {
     fn parse(text: &'static str) -> Self {
         // tools/gen-wkt-tables/generate.py writes this table from proj.db and documents each line kind
@@ -146,14 +142,7 @@ impl EsriNames {
 
 fn esri_names() -> &'static EsriNames {
     static NAMES: OnceLock<EsriNames> = OnceLock::new();
-    #[cfg(feature = "registry")]
-    {
-        NAMES.get_or_init(|| EsriNames::parse(include_str!("../../../data/esri_names.tsv")))
-    }
-    #[cfg(not(feature = "registry"))]
-    {
-        NAMES.get_or_init(EsriNames::default)
-    }
+    NAMES.get_or_init(|| EsriNames::parse(include_str!("../../../data/esri_names.tsv")))
 }
 
 fn lookup<V: Copy>(by_table: &ByTable<V>, table: &str, key: &str) -> Option<V> {
@@ -436,13 +425,11 @@ pub(super) fn geodetic_datums_named(name: &str, limit: usize) -> Vec<NamedGeodet
         .collect()
 }
 
-#[cfg(feature = "registry")]
 pub(in crate::iso19111) fn geodetic_datum_rows() -> &'static [DatumSearchRow] {
     // every geodetic_datum name and alias in proj.db, ordered by deprecated, is_alias, length(name), name
     &datum_search().rows
 }
 
-#[cfg(feature = "registry")]
 pub(in crate::iso19111) fn crs_aliases(table: &str) -> impl Iterator<Item = (u32, &'static str)> {
     // alias_name rows of EPSG CRSs other than EPSG_OLD ones
     esri_names()
@@ -452,7 +439,6 @@ pub(in crate::iso19111) fn crs_aliases(table: &str) -> impl Iterator<Item = (u32
         .map(|(_, code, alias)| (*code, *alias))
 }
 
-#[cfg(feature = "registry")]
 #[derive(Default)]
 struct GeodeticDatumAliases {
     official_name_by_code: HashMap<&'static str, &'static str>,
@@ -461,7 +447,6 @@ struct GeodeticDatumAliases {
     codes_by_epsg_or_proj_alias: HashMap<&'static str, Vec<&'static str>>,
 }
 
-#[cfg(feature = "registry")]
 fn geodetic_datum_aliases_table() -> &'static GeodeticDatumAliases {
     static TABLE: OnceLock<GeodeticDatumAliases> = OnceLock::new();
     TABLE.get_or_init(|| {
@@ -490,7 +475,6 @@ fn geodetic_datum_aliases_table() -> &'static GeodeticDatumAliases {
     })
 }
 
-#[cfg(feature = "registry")]
 pub(in crate::iso19111) fn geodetic_datum_official_name(
     identifier: &Identifier,
 ) -> Option<&'static str> {
@@ -501,7 +485,6 @@ pub(in crate::iso19111) fn geodetic_datum_official_name(
         .copied()
 }
 
-#[cfg(feature = "registry")]
 pub(in crate::iso19111) fn geodetic_datum_aliases_of_code(
     identifier: &Identifier,
 ) -> &'static [&'static str] {
@@ -513,7 +496,6 @@ pub(in crate::iso19111) fn geodetic_datum_aliases_of_code(
         .unwrap_or_default()
 }
 
-#[cfg(feature = "registry")]
 pub(in crate::iso19111) fn geodetic_datum_aliases_of_name(name: &str) -> &'static [&'static str] {
     // DatabaseContext::getAliases("", "", name, "geodetic_datum", ""), which finds the datum by its exact name, else by its one EPSG or PROJ alias
     let table = geodetic_datum_aliases_table();
@@ -556,7 +538,6 @@ pub(super) fn projected_crs_named(name: &str) -> Option<ProjectedCrs> {
     registered_projected_crs(&official.identifier)
 }
 
-#[cfg(feature = "registry")]
 mod registry_objects {
     use crate::iso19111::authority_factory::{
         create_coordinate_reference_system, create_geodetic_datum,
@@ -652,41 +633,6 @@ mod registry_objects {
             .iter()
             .map(|alias| alias.name)
             .collect()
-    }
-}
-
-#[cfg(not(feature = "registry"))]
-mod registry_objects {
-    use crate::iso19111::coordinate_system::{CoordinateSystemAxis, EllipsoidalCs};
-    use crate::iso19111::crs::{GeographicCrs, ProjectedCrs};
-    use crate::iso19111::datum::GeodeticReferenceFrame;
-    use crate::iso19111::metadata::Identifier;
-
-    pub(in super::super) fn geographic_crs_coordinate_system(
-        _identifier: &Identifier,
-    ) -> Option<EllipsoidalCs> {
-        None
-    }
-
-    pub(in super::super) fn registered_geodetic_datum(
-        _identifier: &Identifier,
-    ) -> Option<GeodeticReferenceFrame> {
-        None
-    }
-
-    pub(in super::super) fn registered_geographic_crs_with_axes(
-        _crs: &GeographicCrs,
-        _axes: &[CoordinateSystemAxis],
-    ) -> Option<GeographicCrs> {
-        None
-    }
-
-    pub(in super::super) fn geodetic_datum_aliases(_identifier: &Identifier) -> Vec<&'static str> {
-        Vec::new()
-    }
-
-    pub(super) fn projected_crs_without_remarks(_identifier: &Identifier) -> Option<ProjectedCrs> {
-        None
     }
 }
 

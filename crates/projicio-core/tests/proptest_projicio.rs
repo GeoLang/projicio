@@ -1,124 +1,118 @@
+use std::sync::OnceLock;
+
 use projicio_core::*;
 use proptest::prelude::*;
 
+struct RoundTrip {
+    forward: Transform,
+    inverse: Transform,
+}
+
+fn round_trip(
+    slot: &'static OnceLock<RoundTrip>,
+    geographic: &str,
+    projected: &str,
+) -> &'static RoundTrip {
+    slot.get_or_init(|| RoundTrip {
+        forward: Transform::new(geographic, projected).unwrap(),
+        inverse: Transform::new(projected, geographic).unwrap(),
+    })
+}
+
+fn check(trip: &RoundTrip, lon: f64, lat: f64, tolerance: f64) -> Result<(), TestCaseError> {
+    let (x, y) = trip.forward.convert(lon, lat)?;
+    let (back_lon, back_lat) = trip.inverse.convert(x, y)?;
+    prop_assert!(
+        (back_lon - lon).abs() < tolerance,
+        "lon mismatch: {back_lon} vs {lon}"
+    );
+    prop_assert!(
+        (back_lat - lat).abs() < tolerance,
+        "lat mismatch: {back_lat} vs {lat}"
+    );
+    Ok(())
+}
+
+static WEB_MERCATOR: OnceLock<RoundTrip> = OnceLock::new();
+static UTM_33N: OnceLock<RoundTrip> = OnceLock::new();
+static LAMBERT_93: OnceLock<RoundTrip> = OnceLock::new();
+static ETRS_LAEA: OnceLock<RoundTrip> = OnceLock::new();
+static ANTARCTIC_POLAR_STEREOGRAPHIC: OnceLock<RoundTrip> = OnceLock::new();
+static TRINIDAD_CASSINI: OnceLock<RoundTrip> = OnceLock::new();
+static BORNEO_HOTINE: OnceLock<RoundTrip> = OnceLock::new();
+static BRAZIL_POLYCONIC: OnceLock<RoundTrip> = OnceLock::new();
+static EQUAL_EARTH: OnceLock<RoundTrip> = OnceLock::new();
+static MADAGASCAR_LABORDE: OnceLock<RoundTrip> = OnceLock::new();
+
 proptest! {
-    /// Web Mercator forward+inverse is a roundtrip (within tolerance).
-    /// Geographic stores degrees; WebMercator works in degrees.
     #[test]
-    fn web_mercator_roundtrip(
-        lon in -179.9f64..179.9,
-        lat in -85.0f64..85.0,
-    ) {
-        let wm = WebMercator::new();
-        let geo = Geographic::new(lon, lat);
-        if let Ok(coord) = wm.forward(geo) {
-            if let Ok(back) = wm.inverse(coord) {
-                prop_assert!((back.lon - geo.lon).abs() < 1e-6,
-                    "lon mismatch: {} vs {}", back.lon, geo.lon);
-                prop_assert!((back.lat - geo.lat).abs() < 1e-6,
-                    "lat mismatch: {} vs {}", back.lat, geo.lat);
-            }
-        }
+    fn web_mercator_roundtrip(lon in -179.9f64..179.9, lat in -85.0f64..85.0) {
+        check(round_trip(&WEB_MERCATOR, "EPSG:4326", "EPSG:3857"), lon, lat, 1e-9)?;
     }
 
-    /// UTM forward+inverse roundtrip near central meridian.
-    /// Geographic stores degrees; TransverseMercator works in degrees.
     #[test]
-    fn utm_roundtrip(
-        zone in 1u8..60,
-        lat_deg in -80.0f64..84.0,
-    ) {
-        let north = lat_deg >= 0.0;
-        let central_meridian = (zone as f64 - 1.0) * 6.0 - 180.0 + 3.0;
-        // Test at central meridian where TM is most accurate
-        let tm = TransverseMercator::utm(zone, north);
-        let geo = Geographic::new(central_meridian, lat_deg);
-        if let Ok(coord) = tm.forward(geo) {
-            if let Ok(back) = tm.inverse(coord) {
-                prop_assert!((back.lon - geo.lon).abs() < 1e-4,
-                    "lon mismatch: {} vs {}", back.lon, geo.lon);
-                prop_assert!((back.lat - geo.lat).abs() < 1e-4,
-                    "lat mismatch: {} vs {}", back.lat, geo.lat);
-            }
-        }
+    fn utm_roundtrip(lon in 9.0f64..21.0, lat in -80.0f64..84.0) {
+        check(round_trip(&UTM_33N, "EPSG:4326", "EPSG:32633"), lon, lat, 1e-9)?;
     }
 
-    /// Lambert Conformal Conic 2SP forward+inverse roundtrip.
     #[test]
-    fn lambert_conformal_conic_roundtrip(
-        lon in -130.0f64..-106.0,
-        lat in 25.0f64..45.0,
-    ) {
-        let lcc = LambertConformalConic::new_2sp(
-            Ellipsoid::GRS80, 34.0, 40.5, 33.5, -118.0, 2000000.0, 500000.0,
-        );
-        let geo = Geographic::new(lon, lat);
-        if let Ok(coord) = lcc.forward(geo) {
-            if let Ok(back) = lcc.inverse(coord) {
-                prop_assert!((back.lon - geo.lon).abs() < 1e-7,
-                    "lon mismatch: {} vs {}", back.lon, geo.lon);
-                prop_assert!((back.lat - geo.lat).abs() < 1e-7,
-                    "lat mismatch: {} vs {}", back.lat, geo.lat);
-            }
-        }
+    fn lambert_conformal_conic_roundtrip(lon in -5.0f64..10.0, lat in 41.0f64..52.0) {
+        check(round_trip(&LAMBERT_93, "EPSG:4171", "EPSG:2154"), lon, lat, 1e-9)?;
     }
 
-    /// Lambert Azimuthal Equal Area roundtrip over Europe, ETRS-LAEA parameters.
     #[test]
-    fn lambert_azimuthal_equal_area_roundtrip(
-        lon in -10.0f64..40.0,
-        lat in 35.0f64..75.0,
-    ) {
-        let projection = LambertAzimuthalEqualArea::new(
-            Ellipsoid::GRS80, 52.0, 10.0, 4_321_000.0, 3_210_000.0,
-        );
-        roundtrip(&projection, lon, lat, 1e-7)?;
+    fn lambert_azimuthal_equal_area_roundtrip(lon in -30.0f64..40.0, lat in 30.0f64..75.0) {
+        check(round_trip(&ETRS_LAEA, "EPSG:4258", "EPSG:3035"), lon, lat, 1e-9)?;
     }
 
-    /// Polar stereographic forward+inverse roundtrip, both aspects.
     #[test]
-    fn polar_stereographic_roundtrip(
-        lon in -179.9f64..179.9,
-        lat_abs in 60.0f64..89.9,
-        north in proptest::bool::ANY,
-    ) {
-        let ps = if north {
-            PolarStereographic::north(Ellipsoid::WGS84)
-        } else {
-            PolarStereographic::south(Ellipsoid::WGS84)
-        };
-        let geo = Geographic::new(lon, if north { lat_abs } else { -lat_abs });
-        if let Ok(coord) = ps.forward(geo) {
-            if let Ok(back) = ps.inverse(coord) {
-                prop_assert!((back.lon - geo.lon).abs() < 1e-7,
-                    "lon mismatch: {} vs {}", back.lon, geo.lon);
-                prop_assert!((back.lat - geo.lat).abs() < 1e-7,
-                    "lat mismatch: {} vs {}", back.lat, geo.lat);
-            }
-        }
+    fn polar_stereographic_roundtrip(lon in -179.0f64..179.0, lat in -89.0f64..-60.0) {
+        check(round_trip(&ANTARCTIC_POLAR_STEREOGRAPHIC, "EPSG:4326", "EPSG:3031"), lon, lat, 1e-9)?;
     }
 
-    /// Geocentric<->geodetic roundtrip preserves coordinates.
-    /// These functions use radians.
+    #[test]
+    fn cassini_soldner_roundtrip(lon in -64.0f64..-58.0, lat in 7.0f64..14.0) {
+        check(round_trip(&TRINIDAD_CASSINI, "EPSG:4302", "EPSG:30200"), lon, lat, 1e-7)?;
+    }
+
+    #[test]
+    fn hotine_oblique_mercator_roundtrip(lon in 109.0f64..121.0, lat in -2.0f64..10.0) {
+        check(round_trip(&BORNEO_HOTINE, "EPSG:4298", "EPSG:29873"), lon, lat, 1e-7)?;
+    }
+
+    #[test]
+    fn american_polyconic_roundtrip(lon in -74.0f64..-34.0, lat in -34.0f64..6.0) {
+        check(round_trip(&BRAZIL_POLYCONIC, "EPSG:4674", "EPSG:5880"), lon, lat, 1e-7)?;
+    }
+
+    #[test]
+    fn equal_earth_roundtrip(lon in -179.0f64..179.0, lat in -89.0f64..89.0) {
+        check(round_trip(&EQUAL_EARTH, "EPSG:4326", "EPSG:8857"), lon, lat, 1e-7)?;
+    }
+
+    #[test]
+    fn laborde_roundtrip(lon in 42.0f64..51.0, lat in -26.0f64..-11.0) {
+        check(round_trip(&MADAGASCAR_LABORDE, "EPSG:4297", "EPSG:8441"), lon, lat, 1e-6)?;
+    }
+
     #[test]
     fn geocentric_roundtrip(
-        lon_deg in -180.0f64..180.0,
-        lat_deg in -90.0f64..90.0,
+        lon_deg in -179.9f64..179.9,
+        lat_deg in -89.9f64..89.9,
         h in -500.0f64..50000.0,
     ) {
-        let lat = lat_deg.to_radians();
-        let lon = lon_deg.to_radians();
-        let ecef = geodetic_to_geocentric(lat, lon, h, &Ellipsoid::WGS84);
-        let (lat2, lon2, h2) = geocentric_to_geodetic(&ecef, &Ellipsoid::WGS84);
-        prop_assert!((lat2 - lat).abs() < 1e-8,
-            "lat mismatch: {} vs {}", lat2.to_degrees(), lat_deg);
-        prop_assert!((lon2 - lon).abs() < 1e-8,
-            "lon mismatch: {} vs {}", lon2.to_degrees(), lon_deg);
-        prop_assert!((h2 - h).abs() < 0.01,
-            "height mismatch: {} vs {}", h2, h);
+        let conversion = GeocentricConversion::new(&Ellipsoid::WGS84).unwrap();
+        let start = GeodeticCoord {
+            longitude: lon_deg.to_radians(),
+            latitude: lat_deg.to_radians(),
+            height: h,
+        };
+        let back = conversion.inverse(conversion.forward(start)?);
+        prop_assert!((back.latitude - start.latitude).abs() < 1e-11, "lat mismatch: {back:?}");
+        prop_assert!((back.longitude - start.longitude).abs() < 1e-11, "lon mismatch: {back:?}");
+        prop_assert!((back.height - h).abs() < 1e-4, "height mismatch: {back:?}");
     }
 
-    /// Ellipsoid semi-minor axis is always less than semi-major.
     #[test]
     fn ellipsoid_b_less_than_a(
         a in 6_000_000.0f64..7_000_000.0,
@@ -128,94 +122,4 @@ proptest! {
         prop_assert!(e.b() < a);
         prop_assert!(e.b() > 0.0);
     }
-
-    /// Cassini-Soldner roundtrip over the few degrees around the central
-    /// meridian the projection is used within. Trinidad Grid parameters.
-    #[test]
-    fn cassini_soldner_roundtrip(
-        lon in -64.0f64..-58.0,
-        lat in 7.0f64..14.0,
-    ) {
-        let projection = CassiniSoldner::new(
-            Ellipsoid::CLARKE_1866, 10.441_666_667, -61.333_333_333, 86_501.464, 65_379.013,
-        );
-        roundtrip(&projection, lon, lat, 1e-7)?;
-    }
-
-    /// Hotine Oblique Mercator roundtrip along the oblique central line, in both
-    /// variants. RSO Borneo parameters.
-    #[test]
-    fn hotine_oblique_mercator_roundtrip(
-        lon in 109.0f64..121.0,
-        lat in -2.0f64..10.0,
-        offsets_at_centre in proptest::bool::ANY,
-    ) {
-        let projection = HotineObliqueMercator::new(
-            Ellipsoid::new(6_377_298.556, 1.0 / 300.8017),
-            4.0, 115.0, 53.315_820_47, 53.130_102_36, 0.99984,
-            590_476.87, 442_857.65, offsets_at_centre,
-        ).unwrap();
-        roundtrip(&projection, lon, lat, 1e-7)?;
-    }
-
-    /// American Polyconic roundtrip over the width of the Brazilian grid, which
-    /// is where the Newton iteration in the inverse has to hold up.
-    #[test]
-    fn american_polyconic_roundtrip(
-        lon in -74.0f64..-34.0,
-        lat in -34.0f64..6.0,
-    ) {
-        let projection = AmericanPolyconic::new(
-            Ellipsoid::GRS80, 0.0, -54.0, 5_000_000.0, 10_000_000.0,
-        );
-        roundtrip(&projection, lon, lat, 1e-7)?;
-    }
-
-    /// Equal Earth roundtrip over the whole world, which is what it is for. The
-    /// inverse goes through a truncated authalic latitude series, so it holds to
-    /// about a centimetre rather than to the micrometre.
-    #[test]
-    fn equal_earth_roundtrip(
-        lon in -179.0f64..179.0,
-        lat in -89.0f64..89.0,
-    ) {
-        let projection = EqualEarth::new(Ellipsoid::WGS84, 0.0, 0.0, 0.0);
-        roundtrip(&projection, lon, lat, 1e-6)?;
-    }
-
-    /// Laborde roundtrip over Madagascar, the extent of the only grid using it.
-    #[test]
-    fn laborde_roundtrip(
-        lon in 42.0f64..51.0,
-        lat in -26.0f64..-11.0,
-    ) {
-        let projection = Laborde::new(
-            Ellipsoid::INTERNATIONAL_1924, -18.9, 46.437_229_167, 18.9, 0.9995,
-            400_000.0, 800_000.0,
-        ).unwrap();
-        roundtrip(&projection, lon, lat, 1e-6)?;
-    }
-}
-
-/// Project and unproject, and fail if the coordinate did not come back.
-fn roundtrip(
-    projection: &impl Projection,
-    lon: f64,
-    lat: f64,
-    tolerance: f64,
-) -> Result<(), TestCaseError> {
-    let geo = Geographic::new(lon, lat);
-    let coord = projection.forward(geo)?;
-    let back = projection.inverse(coord)?;
-    prop_assert!(
-        (back.lon - lon).abs() < tolerance,
-        "lon mismatch: {} vs {lon}",
-        back.lon
-    );
-    prop_assert!(
-        (back.lat - lat).abs() < tolerance,
-        "lat mismatch: {} vs {lat}",
-        back.lat
-    );
-    Ok(())
 }

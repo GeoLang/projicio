@@ -5,31 +5,34 @@
 
 Pure-Rust coordinate reference system and map projection engine.
 
-Transforms coordinates between 5935 EPSG codes without linking C PROJ or GDAL.
+Transforms coordinates between the 5956 current EPSG geographic 2D and projected 2D CRSs,
+picking the coordinate operation PROJ 9.8.1 would pick, without linking C PROJ or GDAL.
 
 [Documentation](https://geolang.github.io/projicio/) · [GitHub](https://github.com/GeoLang/projicio)
 
 ## Features
 
-- **EPSG codes, proj4 strings and WKT**: `Transform::new("EPSG:4326", "EPSG:3857")` resolves
-  5935 EPSG codes, and either side can also be a proj4 string or a `.prj` file's WKT
-- **Projections**: Web Mercator, Transverse Mercator and UTM, Mercator, Lambert Conformal
-  Conic, Lambert Azimuthal Equal Area, Albers, Polar Stereographic, Cassini-Soldner, Hotine
-  Oblique Mercator, American Polyconic, Equal Earth and Laborde in projicio's own code, the
-  rest through proj4rs
-- **Datum shifts**: the Helmert parameters in each definition, and NTv2 grids you register
-  at runtime (OSTN15, NAD27 and others)
-- **EPSG metadata**: names, deprecation, datums and areas of use, plus the definitions and
-  coordinate operations behind every current EPSG CRS, generated from PROJ 9.8.1's proj.db
+- **EPSG codes, WKT, PROJJSON and PROJ strings**: `Transform::new("EPSG:4326", "EPSG:3857")`
+  reads either side as an EPSG code, WKT1 or WKT2 (a `.prj` file's content), PROJJSON, or a
+  PROJ string, which is legacy input read into the same model and never produced
 - **ISO 19111 model ported from PROJ**: geodetic, projected, vertical, compound and
-  engineering CRSs with PROJJSON, WKT1 and WKT2 read and write, an authority factory,
+  engineering CRSs with PROJJSON, WKT1 and WKT2 read and write, an authority factory, and
   identification of a geodetic or projected CRS against the registry as `projinfo
-  --identify` does it, operation selection as `proj_create_crs_to_crs` does it between
-  geodetic, projected, vertical and compound CRSs, and datum, geoid and vertical offset grid
-  transformations by EPSG method on NTv2, NTv1, CTable2, GTX and PROJ's GeoTIFF grids.
-  `Transform` does not use these yet
+  --identify` does it
+- **Operation selection as `proj_create_crs_to_crs` does it**: registry operations, pivots
+  and PROJ's sort order between geodetic, projected, vertical and compound CRSs, picked per
+  point as `proj_trans` picks them. `convert` raises where only PROJ's ballpark answer
+  exists, `convert_allowing_ballpark` returns it
+- **Projections, datum shifts and grids by EPSG method**: 38 projection methods, Helmert
+  and other datum transformations, and NTv2, NTv1, CTable2, GTX and PROJ GeoTIFF horizontal,
+  geoid and vertical offset grids you register at runtime
+- **EPSG metadata**: names, deprecation, datums and areas of use, generated from PROJ
+  9.8.1's proj.db and embedded, in the WebAssembly build too
 - **CLI and WebAssembly bindings**, grid registration included
 - **Pure Rust**: no C dependencies and no data files to install
+
+`Transform` converts two coordinates. It raises `Error::UnsupportedCrs` for geocentric CRSs,
+CRSs with three axes, and vertical, compound and engineering CRSs, which all read and write.
 
 ## Quick Start
 
@@ -37,11 +40,9 @@ Transforms coordinates between 5935 EPSG codes without linking C PROJ or GDAL.
 # Transform a coordinate
 projicio transform --from EPSG:4326 --to EPSG:27700 -- -0.1275 51.50722
 
-# Ask whether a CRS is supported and by which engine
-projicio info EPSG:27700
-
-# Supply a datum shift grid, as NAME=PATH
-projicio --grid conus=/data/proj/conus transform --from EPSG:4267 --to EPSG:4326 -- -100 35
+# Supply a datum shift grid, as NAME=PATH, which prints -100.000384072 35.000052786
+# to nine decimals, as cs2cs does with only that grid
+projicio --grid us_noaa_conus.tif=/usr/share/proj/us_noaa_conus.tif transform --from EPSG:4267 --to EPSG:4269 -- -100 35
 
 # Library usage, from git since the crates are not on crates.io
 cargo add projicio-core --git https://github.com/GeoLang/projicio
@@ -67,7 +68,7 @@ over every current EPSG CRS and operation. The current scores are in the
 
 [docs/guide.md](docs/guide.md) covers each part in detail:
 
-- [CRS coverage](docs/guide.md#crs-coverage): which codes resolve and through which engine
+- [CRS coverage](docs/guide.md#crs-coverage): which codes and CRS texts `Transform` reads
 - [EPSG metadata](docs/guide.md#epsg-metadata): the embedded registry and authority factory
 - [Datum shift grids](docs/guide.md#datum-shift-grids): registering grids, in the browser
   too, and OSTN15
@@ -82,11 +83,8 @@ The API reference is at [geolang.github.io/projicio/api](https://geolang.github.
 
 ## Credits
 
-The Cassini-Soldner, Hotine Oblique Mercator, American Polyconic, Equal Earth and Laborde
-implementations are ported from [proj-rust](https://github.com/roteiro-gis/proj-rust), used under
-its MIT OR Apache-2.0 license.
-
-The projections behind `from_epsg_method`, the datum transformations behind
+The CRS model, the WKT, PROJJSON and PROJ string readers, CRS identification, the
+projections behind `from_epsg_method`, the datum transformations behind
 `transformation_from_epsg_method`, the operation search behind `CandidateOperations` and the
 horizontal and vertical grid readers behind `horizontal_shift_grid` are
 ported from [PROJ](https://github.com/OSGeo/PROJ),

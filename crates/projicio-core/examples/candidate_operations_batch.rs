@@ -1,9 +1,15 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufWriter, Write};
+use std::path::{Path, PathBuf};
 
 use projicio_core::iso19111::Crs;
 use projicio_core::iso19111::coordinate_system::{AxisDirection, CoordinateSystemAxis};
 use projicio_core::operation_factory::CandidateOperations;
+
+#[path = "support/candidate_grids.rs"]
+mod candidate_grids;
+
+use candidate_grids::{epsg_code, register_candidate_grids};
 
 fn axes(crs: &Crs) -> &[CoordinateSystemAxis] {
     match crs {
@@ -39,17 +45,17 @@ fn units_per_degree(crs: &Crs) -> f64 {
     }
 }
 
-fn convert(operations: &CandidateOperations, x: f64, y: f64) -> Result<(f64, f64), String> {
+fn convert(operations: &CandidateOperations, [x, y, z]: [f64; 3]) -> Result<[f64; 3], String> {
     // transform_batch.rs takes and prints longitude before latitude in degrees, and easting before northing
     let source = operations.source_crs();
     let target = operations.target_crs();
     let (x, y) = (x * units_per_degree(source), y * units_per_degree(source));
     let native = if northing_first(source) {
-        [y, x, 0.0]
+        [y, x, z]
     } else {
-        [x, y, 0.0]
+        [x, y, z]
     };
-    let [first, second, _] = operations
+    let [first, second, third] = operations
         .convert_allowing_ballpark(native)
         .map_err(|e| e.to_string())?;
     let (x, y) = if northing_first(target) {
@@ -57,17 +63,30 @@ fn convert(operations: &CandidateOperations, x: f64, y: f64) -> Result<(f64, f64
     } else {
         (first, second)
     };
-    Ok((x / units_per_degree(target), y / units_per_degree(target)))
+    Ok([
+        x / units_per_degree(target),
+        y / units_per_degree(target),
+        third,
+    ])
 }
 
-fn epsg_code(text: &str) -> Result<u32, String> {
-    text.strip_prefix("EPSG:")
-        .unwrap_or(text)
-        .parse()
-        .map_err(|_| format!("{text} is not an EPSG code"))
+fn operations_between(
+    from: &str,
+    to: &str,
+    grid_directory: Option<&Path>,
+) -> Result<CandidateOperations, String> {
+    let (source, target) = (epsg_code(from)?, epsg_code(to)?);
+    let operations = CandidateOperations::from_epsg(source, target).map_err(|e| e.to_string())?;
+    let Some(directory) = grid_directory else {
+        return Ok(operations);
+    };
+    register_candidate_grids(directory, &operations).map_err(|e| e.to_string())?;
+    // CandidateOperations reads the grids of its candidates when it is built
+    CandidateOperations::from_epsg(source, target).map_err(|e| e.to_string())
 }
 
 fn main() -> std::io::Result<()> {
+    let grid_directory = std::env::args_os().nth(1).map(PathBuf::from);
     let mut built: HashMap<(String, String), Result<CandidateOperations, String>> = HashMap::new();
     let stdout = std::io::stdout();
     let mut out = BufWriter::new(stdout.lock());
@@ -78,12 +97,9 @@ fn main() -> std::io::Result<()> {
             panic!("want `from to c1 c2 [c3 [epoch]]`, got {line:?}");
         };
         let values: Vec<f64> = values.iter().map(|v| v.parse().unwrap()).collect();
-        let (x, y) = match values[..] {
-            [x, y] => (x, y),
-            [_, _, _] => {
-                writeln!(out, "error heights are not supported yet")?;
-                continue;
-            }
+        let point = match values[..] {
+            [x, y] => [x, y, 0.0],
+            [x, y, z] => [x, y, z],
             [_, _, _, _] => {
                 writeln!(out, "error coordinate epochs are not supported yet")?;
                 continue;
@@ -92,16 +108,19 @@ fn main() -> std::io::Result<()> {
         };
         let operations = built
             .entry((from.to_string(), to.to_string()))
-            .or_insert_with(|| {
-                CandidateOperations::from_epsg(epsg_code(from)?, epsg_code(to)?)
-                    .map_err(|e| e.to_string())
-            });
+            .or_insert_with(|| operations_between(from, to, grid_directory.as_deref()));
         let converted = match operations {
-            Ok(operations) => convert(operations, x, y),
+            Ok(operations) => convert(operations, point),
             Err(message) => Err(message.clone()),
         };
         match converted {
-            Ok((rx, ry)) => writeln!(out, "{rx:.12} {ry:.12}")?,
+            Ok(answer) => {
+                let printed: Vec<String> = answer[..values.len()]
+                    .iter()
+                    .map(|value| format!("{value:.12}"))
+                    .collect();
+                writeln!(out, "{}", printed.join(" "))?
+            }
             Err(message) => writeln!(out, "error {}", message.replace('\n', " "))?,
         }
     }

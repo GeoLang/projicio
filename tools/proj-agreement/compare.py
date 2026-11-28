@@ -479,15 +479,16 @@ def batch_line(case, coordinate):
     return f"EPSG:{case.source.code} EPSG:{case.target.code} " + " ".join(repr(value) for value in values) + "\n"
 
 
-def projicio_transform(binary, cases, inputs_per_case):
+def projicio_transform(binary, proj_data, cases, inputs_per_case):
     lines = "".join(
         batch_line(case, coordinate)
         for case, inputs in zip(cases, inputs_per_case, strict=True)
         for coordinate in inputs
         if coordinate is not None
     )
+    command = [binary] if proj_data is None else [binary, str(proj_data)]
     output = iter(
-        subprocess.run([binary], input=lines, capture_output=True, text=True, check=True).stdout.splitlines()
+        subprocess.run(command, input=lines, capture_output=True, text=True, check=True).stdout.splitlines()
     )
     return [[None if coordinate is None else next(output) for coordinate in inputs] for inputs in inputs_per_case]
 
@@ -771,6 +772,7 @@ def main():
     parser.add_argument("--proj-db", default="/usr/share/proj/proj.db")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--jobs", type=int, default=8)
+    parser.add_argument("--proj-data", type=Path)
     args = parser.parse_args()
 
     connection = sqlite3.connect(f"file:{args.proj_db}?mode=ro", uri=True)
@@ -790,7 +792,7 @@ def main():
     cases = [case for case_set in case_sets.values() for case in case_set]
     with ThreadPoolExecutor(args.jobs) as pool:
         inputs = list(pool.map(source_coordinates, cases))
-    projicio_lines = projicio_transform(args.projicio_bin, cases, inputs)
+    projicio_lines = projicio_transform(args.projicio_bin, args.proj_data, cases, inputs)
     with ThreadPoolExecutor(args.jobs) as pool:
         results = iter(list(pool.map(compare_case, cases, inputs, projicio_lines)))
     scores = {name: [next(results) for _ in case_set] for name, case_set in case_sets.items()}

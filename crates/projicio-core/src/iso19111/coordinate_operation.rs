@@ -283,14 +283,12 @@ impl CoordinateOperation {
     }
 }
 
-#[cfg(feature = "registry")]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GridNeeded<'a> {
     pub file_name: &'a str,
     pub alternative: Option<&'static crate::registry::GridAlternativeRecord<'static>>,
 }
 
-#[cfg(feature = "registry")]
 impl CoordinateOperation {
     fn file_names(&self) -> Vec<&str> {
         let parameter_values = match self {

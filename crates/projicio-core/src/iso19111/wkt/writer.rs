@@ -803,19 +803,12 @@ fn write_geodetic_crs(f: &mut Formatter, crs: &GeodeticCrsParts) -> Result<(), E
     Ok(())
 }
 
-#[cfg(feature = "registry")]
 fn registry_crs_identified_fully(crs: Crs) -> Result<Crs, Error> {
     // GeodeticCRS::_exportToWKT and ProjectedCRS::_exportToWKT take the registry CRS when identify finds only it, at 100%
     let mut matches = crs.identify()?;
     if matches.len() == 1 && matches[0].confidence == 100 {
         return Ok(matches.remove(0).crs);
     }
-    Ok(crs)
-}
-
-#[cfg(not(feature = "registry"))]
-fn registry_crs_identified_fully(crs: Crs) -> Result<Crs, Error> {
-    // PROJ identifies only with a database
     Ok(crs)
 }
 

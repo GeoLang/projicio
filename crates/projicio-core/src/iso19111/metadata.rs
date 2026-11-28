@@ -186,7 +186,6 @@ pub fn is_equivalent_name(a: &str, b: &str) -> bool {
     names_match(a, b, true)
 }
 
-#[cfg(feature = "registry")]
 pub(crate) fn is_equivalent_name_without_bigger_differences(a: &str, b: &str) -> bool {
     // Identifier::isEquivalentName with biggerDifferencesAllowed false compares "zone", "height", "north" and "south" like any word
     names_match(a, b, false)

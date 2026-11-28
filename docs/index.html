@@ -55,10 +55,8 @@ footer{border-top:1px solid var(--border);padding:32px 0;text-align:center;color
 <a href="./api/" class="secondary">API docs</a>
 </div>
 <div class="stats">
-<div class="stat"><div class="num">5935</div><div class="label">EPSG codes resolvable</div></div>
-<div class="stat"><div class="num">12</div><div class="label">Native projections</div></div>
-<div class="stat"><div class="num">5</div><div class="label">Ellipsoids</div></div>
-<div class="stat"><div class="num">120</div><div class="label">UTM zones</div></div>
+<div class="stat"><div class="num">6426</div><div class="label">EPSG geodetic and projected CRSs</div></div>
+<div class="stat"><div class="num">38</div><div class="label">EPSG projection methods</div></div>
 <div class="stat"><div class="num">0</div><div class="label">C dependencies</div></div>
 </div>
 </div>
@@ -71,61 +69,41 @@ footer{border-top:1px solid var(--border);padding:32px 0;text-align:center;color
 <div class="card">
 <h3>Projections</h3>
 <ul>
-<li>Web Mercator (EPSG:3857)</li>
-<li>Transverse Mercator / UTM (zones 1 to 60, north and south)</li>
-<li>Mercator (ellipsoidal, EPSG:3395)</li>
-<li>Lambert Conformal Conic (2 standard parallels)</li>
-<li>Lambert Azimuthal Equal Area (ellipsoidal, EPSG:3035)</li>
-<li>Albers Equal Area (conic equal-area)</li>
-<li>Polar Stereographic</li>
-<li>Cassini-Soldner, Hotine Oblique Mercator, American Polyconic, Equal Earth, Laborde: projicio's own math for EPSG codes proj4rs cannot build</li>
-</ul>
-</div>
-<div class="card">
-<h3>Ellipsoids</h3>
-<ul>
-<li>WGS84 (GPS standard)</li>
-<li>GRS80 (geodetic reference)</li>
-<li>Clarke 1866 (NAD27)</li>
-<li>International 1924</li>
-<li>Sphere of WGS84 radius (Web Mercator)</li>
+<li>38 of the 43 conversion methods current EPSG projected CRSs use, ported from PROJ 9.8.1 and keyed by EPSG method code</li>
+<li>Transverse Mercator by PROJ's exact Poder/Engsager algorithm, Lambert Conformal Conic, Albers, Polar and Oblique Stereographic, Hotine Oblique Mercator, Krovak, Lambert Azimuthal Equal Area, Cassini-Soldner and more</li>
+<li>The other five have no PROJ implementation either</li>
 </ul>
 </div>
 <div class="card">
 <h3>Transform API</h3>
 <ul>
-<li>EPSG code, proj4 projstring or WKT on either side</li>
-<li>Forward and inverse transforms</li>
+<li>EPSG code, WKT1 or WKT2, PROJJSON, or a legacy PROJ string on either side</li>
+<li>The operation PROJ 9.8.1's <code>proj_create_crs_to_crs</code> would use, chosen per point as <code>proj_trans</code> chooses it</li>
+<li>Longitude before latitude and easting before northing for CRSs whose first axis points north, as <code>proj_normalize_for_visualization</code> swaps them, other axis orders kept</li>
+<li><code>convert</code> raises where PROJ has only a ballpark answer, <code>convert_allowing_ballpark</code> returns it</li>
 <li>Thread-safe (Send + Sync)</li>
-<li>All 120 UTM zones (60 north, 60 south)</li>
-<li>Compared against PROJ 9.8.1 <code>cs2cs</code> by a weekly CI job. Against PROJ 9.6.2 the closed-form projections agreed to about 1e-8 m, transverse mercator to 0.8 mm at the edge of a UTM zone at 60 degrees north</li>
+<li>Compared against PROJ 9.8.1 <code>cs2cs</code> by a weekly CI job</li>
 </ul>
 </div>
 <div class="card">
 <h3>CLI</h3>
 <ul>
-<li>Transform one coordinate pair between any supported CRS</li>
-<li>An EPSG code or a proj4 projstring on either side</li>
-<li><code>projicio info EPSG:27700</code> names the engine that handles a code</li>
+<li>Transform one coordinate pair between two CRSs</li>
+<li>An EPSG code, WKT, PROJJSON or PROJ string on either side</li>
 <li><code>--grid NAME=PATH</code> registers a datum shift grid before the transform</li>
 </ul>
 </div>
 <div class="card">
 <h3>CRS coverage</h3>
 <ul>
-<li>5935 EPSG codes resolve, 209 of them on projicio's own math</li>
-<li>The rest go to proj4rs over an embedded proj4 definition table</li>
-<li>NTv2 datum shift grids registered at runtime, from a path or from bytes</li>
-<li>The Helmert, Molodensky-Badekas, longitude rotation and geographic offset methods of current EPSG operations, ported from PROJ and keyed by EPSG method code. <code>Transform</code> does not use them yet</li>
-<li>The NTv2, NTv1 and NADCON methods of current EPSG operations on projicio's own NTv2, NTv1 and CTable2 grid readers, ported from PROJ. GeoTIFF grids are not read yet, and <code>Transform</code> does not use them yet</li>
-<li>EPSG names, deprecation flags, datums and areas of use from an embedded blob (the <code>registry</code> feature), with the CRS definitions and coordinate operations behind them as plain records</li>
-<li>WKT1 and WKT2 read wherever an EPSG code is accepted</li>
-<li>The operation PROJ's <code>proj_create_crs_to_crs</code> would use between two CRSs, chosen per point as <code>proj_trans</code> chooses it, through <code>operation_factory::CandidateOperations</code>. <code>Transform</code> does not use it yet</li>
-<li>PROJJSON read and written as PROJ 9.8.1 writes it, into an ISO 19111 model that tells NAD83 from WGS 84, for CRSs, transformations and concatenated operations. <code>Transform</code> does not take it yet</li>
+<li>Every current EPSG geodetic and projected CRS from an embedded registry generated from PROJ 9.8.1's proj.db, in the WebAssembly build too</li>
+<li>Helmert, Molodensky-Badekas, longitude rotation and geographic offset datum transformations, ported from PROJ</li>
+<li>NTv2, NTv1, CTable2 and PROJ GeoTIFF grids registered at runtime, from a path or from bytes</li>
+<li>An ISO 19111 model that tells NAD83 from WGS 84, with PROJJSON, WKT1 GDAL, WKT1 ESRI, WKT2 2015 and WKT2 2019 read and written as PROJ 9.8.1 writes them</li>
 <li>An authority factory that builds those objects from the registry by EPSG or PROJ code, as PROJ's does</li>
-<li>WKT1 GDAL, WKT1 ESRI, WKT2 2015 and WKT2 2019 read into the same model and written as PROJ 9.8.1 writes them</li>
+<li>Geocentric, 3D, vertical, compound and engineering CRSs read and write, and <code>Transform</code>, which converts two coordinates, raises <code>UnsupportedCrs</code> for them</li>
 <li>WebAssembly bindings, grid registration included</li>
-<li>Agreement with PROJ's <code>cs2cs</code> measured by <code>tools/proj-agreement</code> over every current EPSG CRS and operation. Today 86.4% of CRSs reached from EPSG:4326 and 68.3% of operations between geographic 2D CRSs come within 1 cm through <code>CandidateOperations</code></li>
+<li>Agreement with PROJ's <code>cs2cs</code> measured by <code>tools/proj-agreement</code> over every current EPSG CRS and operation</li>
 </ul>
 </div>
 </div>

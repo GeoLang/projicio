@@ -1,0 +1,255 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "BoundCRS",
+  "source_crs": {
+    "type": "ProjectedCRS",
+    "name": "unknown",
+    "base_crs": {
+      "type": "GeographicCRS",
+      "name": "unknown",
+      "datum": {
+        "type": "GeodeticReferenceFrame",
+        "name": "Unknown based on Bessel 1841 ellipsoid using towgs84=674.374,15.056,405.346,0,0,0,0",
+        "ellipsoid": {
+          "name": "Bessel 1841",
+          "semi_major_axis": 6377397.155,
+          "inverse_flattening": 299.1528128
+        }
+      },
+      "coordinate_system": {
+        "subtype": "ellipsoidal",
+        "axis": [
+          {
+            "name": "Longitude",
+            "abbreviation": "lon",
+            "direction": "east",
+            "unit": "degree"
+          },
+          {
+            "name": "Latitude",
+            "abbreviation": "lat",
+            "direction": "north",
+            "unit": "degree"
+          }
+        ]
+      }
+    },
+    "conversion": {
+      "name": "unknown",
+      "method": {
+        "name": "Hotine Oblique Mercator (variant B)",
+        "id": {
+          "authority": "EPSG",
+          "code": 9815
+        }
+      },
+      "parameters": [
+        {
+          "name": "Latitude of projection centre",
+          "value": 46.9524055555556,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8811
+          }
+        },
+        {
+          "name": "Longitude of projection centre",
+          "value": 7.43958333333333,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8812
+          }
+        },
+        {
+          "name": "Azimuth at projection centre",
+          "value": 90,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8813
+          }
+        },
+        {
+          "name": "Angle from Rectified to Skew Grid",
+          "value": 90,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8814
+          }
+        },
+        {
+          "name": "Scale factor at projection centre",
+          "value": 1,
+          "unit": "unity",
+          "id": {
+            "authority": "EPSG",
+            "code": 8815
+          }
+        },
+        {
+          "name": "Easting at projection centre",
+          "value": 600000,
+          "unit": "metre",
+          "id": {
+            "authority": "EPSG",
+            "code": 8816
+          }
+        },
+        {
+          "name": "Northing at projection centre",
+          "value": 200000,
+          "unit": "metre",
+          "id": {
+            "authority": "EPSG",
+            "code": 8817
+          }
+        }
+      ]
+    },
+    "coordinate_system": {
+      "subtype": "Cartesian",
+      "axis": [
+        {
+          "name": "Easting",
+          "abbreviation": "E",
+          "direction": "east",
+          "unit": "metre"
+        },
+        {
+          "name": "Northing",
+          "abbreviation": "N",
+          "direction": "north",
+          "unit": "metre"
+        }
+      ]
+    }
+  },
+  "target_crs": {
+    "type": "GeographicCRS",
+    "name": "WGS 84",
+    "datum": {
+      "type": "GeodeticReferenceFrame",
+      "name": "World Geodetic System 1984",
+      "ellipsoid": {
+        "name": "WGS 84",
+        "semi_major_axis": 6378137,
+        "inverse_flattening": 298.257223563
+      }
+    },
+    "coordinate_system": {
+      "subtype": "ellipsoidal",
+      "axis": [
+        {
+          "name": "Latitude",
+          "abbreviation": "lat",
+          "direction": "north",
+          "unit": "degree"
+        },
+        {
+          "name": "Longitude",
+          "abbreviation": "lon",
+          "direction": "east",
+          "unit": "degree"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 4326
+    }
+  },
+  "transformation": {
+    "name": "Transformation from unknown to WGS84",
+    "method": {
+      "name": "Position Vector transformation (geog2D domain)",
+      "id": {
+        "authority": "EPSG",
+        "code": 9606
+      }
+    },
+    "parameters": [
+      {
+        "name": "X-axis translation",
+        "value": 674.374,
+        "unit": "metre",
+        "id": {
+          "authority": "EPSG",
+          "code": 8605
+        }
+      },
+      {
+        "name": "Y-axis translation",
+        "value": 15.056,
+        "unit": "metre",
+        "id": {
+          "authority": "EPSG",
+          "code": 8606
+        }
+      },
+      {
+        "name": "Z-axis translation",
+        "value": 405.346,
+        "unit": "metre",
+        "id": {
+          "authority": "EPSG",
+          "code": 8607
+        }
+      },
+      {
+        "name": "X-axis rotation",
+        "value": 0,
+        "unit": {
+          "type": "AngularUnit",
+          "name": "arc-second",
+          "conversion_factor": 4.84813681109536e-06
+        },
+        "id": {
+          "authority": "EPSG",
+          "code": 8608
+        }
+      },
+      {
+        "name": "Y-axis rotation",
+        "value": 0,
+        "unit": {
+          "type": "AngularUnit",
+          "name": "arc-second",
+          "conversion_factor": 4.84813681109536e-06
+        },
+        "id": {
+          "authority": "EPSG",
+          "code": 8609
+        }
+      },
+      {
+        "name": "Z-axis rotation",
+        "value": 0,
+        "unit": {
+          "type": "AngularUnit",
+          "name": "arc-second",
+          "conversion_factor": 4.84813681109536e-06
+        },
+        "id": {
+          "authority": "EPSG",
+          "code": 8610
+        }
+      },
+      {
+        "name": "Scale difference",
+        "value": 0,
+        "unit": {
+          "type": "ScaleUnit",
+          "name": "parts per million",
+          "conversion_factor": 1e-06
+        },
+        "id": {
+          "authority": "EPSG",
+          "code": 8611
+        }
+      }
+    ]
+  }
+}

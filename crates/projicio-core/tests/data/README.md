@@ -9,9 +9,15 @@
 
 `candidate_operations/` serves `tests/candidate_operations.rs`, written with `PROJ_DATA` set to a directory holding only proj.db and `PROJ_NETWORK=OFF`, so PROJ 9.8.1 reads no grid. `projinfo/epsg_<a>_to_epsg_<b>.txt` is `projinfo -s EPSG:<a> -t EPSG:<b> --spatial-test intersects --grid-check known_available --summary`. `cs2cs/<pair>.input` are points written by hand in the source CRS's axis order and units, with an epoch as fourth column where the pair needs one, and `<pair>.cs2cs` is `cs2cs -d 12 EPSG:<a> EPSG:<b> < <pair>.input`. `test_operationfactory/<test>.cpp` are tests cut with `sed -n` from PROJ 9.8.1's `test/unit/test_operationfactory.cpp`, under the MIT licence in `LICENSES/PROJ-MIT.txt`.
 
-`candidate_operations/projinfo/epsg_5703_to_epsg_4979_authority_epsg.txt` is `projinfo -s EPSG:5703 -t EPSG:4979 --spatial-test intersects --authority EPSG --summary` with the installed proj-data.
+`candidate_operations/projinfo/epsg_5703_to_epsg_4979_authority_epsg.txt` is `projinfo -s EPSG:5703 -t EPSG:4979 --spatial-test intersects --authority EPSG --summary` with the installed proj-data, and `epsg_<a>_to_epsg_<b>_any_authority.txt` is `projinfo -s EPSG:<a> -t EPSG:<b> --spatial-test intersects --summary` without `--authority`, for 5703 to 4979, 9245 to 20034 and 5628 to 4979.
 
-`non_geodetic_operation_count.txt` is `sqlite3 /usr/share/proj/proj.db < non_geodetic_operation_count.sql`, the count of current EPSG operations whose source or target CRS is not in `geodetic_crs`, less those that are steps of an operation between two geodetic CRSs.
+`non_geodetic_operation_count.txt` is `sqlite3 /usr/share/proj/proj.db < non_geodetic_operation_count.sql`, the count of current EPSG operations and current PROJ operations between EPSG CRSs whose source or target CRS is not in `geodetic_crs`, less those that are steps of an operation between two geodetic CRSs. The PROJ operations exclude those with a PROJ string method and the concatenated operations with such a step.
+
+`vertical_operations/` serves `tests/vertical_operations.rs`. `<name>.input.txt` are points written by hand as `latitude longitude height epoch` in the source CRS's units, or `longitude latitude height epoch` for a vertical source, and the cct files are PROJ 9.8.1's output with proj-data in `/usr/share/proj`, saved with a shell redirect:
+
+    pipeline=$(projinfo -k operation <authority>:<code> -o PROJ -q --single-line)
+    cct -d 12 $pipeline <name>.input.txt > <name>.cct_forward.txt
+    cct -I -d 12 $pipeline <name>.cct_forward.txt > <name>.cct_inverse.txt
 
 `vertical_shift_grid/projicio-test-offsets.gtx` holds the heights `tests/vertical_shift_grid.rs` writes as `GTX_HEIGHTS`. In that directory, `gtx_vgridshift_forward.txt` and `gtx_vgridshift_inverse.txt` are
 

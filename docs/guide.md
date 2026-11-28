@@ -85,23 +85,25 @@ records no area of use.
 
 The `projicio_core::registry` module also looks up, by EPSG code, the definitions behind
 every current geodetic, projected, vertical, compound and engineering CRS and every
-current EPSG coordinate operation: units of measure, ellipsoids, prime meridians, geodetic
-datums and datum ensembles, vertical datums and ensembles (`registry::vertical_datum`),
-engineering datums (`registry::engineering_datum`), coordinate systems with their axes,
+current EPSG coordinate operation: units of measure, ellipsoids, prime meridians, every
+current geodetic, vertical and engineering datum and datum ensemble, whether a CRS uses it
+or not (`registry::geodetic_datum`, `registry::vertical_datum`,
+`registry::engineering_datum`), coordinate systems with their axes,
 CRS definitions, conversions with their method and parameters, Helmert, grid, other and
 concatenated operations with their accuracy and areas of use, which operation supersedes
 which, and PROJ's CDN file for each grid an operation names, geoid grids included. It
-also holds proj.db's own operations between EPSG geodetic CRSs (22 Helmert, 62
-concatenated), coded `PROJ:<code>`. An operation is looked up by `OperationCode::Epsg(code)`
+also holds proj.db's own operations between EPSG CRSs (22 Helmert, 62 concatenated, 24
+geoid and vertical grid, 17 Vertical Offset), coded `PROJ:<code>`. An operation is looked up by `OperationCode::Epsg(code)`
 or `OperationCode::Proj(code)`. `registry::coordinate_operation` answers operations between
 two geodetic CRSs and the steps they chain, and `registry::operations_between(source,
-target)` lists those between two CRSs in either direction. The 797 operations whose source
-or target CRS is not geodetic (geoid models, vertical offsets, compound to geographic 3D,
-transformations between projected CRSs) are looked up by `registry::non_geodetic_operation`,
+target)` lists those between two CRSs in either direction. The 838 operations whose source
+or target CRS is not geodetic (797 EPSG and 41 PROJ: geoid models, vertical offsets, compound
+to geographic 3D, transformations between projected CRSs) are looked up by `registry::non_geodetic_operation`,
 listed by `registry::non_geodetic_operations()`, and indexed by
 `registry::non_geodetic_operations_between(source, target)` and
-`non_geodetic_operations_from(crs)`. proj.db's 46 own operations that touch a vertical or
-compound CRS are not held.
+`non_geodetic_operations_from(crs)`. proj.db's 4 own S-JTSK to S-JTSK/05 operations are not
+held, as their method is a PROJ string, and neither are the 2 concatenated operations that
+take one of them as a step.
 
 ```rust
 use projicio_core::registry::{self, OperationCode};
@@ -115,7 +117,7 @@ PROJ's `factory.cpp`: names, identifiers, units, accuracies, areas of use, ensem
 members, dynamic frame epochs, PROJ's grid file names in place of EPSG's, and the
 direction of each step of a concatenated operation. It builds every CRS kind above, with
 `create_vertical_datum`, `create_vertical_datum_ensemble` and `create_engineering_datum`
-for their datums. `create_coordinate_operation` builds the 797 operations touching a
+for their datums. `create_coordinate_operation` builds the 838 operations touching a
 non-geodetic CRS too, with PROJ's geoid and vertical offset grid names and the vertical and
 compound steps of concatenated operations. Unknown codes raise
 `Error::NoSuchAuthorityCode` naming the kind and code. The registry carries no scope text,
@@ -420,8 +422,9 @@ copies of their grids in NTv2, CTable2 and NTv1 form from PROJ 9.8.1's `data/tes
 `horizontal_shift_grid_proj_data_geotiff` compares EPSG:1313, 15958, 1241, 1312, 8555
 (NADCON5) and 9327 (IGN) on proj-data's GeoTIFF grids. It reads them from the directory
 `PROJICIO_PROJ_DATA_DIR` names and fails on a missing one, or without the variable reads
-`/usr/share/proj` and skips each grid that is absent. CI fetches the six grids from
-cdn.proj.org with pinned SHA-256 sums and sets the variable. `examples/grid_operation_batch.rs`
+`/usr/share/proj` and skips each grid that is absent. `vertical_operations` reads
+`mx_inegi_ggm10.tif` for `PROJ:EPSG_6364_TO_EPSG_5703` the same way. CI fetches these seven
+grids from cdn.proj.org with pinned SHA-256 sums and sets the variable. `examples/grid_operation_batch.rs`
 runs an EPSG operation by code on the grids in a directory, one case per stdin line.
 
 ### Geoid and vertical offset grids by EPSG method
@@ -542,9 +545,10 @@ is built.
 
 A pair with a vertical CRS alone, such as EPSG:4979 to EPSG:5703, raises unless exactly one
 operation exists, as `proj_create_crs_to_crs` finds no geodetic CRS to place the others.
-`CandidateOperation::from_epsg(code)` builds one registry operation and its `convert(point)`
-runs it on the registered grids, and `examples/epsg_operation_batch.rs` reads
-`forward|inverse <EPSG operation code> <grid directory> <x> <y> <z>` lines in the source
+`CandidateOperation::from_registry(OperationCode)` builds one registry operation, whose
+`convert(point)` runs it on the registered grids, and `OperationCode::parse` reads
+`PROJ:<code>` or an EPSG number. `examples/epsg_operation_batch.rs` reads `forward|inverse <EPSG operation code or
+PROJ:<code>> <grid directory> <x> <y> <z>` lines in the source
 CRS's own axis order and units (longitude and latitude in degrees for a vertical source),
 registering the operation's grids from the directory, and prints `x y z` or `error`.
 

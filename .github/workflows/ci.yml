@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Fetch the proj-data grids the GeoTIFF tests read
+      - name: Fetch the proj-data grids the GeoTIFF and vertical operation tests read
         run: |
           mkdir -p "$PROJICIO_PROJ_DATA_DIR"
           cd "$PROJICIO_PROJ_DATA_DIR"
@@ -38,9 +38,10 @@ jobs:
           ee6aec1b395e3bd8c92f2596d72bd912f63b0ef1eadb84eed98ce01f9cf3fd5a ca_nrc_ntv1_can.tif
           c7d587e0d0b39b9f46c7de850b9a6a468c17b7139f82a313aa43aa4a64d94fa8 us_noaa_nadcon5_nad27_nad83_1986_conus.tif
           63a13d7a38f9e0fc1edcbff8fc2248cc4e1a80a8df5fe3b43a0c11a6393c5544 fr_ign_gr3df97a.tif
+          39b1ea1e2505f140655c3ee4aae65fa19e180008cc96dda79ded191a9988d651 mx_inegi_ggm10.tif
           EOF
-      - name: GeoTIFF grid tests
-        run: cargo test -p projicio-core --test horizontal_shift_grid_proj_data_geotiff
+      - name: GeoTIFF grid and vertical operation tests
+        run: cargo test -p projicio-core --test horizontal_shift_grid_proj_data_geotiff --test vertical_operations
 
   registry:
     runs-on: ubuntu-latest

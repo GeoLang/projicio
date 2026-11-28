@@ -4,7 +4,7 @@
 //! It carries names, kind, deprecation, datum links, areas of use, and datum
 //! aliases, plus the definitions behind EPSG's geodetic, projected, vertical,
 //! compound and engineering CRSs, every current EPSG coordinate operation and
-//! PROJ's own operations between EPSG geodetic CRSs, looked up by code.
+//! PROJ's own operations between EPSG CRSs, looked up by code.
 //! Nothing here takes part in transforming a coordinate.
 //!
 //! The blob is parsed once on first use. The provenance file next to it

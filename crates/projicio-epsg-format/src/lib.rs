@@ -11,7 +11,7 @@
 //! (units, ellipsoids, prime meridians, geodetic, vertical and engineering
 //! datums, coordinate systems, CRS definitions of every kind, conversions)
 //! plus every current EPSG coordinate operation, and PROJ's own operations
-//! between EPSG geodetic CRSs. It never carries transform behavior.
+//! between EPSG CRSs. It never carries transform behavior.
 //!
 //! # Container
 //!

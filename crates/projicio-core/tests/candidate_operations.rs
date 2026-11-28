@@ -552,33 +552,83 @@ fn point_outside_every_operation_raises_unless_ballpark_is_allowed() {
     }
 }
 
-#[test]
-fn vertical_to_geographic_3d_from_epsg_lists_the_operations_projinfo_lists() {
-    // projinfo -s EPSG:5703 -t EPSG:4979 --spatial-test intersects --authority EPSG --summary
-    let projinfo = read("projinfo/epsg_5703_to_epsg_4979_authority_epsg.txt");
-    // projinfo --summary prints "id, name, accuracy, area" after a count line, and the ballpark name holds a comma
+fn projinfo_id(operation: &CandidateOperation) -> String {
+    // projinfo's outputOperationSummary prints the first identifier as codeSpace:code, or "unknown id"
+    match operation.operation().identifiers().first() {
+        Some(identifier) => format!("{}:{}", identifier.code_space, identifier.code),
+        None => "unknown id".to_string(),
+    }
+}
+
+fn assert_lists_projinfo_rows(source: u32, target: u32, file: &str, authority: OperationAuthority) {
+    let projinfo = read(file);
+    // projinfo --summary prints "id, name, accuracy, area" after a count line
     let projinfo_rows: Vec<&str> = projinfo
         .lines()
         .filter(|line| !line.is_empty() && !line.starts_with("Candidate operations found"))
-        .map(|line| {
-            line.split_once(", ")
-                .unwrap_or_else(|| panic!("no name in {line:?}"))
-                .1
-        })
         .collect();
     let context = OperationContext {
-        authority: OperationAuthority::Epsg,
+        authority,
         ..OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable)
     };
-    let operations = create_operations(&crs(5703), &crs(4979), &context).unwrap();
-    assert_eq!(operations.len(), projinfo_rows.len());
+    let operations = create_operations(&crs(source), &crs(target), &context).unwrap();
+    assert_eq!(
+        operations.len(),
+        projinfo_rows.len(),
+        "{:#?}",
+        names(&operations)
+    );
     for (operation, row) in operations.iter().zip(&projinfo_rows) {
+        let id_and_name = format!("{}, {}, ", projinfo_id(operation), operation.name());
         assert!(
-            row.starts_with(&format!("{}, ", operation.name())),
-            "{} is not first in {row:?}",
-            operation.name()
+            row.starts_with(&id_and_name),
+            "{id_and_name:?} does not start {row:?}"
         );
     }
+}
+
+#[test]
+fn vertical_to_geographic_3d_from_epsg_lists_the_operations_projinfo_lists() {
+    // projinfo -s EPSG:5703 -t EPSG:4979 --spatial-test intersects --authority EPSG --summary
+    assert_lists_projinfo_rows(
+        5703,
+        4979,
+        "projinfo/epsg_5703_to_epsg_4979_authority_epsg.txt",
+        OperationAuthority::Epsg,
+    );
+}
+
+#[test]
+fn vertical_to_geographic_3d_from_any_authority_lists_the_proj_geoid_operation_as_projinfo() {
+    // projinfo -s EPSG:5703 -t EPSG:4979 --spatial-test intersects --summary, whose 15th row is PROJ:EPSG_6364_TO_EPSG_5703
+    assert_lists_projinfo_rows(
+        5703,
+        4979,
+        "projinfo/epsg_5703_to_epsg_4979_any_authority.txt",
+        OperationAuthority::Any,
+    );
+}
+
+#[test]
+fn proj_twin_of_a_deprecated_vertical_operation_lists_as_projinfo() {
+    // projinfo -s EPSG:9245 -t EPSG:20034 --spatial-test intersects --summary, whose first row is PROJ:EPSG_10116_WITH_NAD83CSRSV7_INTERPOLATION
+    assert_lists_projinfo_rows(
+        9245,
+        20034,
+        "projinfo/epsg_9245_to_epsg_20034_any_authority.txt",
+        OperationAuthority::Any,
+    );
+}
+
+#[test]
+fn compound_to_geographic_3d_through_a_proj_geoid_operation_lists_as_projinfo() {
+    // projinfo -s EPSG:5628 -t EPSG:4979 --spatial-test intersects --summary, whose first row runs PROJ:EPSG_4977_TO_EPSG_5613
+    assert_lists_projinfo_rows(
+        5628,
+        4979,
+        "projinfo/epsg_5628_to_epsg_4979_any_authority.txt",
+        OperationAuthority::Any,
+    );
 }
 
 #[test]

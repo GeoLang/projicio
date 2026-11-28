@@ -140,10 +140,8 @@ impl CandidateOperation {
         steps_of(&self.operation)
     }
 
-    pub fn from_epsg(code: u32) -> Result<Self, Error> {
-        Ok(Self::new(create_coordinate_operation(
-            OperationCode::Epsg(code),
-        )?))
+    pub fn from_registry(code: OperationCode<'_>) -> Result<Self, Error> {
+        Ok(Self::new(create_coordinate_operation(code)?))
     }
 
     pub fn convert(&self, point: [f64; 3]) -> Result<[f64; 3], Error> {

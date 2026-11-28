@@ -88,38 +88,67 @@ const OPERATION_FIXTURES: [(OperationCode<'static>, &str); 12] = [
     ),
 ];
 
-// projinfo -q -k operation -o PROJJSON EPSG:<code> for operations whose source or target CRS is not geodetic
-const NON_GEODETIC_OPERATION_FIXTURES: [(u32, &str); 13] = [
+// projinfo -q -k operation -o PROJJSON <authority>:<code> for operations whose source or target CRS is not geodetic
+const NON_GEODETIC_OPERATION_FIXTURES: [(OperationCode<'static>, &str); 15] = [
     (
-        10084,
+        OperationCode::Epsg(10084),
         include_str!("data/projjson/operation_epsg_10084.json"),
     ),
-    (9229, include_str!("data/projjson/operation_epsg_9229.json")),
-    (9312, include_str!("data/projjson/operation_epsg_9312.json")),
     (
-        10518,
+        OperationCode::Epsg(9229),
+        include_str!("data/projjson/operation_epsg_9229.json"),
+    ),
+    (
+        OperationCode::Epsg(9312),
+        include_str!("data/projjson/operation_epsg_9312.json"),
+    ),
+    (
+        OperationCode::Epsg(10518),
         include_str!("data/projjson/operation_epsg_10518.json"),
     ),
     (
-        10350,
+        OperationCode::Epsg(10350),
         include_str!("data/projjson/operation_epsg_10350.json"),
     ),
-    (7980, include_str!("data/projjson/operation_epsg_7980.json")),
     (
-        15596,
+        OperationCode::Epsg(7980),
+        include_str!("data/projjson/operation_epsg_7980.json"),
+    ),
+    (
+        OperationCode::Epsg(15596),
         include_str!("data/projjson/operation_epsg_15596.json"),
     ),
-    (4651, include_str!("data/projjson/operation_epsg_4651.json")),
     (
-        10905,
+        OperationCode::Epsg(4651),
+        include_str!("data/projjson/operation_epsg_4651.json"),
+    ),
+    (
+        OperationCode::Epsg(10905),
         include_str!("data/projjson/operation_epsg_10905.json"),
     ),
-    (7973, include_str!("data/projjson/operation_epsg_7973.json")),
-    (7987, include_str!("data/projjson/operation_epsg_7987.json")),
-    (8363, include_str!("data/projjson/operation_epsg_8363.json")),
     (
-        11005,
+        OperationCode::Epsg(7973),
+        include_str!("data/projjson/operation_epsg_7973.json"),
+    ),
+    (
+        OperationCode::Epsg(7987),
+        include_str!("data/projjson/operation_epsg_7987.json"),
+    ),
+    (
+        OperationCode::Epsg(8363),
+        include_str!("data/projjson/operation_epsg_8363.json"),
+    ),
+    (
+        OperationCode::Epsg(11005),
         include_str!("data/projjson/operation_epsg_11005.json"),
+    ),
+    (
+        OperationCode::Proj("EPSG_6364_TO_EPSG_5703"),
+        include_str!("data/projjson/operation_proj_epsg_6364_to_epsg_5703.json"),
+    ),
+    (
+        OperationCode::Proj("BI_HEIGHT_TO_ODN_HEIGHT"),
+        include_str!("data/projjson/operation_proj_bi_height_to_odn_height.json"),
     ),
 ];
 
@@ -190,7 +219,7 @@ fn factory_operations_write_the_projjson_projinfo_writes() {
 #[test]
 fn factory_operations_between_non_geodetic_crs_write_the_projjson_projinfo_writes() {
     for (code, projjson) in NON_GEODETIC_OPERATION_FIXTURES {
-        assert_factory_writes_projinfo_projjson(OperationCode::Epsg(code), projjson);
+        assert_factory_writes_projinfo_projjson(code, projjson);
     }
 }
 
@@ -314,6 +343,41 @@ fn wgs84_is_an_ensemble_of_eight_realizations() {
         create_geodetic_datum(6326).unwrap().name,
         "World Geodetic System 1984"
     );
+}
+
+#[test]
+fn geodetic_datum_used_by_no_crs_matches_the_projjson_projinfo_writes() {
+    // projinfo -q -k datum -o PROJJSON EPSG:6747, Greenland 1996
+    let projjson: serde_json::Value =
+        serde_json::from_str(include_str!("data/projjson/datum_epsg_6747.json")).unwrap();
+    let datum = create_geodetic_datum(6747).unwrap();
+    assert_eq!(projjson["type"], "GeodeticReferenceFrame");
+    assert!(datum.dynamic.is_none());
+    assert_eq!(datum.name, projjson["name"].as_str().unwrap());
+    assert_eq!(
+        (
+            datum.identifiers[0].code_space.as_str(),
+            datum.identifiers[0].code.as_str()
+        ),
+        (
+            projjson["id"]["authority"].as_str().unwrap(),
+            projjson["id"]["code"].to_string().as_str()
+        )
+    );
+    let ellipsoid = &projjson["ellipsoid"];
+    assert_eq!(datum.ellipsoid.name, ellipsoid["name"].as_str().unwrap());
+    assert_eq!(
+        datum.ellipsoid.semi_major_axis.value,
+        ellipsoid["semi_major_axis"].as_f64().unwrap()
+    );
+    assert_eq!(
+        datum.ellipsoid.shape,
+        EllipsoidShape::InverseFlattening(ellipsoid["inverse_flattening"].as_f64().unwrap())
+    );
+    // proj's PROJJSON writer leaves out a metre semi-major axis unit and a Greenwich prime meridian
+    assert!(projjson.get("prime_meridian").is_none());
+    assert_eq!(datum.ellipsoid.semi_major_axis.unit.name, "metre");
+    assert_eq!(datum.prime_meridian.name, "Greenwich");
 }
 
 #[test]

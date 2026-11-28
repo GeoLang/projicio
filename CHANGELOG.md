@@ -6,6 +6,20 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-28: the registry holds proj.db's 24 PROJ-authority grid operations between EPSG
+  CRSs (methods 1113, 1126, 9665, 1060 and 1025) and its 17 PROJ-authority Vertical Offsets
+  (9616), in the non-geodetic operation section, which grows from 797 to 838 records, and
+  every current EPSG geodetic datum, so `create_geodetic_datum(6747)` (Greenland 1996, which
+  no CRS uses) builds as projinfo does. The generator leaves out the 4 S-JTSK to S-JTSK/05
+  operations whose method is a PROJ string, and the 2 concatenated operations taking one of
+  them as a step (`PROJ:ETRS89_TO_S_JTSK_E_N`, `PROJ:S_JTSK_GEOG_TO_S_JTSK05_GEOG`), and
+  prints why. Operation selection with the default authority finds them as PROJ does, so
+  EPSG:5703 to EPSG:4979 lists `PROJ:EPSG_6364_TO_EPSG_5703` as projinfo's 15th of 16
+  candidates. `CandidateOperation::from_registry` builds a registry operation by EPSG or
+  PROJ code and replaces `CandidateOperation::from_epsg`, `OperationCode::parse` reads
+  `PROJ:<code>` or an EPSG number, and `examples/epsg_operation_batch.rs` accepts
+  `PROJ:<code>`. The proj-data-grids CI job fetches `mx_inegi_ggm10.tif` and runs
+  `tests/vertical_operations.rs`. The format version stays 3.
 - 2026-11-28: `Crs::identify` for geographic, geocentric and projected CRSs, ported from
   `GeodeticCRS::identify` and `ProjectedCRS::identify` with an EPSG authority factory and the
   `factory.cpp` searches they call, answers registry CRSs with PROJ's confidence in PROJ's
@@ -286,6 +300,11 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-28: operation selection drops a candidate whose steps differ from an earlier
+  candidate's only where PROJ writes the same PROJ string: a zero geographic offset or a
+  zero geocentric translation between GRS80 and WGS84 (or one ellipsoid), and a change of
+  vertical unit with the same factor to a different geographic CRS. EPSG:5628 to
+  EPSG:4979 lists projinfo's 3 candidates, where it listed 6.
 - 2026-11-28: `Crs::from_wkt` reads WKT1 as projinfo 9.8.1 does in four more ways. A
   WKT1 UTM conversion is named "UTM zone 15N" with its EPSG code, as `Conversion::identify`
   names it, where it was "unnamed". A WKT1 datum name is looked up among the datums and

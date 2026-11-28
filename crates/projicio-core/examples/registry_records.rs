@@ -102,14 +102,6 @@ fn operation_kind(kind: &OperationKind<'_>) -> Value {
     }
 }
 
-// an operation key is an EPSG code, or PROJ:<code> for proj.db's own operations
-fn operation_code(key: &str) -> OperationCode<'_> {
-    match key.strip_prefix("PROJ:") {
-        Some(code) => OperationCode::Proj(code),
-        None => OperationCode::Epsg(key.parse().expect("numeric code")),
-    }
-}
-
 fn record(kind: &str, key: &str) -> Value {
     let code = || key.parse::<u32>().expect("numeric code");
     match kind {
@@ -236,7 +228,7 @@ fn record(kind: &str, key: &str) -> Value {
             })
         }),
         "operation" => {
-            let code = operation_code(key);
+            let code = OperationCode::parse(key).expect("numeric code");
             registry::coordinate_operation(code)
                 .or_else(|| registry::non_geodetic_operation(code))
                 .map_or(Value::Null, |operation| {

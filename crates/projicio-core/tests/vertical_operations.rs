@@ -1,3 +1,4 @@
+use std::env::VarError;
 use std::path::Path;
 
 use projicio_core::GeodeticCoord;
@@ -5,8 +6,11 @@ use projicio_core::horizontal_shift_grid;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
 use projicio_core::iso19111::{CompoundCrs, Crs};
 use projicio_core::operation_factory::{CandidateOperation, CandidateOperations};
+use projicio_core::registry::OperationCode;
 
 const PROJ_DATA: &str = "/usr/share/proj";
+// names the directory holding the grids, and turns a missing grid into a failure
+const GRID_DIRECTORY_VARIABLE: &str = "PROJICIO_PROJ_DATA_DIR";
 // cct and cs2cs -d 9 print nine decimals
 const DEGREE_TOLERANCE: f64 = 1e-8;
 const METRE_TOLERANCE: f64 = 1e-3;
@@ -82,12 +86,92 @@ fn candidates_with_grids(source_code: u32, target_code: u32) -> CandidateOperati
     CandidateOperations::from_epsg(source_code, target_code).unwrap()
 }
 
+fn cct_rows(file_name: &str) -> Vec<[f64; 3]> {
+    let path = format!(
+        "{}/tests/data/vertical_operations/{file_name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("{path}: {error}"))
+        .lines()
+        .map(|line| {
+            let numbers: Vec<f64> = line
+                .split_whitespace()
+                .map(|value| value.parse().unwrap())
+                .collect();
+            [numbers[0], numbers[1], numbers[2]]
+        })
+        .collect()
+}
+
+fn assert_runs_as_cct(code: OperationCode<'_>, fixture: &str) {
+    let operation = CandidateOperation::from_registry(code).unwrap();
+    let inverse = operation.inverse().unwrap();
+    let input = cct_rows(&format!("{fixture}.input.txt"));
+    let cct_forward = cct_rows(&format!("{fixture}.cct_forward.txt"));
+    let cct_inverse = cct_rows(&format!("{fixture}.cct_inverse.txt"));
+    assert!(
+        !input.is_empty() && input.len() == cct_forward.len() && input.len() == cct_inverse.len()
+    );
+    for (given, expected) in input.iter().zip(&cct_forward) {
+        assert_close(operation.convert(*given).unwrap(), *expected);
+    }
+    for (given, expected) in cct_forward.iter().zip(&cct_inverse) {
+        assert_close(inverse.convert(*given).unwrap(), *expected);
+    }
+}
+
+fn register_proj_data_grid(grid_name: &str) -> bool {
+    let required_directory = match std::env::var(GRID_DIRECTORY_VARIABLE) {
+        Ok(directory) => Some(directory),
+        Err(VarError::NotPresent) => None,
+        Err(error) => panic!("{GRID_DIRECTORY_VARIABLE}: {error}"),
+    };
+    let directory = required_directory.as_deref().unwrap_or(PROJ_DATA);
+    if !Path::new(directory).join(grid_name).is_file() {
+        assert!(
+            required_directory.is_none(),
+            "{grid_name} is absent from {directory}, and {GRID_DIRECTORY_VARIABLE} is set"
+        );
+        println!("skipped: {grid_name} is absent from {directory}, proj-data is not installed");
+        return false;
+    }
+    horizontal_shift_grid::register_from_directory(Path::new(directory), grid_name).unwrap();
+    true
+}
+
+#[test]
+fn proj_authority_geoid_operation_runs_forward_and_inverse_as_cct() {
+    if !register_proj_data_grid("mx_inegi_ggm10.tif") {
+        return;
+    }
+    assert_runs_as_cct(
+        OperationCode::Proj("EPSG_6364_TO_EPSG_5703"),
+        "proj_epsg_6364_to_epsg_5703",
+    );
+}
+
+#[test]
+fn proj_authority_vertical_offset_runs_forward_and_inverse_as_cct() {
+    // proj.db gives every PROJ-authority Vertical Offset between EPSG CRSs an offset of 0, which projinfo writes as +proj=noop
+    assert_runs_as_cct(
+        OperationCode::Proj("BI_HEIGHT_TO_ODN_HEIGHT"),
+        "proj_bi_height_to_odn_height",
+    );
+}
+
+#[test]
+fn nonzero_vertical_offset_runs_forward_and_inverse_as_cct() {
+    // projinfo writes EPSG:4442 NZVD2009 height to Auckland 1946 height (1) as +proj=geogoffset +dh=0.34
+    assert_runs_as_cct(OperationCode::Epsg(4442), "epsg_4442");
+}
+
 #[test]
 fn egm96_geoid_operation_runs_forward_and_inverse_as_cct() {
     if !proj_data_has(&["us_nga_egm96_15.tif"]) {
         return;
     }
-    let operation = CandidateOperation::from_epsg(10084).unwrap();
+    let operation = CandidateOperation::from_registry(OperationCode::Epsg(10084)).unwrap();
     register_grids_of(&[&operation]);
     assert_close(
         operation.convert([48.85, 2.35, 100.0]).unwrap(),
@@ -108,7 +192,7 @@ fn vertcon_vertical_offset_grid_operation_runs_as_cct() {
     if !proj_data_has(&["us_noaa_vertconw.tif"]) {
         return;
     }
-    let operation = CandidateOperation::from_epsg(7969).unwrap();
+    let operation = CandidateOperation::from_registry(OperationCode::Epsg(7969)).unwrap();
     register_grids_of(&[&operation]);
     assert_close(
         operation.convert([-110.0, 40.0, 100.0]).unwrap(),
@@ -129,7 +213,7 @@ fn point_outside_the_vertical_grid_is_refused() {
     if !proj_data_has(&["us_noaa_vertconw.tif"]) {
         return;
     }
-    let operation = CandidateOperation::from_epsg(7969).unwrap();
+    let operation = CandidateOperation::from_registry(OperationCode::Epsg(7969)).unwrap();
     register_grids_of(&[&operation]);
     // cct answers "Coordinate to transform falls outside grid" here
     let error = operation
@@ -142,7 +226,7 @@ fn point_outside_the_vertical_grid_is_refused() {
 #[test]
 fn geoid_operation_without_its_grid_is_refused_naming_the_grid() {
     // nothing in this test binary registers AUSGeoid98
-    let operation = CandidateOperation::from_epsg(10035).unwrap();
+    let operation = CandidateOperation::from_registry(OperationCode::Epsg(10035)).unwrap();
     let error = operation
         .convert([-25.0, 135.0, 100.0])
         .unwrap_err()
@@ -226,7 +310,7 @@ fn ngvd29_to_navd88_with_nad83_runs_vertcon_through_operation_selection_as_cs2cs
 #[test]
 fn coordinate_frame_rotation_from_geographic_3d_to_compound_runs_as_cct() {
     // EPSG:10905 ETRS89/DREF91/2016 to Asse 2025 + Asse 2025 height (1), method 1149
-    let operation = CandidateOperation::from_epsg(10905).unwrap();
+    let operation = CandidateOperation::from_registry(OperationCode::Epsg(10905)).unwrap();
     assert_close(
         operation.convert([52.135, 10.65, 150.0]).unwrap(),
         CCT_10905_FORWARD,
@@ -252,7 +336,7 @@ fn nadcon5_2d_operation_as_general_shift_gtiff_runs_as_cct() {
     if !proj_data_has(&["us_noaa_nadcon5_nad83_1986_nad83_harn_conus.tif"]) {
         return;
     }
-    let operation = CandidateOperation::from_epsg(8556).unwrap();
+    let operation = CandidateOperation::from_registry(OperationCode::Epsg(8556)).unwrap();
     register_grids_of(&[&operation]);
     assert_close(
         operation.convert([39.0, -95.0, 100.0]).unwrap(),
@@ -274,7 +358,7 @@ fn nadcon5_3d_operation_between_2d_crs_skips_the_height_band_as_cct() {
         return;
     }
     // projinfo writes gridshift +no_z_transform for EPSG:8861, whose source CRS is 2D
-    let operation = CandidateOperation::from_epsg(8861).unwrap();
+    let operation = CandidateOperation::from_registry(OperationCode::Epsg(8861)).unwrap();
     register_grids_of(&[&operation]);
     assert_close(
         operation.convert([34.0, -118.0, 100.0]).unwrap(),

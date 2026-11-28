@@ -868,6 +868,13 @@ impl std::fmt::Display for OperationCode<'_> {
 const OPERATION_CODE_PROJ: u64 = 1;
 
 impl<'a> OperationCode<'a> {
+    pub fn parse(text: &'a str) -> Result<Self, std::num::ParseIntError> {
+        match text.strip_prefix("PROJ:") {
+            Some(code) => Ok(OperationCode::Proj(code)),
+            None => text.parse().map(OperationCode::Epsg),
+        }
+    }
+
     pub fn authority(&self) -> &'static str {
         match self {
             OperationCode::Epsg(_) => "EPSG",
@@ -1373,6 +1380,16 @@ mod tests {
             ]
         );
         assert_eq!(codes[2].to_string(), "PROJ:ETRS89_TO_ETRF2000");
+    }
+
+    #[test]
+    fn operation_code_parses_proj_prefix_or_epsg_number() {
+        assert_eq!(
+            OperationCode::parse("PROJ:BI_HEIGHT_TO_ODN_HEIGHT"),
+            Ok(OperationCode::Proj("BI_HEIGHT_TO_ODN_HEIGHT"))
+        );
+        assert_eq!(OperationCode::parse("4442"), Ok(OperationCode::Epsg(4442)));
+        assert!(OperationCode::parse("EPSG:4442").is_err());
     }
 
     #[test]

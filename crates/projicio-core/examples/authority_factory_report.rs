@@ -19,13 +19,8 @@ fn projjson(line: &str) -> Result<String, String> {
                 .map_err(|error| error.to_string())
         }
         "operation" => {
-            let code = match code.strip_prefix("PROJ:") {
-                Some(proj_code) => OperationCode::Proj(proj_code),
-                None => OperationCode::Epsg(
-                    code.parse()
-                        .map_err(|_| format!("{code:?} is not an EPSG code"))?,
-                ),
-            };
+            let code =
+                OperationCode::parse(code).map_err(|_| format!("{code:?} is not an EPSG code"))?;
             create_coordinate_operation(code)
                 .and_then(|operation| operation.to_projjson())
                 .map_err(|error| error.to_string())

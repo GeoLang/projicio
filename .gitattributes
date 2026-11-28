@@ -4,3 +4,4 @@ crates/projicio-core/tests/data/wkt/** text eol=lf
 crates/projicio-core/data/esri_names.tsv text eol=lf
 crates/projicio-core/tests/data/identify/** text eol=lf
 crates/projicio-core/tests/data/proj_string/** text eol=lf
+crates/projicio-core/tests/data/vertical_operations/** text eol=lf

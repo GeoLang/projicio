@@ -81,12 +81,13 @@ fn main() {
     let selection = select_reachable(&tables);
 
     let referenced_extents = referenced_extents(&crs_records, &selection.extent_codes, &extents);
-    let used_datum_codes: BTreeSet<u32> = crs_records
+    let aliased_datum_codes: BTreeSet<u32> = crs_records
         .iter()
         .map(|record| record.datum_code)
         .filter(|code| *code != NO_CODE)
+        .chain(selection.datums.iter().map(|datum| datum.code))
         .collect();
-    let datum_aliases = load_datum_aliases(&connection, &used_datum_codes);
+    let datum_aliases = load_datum_aliases(&connection, &aliased_datum_codes);
 
     let mut string_use_counts = BTreeMap::new();
     encode_string_referencing_sections(&selection, &mut |text| {
@@ -509,10 +510,10 @@ fn referenced_extents(
 }
 
 /// Names and alternative names for the geodetic datums the CRS records link
-/// to, deduplicated and sorted.
+/// to or the datum section holds, deduplicated and sorted.
 fn load_datum_aliases(
     connection: &Connection,
-    used_datum_codes: &BTreeSet<u32>,
+    aliased_datum_codes: &BTreeSet<u32>,
 ) -> Vec<(u32, String)> {
     let pairs = query_code_pairs(
         connection,
@@ -528,7 +529,7 @@ fn load_datum_aliases(
     let mut aliases = BTreeSet::<(u32, String)>::new();
     for (code_text, name) in pairs {
         let code = parse_code(&code_text, "geodetic datum");
-        if used_datum_codes.contains(&code) && !name.is_empty() {
+        if aliased_datum_codes.contains(&code) && !name.is_empty() {
             aliases.insert((code, name));
         }
     }
@@ -678,7 +679,9 @@ struct EpsgTables {
     datums: BTreeMap<u32, DatumRecord<'static>>,
     vertical_datums: BTreeMap<u32, VerticalDatumRecord<'static>>,
     engineering_datums: BTreeMap<u32, EngineeringDatumRecord<'static>>,
-    current_vertical_and_engineering_datum_codes: BTreeSet<u32>,
+    current_geodetic_datum_codes: BTreeSet<u32>,
+    current_vertical_datum_codes: BTreeSet<u32>,
+    current_engineering_datum_codes: BTreeSet<u32>,
     coordinate_systems: BTreeMap<u32, CoordinateSystemRecord<'static>>,
     crs_definitions: BTreeMap<u32, CrsDefinitionRecord>,
     current_crs_codes: BTreeSet<u32>,
@@ -686,6 +689,18 @@ struct EpsgTables {
     current_operations: BTreeMap<OperationCode<'static>, OperationRecord<'static>>,
     grid_alternatives: BTreeMap<&'static str, GridAlternativeRecord<'static>>,
     supersessions: Vec<SupersessionRecord>,
+}
+
+fn current_codes(connection: &Connection, table: &str) -> BTreeSet<u32> {
+    query_single_column(
+        connection,
+        &format!(
+            "SELECT CAST(code AS TEXT) FROM {table} WHERE auth_name = 'EPSG' AND deprecated = 0"
+        ),
+    )
+    .iter()
+    .map(|code| parse_code(code, table))
+    .collect()
 }
 
 fn load_epsg_tables(connection: &Connection, extents: &BTreeMap<u32, ExtentRecord>) -> EpsgTables {
@@ -725,13 +740,13 @@ fn load_epsg_tables(connection: &Connection, extents: &BTreeMap<u32, ExtentRecor
     }
 
     let mut current_operations = BTreeMap::new();
-    // proj.db's own grid and other transformations between epsg crs are all
-    // vertical or use a PROJ string method, which the registry does not hold
     let operations = [
         load_helmert_transformations(connection, EPSG, &usages("helmert_transformation")),
         load_helmert_transformations(connection, PROJ, &proj_usages("helmert_transformation")),
-        load_grid_transformations(connection, &usages("grid_transformation")),
-        load_other_transformations(connection, &usages("other_transformation")),
+        load_grid_transformations(connection, EPSG, &usages("grid_transformation")),
+        load_grid_transformations(connection, PROJ, &proj_usages("grid_transformation")),
+        load_other_transformations(connection, EPSG, &usages("other_transformation")),
+        load_other_transformations(connection, PROJ, &proj_usages("other_transformation")),
         load_concatenated_operations(connection, EPSG, &usages("concatenated_operation")),
         load_concatenated_operations(connection, PROJ, &proj_usages("concatenated_operation")),
     ];
@@ -751,15 +766,9 @@ fn load_epsg_tables(connection: &Connection, extents: &BTreeMap<u32, ExtentRecor
         datums: load_datums(connection),
         vertical_datums: load_vertical_datums(connection),
         engineering_datums: load_engineering_datums(connection),
-        current_vertical_and_engineering_datum_codes: query_single_column(
-            connection,
-            "SELECT CAST(code AS TEXT) FROM vertical_datum WHERE auth_name = 'EPSG' AND deprecated = 0
-             UNION ALL
-             SELECT CAST(code AS TEXT) FROM engineering_datum WHERE auth_name = 'EPSG' AND deprecated = 0",
-        )
-        .iter()
-        .map(|code| parse_code(code, "datum"))
-        .collect(),
+        current_geodetic_datum_codes: current_codes(connection, "geodetic_datum"),
+        current_vertical_datum_codes: current_codes(connection, "vertical_datum"),
+        current_engineering_datum_codes: current_codes(connection, "engineering_datum"),
         coordinate_systems: load_coordinate_systems(connection),
         crs_definitions,
         current_crs_codes,
@@ -1401,6 +1410,7 @@ fn read_optional_grid(row: &Row<'_>, first_index: usize) -> Option<GridFileRefer
 
 fn load_grid_transformations(
     connection: &Connection,
+    authority: &str,
     usages: &BTreeMap<String, Vec<u32>>,
 ) -> Vec<OperationRecord<'static>> {
     let sql = format!(
@@ -1409,8 +1419,9 @@ fn load_grid_transformations(
                 grid2_param_auth_name, grid2_param_code, grid2_param_name, grid2_name,
                 interpolation_crs_auth_name, interpolation_crs_code, {}
          FROM grid_transformation
-         WHERE auth_name = 'EPSG' AND deprecated = 0",
-        parameter_columns(GRID_TRANSFORMATION_PARAMETER_SLOTS)
+         WHERE {}",
+        parameter_columns(GRID_TRANSFORMATION_PARAMETER_SLOTS),
+        current_operations_of(authority)
     );
     let mut operations = Vec::new();
     for_each_row(connection, &sql, |row| {
@@ -1425,7 +1436,7 @@ fn load_grid_transformations(
         };
         operations.push(read_operation(
             row,
-            EPSG,
+            authority,
             usages,
             OperationKind::GridTransformation(parameters),
         ));
@@ -1435,6 +1446,7 @@ fn load_grid_transformations(
 
 fn load_other_transformations(
     connection: &Connection,
+    authority: &str,
     usages: &BTreeMap<String, Vec<u32>>,
 ) -> Vec<OperationRecord<'static>> {
     let sql = format!(
@@ -1442,11 +1454,19 @@ fn load_other_transformations(
                 grid_param_auth_name, grid_param_code, grid_param_name, grid_name,
                 interpolation_crs_auth_name, interpolation_crs_code, {}
          FROM other_transformation
-         WHERE auth_name = 'EPSG' AND deprecated = 0",
-        parameter_columns(OTHER_TRANSFORMATION_PARAMETER_SLOTS)
+         WHERE {}",
+        parameter_columns(OTHER_TRANSFORMATION_PARAMETER_SLOTS),
+        current_operations_of(authority)
     );
     let mut operations = Vec::new();
     for_each_row(connection, &sql, |row| {
+        if column_text(row, 7) == PROJ && column_text(row, 8) == "PROJString" {
+            eprintln!(
+                "leaving out {}: its method PROJ:PROJString is a PROJ string, which the registry does not hold",
+                operation_code(row, authority)
+            );
+            return;
+        }
         let parameters = TransformationParameters {
             method: read_method(row, 7),
             parameters: read_parameters(row, 16, OTHER_TRANSFORMATION_PARAMETER_SLOTS),
@@ -1455,7 +1475,7 @@ fn load_other_transformations(
         };
         operations.push(read_operation(
             row,
-            EPSG,
+            authority,
             usages,
             OperationKind::OtherTransformation(parameters),
         ));
@@ -1635,11 +1655,9 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         }
         _ => true,
     };
-    let mut pending = Vec::new();
+    let mut geodetic_pending = Vec::new();
+    let mut non_geodetic_pending = Vec::new();
     for operation in tables.current_operations.values() {
-        if !is_geodetic(operation.source_crs_code) || !is_geodetic(operation.target_crs_code) {
-            continue;
-        }
         if matches!(operation.code, OperationCode::Proj(_)) && !steps_resolve(operation) {
             eprintln!(
                 "leaving out {}: a step is a proj.db operation the registry does not hold",
@@ -1647,11 +1665,15 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
             );
             continue;
         }
-        pending.push(operation.code);
+        if is_geodetic(operation.source_crs_code) && is_geodetic(operation.target_crs_code) {
+            geodetic_pending.push(operation.code);
+        } else {
+            non_geodetic_pending.push(operation.code);
+        }
     }
     let mut operation_codes = BTreeSet::new();
     let mut conversion_codes = BTreeSet::new();
-    while let Some(code) = pending.pop() {
+    while let Some(code) = geodetic_pending.pop() {
         if !operation_codes.insert(code) {
             continue;
         }
@@ -1663,7 +1685,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         if let OperationKind::ConcatenatedOperation(steps) = &operation.kind {
             for step in steps {
                 match step.reference {
-                    StepReference::Operation(step_code) => pending.push(step_code),
+                    StepReference::Operation(step_code) => geodetic_pending.push(step_code),
                     StepReference::Conversion(step_code) => {
                         conversion_codes.insert(step_code);
                     }
@@ -1677,18 +1699,8 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         "current coordinate operation",
     );
 
-    let mut pending: Vec<OperationCode<'static>> = tables
-        .current_operations
-        .values()
-        .filter(|operation| {
-            matches!(operation.code, OperationCode::Epsg(_))
-                && !(is_geodetic(operation.source_crs_code)
-                    && is_geodetic(operation.target_crs_code))
-        })
-        .map(|operation| operation.code)
-        .collect();
     let mut non_geodetic_operation_codes = BTreeSet::new();
-    while let Some(code) = pending.pop() {
+    while let Some(code) = non_geodetic_pending.pop() {
         if operation_codes.contains(&code) || !non_geodetic_operation_codes.insert(code) {
             continue;
         }
@@ -1700,7 +1712,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         if let OperationKind::ConcatenatedOperation(steps) = &operation.kind {
             for step in steps {
                 match step.reference {
-                    StepReference::Operation(step_code) => pending.push(step_code),
+                    StepReference::Operation(step_code) => non_geodetic_pending.push(step_code),
                     StepReference::Conversion(step_code) => {
                         conversion_codes.insert(step_code);
                     }
@@ -1750,13 +1762,9 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
     }
     let crs_definitions = lookup_all(&tables.crs_definitions, &crs_codes, "CRS");
 
-    let mut datum_codes = BTreeSet::new();
-    let (mut vertical_datum_codes, mut engineering_datum_codes): (BTreeSet<u32>, BTreeSet<u32>) =
-        tables
-            .current_vertical_and_engineering_datum_codes
-            .iter()
-            .copied()
-            .partition(|code| tables.vertical_datums.contains_key(code));
+    let mut datum_codes = tables.current_geodetic_datum_codes.clone();
+    let mut vertical_datum_codes = tables.current_vertical_datum_codes.clone();
+    let mut engineering_datum_codes = tables.current_engineering_datum_codes.clone();
     for definition in &crs_definitions {
         match definition.kind {
             CrsDefinitionKind::Geodetic { datum_code, .. } => {

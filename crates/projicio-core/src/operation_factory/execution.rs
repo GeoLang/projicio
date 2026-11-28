@@ -19,11 +19,13 @@ use crate::iso19111::method_and_parameter_codes::{
     CTABLE2, GENERAL_SHIFT_GTIFF, HORIZONTAL_SHIFT_GTIFF,
     LATITUDE_LONGITUDE_ELLIPSOIDAL_HEIGHT_DIFFERENCE_FILE, METHOD_AXIS_ORDER_REVERSAL_2D,
     METHOD_AXIS_ORDER_REVERSAL_3D, METHOD_CARTESIAN_GRID_OFFSETS, METHOD_CHANGE_VERTICAL_UNIT,
-    METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR, METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN,
-    METHOD_GEOGRAPHIC_2D_OFFSETS, METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS,
-    METHOD_GEOGRAPHIC_3D_OFFSETS, METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_HEIGHT_DEPTH_REVERSAL,
-    METHOD_LONGITUDE_ROTATION, METHOD_NADCON, METHOD_NADCON5_2D, METHOD_NTV1, METHOD_NTV2,
-    METHOD_VERTICAL_OFFSET, METHOD_VERTICAL_OFFSET_AND_SLOPE, PARAMETER_EASTING_OFFSET,
+    METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR, METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC,
+    METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D,
+    METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN, METHOD_GEOGRAPHIC_2D_OFFSETS,
+    METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS, METHOD_GEOGRAPHIC_3D_OFFSETS,
+    METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_LONGITUDE_ROTATION,
+    METHOD_NADCON, METHOD_NADCON5_2D, METHOD_NTV1, METHOD_NTV2, METHOD_VERTICAL_OFFSET,
+    METHOD_VERTICAL_OFFSET_AND_SLOPE, PARAMETER_EASTING_OFFSET,
     PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE, PARAMETER_NORTHING_OFFSET,
     PARAMETER_UNIT_CONVERSION_SCALAR,
 };
@@ -1205,6 +1207,55 @@ pub(crate) fn pipeline_key(candidate: &CandidateOperation) -> Option<String> {
     Some(key)
 }
 
+fn unchanged_coordinates_key(
+    code: Option<i32>,
+    parameter_values: &[OperationParameterValue],
+    source: &Crs,
+    target: &Crs,
+) -> Option<String> {
+    // proj's PROJStringFormatter reduces these steps to the axis swaps and unit conversions of their two CRSs
+    let all_zero = si_parameters(parameter_values)
+        .iter()
+        .all(|(_, value)| *value == 0.0);
+    if !all_zero {
+        return None;
+    }
+    let source_axes = geographic_axes(source).ok()?;
+    let target_axes = geographic_axes(target).ok()?;
+    let unchanged = match code? {
+        // singleoperation.cpp writes no geogoffset step for zero offsets
+        METHOD_GEOGRAPHIC_2D_OFFSETS
+        | METHOD_GEOGRAPHIC_3D_OFFSETS
+        | METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS => true,
+        // io.cpp drops a zero helmert step, then a cart step next to its inverse on the same ellipsoid, or on GRS80 and WGS84
+        METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC
+        | METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D
+        | METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D => {
+            let ellipsoids = [source_axes.ellipsoid, target_axes.ellipsoid];
+            let grs80_and_wgs84 = ellipsoids == [Ellipsoid::GRS80, Ellipsoid::WGS84]
+                || ellipsoids == [Ellipsoid::WGS84, Ellipsoid::GRS80];
+            source_axes.prime_meridian == target_axes.prime_meridian
+                && (source_axes.ellipsoid == target_axes.ellipsoid
+                    || (grs80_and_wgs84 && source_axes.prime_meridian == 0.0))
+        }
+        _ => false,
+    };
+    let axis_key = |axes: GeographicAxes| {
+        (
+            axes.latitude_first,
+            axes.radians_per_unit,
+            axes.metres_per_height_unit,
+        )
+    };
+    unchanged.then(|| {
+        format!(
+            "unchanged|{:?}|{:?};",
+            axis_key(source_axes),
+            axis_key(target_axes)
+        )
+    })
+}
+
 fn step_key(step: &CoordinateOperation) -> Option<String> {
     let (method, parameter_values) = match step {
         CoordinateOperation::Conversion { conversion, .. } => {
@@ -1219,6 +1270,26 @@ fn step_key(step: &CoordinateOperation) -> Option<String> {
         CoordinateOperation::Concatenated(_) => return None,
         CoordinateOperation::ProjBased(proj_based) => return proj_based_key(proj_based),
     };
+    let code = method_code(&method.identifiers, &method.name)
+        .ok()
+        .map(|found| found.code);
+    if matches!(
+        code,
+        Some(METHOD_CHANGE_VERTICAL_UNIT | METHOD_HEIGHT_DEPTH_REVERSAL)
+    ) {
+        // singleoperation.cpp exportToPROJStringGeneric writes these steps from the factor alone, whatever the CRSs
+        return Some(format!(
+            "{:?}|{:?}|{:?};",
+            method.identifiers,
+            method.name,
+            si_parameters(parameter_values),
+        ));
+    }
+    if let Some(key) =
+        unchanged_coordinates_key(code, parameter_values, step.source_crs(), step.target_crs())
+    {
+        return Some(key);
+    }
     let source = crs_key(step.source_crs())?;
     let target = crs_key(step.target_crs())?;
     Some(format!(

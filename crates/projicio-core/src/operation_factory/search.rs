@@ -1,5 +1,7 @@
 // adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp (createOperations and the functions it calls) and src/iso19111/factory.cpp (createFromCoordinateReferenceSystemCodes, createFromCRSCodesWithIntermediates, createBetweenGeodeticCRSWithDatumBasedIntermediates, createGeodeticCRSFromDatum) (MIT), see LICENSES/PROJ-MIT.txt
 
+mod vertical;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::candidate::{CandidateOperation, concatenate, crs_equivalent, is_null_transformation};
@@ -103,6 +105,12 @@ struct Search<'a> {
     source_extent: Option<AreaOfUse>,
     target_extent: Option<AreaOfUse>,
     in_datum_pivot: bool,
+    // proj's anti-recursion flags of the same names in its Context
+    in_geographic_to_vertical_with_intermediate_vertical: bool,
+    in_vertical_to_vertical_with_intermediate_vertical: bool,
+    in_geographic_to_vertical_with_alternative_geographic: bool,
+    // proj's geogCRSOfVertCRSStack
+    geographic_crs_of_vertical_crs: Vec<GeographicCrs>,
     depth: usize,
     crs_by_code: HashMap<u32, Crs>,
     operation_by_code: HashMap<OperationCode<'static>, CandidateOperation>,
@@ -301,7 +309,8 @@ impl PivotCheck {
 }
 
 fn replacement_uses_unknown_grid(replacement_code: u32) -> bool {
-    let Some(replacement) = registry::coordinate_operation(OperationCode::Epsg(replacement_code))
+    let Some(replacement) =
+        registry::operation_in_either_section(OperationCode::Epsg(replacement_code))
     else {
         return false;
     };
@@ -316,14 +325,16 @@ fn replacement_uses_unknown_grid(replacement_code: u32) -> bool {
 
 fn replacement_codes(superseded_code: u32) -> impl Iterator<Item = u32> {
     // proj's supersession joins require one source and target CRS and one proj.db table, which the registry keeps as the operation kind
-    let superseded_kind = registry::coordinate_operation(OperationCode::Epsg(superseded_code))
-        .map(|operation| std::mem::discriminant(&operation.kind));
+    let superseded_kind =
+        registry::operation_in_either_section(OperationCode::Epsg(superseded_code))
+            .map(|operation| std::mem::discriminant(&operation.kind));
     registry::supersessions(superseded_code)
         .iter()
         .filter(move |supersession| {
-            let replacement_kind =
-                registry::coordinate_operation(OperationCode::Epsg(supersession.replacement_code))
-                    .map(|operation| std::mem::discriminant(&operation.kind));
+            let replacement_kind = registry::operation_in_either_section(OperationCode::Epsg(
+                supersession.replacement_code,
+            ))
+            .map(|operation| std::mem::discriminant(&operation.kind));
             supersession.same_source_target_crs
                 && superseded_kind.is_some()
                 && replacement_kind == superseded_kind
@@ -368,14 +379,43 @@ fn geographic_crs_code(code: u32) -> bool {
     )
 }
 
-fn kind_without_operations(crs: &Crs) -> Option<&'static str> {
-    match crs {
-        Crs::Vertical(_) => Some("vertical"),
-        Crs::Compound(_) => Some("compound"),
-        Crs::Engineering(_) => Some("engineering"),
-        Crs::Bound(bound) => kind_without_operations(&bound.source_crs),
-        Crs::Geographic(_) | Crs::Geodetic(_) | Crs::Projected(_) => None,
-    }
+fn operations_between_any(source_code: u32, target_code: u32) -> Vec<DirectedOperation> {
+    let mut operations = registry::operations_between(source_code, target_code);
+    operations.extend(registry::non_geodetic_operations_between(
+        source_code,
+        target_code,
+    ));
+    operations
+}
+
+fn operations_from_any(crs_code: u32) -> Vec<DirectedOperation> {
+    let mut operations = registry::operations_from(crs_code);
+    operations.extend(registry::non_geodetic_operations_from(crs_code));
+    operations
+}
+
+fn promoted_to_3d(operation: CandidateOperation) -> Result<CandidateOperation, Error> {
+    // the sourceAndTargetAre3D branch of proj's createTransformations, setCRSs on every step promoted to 3D
+    let CoordinateOperation::Concatenated(concatenated) = &operation.operation else {
+        let source = vertical::promote_to_3d(operation.source_crs());
+        let target = vertical::promote_to_3d(operation.target_crs());
+        return Ok(operation.with_crs(&source, &target));
+    };
+    let steps = concatenated
+        .steps
+        .iter()
+        .map(|step| {
+            CandidateOperation::new(step.clone()).with_crs(
+                &vertical::promote_to_3d(step.source_crs()),
+                &vertical::promote_to_3d(step.target_crs()),
+            )
+        })
+        .collect();
+    concatenate(steps, true)?.ok_or_else(|| Error::Factory {
+        kind: "coordinate operation",
+        code: operation.name().to_string(),
+        reason: "empty intersection of area of validity of concatenated operations".to_string(),
+    })
 }
 
 impl<'a> Search<'a> {
@@ -386,6 +426,10 @@ impl<'a> Search<'a> {
             source_extent: crs_area_of_use(source),
             target_extent: crs_area_of_use(target),
             in_datum_pivot: false,
+            in_geographic_to_vertical_with_intermediate_vertical: false,
+            in_vertical_to_vertical_with_intermediate_vertical: false,
+            in_geographic_to_vertical_with_alternative_geographic: false,
+            geographic_crs_of_vertical_crs: Vec::new(),
             depth: 0,
             crs_by_code: HashMap::new(),
             operation_by_code: HashMap::new(),
@@ -461,14 +505,6 @@ impl<'a> Search<'a> {
     }
 
     fn operations(&mut self, source: &Crs, target: &Crs) -> Result<Vec<CandidateOperation>, Error> {
-        for crs in [source, target] {
-            if let Some(kind) = kind_without_operations(crs) {
-                return Err(Error::UnsupportedCrs(format!(
-                    "{} is a {kind} CRS, and operations to or from {kind} CRSs are not ported",
-                    crs.name()
-                )));
-            }
-        }
         if self.depth == MAX_RECURSION_DEPTH {
             return Err(Error::Factory {
                 kind: "coordinate operations",
@@ -516,8 +552,43 @@ impl<'a> Search<'a> {
             (Crs::Geographic(_) | Crs::Geodetic(_), Crs::Bound(_)) => {
                 return inverses(self.operations(target, source)?);
             }
+            (Crs::Bound(bound), Crs::Vertical(vertical)) => {
+                self.bound_to_vertical(bound, target, vertical, &mut found)?;
+            }
+            (Crs::Vertical(_), Crs::Bound(_)) => {
+                return inverses(self.operations(target, source)?);
+            }
+            (Crs::Vertical(source_vertical), Crs::Vertical(target_vertical)) => {
+                found.push(vertical::vertical_to_vertical(
+                    source,
+                    source_vertical,
+                    target,
+                    target_vertical,
+                )?);
+            }
+            (Crs::Vertical(vertical), Crs::Geographic(geographic)) => {
+                found.push(self.vertical_to_geographic(source, vertical, target, geographic)?);
+            }
+            (Crs::Geographic(_), Crs::Vertical(_)) => {
+                return inverses(self.operations(target, source)?);
+            }
             (Crs::Bound(bound), Crs::Bound(other)) => {
                 self.bound_to_bound(bound, other, &mut found)?;
+            }
+            (Crs::Compound(compound), Crs::Geographic(geographic)) => {
+                self.compound_to_geographic(source, compound, target, geographic, &mut found)?;
+            }
+            (Crs::Compound(_), Crs::Geodetic(_)) => {
+                self.create_operations_to_geocentric(source, target, &mut found)?;
+            }
+            (Crs::Geographic(_) | Crs::Geodetic(_), Crs::Compound(_)) => {
+                return inverses(self.operations(target, source)?);
+            }
+            (Crs::Compound(compound), Crs::Compound(other)) => {
+                self.compound_to_compound(source, compound, target, other, &mut found)?;
+            }
+            (Crs::Engineering(_), _) if crs_equivalent(source, target) => {
+                found.push(vertical::engineering_identity(source, target));
             }
             _ => {}
         }
@@ -577,7 +648,28 @@ impl<'a> Search<'a> {
         target: &Crs,
         found: &mut Vec<CandidateOperation>,
     ) -> Result<bool, Error> {
-        // proj's createOperationsFromDatabase, without vertical CRSs and point motion between epochs
+        // proj's createOperationsFromDatabase, without point motion between epochs
+        match (source, target) {
+            (Crs::Geographic(_), Crs::Vertical(_)) => {
+                let mut reversed = Vec::new();
+                self.create_operations_from_database(target, source, &mut reversed)?;
+                *found = inverses(reversed)?;
+            }
+            (Crs::Vertical(vertical), Crs::Geographic(geographic)) => {
+                *found =
+                    inverses(self.geographic_to_vertical_from_geoid(target, source, vertical)?)?;
+                if !found.is_empty() {
+                    found.push(self.vertical_to_geographic_synthesized(
+                        source, vertical, target, geographic,
+                    )?);
+                }
+            }
+            _ => {}
+        }
+        if !found.is_empty() {
+            return Ok(true);
+        }
+
         let direct = self.find_ops_in_registry_direct(source, target)?;
         *found = direct.operations;
         let mut direct_non_empty_before_filtering = direct.non_empty_before_filtering;
@@ -592,7 +684,42 @@ impl<'a> Search<'a> {
         let same_geodetic_datum = geodetic.is_some_and(|(source_datum, target_datum)| {
             is_same_geodetic_datum(source_datum, target_datum)
         });
-        if geodetic.is_some() && found.is_empty() && !same_geodetic_datum && !self.in_datum_pivot {
+        let vertical_end = matches!(source, Crs::Vertical(_)) || matches!(target, Crs::Vertical(_));
+        if vertical_end {
+            if found.is_empty() {
+                let promoted = match (source, target) {
+                    (Crs::Geographic(geographic), Crs::Vertical(_))
+                        if geographic.coordinate_system.axes.len() == 2 =>
+                    {
+                        Some((vertical::promote_to_3d(source), target.clone()))
+                    }
+                    (Crs::Vertical(_), Crs::Geographic(geographic))
+                        if geographic.coordinate_system.axes.len() == 2 =>
+                    {
+                        Some((source.clone(), vertical::promote_to_3d(target)))
+                    }
+                    _ => None,
+                };
+                if let Some((promoted_source, promoted_target)) = promoted {
+                    let direct =
+                        self.find_ops_in_registry_direct(&promoted_source, &promoted_target)?;
+                    direct_non_empty_before_filtering = direct.non_empty_before_filtering;
+                    found.extend(
+                        direct
+                            .operations
+                            .into_iter()
+                            .map(|operation| operation.with_crs(source, target)),
+                    );
+                }
+            }
+            if found.is_empty() {
+                self.create_operations_from_database_with_vertical_crs(source, target, found)?;
+            }
+        } else if geodetic.is_some()
+            && found.is_empty()
+            && !same_geodetic_datum
+            && !self.in_datum_pivot
+        {
             self.with_datum_pivot(found, source, target)?;
             filter_and_check_perfect = !found.is_empty();
         }
@@ -732,12 +859,27 @@ impl<'a> Search<'a> {
             }
         }
 
+        let report_only_intersecting = false;
+        self.registry_rows(
+            operations_between_any(source_code, target_code),
+            authority,
+            report_only_intersecting,
+        )
+    }
+
+    fn registry_rows(
+        &mut self,
+        directed_operations: Vec<DirectedOperation>,
+        authority: RegistryAuthority,
+        report_only_intersecting: bool,
+    ) -> Result<Vec<CandidateOperation>, Error> {
+        // the rows and filters of proj's createFromCoordinateReferenceSystemCodes
         struct Row {
             directed: DirectedOperation,
             area: AreaOfUse,
         }
         let mut rows = Vec::new();
-        for directed in registry::operations_between(source_code, target_code) {
+        for directed in directed_operations {
             if !authority.issued(directed.operation.code) {
                 continue;
             }
@@ -786,7 +928,7 @@ impl<'a> Search<'a> {
         let mut seen = HashSet::new();
         let mut operations = Vec::new();
         for (row, intersects) in rows.iter().zip(intersecting) {
-            if any_intersecting && !intersects {
+            if (any_intersecting || report_only_intersecting) && !intersects {
                 continue;
             }
             if !seen.insert((row.directed.operation.code, row.directed.inverse)) {
@@ -936,7 +1078,7 @@ impl<'a> Search<'a> {
     }
 
     fn pivot_pairs(&self, source_code: u32, target_code: u32) -> [Vec<PivotPair>; 4] {
-        let from_source = registry::operations_from(source_code);
+        let from_source = operations_from_any(source_code);
         let forward = |directed: &&DirectedOperation| !directed.inverse;
         let pairs = |first_inverse: bool, second_from_target: bool| -> Vec<PivotPair> {
             let mut pairs = Vec::new();
@@ -950,9 +1092,9 @@ impl<'a> Search<'a> {
                     first.operation.target_crs_code
                 };
                 let seconds = if second_from_target {
-                    registry::operations_between(target_code, intermediate_code)
+                    operations_between_any(target_code, intermediate_code)
                 } else {
-                    registry::operations_between(intermediate_code, target_code)
+                    operations_between_any(intermediate_code, target_code)
                 };
                 for second in seconds.iter().filter(forward) {
                     pairs.push(PivotPair {
@@ -1006,8 +1148,8 @@ impl<'a> Search<'a> {
     ) -> Result<Vec<CandidateOperation>, Error> {
         // proj's createFromCRSCodesWithIntermediates, without its datum publication date criterion
         if source_code == target_code
-            || registry::operations_from(source_code).is_empty()
-            || registry::operations_from(target_code).is_empty()
+            || operations_from_any(source_code).is_empty()
+            || operations_from_any(target_code).is_empty()
         {
             return Ok(Vec::new());
         }
@@ -1339,6 +1481,15 @@ impl<'a> Search<'a> {
         }
         let source_candidates = self.candidates_for_datum(source_datum)?;
         let target_candidates = self.candidates_for_datum(target_datum)?;
+        // proj's sourceAndTargetAre3D, which makes the operations run between the candidates promoted to 3D
+        let three_dimensional = axis_count(source) == 3 && axis_count(target) == 3;
+        let dimensioned = |candidate: &Crs| {
+            if three_dimensional {
+                vertical::promote_to_3d(candidate)
+            } else {
+                candidate.clone()
+            }
+        };
 
         for iteration in 0..3 {
             let only_direct = iteration == 0;
@@ -1361,7 +1512,7 @@ impl<'a> Search<'a> {
                     if iteration == 2 && source_kind == geodetic_kind(target_candidate) {
                         continue;
                     }
-                    let firsts = self.operations(source, source_candidate)?;
+                    let firsts = self.operations(source, &dimensioned(source_candidate))?;
                     let Some(first) = firsts.first() else {
                         continue;
                     };
@@ -1385,7 +1536,7 @@ impl<'a> Search<'a> {
 
             for source_candidate in &source_candidates {
                 let same_source_name = source_candidate.name() == source.name();
-                let firsts = self.operations(source, source_candidate)?;
+                let firsts = self.operations(source, &dimensioned(source_candidate))?;
                 let Some(first) = firsts.first() else {
                     continue;
                 };
@@ -1422,13 +1573,19 @@ impl<'a> Search<'a> {
     ) -> Result<Vec<CandidateOperation>, Error> {
         // proj's createTransformations lambda in createOperationsWithDatumPivot
         let mut found = Vec::new();
+        let three_dimensional = axis_count(source) == 3 && axis_count(target) == 3;
         let seconds = if only_direct {
             self.find_ops_in_registry_direct(source_candidate, target_candidate)?
                 .operations
         } else {
             self.operations(source_candidate, target_candidate)?
         };
-        let thirds = self.operations(target_candidate, target)?;
+        let third_source = if three_dimensional {
+            vertical::promote_to_3d(target_candidate)
+        } else {
+            target_candidate.clone()
+        };
+        let thirds = self.operations(&third_source, target)?;
         let Some(third) = thirds.first() else {
             return Ok(found);
         };
@@ -1445,6 +1602,12 @@ impl<'a> Search<'a> {
                     .contains("DERIVED_FROM");
             let second = if derived {
                 second.with_derived_identifiers()
+            } else {
+                second
+            };
+            // Helmert steps in proj's datum pivot run between the 3D CRSs even where EPSG gives them for 2D
+            let second = if three_dimensional {
+                promoted_to_3d(second)?
             } else {
                 second
             };
@@ -1569,10 +1732,18 @@ impl<'a> Search<'a> {
         target: &Crs,
         found: &mut Vec<CandidateOperation>,
     ) -> Result<(), Error> {
-        // proj's createOperationsBoundToGeog, without its vertical CRS and Clarke 1866 grid cases
+        // proj's createOperationsBoundToGeog, without its Clarke 1866 grid case
         let hub = &*bound.target_crs;
         let hub_is_geographic = matches!(hub, Crs::Geographic(_));
         let base = &*bound.source_crs;
+        if matches!(base, Crs::Vertical(_)) && hub_is_geographic {
+            return Err(Error::UnsupportedCrs(format!(
+                "{} is a BoundCRS of the vertical CRS {}, and createOperationsBoundToGeog's operations through its geographic hub {} are not ported",
+                source.name(),
+                base.name(),
+                hub.name()
+            )));
+        }
         let base_geographic = base.extract_geographic_crs().cloned().map(Crs::Geographic);
         let target_datum =
             geodetic_datum(target).expect("bound_to_geographic takes a geographic target");

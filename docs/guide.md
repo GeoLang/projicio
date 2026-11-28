@@ -88,9 +88,11 @@ or `OperationCode::Proj(code)`. `registry::coordinate_operation` answers operati
 two geodetic CRSs and the steps they chain, and `registry::operations_between(source,
 target)` lists those between two CRSs in either direction. The 797 operations whose source
 or target CRS is not geodetic (geoid models, vertical offsets, compound to geographic 3D,
-transformations between projected CRSs) are looked up by `registry::non_geodetic_operation`
-and are in neither list. proj.db's 46 own operations that touch a vertical or compound
-CRS are not held. These are plain records, nothing in the transform path reads them yet.
+transformations between projected CRSs) are looked up by `registry::non_geodetic_operation`,
+listed by `registry::non_geodetic_operations()`, and indexed by
+`registry::non_geodetic_operations_between(source, target)` and
+`non_geodetic_operations_from(crs)`. proj.db's 46 own operations that touch a vertical or
+compound CRS are not held.
 
 ```rust
 use projicio_core::registry::{self, OperationCode};
@@ -104,8 +106,9 @@ PROJ's `factory.cpp`: names, identifiers, units, accuracies, areas of use, ensem
 members, dynamic frame epochs, PROJ's grid file names in place of EPSG's, and the
 direction of each step of a concatenated operation. It builds every CRS kind above, with
 `create_vertical_datum`, `create_vertical_datum_ensemble` and `create_engineering_datum`
-for their datums. `create_coordinate_operation` raises `Error::Factory` for an operation
-held by `registry::non_geodetic_operation`. Unknown codes raise
+for their datums. `create_coordinate_operation` builds the 797 operations touching a
+non-geodetic CRS too, with PROJ's geoid and vertical offset grid names and the vertical and
+compound steps of concatenated operations. Unknown codes raise
 `Error::NoSuchAuthorityCode` naming the kind and code. The registry carries no scope text,
 remarks or extent descriptions, so an object's area of use is named by the EPSG extent
 name, where projinfo writes the extent description.
@@ -118,7 +121,7 @@ use projicio_core::registry::OperationCode;
 
 let lambert_93 = create_coordinate_reference_system(2154).unwrap();
 let nad27_to_nad83 = create_coordinate_operation(OperationCode::Epsg(1313)).unwrap();
-println!("{}\n{}", lambert_93.to_projjson(), nad27_to_nad83.to_projjson());
+println!("{}\n{}", lambert_93.to_projjson(), nad27_to_nad83.to_projjson().unwrap());
 ```
 
 `examples/authority_factory_report.rs` reads lines of `crs <EPSG code>`,
@@ -462,6 +465,25 @@ copies of their grids in NTv2, CTable2 and NTv1 form from PROJ 9.8.1's `data/tes
 cdn.proj.org with pinned SHA-256 sums and sets the variable. `examples/grid_operation_batch.rs`
 runs an EPSG operation by code on the grids in a directory, one case per stdin line.
 
+### Geoid and vertical offset grids by EPSG method
+
+The same store reads GTX files and PROJ's GeoTIFF geoid and vertical offset grids, ported
+from `grids.cpp`. A GeoTIFF serves horizontal or vertical methods depending on which method
+asks for it. `vertical_grid_transformation_from_epsg_method(method_code, method_name,
+grid_files)` returns a `VerticalGridShift` whose `forward(longitude, latitude, height)` and `inverse`
+take radians and height-up metres and run PROJ's `vgridshift` in the direction
+`singleoperation.cpp` writes for the method: the geoid models PROJ's
+`isGeographic3DToGravityRelatedHeight` takes by code or name (forward runs PROJ's inverse), VERTCON (9658,
+millimetres in a GTX), and the vertical offset grids of `isRegularVerticalGridMethod`, NRCan
+ones with the sign reversed. Geographic3D to Depth (txt, 1116, and gtx, 1121) raise, as PROJ
+9.8.1 writes no pipeline for them. Velocity grids (1113) and TIN methods (1137, 1138) are
+left out. `register_from_directory(directory, file_name)` registers the first accepted name
+the directory holds, unless one is registered already. `tests/vertical_shift_grid.rs`
+compares EGM96, VERTCON, an NRCan grid and a GTX file the test writes with `cct`.
+`general_shift_grid_transformation(file_name, height_offset)` runs PROJ's `GENERAL_SHIFT_GTIFF`
+method, which the factory gives NADCON5 operations, as `gridshift` does, with the grid's
+ellipsoidal height band applied or skipped (`no_z_transform`).
+
 ## WKT in the ISO 19111 model
 
 `iso19111::Crs::from_wkt` reads WKT1 GDAL, WKT1 ESRI, WKT2 2015 and WKT2 2019, and
@@ -528,16 +550,24 @@ no EPSG CRS in PROJ either.
 PROJ 9.8.1's `proj_create_crs_to_crs` builds with no options, ported from
 `coordinateoperationfactory.cpp`: registry operations in both directions, PROJ's own
 operations between EPSG CRSs, concatenated operations, pivots through other CRSs, the
-geographic offset PROJ falls back on, ordered as `filterAndSort` orders them. Known grids
-count as available while the list is built. No grid is read yet, so an operation needing one
-stays a candidate and is skipped when a point reaches it, as `cs2cs` does with a missing grid.
+geographic offset PROJ falls back on, ordered as `filterAndSort` orders them. Vertical,
+compound and engineering CRSs follow `createOperationsVertToVert`, `createOperationsVertToGeog`,
+`createOperationsCompoundToGeog` and `createOperationsCompoundToCompound`: geoid model
+operations, a vertical CRS through another one of its datum, geographic 2D CRSs promoted to
+3D, and between compound CRSs the vertical operation run at the longitude and latitude of its
+interpolation CRS, which PROJ builds as a PROJ-based operation and projicio holds as
+`CoordinateOperation::ProjBased` with its steps. Known grids count as available while the
+list is built. Grids registered in `horizontal_shift_grid` are read when a point reaches an
+operation, and an operation whose grid is not registered is skipped there, as `cs2cs` does
+with a missing grid.
 
 `convert([x, y, z])` takes and returns coordinates in each CRS's own axis order and units
 (EPSG:4326 is latitude first, EPSG:4807 is in grads). It picks the operation `proj_trans`
 picks at that point: the most accurate one whose area of use holds the point, the next one
 when it fails, and an operation that needs no grid when none applies. `convert` raises
 `Error::NoOperation` when that answer is a ballpark one or comes from an operation whose area
-does not hold the point. `convert_allowing_ballpark` returns PROJ's answer there, which for
+does not hold the point, so a height comes only from a non-ballpark operation.
+`convert_allowing_ballpark` returns PROJ's answer there, which for
 the geographic offset keeps latitude and longitude. A 2D CRS's third coordinate is a height
 that a datum shift keeps, as PROJ's push and pop of the height does.
 
@@ -552,7 +582,20 @@ answers with a ballpark operation where no other exists, so `tools/proj-agreemen
 --projicio-bin` scores it, and `examples/gie_report.rs --candidate-operations` runs the `crs_src`/`crs_dst` gie cases
 on it.
 
-Left out: vertical, compound and engineering CRSs (a search from or to one, or a BoundCRS
-of one, raises `Error::UnsupportedCrs` naming its kind), point motion between epochs, CRSs identified by name
-only, NKG operations, datum publication dates in the pivot searches, and PROJ's count of
-steps in its pipeline string as a sort criterion.
+A pair with a vertical CRS alone, such as EPSG:4979 to EPSG:5703, raises unless exactly one
+operation exists, as `proj_create_crs_to_crs` finds no geodetic CRS to place the others.
+`CandidateOperation::from_epsg(code)` builds one registry operation and its `convert(point)`
+runs it on the registered grids, and `examples/epsg_operation_batch.rs` reads
+`forward|inverse <EPSG operation code> <grid directory> <x> <y> <z>` lines in the source
+CRS's own axis order and units (longitude and latitude in degrees for a vertical source),
+registering the operation's grids from the directory, and prints `x y z` or `error`.
+
+`CoordinateOperation::to_projjson` raises for a PROJ-based operation, which PROJ writes with
+its PROJ string.
+
+Left out: point motion between epochs, CRSs identified by name only, and these, which raise:
+geoid models without an EPSG identifier, vertical CRSs and datums without an identifier unless
+named `unknown` or `unnamed`, a BoundCRS of a vertical CRS with a geographic hub, and BoundCRS
+components of a compound CRS. Also left out: the NAD83(CSRS)v7 epoch cases, NKG operations,
+datum publication dates in the pivot searches, and PROJ's count of steps in its pipeline
+string as a sort criterion.

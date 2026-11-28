@@ -9,6 +9,15 @@
 
 `candidate_operations/` serves `tests/candidate_operations.rs`, written with `PROJ_DATA` set to a directory holding only proj.db and `PROJ_NETWORK=OFF`, so PROJ 9.8.1 reads no grid. `projinfo/epsg_<a>_to_epsg_<b>.txt` is `projinfo -s EPSG:<a> -t EPSG:<b> --spatial-test intersects --grid-check known_available --summary`. `cs2cs/<pair>.input` are points written by hand in the source CRS's axis order and units, with an epoch as fourth column where the pair needs one, and `<pair>.cs2cs` is `cs2cs -d 12 EPSG:<a> EPSG:<b> < <pair>.input`. `test_operationfactory/<test>.cpp` are tests cut with `sed -n` from PROJ 9.8.1's `test/unit/test_operationfactory.cpp`, under the MIT licence in `LICENSES/PROJ-MIT.txt`.
 
+`candidate_operations/projinfo/epsg_5703_to_epsg_4979_authority_epsg.txt` is `projinfo -s EPSG:5703 -t EPSG:4979 --spatial-test intersects --authority EPSG --summary` with the installed proj-data.
+
+`non_geodetic_operation_count.txt` is `sqlite3 /usr/share/proj/proj.db < non_geodetic_operation_count.sql`, the count of current EPSG operations whose source or target CRS is not in `geodetic_crs`, less those that are steps of an operation between two geodetic CRSs.
+
+`vertical_shift_grid/projicio-test-offsets.gtx` holds the heights `tests/vertical_shift_grid.rs` writes as `GTX_HEIGHTS`. In that directory, `gtx_vgridshift_forward.txt` and `gtx_vgridshift_inverse.txt` are
+
+    cct -d 9 +proj=vgridshift +grids=$PWD/projicio-test-offsets.gtx +multiplier=1 gtx_input.txt > gtx_vgridshift_forward.txt
+    cct -I -d 9 +proj=vgridshift +grids=$PWD/projicio-test-offsets.gtx +multiplier=1 gtx_input.txt > gtx_vgridshift_inverse.txt
+
 `horizontal_shift_grid/` holds the grids and cct output for `tests/horizontal_shift_grid.rs` and `tests/horizontal_shift_grid_proj_data.rs`. `test_hgrid_big_endian.gsb` (NTv2), `nkgrf03vel_realigned_xy_extract.ct2` (CTable2), `ntf_r93.gsb` (NTv2), `conus` (CTable2) and `ntv1_can.dat` (NTv1) are copied unchanged from PROJ 9.8.1's `data/tests`, under the MIT licence in `LICENSES/PROJ-MIT.txt`, which PROJ's `COPYING` extends to its data files. `nonlinear_with_subgrid.gsb` (NTv2 with one subgrid) and `nonlinear_ntv1.dat` are written by `python3 -I write_fixtures.py <directory>`. Each `<name>.input.txt` is hand-written as `latitude longitude height epoch` in degrees, and the cct files are PROJ 9.8.1's output, with no inverse file where the forward output leaves the grid:
 
     pipeline="+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=hgridshift +grids=$PWD/<grid> +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"

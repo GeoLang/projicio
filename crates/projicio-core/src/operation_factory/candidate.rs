@@ -1,18 +1,23 @@
 // adapted from PROJ src/iso19111/operation/concatenatedoperation.cpp, oputils.cpp, coordinateoperation.cpp and coordinateoperationfactory.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+use super::execution::ExecutionPlan;
 use super::extent::AreaOfUse;
 use crate::Error;
+use crate::iso19111::authority_factory::create_coordinate_operation;
 use crate::iso19111::coordinate_operation::{build_operation_name, modified_identifiers};
 use crate::iso19111::datum::Ellipsoid;
 use crate::iso19111::metadata::Identifier;
 use crate::iso19111::operation::Conversion;
-use crate::iso19111::{ConcatenatedOperation, CoordinateOperation, Criterion, Crs};
+use crate::iso19111::{
+    ConcatenatedOperation, CoordinateOperation, Criterion, Crs, ProjBasedOperation,
+};
+use crate::registry::OperationCode;
 
 pub(crate) const BALLPARK_GEOCENTRIC_TRANSLATION: &str = "Ballpark geocentric translation";
 pub(crate) const NULL_GEOGRAPHIC_OFFSET: &str = "Null geographic offset";
 pub(crate) const NULL_GEOCENTRIC_TRANSLATION: &str = "Null geocentric translation";
 pub(crate) const BALLPARK_GEOGRAPHIC_OFFSET: &str = "Ballpark geographic offset";
-const INVERSE_OF: &str = "Inverse of ";
+pub(crate) const INVERSE_OF: &str = "Inverse of ";
 const AXIS_ORDER_CHANGE_2D_NAME: &str = "axis order change (2D)";
 const AXIS_ORDER_CHANGE_3D_NAME: &str = "axis order change (geographic3D horizontal)";
 // proj's getAccuracy gives -1 for an operation of unknown accuracy
@@ -46,6 +51,10 @@ fn retag(operation: &mut CoordinateOperation, source: &Crs, target: &Crs) {
             *concatenated.source_crs = source.clone();
             *concatenated.target_crs = target.clone();
         }
+        CoordinateOperation::ProjBased(proj_based) => {
+            *proj_based.source_crs = source.clone();
+            *proj_based.target_crs = target.clone();
+        }
         CoordinateOperation::PointMotion(point_motion) => {
             *point_motion.crs = source.clone();
         }
@@ -67,6 +76,8 @@ fn derive_identifiers(operation: &mut CoordinateOperation) {
         CoordinateOperation::PointMotion(point_motion) => {
             point_motion.identifiers = identifiers;
         }
+        // proj's PROJ-based operations carry no identifier to derive
+        CoordinateOperation::ProjBased(_) => {}
     }
 }
 
@@ -129,6 +140,19 @@ impl CandidateOperation {
         steps_of(&self.operation)
     }
 
+    pub fn from_epsg(code: u32) -> Result<Self, Error> {
+        Ok(Self::new(create_coordinate_operation(
+            OperationCode::Epsg(code),
+        )?))
+    }
+
+    pub fn convert(&self, point: [f64; 3]) -> Result<[f64; 3], Error> {
+        // a point in the source CRS's units and axis order, through the grids registered in horizontal_shift_grid
+        ExecutionPlan::new(self)
+            .map_err(|error| error.into_error(self.name()))?
+            .run(point, None)
+    }
+
     pub(crate) fn accuracy_or_unknown(&self) -> f64 {
         accuracy_of(&self.operation)
     }
@@ -154,6 +178,10 @@ impl CandidateOperation {
                 is_time_dependent(&transformation.method.name)
             }
             CoordinateOperation::PointMotion(_) => true,
+            CoordinateOperation::ProjBased(proj_based) => proj_based
+                .steps
+                .iter()
+                .any(|step| CandidateOperation::new(step.clone()).requires_coordinate_epoch()),
             CoordinateOperation::Conversion { .. } | CoordinateOperation::Concatenated(_) => false,
         })
     }
@@ -247,7 +275,7 @@ pub(crate) fn is_null_transformation(name: &str) -> bool {
     .any(|prefix| name.starts_with(prefix))
 }
 
-fn concatenated_name(steps: &[CoordinateOperation]) -> String {
+pub(crate) fn concatenated_name(steps: &[CoordinateOperation]) -> String {
     // proj's computeConcatenatedName
     steps
         .iter()
@@ -348,7 +376,7 @@ fn inverse_step(step: &CoordinateOperation) -> Result<CoordinateOperation, Error
         } => Ok(CoordinateOperation::Conversion {
             conversion: Conversion {
                 name,
-                ..conversion.inverse()
+                ..conversion.inverse()?
             },
             source_crs: target_crs.clone(),
             target_crs: source_crs.clone(),
@@ -363,6 +391,27 @@ fn inverse_step(step: &CoordinateOperation) -> Result<CoordinateOperation, Error
         }
         // PointMotionOperation::inverse in proj returns a plain copy when the operation has no source epoch
         CoordinateOperation::PointMotion(_) => Ok(step.clone()),
+        CoordinateOperation::ProjBased(proj_based) => {
+            // proj's PROJBasedOperation::inverse runs the same pipeline inverted
+            let steps = proj_based
+                .steps
+                .iter()
+                .rev()
+                .map(inverse_step)
+                .collect::<Result<Vec<_>, Error>>()?;
+            Ok(CoordinateOperation::ProjBased(ProjBasedOperation {
+                name,
+                remarks: proj_based.remarks.clone(),
+                domains: proj_based.domains.clone(),
+                source_crs: proj_based.target_crs.clone(),
+                target_crs: proj_based.source_crs.clone(),
+                interpolation_crs: proj_based.interpolation_crs.clone(),
+                steps,
+                horizontal_crs: proj_based.horizontal_crs,
+                restores_horizontal: proj_based.restores_horizontal,
+                accuracies: proj_based.accuracies.clone(),
+            }))
+        }
     }
 }
 
@@ -382,7 +431,7 @@ pub(crate) fn accuracy_of(operation: &CoordinateOperation) -> f64 {
     }
 }
 
-fn accuracy_of_steps(steps: &[CoordinateOperation]) -> f64 {
+pub(crate) fn accuracy_of_steps(steps: &[CoordinateOperation]) -> f64 {
     // proj's getAccuracy over a step list, without its ETRS89 no-op special case
     let mut accuracy = UNKNOWN_ACCURACY;
     for step in steps {
@@ -398,7 +447,7 @@ fn accuracy_of_steps(steps: &[CoordinateOperation]) -> f64 {
     accuracy
 }
 
-fn accuracy_text(value: f64) -> String {
+pub(crate) fn accuracy_text(value: f64) -> String {
     // proj's toString(double) prints 15 significant digits
     let rounded: f64 = format!("{value:.14e}")
         .parse()
@@ -442,10 +491,11 @@ pub(crate) fn operation_domains(
         CoordinateOperation::Transformation(transformation) => &transformation.domains,
         CoordinateOperation::PointMotion(point_motion) => &point_motion.domains,
         CoordinateOperation::Concatenated(concatenated) => &concatenated.domains,
+        CoordinateOperation::ProjBased(proj_based) => &proj_based.domains,
     }
 }
 
-fn extent_of_steps(steps: &[CoordinateOperation]) -> OperationExtent {
+pub(crate) fn extent_of_steps(steps: &[CoordinateOperation]) -> OperationExtent {
     let mut result: Option<AreaOfUse> = None;
     for step in steps {
         let step_extent = extent_of(step);

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use super::GridFile;
 use super::geotiff::read_geotiff_rasters;
 use super::grid::{Extent, HorizontalShiftGrid, HorizontalShiftGridSet, ShiftNodes};
+use super::vertical::{VerticalShiftGrid, VerticalShiftGridSet, VerticalShiftValues};
 
 pub(super) const ARC_SECOND_TO_RADIAN: f64 = (PI / 180.0) / 3600.0;
 
@@ -68,6 +69,10 @@ fn is_tiff(bytes: &[u8]) -> bool {
 }
 
 pub(super) fn read_grid_file(name: &str, bytes: &[u8]) -> Result<GridFile, String> {
+    // grids.cpp VerticalShiftGridSet::open reads any file whose name ends in gtx as GTX
+    if name.ends_with("gtx") || name.ends_with("GTX") {
+        return Ok(GridFile::Gtx(Arc::new(read_gtx(name, bytes)?)));
+    }
     // grids.cpp HorizontalShiftGridSet::open picks the format from the first 160 bytes
     let grid = if bytes.len() >= 160
         && starts_with_at(bytes, 0, b"HEADER")
@@ -82,7 +87,10 @@ pub(super) fn read_grid_file(name: &str, bytes: &[u8]) -> Result<GridFile, Strin
     } else if is_tiff(bytes) {
         return Ok(GridFile::GeoTiff(read_geotiff_rasters(name, bytes)?));
     } else {
-        return Err("it is not an NTv1, NTv2 or CTable2 grid, nor a GeoTIFF".into());
+        return Err(
+            "it is not an NTv1, NTv2 or CTable2 grid, nor a GeoTIFF, and its name does not end in gtx"
+                .into(),
+        );
     };
     Ok(GridFile::Ntv1Ntv2Ctable2(Arc::new(
         HorizontalShiftGridSet {
@@ -118,18 +126,13 @@ fn node_count(extent: &Extent) -> (usize, usize) {
     )
 }
 
-fn check_grid_size(
+fn check_data_size(
     bytes: &[u8],
     start: usize,
     width: usize,
     height: usize,
     node_size: usize,
 ) -> Result<(), String> {
-    if width < 2 || height < 2 {
-        return Err(format!(
-            "a {width} by {height} grid has no cell to interpolate in"
-        ));
-    }
     let end = width
         .checked_mul(height)
         .and_then(|nodes| nodes.checked_mul(node_size))
@@ -142,6 +145,21 @@ fn check_grid_size(
         ));
     }
     Ok(())
+}
+
+fn check_grid_size(
+    bytes: &[u8],
+    start: usize,
+    width: usize,
+    height: usize,
+    node_size: usize,
+) -> Result<(), String> {
+    if width < 2 || height < 2 {
+        return Err(format!(
+            "a {width} by {height} grid has no cell to interpolate in"
+        ));
+    }
+    check_data_size(bytes, start, width, height, node_size)
 }
 
 fn read_ntv1(bytes: &[u8]) -> Result<HorizontalShiftGrid, String> {
@@ -322,5 +340,48 @@ fn read_ntv2(name: &str, bytes: &[u8]) -> Result<HorizontalShiftGridSet, String>
         name: name.to_string(),
         grids,
         top_level_indices,
+    })
+}
+
+fn read_gtx(name: &str, bytes: &[u8]) -> Result<VerticalShiftGridSet, String> {
+    // grids.cpp GTXVerticalShiftGrid::open and GTXVerticalShiftGrid::valueAt
+    const HEADER_SIZE: usize = 40;
+    let order = ByteOrder::Big;
+    let south = f64_at(bytes, 0, order)?;
+    let mut west = f64_at(bytes, 8, order)?;
+    let resolution_y = f64_at(bytes, 16, order)?;
+    let resolution_x = f64_at(bytes, 24, order)?;
+    let rows = i32_at(bytes, 32, order)?;
+    let columns = i32_at(bytes, 36, order)?;
+    if columns <= 0 || rows <= 0 || west.abs() > 360.0 || south.abs() > 90.0 {
+        return Err("gtx file header has invalid extents, corrupt?".into());
+    }
+    // some gtx files give longitude from 0 to 360 degrees
+    if west >= 180.0 {
+        west -= 360.0;
+    }
+    let (width, height) = (columns as usize, rows as usize);
+    check_data_size(bytes, HEADER_SIZE, width, height, 4)?;
+    let extent = Extent {
+        west: west.to_radians(),
+        south: south.to_radians(),
+        east: (west + resolution_x * f64::from(columns - 1)).to_radians(),
+        north: (south + resolution_y * f64::from(rows - 1)).to_radians(),
+        resolution_x: resolution_x.to_radians(),
+        resolution_y: resolution_y.to_radians(),
+    };
+    let heights = (0..width * height)
+        .map(|node| f32_at(bytes, HEADER_SIZE + 4 * node, order))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(VerticalShiftGridSet {
+        name: name.to_string(),
+        grids: vec![VerticalShiftGrid {
+            width,
+            height,
+            extent,
+            values: VerticalShiftValues::Gtx(heights),
+            child_indices: Vec::new(),
+        }],
+        top_level_indices: vec![0],
     })
 }

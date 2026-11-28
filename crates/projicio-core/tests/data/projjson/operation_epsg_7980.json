@@ -1,0 +1,83 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "Transformation",
+  "name": "KOC CD height to KOC WD height (1)",
+  "source_crs": {
+    "type": "VerticalCRS",
+    "name": "KOC CD height",
+    "datum": {
+      "type": "VerticalReferenceFrame",
+      "name": "KOC Construction Datum"
+    },
+    "coordinate_system": {
+      "subtype": "vertical",
+      "axis": [
+        {
+          "name": "Gravity-related height",
+          "abbreviation": "H",
+          "direction": "up",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 5790
+    }
+  },
+  "target_crs": {
+    "type": "VerticalCRS",
+    "name": "KOC WD height",
+    "datum": {
+      "type": "VerticalReferenceFrame",
+      "name": "KOC Well Datum"
+    },
+    "coordinate_system": {
+      "subtype": "vertical",
+      "axis": [
+        {
+          "name": "Gravity-related height",
+          "abbreviation": "H",
+          "direction": "up",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 7979
+    }
+  },
+  "method": {
+    "name": "Vertical Offset",
+    "id": {
+      "authority": "EPSG",
+      "code": 9616
+    }
+  },
+  "parameters": [
+    {
+      "name": "Vertical Offset",
+      "value": -4.74,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8603
+      }
+    }
+  ],
+  "accuracy": "0.1",
+  "scope": "Change of height to a different vertical reference surface.",
+  "area": "Kuwait - onshore.",
+  "bbox": {
+    "south_latitude": 28.53,
+    "west_longitude": 46.54,
+    "north_latitude": 30.09,
+    "east_longitude": 48.48
+  },
+  "id": {
+    "authority": "EPSG",
+    "code": 7980
+  },
+  "remarks": "The KOC CD vertical reference surface is 4.74m (15.55ft) below KOC WD surface."
+}

@@ -12,6 +12,7 @@ use geotiff_reader::{
 
 use super::grid::{Extent, HorizontalShiftGrid, HorizontalShiftGridSet, ShiftNodes};
 use super::reader::{ARC_SECOND_TO_RADIAN, checked_extent};
+use super::vertical::{VerticalShiftGrid, VerticalShiftGridSet, VerticalShiftValues};
 use crate::Error;
 use crate::projection::epsg_method::LambdaPhi;
 
@@ -171,9 +172,9 @@ impl GeoTiffRaster {
         first_column: usize,
         first_row: usize,
         window: usize,
-        requested_bands: [usize; 2],
+        requested_bands: &[usize],
     ) -> bool {
-        // grids.cpp GTiffGrid::valuesAt skips the nodata test for two consecutive bands of a window inside one 256 by 256 float32 block of a grid with no nodata and no scale
+        // grids.cpp GTiffGrid::valuesAt skips the nodata test for one to three consecutive bands of a window inside one 256 by 256 float32 block of a grid with no nodata and no scale
         let directory = self.directory();
         let layout = &directory.layout;
         let last_column = first_column + window - 1;
@@ -187,7 +188,10 @@ impl GeoTiffRaster {
             && self.scales.is_empty()
             && first_column / 256 == last_column / 256
             && self.tiff_row(first_row) / 256 == self.tiff_row(last_row) / 256
-            && requested_bands[1] == requested_bands[0] + 1
+            && (1..=3).contains(&requested_bands.len())
+            && requested_bands
+                .windows(2)
+                .all(|pair| pair[1] == pair[0] + 1)
     }
 
     pub fn metadata_item(&self, name: &str, band: Option<usize>) -> Option<&str> {
@@ -360,7 +364,7 @@ pub(super) fn read_geotiff_rasters(
         let geometry = match raster_geometry(directory) {
             Ok(geometry) => geometry,
             Err(IfdRefusal::Unreadable(reason)) if ifd == 0 => return Err(in_ifd(reason)),
-            // GTiffHGridShiftSet::open and GTiffGenericGridShiftSet::open keep the grids before the first IFD nextGrid cannot read
+            // GTiffHGridShiftSet::open, GTiffVGridShiftSet::open and GTiffGenericGridShiftSet::open stop at the first IFD nextGrid cannot read and use the grids before it
             Err(IfdRefusal::Unreadable(_)) => break,
             Err(IfdRefusal::Projected) => {
                 return Err(in_ifd(
@@ -369,7 +373,7 @@ pub(super) fn read_geotiff_rasters(
                 ));
             }
         };
-        // GTiffHGridShiftSet::open and GTiffGenericGridShiftSet::open refuse a first IFD of any other NewSubfileType and skip later ones
+        // GTiffHGridShiftSet::open, GTiffVGridShiftSet::open and GTiffGenericGridShiftSet::open throw for a first IFD of any other NewSubfileType and skip later ones
         if !matches!(directory.new_subfile_type, 0 | FILETYPE_PAGE) {
             if ifd == 0 {
                 return Err(in_ifd(format!(
@@ -410,7 +414,7 @@ struct GridTree {
 }
 
 fn grid_tree(entries: &[TreeEntry<'_>]) -> GridTree {
-    // grids.cpp insertIntoHierarchy and the insertGrid of GTiffHGrid and GTiffGenericGrid
+    // grids.cpp insertIntoHierarchy and the insertGrid of GTiffHGrid, GTiffVGrid and GTiffGenericGrid
     let mut top_level_indices = Vec::new();
     let mut child_indices = vec![Vec::new(); entries.len()];
     let mut index_by_name: HashMap<&str, usize> = HashMap::new();
@@ -583,6 +587,74 @@ pub(super) fn horizontal_shift_grids(
         grid.child_indices = children;
     }
     Ok(HorizontalShiftGridSet {
+        name: name.to_string(),
+        grids,
+        top_level_indices: tree.top_level_indices,
+    })
+}
+
+pub(super) fn vertical_shift_grids(
+    name: &str,
+    rasters: &[Arc<GeoTiffRaster>],
+) -> Result<VerticalShiftGridSet, String> {
+    // grids.cpp GTiffVGridShiftSet::open, whose band choice carries over from one IFD to the next
+    let mut band = 0;
+    let mut grids = Vec::new();
+    let mut entries = Vec::new();
+    for (position, raster) in rasters.iter().enumerate() {
+        let first = position == 0;
+        let mut described = false;
+        let mut found_shift = false;
+        for candidate in 0..raster.band_count() {
+            let description = raster.metadata_item("DESCRIPTION", Some(candidate));
+            described |= description.is_some();
+            if matches!(
+                description,
+                Some(
+                    "geoid_undulation"
+                        | "vertical_offset"
+                        | "hydroid_height"
+                        | "ellipsoidal_height_offset"
+                )
+            ) {
+                band = candidate;
+                found_shift = true;
+            }
+        }
+        if described && !found_shift {
+            if first {
+                return Err(
+                    "IFD 0 has channel descriptions, but no geoid_undulation/vertical_offset/hydroid_height/ellipsoidal_height_offset channel"
+                        .into(),
+                );
+            }
+            continue;
+        }
+        if band >= raster.band_count() {
+            return Err("Invalid sample index".into());
+        }
+        entries.push(TreeEntry {
+            extent: raster.extent,
+            grid_name: raster.metadata_item("grid_name", None),
+            parent_grid_name: raster.metadata_item("parent_grid_name", None),
+            grid_type: raster.metadata_item("TYPE", None),
+        });
+        grids.push(VerticalShiftGrid {
+            width: raster.width,
+            height: raster.height,
+            extent: raster.extent,
+            values: VerticalShiftValues::GeoTiff {
+                raster: Arc::clone(raster),
+                band,
+            },
+            child_indices: Vec::new(),
+        });
+    }
+    let tree = grid_tree(&entries);
+    for (grid, children) in grids.iter_mut().zip(tree.child_indices) {
+        grid.child_indices = children;
+    }
+    Ok(VerticalShiftGridSet {
         name: name.to_string(),
         grids,
         top_level_indices: tree.top_level_indices,

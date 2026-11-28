@@ -1,0 +1,252 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "Transformation",
+  "name": "ODN height to EVRF2000 height (1)",
+  "source_crs": {
+    "type": "VerticalCRS",
+    "name": "ODN height",
+    "datum": {
+      "type": "VerticalReferenceFrame",
+      "name": "Ordnance Datum Newlyn"
+    },
+    "coordinate_system": {
+      "subtype": "vertical",
+      "axis": [
+        {
+          "name": "Gravity-related height",
+          "abbreviation": "H",
+          "direction": "up",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 5701
+    }
+  },
+  "target_crs": {
+    "type": "VerticalCRS",
+    "name": "EVRF2000 height",
+    "datum": {
+      "type": "VerticalReferenceFrame",
+      "name": "European Vertical Reference Frame 2000"
+    },
+    "coordinate_system": {
+      "subtype": "vertical",
+      "axis": [
+        {
+          "name": "Gravity-related height",
+          "abbreviation": "H",
+          "direction": "up",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 5730
+    }
+  },
+  "interpolation_crs": {
+    "type": "GeographicCRS",
+    "name": "ETRS89",
+    "datum_ensemble": {
+      "name": "European Terrestrial Reference System 1989 ensemble",
+      "members": [
+        {
+          "name": "European Terrestrial Reference Frame 1989",
+          "id": {
+            "authority": "EPSG",
+            "code": 1178
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 1990",
+          "id": {
+            "authority": "EPSG",
+            "code": 1179
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 1991",
+          "id": {
+            "authority": "EPSG",
+            "code": 1180
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 1992",
+          "id": {
+            "authority": "EPSG",
+            "code": 1181
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 1993",
+          "id": {
+            "authority": "EPSG",
+            "code": 1182
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 1994",
+          "id": {
+            "authority": "EPSG",
+            "code": 1183
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 1996",
+          "id": {
+            "authority": "EPSG",
+            "code": 1184
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 1997",
+          "id": {
+            "authority": "EPSG",
+            "code": 1185
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 2000",
+          "id": {
+            "authority": "EPSG",
+            "code": 1186
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 2005",
+          "id": {
+            "authority": "EPSG",
+            "code": 1204
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 2014",
+          "id": {
+            "authority": "EPSG",
+            "code": 1206
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 2020",
+          "id": {
+            "authority": "EPSG",
+            "code": 1382
+          }
+        }
+      ],
+      "ellipsoid": {
+        "name": "GRS 1980",
+        "semi_major_axis": 6378137,
+        "inverse_flattening": 298.257222101
+      },
+      "accuracy": "0.1",
+      "id": {
+        "authority": "EPSG",
+        "code": 6258
+      }
+    },
+    "coordinate_system": {
+      "subtype": "ellipsoidal",
+      "axis": [
+        {
+          "name": "Geodetic latitude",
+          "abbreviation": "Lat",
+          "direction": "north",
+          "unit": "degree"
+        },
+        {
+          "name": "Geodetic longitude",
+          "abbreviation": "Lon",
+          "direction": "east",
+          "unit": "degree"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 4258
+    },
+    "remarks": "Has been realized through ETRF89, ETRF90, ETRF91, ETRF92, ETRF93, ETRF94, ETRF96, ETRF97, ETRF2000, ETRF2005 and ETRF2014. This 'ensemble' covers any or all of these realizations without distinction."
+  },
+  "method": {
+    "name": "Vertical Offset and Slope",
+    "id": {
+      "authority": "EPSG",
+      "code": 1046
+    }
+  },
+  "parameters": [
+    {
+      "name": "Ordinate 1 of evaluation point",
+      "value": 54.5833333333333,
+      "unit": "degree",
+      "id": {
+        "authority": "EPSG",
+        "code": 8617
+      }
+    },
+    {
+      "name": "Ordinate 2 of evaluation point",
+      "value": -2.25,
+      "unit": "degree",
+      "id": {
+        "authority": "EPSG",
+        "code": 8618
+      }
+    },
+    {
+      "name": "Vertical Offset",
+      "value": 0.07,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8603
+      }
+    },
+    {
+      "name": "Inclination in latitude",
+      "value": 0.044,
+      "unit": {
+        "type": "AngularUnit",
+        "name": "arc-second",
+        "conversion_factor": 4.84813681109536e-06
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8730
+      }
+    },
+    {
+      "name": "Inclination in longitude",
+      "value": 0,
+      "unit": {
+        "type": "AngularUnit",
+        "name": "arc-second",
+        "conversion_factor": 4.84813681109536e-06
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8731
+      }
+    }
+  ],
+  "accuracy": "0.1",
+  "scope": "Change of height to a different vertical reference surface.",
+  "area": "United Kingdom (UK) - Great Britain onshore - England and Wales - mainland; Scotland - mainland and Inner Hebrides.",
+  "bbox": {
+    "south_latitude": 49.93,
+    "west_longitude": -7.06,
+    "north_latitude": 58.71,
+    "east_longitude": 1.8
+  },
+  "id": {
+    "authority": "EPSG",
+    "code": 4651
+  },
+  "remarks": "Determined at 31 points. RMS residual 0.026m, maximum residual 0.080m."
+}

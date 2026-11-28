@@ -4,6 +4,8 @@ mod geotiff;
 mod grid;
 mod gridshift;
 mod reader;
+mod vertical;
+mod vgridshift;
 mod xyzgridshift;
 
 use std::collections::BTreeMap;
@@ -18,15 +20,24 @@ use crate::projection::epsg_method::LambdaPhi;
 use crate::projection::epsg_method::math::prepare_angular_input;
 use crate::registry::{OperationCode, OperationKind};
 use crate::{DatumTransformation, Ellipsoid, Error, GeodeticCoord, registry};
-use geotiff::{GenericShiftGridSet, GeoTiffRaster, generic_shift_grids, horizontal_shift_grids};
+use geotiff::{
+    GenericShiftGridSet, GeoTiffRaster, generic_shift_grids, horizontal_shift_grids,
+    vertical_shift_grids,
+};
 use grid::HorizontalShiftGridSet;
+pub use gridshift::HeightOffset;
 use gridshift::HorizontalOffsetGrids;
+use vertical::VerticalShiftGridSet;
+pub use vgridshift::{
+    VerticalGridShift, is_vertical_grid_method, vertical_grid_transformation_from_epsg_method,
+};
 use xyzgridshift::GeocentricTranslationGrids;
 
 #[derive(Clone)]
 enum GridFile {
     Ntv1Ntv2Ctable2(Arc<HorizontalShiftGridSet>),
     GeoTiff(Vec<Arc<GeoTiffRaster>>),
+    Gtx(Arc<VerticalShiftGridSet>),
 }
 
 impl GridFile {
@@ -34,6 +45,9 @@ impl GridFile {
         match self {
             GridFile::Ntv1Ntv2Ctable2(grids) => Ok(Arc::clone(grids)),
             GridFile::GeoTiff(rasters) => horizontal_shift_grids(name, rasters).map(Arc::new),
+            GridFile::Gtx(_) => {
+                Err("it is a GTX grid of heights, and the method reads horizontal shifts".into())
+            }
         }
     }
 
@@ -44,6 +58,19 @@ impl GridFile {
                 "it is an NTv1, NTv2 or CTable2 grid, and the method reads GeoTIFF grids".into(),
             ),
             GridFile::GeoTiff(rasters) => Ok(generic_shift_grids(name, rasters)),
+            GridFile::Gtx(_) => Err("it is a GTX grid, and the method reads GeoTIFF grids".into()),
+        }
+    }
+
+    fn vertical_shift_grids(&self, name: &str) -> Result<Arc<VerticalShiftGridSet>, String> {
+        match self {
+            // grids.cpp VerticalShiftGridSet::open opens GTX and GeoTIFF files only
+            GridFile::Ntv1Ntv2Ctable2(_) => Err(
+                "it is an NTv1, NTv2 or CTable2 grid, and the method reads GTX or GeoTIFF grids"
+                    .into(),
+            ),
+            GridFile::GeoTiff(rasters) => vertical_shift_grids(name, rasters).map(Arc::new),
+            GridFile::Gtx(grids) => Ok(Arc::clone(grids)),
         }
     }
 }
@@ -145,8 +172,40 @@ fn registered_grid(file_name: &str) -> Option<RegisteredGrid> {
     })
 }
 
+fn required_grid(file_name: &str) -> Result<RegisteredGrid, Error> {
+    registered_grid(file_name).ok_or_else(|| {
+        Error::GridError(format!(
+            "grid {file_name} is not registered, register it under any of {}",
+            accepted_names(file_name).join(", ")
+        ))
+    })
+}
+
 pub fn is_available(file_name: &str) -> bool {
     registered_grid(file_name).is_some()
+}
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+pub fn register_from_directory(directory: &Path, file_name: &str) -> Result<(), Error> {
+    if is_available(file_name) {
+        return Ok(());
+    }
+    let names = accepted_names(file_name);
+    let name = names
+        .iter()
+        .find(|name| directory.join(name).is_file())
+        .ok_or_else(|| {
+            Error::GridError(format!(
+                "none of {} is in {}",
+                names.join(", "),
+                directory.display()
+            ))
+        })?;
+    match register_file(name, directory.join(name)) {
+        // a concurrent call can register the same name between the check above and register_file
+        Err(_) if is_registered(name) => Ok(()),
+        result => result,
+    }
 }
 
 fn finite_input(point: GeodeticCoord) -> Result<LambdaPhi, Error> {
@@ -192,13 +251,13 @@ impl DatumTransformation for HorizontalGridShift {
 
 impl DatumTransformation for HorizontalOffsetGrids {
     fn forward(&self, point: GeodeticCoord, _epoch: Option<f64>) -> Result<GeodeticCoord, Error> {
-        let shifted = self.apply_forward(finite_input(point)?)?;
-        Ok(with_height(shifted, point.height))
+        let (shifted, height) = self.apply_forward(finite_input(point)?, point.height)?;
+        Ok(with_height(shifted, height))
     }
 
     fn inverse(&self, point: GeodeticCoord, _epoch: Option<f64>) -> Result<GeodeticCoord, Error> {
-        let shifted = self.apply_inverse(finite_input(point)?)?;
-        Ok(with_height(shifted, point.height))
+        let (shifted, height) = self.apply_inverse(finite_input(point)?, point.height)?;
+        Ok(with_height(shifted, height))
     }
 }
 
@@ -285,12 +344,7 @@ pub fn grid_transformation_from_epsg_method(
     interpolation_crs: Option<InterpolationCrs>,
 ) -> Result<Box<dyn DatumTransformation + Send + Sync>, Error> {
     let (method, file_name) = method_and_grid_file(method_code, grid_files)?;
-    let grid = registered_grid(file_name).ok_or_else(|| {
-        Error::GridError(format!(
-            "grid {file_name} is not registered, register it under any of {}",
-            accepted_names(file_name).join(", ")
-        ))
-    })?;
+    let grid = required_grid(file_name)?;
     let unusable = |reason: String| {
         Error::GridError(format!(
             "grid {} cannot serve EPSG method {method_code}: {reason}",
@@ -309,7 +363,8 @@ pub fn grid_transformation_from_epsg_method(
                 .file
                 .generic_shift_grids(&grid.name)
                 .map_err(unusable)?;
-            Box::new(HorizontalOffsetGrids::new(grids).map_err(unusable)?)
+            // substitutePROJAlternativeGridNames turns NADCON5 into a gridshift step whose height band applies
+            Box::new(HorizontalOffsetGrids::new(grids, HeightOffset::Applied).map_err(unusable)?)
         }
         GridMethod::GeocentricTranslation => {
             // singleoperation.cpp substitutes no reversed file for this method
@@ -336,6 +391,30 @@ pub fn grid_transformation_from_epsg_method(
             )?)
         }
     };
+    if grid.file_applies_in_reverse {
+        return Ok(Box::new(ReversedFile(transformation)));
+    }
+    Ok(transformation)
+}
+
+pub fn general_shift_grid_transformation(
+    file_name: &str,
+    height_offset: HeightOffset,
+) -> Result<Box<dyn DatumTransformation + Send + Sync>, Error> {
+    // singleoperation.cpp runs PROJ's GENERAL_SHIFT_GTIFF method as a gridshift step
+    let grid = required_grid(file_name)?;
+    let unusable = |reason: String| {
+        Error::GridError(format!(
+            "grid {} cannot serve GENERAL_SHIFT_GTIFF: {reason}",
+            grid.name
+        ))
+    };
+    let grids = grid
+        .file
+        .generic_shift_grids(&grid.name)
+        .map_err(unusable)?;
+    let transformation: Box<dyn DatumTransformation + Send + Sync> =
+        Box::new(HorizontalOffsetGrids::new(grids, height_offset).map_err(unusable)?);
     if grid.file_applies_in_reverse {
         return Ok(Box::new(ReversedFile(transformation)));
     }
@@ -374,12 +453,11 @@ fn geographic_ellipsoid(crs: &Crs) -> Result<Ellipsoid, Error> {
     Ok(Ellipsoid::from(geographic.datum.ellipsoid()))
 }
 
-fn interpolation_crs_side(
-    interpolation_code: u32,
+pub(crate) fn interpolation_crs_side(
+    interpolation: &Crs,
     source: &Crs,
     target: &Crs,
 ) -> Result<InterpolationCrs, Error> {
-    let interpolation = create_coordinate_reference_system(interpolation_code)?;
     // singleoperation.cpp tries the target CRS first, ignoring axis order
     let same = |crs: &Crs| {
         interpolation.is_equivalent_to(crs, Criterion::EquivalentExceptAxisOrderGeogcrs)
@@ -391,7 +469,8 @@ fn interpolation_crs_side(
         return Ok(InterpolationCrs::Source);
     }
     Err(Error::ProjectionError(format!(
-        "interpolation CRS EPSG:{interpolation_code} is neither the source nor the target CRS"
+        "interpolation CRS {} is neither the source nor the target CRS",
+        interpolation.name()
     )))
 }
 
@@ -411,7 +490,13 @@ pub fn epsg_grid_operation(code: u32) -> Result<EpsgGridOperation, Error> {
     let target = create_coordinate_reference_system(record.target_crs_code)?;
     let interpolation_crs = parameters
         .interpolation_crs_code
-        .map(|interpolation_code| interpolation_crs_side(interpolation_code, &source, &target))
+        .map(|interpolation_code| {
+            interpolation_crs_side(
+                &create_coordinate_reference_system(interpolation_code)?,
+                &source,
+                &target,
+            )
+        })
         .transpose()?;
     Ok(EpsgGridOperation {
         method_code: parameters.method.code,

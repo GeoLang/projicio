@@ -27,7 +27,7 @@ fn projjson(line: &str) -> Result<String, String> {
                 ),
             };
             create_coordinate_operation(code)
-                .map(|operation| operation.to_projjson())
+                .and_then(|operation| operation.to_projjson())
                 .map_err(|error| error.to_string())
         }
         other => Err(format!("unknown kind {other:?}, expected crs or operation")),

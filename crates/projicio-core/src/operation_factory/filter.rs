@@ -1,6 +1,5 @@
 // adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp (FilterResults, SortFunction, filterAndSort) and src/iso19111/factory.cpp (lookForGridInfo) (MIT), see LICENSES/PROJ-MIT.txt
 
-use std::cmp::Ordering;
 use std::collections::HashSet;
 
 use super::candidate::{
@@ -11,12 +10,12 @@ use super::execution::{pipeline_key, proj_exportable};
 use super::extent::{AreaOfUse, pseudo_area};
 use crate::iso19111::CoordinateOperation;
 
-struct GridInfo {
-    available: bool,
+pub(crate) struct GridInfo {
+    pub(crate) available: bool,
     known: bool,
 }
 
-fn grid_info(file_name: &str, consider_known_grids_as_available: bool) -> GridInfo {
+pub(crate) fn grid_info(file_name: &str, consider_known_grids_as_available: bool) -> GridInfo {
     // proj's lookForGridInfo with no grid file readable and the network off
     if file_name == "null" {
         return GridInfo {
@@ -364,6 +363,173 @@ fn same_extent(extent: Option<&AreaOfUse>, other: Option<&AreaOfUse>) -> bool {
     }
 }
 
+// libstdc++'s _S_threshold
+const INSERTION_SORT_THRESHOLD: usize = 16;
+
+fn adjust_heap(
+    items: &mut [usize],
+    mut hole: usize,
+    length: usize,
+    value: usize,
+    less: &dyn Fn(usize, usize) -> bool,
+) {
+    // libstdc++'s __adjust_heap and __push_heap
+    let top = hole;
+    let mut second_child = hole;
+    while second_child < (length - 1) / 2 {
+        second_child = 2 * (second_child + 1);
+        if less(items[second_child], items[second_child - 1]) {
+            second_child -= 1;
+        }
+        items[hole] = items[second_child];
+        hole = second_child;
+    }
+    if length.is_multiple_of(2) && second_child == (length - 2) / 2 {
+        second_child = 2 * (second_child + 1);
+        items[hole] = items[second_child - 1];
+        hole = second_child - 1;
+    }
+    while hole > top {
+        let parent = (hole - 1) / 2;
+        if !less(items[parent], value) {
+            break;
+        }
+        items[hole] = items[parent];
+        hole = parent;
+    }
+    items[hole] = value;
+}
+
+fn heap_sort(items: &mut [usize], less: &dyn Fn(usize, usize) -> bool) {
+    // libstdc++'s __partial_sort over the whole range: __make_heap then __sort_heap
+    let length = items.len();
+    if length < 2 {
+        return;
+    }
+    let mut parent = (length - 2) / 2;
+    loop {
+        adjust_heap(items, parent, length, items[parent], less);
+        if parent == 0 {
+            break;
+        }
+        parent -= 1;
+    }
+    let mut last = length;
+    while last > 1 {
+        last -= 1;
+        let value = items[last];
+        items[last] = items[0];
+        adjust_heap(&mut items[..last], 0, last, value, less);
+    }
+}
+
+fn median_to_first(
+    items: &mut [usize],
+    a: usize,
+    b: usize,
+    c: usize,
+    less: &dyn Fn(usize, usize) -> bool,
+) {
+    // libstdc++'s __move_median_to_first, with the result at index 0
+    let chosen = if less(items[a], items[b]) {
+        if less(items[b], items[c]) {
+            b
+        } else if less(items[a], items[c]) {
+            c
+        } else {
+            a
+        }
+    } else if less(items[a], items[c]) {
+        a
+    } else if less(items[b], items[c]) {
+        c
+    } else {
+        b
+    };
+    items.swap(0, chosen);
+}
+
+fn partition_around_first(items: &mut [usize], less: &dyn Fn(usize, usize) -> bool) -> usize {
+    // libstdc++'s __unguarded_partition_pivot; the bounds checks stop where libstdc++ reads out of range
+    let length = items.len();
+    median_to_first(items, 1, length / 2, length - 1, less);
+    let pivot = items[0];
+    let (mut first, mut last) = (1, length);
+    loop {
+        while first < length && less(items[first], pivot) {
+            first += 1;
+        }
+        last -= 1;
+        while last > 0 && less(pivot, items[last]) {
+            last -= 1;
+        }
+        if first >= last {
+            return first;
+        }
+        items.swap(first, last);
+        first += 1;
+    }
+}
+
+fn introsort_loop(
+    mut items: &mut [usize],
+    mut depth_limit: usize,
+    less: &dyn Fn(usize, usize) -> bool,
+) {
+    // libstdc++'s __introsort_loop
+    while items.len() > INSERTION_SORT_THRESHOLD {
+        if depth_limit == 0 {
+            heap_sort(items, less);
+            return;
+        }
+        depth_limit -= 1;
+        let cut = partition_around_first(items, less);
+        let (head, tail) = std::mem::take(&mut items).split_at_mut(cut);
+        introsort_loop(tail, depth_limit, less);
+        items = head;
+    }
+}
+
+fn linear_insert(items: &mut [usize], mut last: usize, less: &dyn Fn(usize, usize) -> bool) {
+    // libstdc++'s __unguarded_linear_insert, stopping at the start where libstdc++ reads before it
+    let value = items[last];
+    while last > 0 && less(value, items[last - 1]) {
+        items[last] = items[last - 1];
+        last -= 1;
+    }
+    items[last] = value;
+}
+
+fn insertion_sort(items: &mut [usize], less: &dyn Fn(usize, usize) -> bool) {
+    // libstdc++'s __insertion_sort
+    for index in 1..items.len() {
+        if less(items[index], items[0]) {
+            let value = items[index];
+            items.copy_within(0..index, 1);
+            items[0] = value;
+        } else {
+            linear_insert(items, index, less);
+        }
+    }
+}
+
+fn standard_library_sort(items: &mut [usize], less: &dyn Fn(usize, usize) -> bool) {
+    // proj sorts with std::sort, which tolerates SortFunction not being a strict weak order where Rust's sort panics; this is libstdc++'s std::sort
+    let length = items.len();
+    if length < 2 {
+        return;
+    }
+    introsort_loop(items, 2 * length.ilog2() as usize, less);
+    if length > INSERTION_SORT_THRESHOLD {
+        insertion_sort(&mut items[..INSERTION_SORT_THRESHOLD], less);
+        for index in INSERTION_SORT_THRESHOLD..length {
+            linear_insert(items, index, less);
+        }
+    } else {
+        insertion_sort(items, less);
+    }
+}
+
 pub(crate) fn filter_and_sort(
     operations: &[CandidateOperation],
     context: &OperationContext,
@@ -384,15 +550,13 @@ pub(crate) fn filter_and_sort(
         })
         .collect();
     let mut order: Vec<usize> = (0..filtered.operations.len()).collect();
-    order.sort_by(|&a, &b| {
-        let (a_operation, b_operation) = (&filtered.operations[a], &filtered.operations[b]);
-        if sort_before(a_operation, &infos[a], b_operation, &infos[b]) {
-            Ordering::Less
-        } else if sort_before(b_operation, &infos[b], a_operation, &infos[a]) {
-            Ordering::Greater
-        } else {
-            Ordering::Equal
-        }
+    standard_library_sort(&mut order, &|a, b| {
+        sort_before(
+            &filtered.operations[a],
+            &infos[a],
+            &filtered.operations[b],
+            &infos[b],
+        )
     });
     let mut sorted: Vec<CandidateOperation> = order
         .into_iter()

@@ -24,9 +24,10 @@ Transforms coordinates between 5935 EPSG codes without linking C PROJ or GDAL.
 - **ISO 19111 model ported from PROJ**: geodetic, projected, vertical, compound and
   engineering CRSs with PROJJSON, WKT1 and WKT2 read and write, an authority factory,
   identification of a geodetic or projected CRS against the registry as `projinfo
-  --identify` does it, operation selection as `proj_create_crs_to_crs` does it between geodetic and projected
-  CRSs, and datum and grid transformations by EPSG method on NTv2, NTv1, CTable2 and PROJ's
-  GeoTIFF grids. `Transform` does not use these yet
+  --identify` does it, operation selection as `proj_create_crs_to_crs` does it between
+  geodetic, projected, vertical and compound CRSs, and datum, geoid and vertical offset grid
+  transformations by EPSG method on NTv2, NTv1, CTable2, GTX and PROJ's GeoTIFF grids.
+  `Transform` does not use these yet
 - **CLI and WebAssembly bindings**, grid registration included
 - **Pure Rust**: no C dependencies and no data files to install
 
@@ -87,7 +88,7 @@ its MIT OR Apache-2.0 license.
 
 The projections behind `from_epsg_method`, the datum transformations behind
 `transformation_from_epsg_method`, the operation search behind `CandidateOperations` and the
-grid readers behind `horizontal_shift_grid` are
+horizontal and vertical grid readers behind `horizontal_shift_grid` are
 ported from [PROJ](https://github.com/OSGeo/PROJ),
 used under its MIT license, kept in [LICENSES/PROJ-MIT.txt](LICENSES/PROJ-MIT.txt).
 

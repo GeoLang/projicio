@@ -37,6 +37,9 @@ pub enum Error {
     #[error("invalid PROJJSON: {0}")]
     InvalidProjJson(String),
 
+    #[error("cannot write PROJJSON: {0}")]
+    UnsupportedProjJson(String),
+
     #[error("no coordinate operation from {source_crs} to {target_crs} covers the point")]
     NoOperation {
         source_crs: String,

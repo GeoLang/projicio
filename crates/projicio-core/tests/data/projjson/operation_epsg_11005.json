@@ -1,0 +1,475 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "ConcatenatedOperation",
+  "name": "SVD2006 height to SVD2024 height (1)",
+  "source_crs": {
+    "type": "CompoundCRS",
+    "name": "ETRS89-NOR [EUREF89] + SVD2006 height",
+    "components": [
+      {
+        "type": "GeographicCRS",
+        "name": "ETRS89-NOR [EUREF89]",
+        "datum": {
+          "type": "GeodeticReferenceFrame",
+          "name": "ETRS89-NOR [EUREF89]",
+          "anchor_epoch": 1995,
+          "ellipsoid": {
+            "name": "GRS 1980",
+            "semi_major_axis": 6378137,
+            "inverse_flattening": 298.257222101
+          }
+        },
+        "coordinate_system": {
+          "subtype": "ellipsoidal",
+          "axis": [
+            {
+              "name": "Geodetic latitude",
+              "abbreviation": "Lat",
+              "direction": "north",
+              "unit": "degree"
+            },
+            {
+              "name": "Geodetic longitude",
+              "abbreviation": "Lon",
+              "direction": "east",
+              "unit": "degree"
+            }
+          ]
+        },
+        "remarks": "Horizontal component of the national realization of ETRS89 in Norway."
+      },
+      {
+        "type": "VerticalCRS",
+        "name": "SVD2006 height",
+        "datum": {
+          "type": "VerticalReferenceFrame",
+          "name": "Svalbard vertical datum 2006"
+        },
+        "coordinate_system": {
+          "subtype": "vertical",
+          "axis": [
+            {
+              "name": "Gravity-related height",
+              "abbreviation": "H",
+              "direction": "up",
+              "unit": "metre"
+            }
+          ]
+        }
+      }
+    ],
+    "id": {
+      "authority": "EPSG",
+      "code": 20001
+    }
+  },
+  "target_crs": {
+    "type": "CompoundCRS",
+    "name": "ETRS89-NOR [EUREF89] + SVD2024 height",
+    "components": [
+      {
+        "type": "GeographicCRS",
+        "name": "ETRS89-NOR [EUREF89]",
+        "datum": {
+          "type": "GeodeticReferenceFrame",
+          "name": "ETRS89-NOR [EUREF89]",
+          "anchor_epoch": 1995,
+          "ellipsoid": {
+            "name": "GRS 1980",
+            "semi_major_axis": 6378137,
+            "inverse_flattening": 298.257222101
+          }
+        },
+        "coordinate_system": {
+          "subtype": "ellipsoidal",
+          "axis": [
+            {
+              "name": "Geodetic latitude",
+              "abbreviation": "Lat",
+              "direction": "north",
+              "unit": "degree"
+            },
+            {
+              "name": "Geodetic longitude",
+              "abbreviation": "Lon",
+              "direction": "east",
+              "unit": "degree"
+            }
+          ]
+        },
+        "remarks": "Horizontal component of the national realization of ETRS89 in Norway."
+      },
+      {
+        "type": "VerticalCRS",
+        "name": "SVD2024 height",
+        "datum": {
+          "type": "VerticalReferenceFrame",
+          "name": "Svalbard vertical datum 2024"
+        },
+        "coordinate_system": {
+          "subtype": "vertical",
+          "axis": [
+            {
+              "name": "Gravity-related height",
+              "abbreviation": "H",
+              "direction": "up",
+              "unit": "metre"
+            }
+          ]
+        }
+      }
+    ],
+    "id": {
+      "authority": "EPSG",
+      "code": 11000
+    }
+  },
+  "steps": [
+    {
+      "type": "Transformation",
+      "name": "Inverse of 'ETRS89-NOR [EUREF89] to ETRS89-NOR [EUREF89] + SVD2006 height (1)'",
+      "source_crs": {
+        "type": "CompoundCRS",
+        "name": "ETRS89-NOR [EUREF89] + SVD2006 height",
+        "components": [
+          {
+            "type": "GeographicCRS",
+            "name": "ETRS89-NOR [EUREF89]",
+            "datum": {
+              "type": "GeodeticReferenceFrame",
+              "name": "ETRS89-NOR [EUREF89]",
+              "anchor_epoch": 1995,
+              "ellipsoid": {
+                "name": "GRS 1980",
+                "semi_major_axis": 6378137,
+                "inverse_flattening": 298.257222101
+              }
+            },
+            "coordinate_system": {
+              "subtype": "ellipsoidal",
+              "axis": [
+                {
+                  "name": "Geodetic latitude",
+                  "abbreviation": "Lat",
+                  "direction": "north",
+                  "unit": "degree"
+                },
+                {
+                  "name": "Geodetic longitude",
+                  "abbreviation": "Lon",
+                  "direction": "east",
+                  "unit": "degree"
+                }
+              ]
+            },
+            "remarks": "Horizontal component of the national realization of ETRS89 in Norway."
+          },
+          {
+            "type": "VerticalCRS",
+            "name": "SVD2006 height",
+            "datum": {
+              "type": "VerticalReferenceFrame",
+              "name": "Svalbard vertical datum 2006"
+            },
+            "coordinate_system": {
+              "subtype": "vertical",
+              "axis": [
+                {
+                  "name": "Gravity-related height",
+                  "abbreviation": "H",
+                  "direction": "up",
+                  "unit": "metre"
+                }
+              ]
+            }
+          }
+        ],
+        "id": {
+          "authority": "EPSG",
+          "code": 20001
+        }
+      },
+      "target_crs": {
+        "type": "GeographicCRS",
+        "name": "ETRS89-NOR [EUREF89]",
+        "datum": {
+          "type": "GeodeticReferenceFrame",
+          "name": "ETRS89-NOR [EUREF89]",
+          "anchor_epoch": 1995,
+          "ellipsoid": {
+            "name": "GRS 1980",
+            "semi_major_axis": 6378137,
+            "inverse_flattening": 298.257222101
+          }
+        },
+        "coordinate_system": {
+          "subtype": "ellipsoidal",
+          "axis": [
+            {
+              "name": "Geodetic latitude",
+              "abbreviation": "Lat",
+              "direction": "north",
+              "unit": "degree"
+            },
+            {
+              "name": "Geodetic longitude",
+              "abbreviation": "Lon",
+              "direction": "east",
+              "unit": "degree"
+            },
+            {
+              "name": "Ellipsoidal height",
+              "abbreviation": "h",
+              "direction": "up",
+              "unit": "metre"
+            }
+          ]
+        },
+        "id": {
+          "authority": "EPSG",
+          "code": 10874
+        },
+        "remarks": "EUREF89 is the national realization of ETRS89 in Norway."
+      },
+      "interpolation_crs": {
+        "type": "GeographicCRS",
+        "name": "ETRS89-NOR [EUREF89]",
+        "datum": {
+          "type": "GeodeticReferenceFrame",
+          "name": "ETRS89-NOR [EUREF89]",
+          "anchor_epoch": 1995,
+          "ellipsoid": {
+            "name": "GRS 1980",
+            "semi_major_axis": 6378137,
+            "inverse_flattening": 298.257222101
+          }
+        },
+        "coordinate_system": {
+          "subtype": "ellipsoidal",
+          "axis": [
+            {
+              "name": "Geodetic latitude",
+              "abbreviation": "Lat",
+              "direction": "north",
+              "unit": "degree"
+            },
+            {
+              "name": "Geodetic longitude",
+              "abbreviation": "Lon",
+              "direction": "east",
+              "unit": "degree"
+            }
+          ]
+        },
+        "id": {
+          "authority": "EPSG",
+          "code": 10875
+        },
+        "remarks": "Horizontal component of the national realization of ETRS89 in Norway."
+      },
+      "method": {
+        "name": "Inverse of Geog3D to Geog2D+GravityRelatedHeight (Gravsoft)",
+        "id": {
+          "authority": "INVERSE(EPSG)",
+          "code": 1093
+        }
+      },
+      "parameters": [
+        {
+          "name": "Geoid (height correction) model file",
+          "value": "no_kv_arcgp-2006-sk.tif",
+          "id": {
+            "authority": "EPSG",
+            "code": 8666
+          }
+        }
+      ],
+      "accuracy": "1.0",
+      "id": {
+        "authority": "INVERSE(DERIVED_FROM(EPSG))",
+        "code": 10107
+      },
+      "remarks": "Reversible alternative to ETRS89-NOR [EUREF89] to SVD2006 height (1) (code 10106). The interpolation CRS is EUREF89 but using any realization of ETRS89 including ensemble-based EPSG:4258 is adequate for grid interpolation."
+    },
+    {
+      "type": "Transformation",
+      "name": "ETRS89-NOR [EUREF89] to ETRS89-NOR [EUREF89] + SVD2024 height (1)",
+      "source_crs": {
+        "type": "GeographicCRS",
+        "name": "ETRS89-NOR [EUREF89]",
+        "datum": {
+          "type": "GeodeticReferenceFrame",
+          "name": "ETRS89-NOR [EUREF89]",
+          "anchor_epoch": 1995,
+          "ellipsoid": {
+            "name": "GRS 1980",
+            "semi_major_axis": 6378137,
+            "inverse_flattening": 298.257222101
+          }
+        },
+        "coordinate_system": {
+          "subtype": "ellipsoidal",
+          "axis": [
+            {
+              "name": "Geodetic latitude",
+              "abbreviation": "Lat",
+              "direction": "north",
+              "unit": "degree"
+            },
+            {
+              "name": "Geodetic longitude",
+              "abbreviation": "Lon",
+              "direction": "east",
+              "unit": "degree"
+            },
+            {
+              "name": "Ellipsoidal height",
+              "abbreviation": "h",
+              "direction": "up",
+              "unit": "metre"
+            }
+          ]
+        },
+        "id": {
+          "authority": "EPSG",
+          "code": 10874
+        },
+        "remarks": "EUREF89 is the national realization of ETRS89 in Norway."
+      },
+      "target_crs": {
+        "type": "CompoundCRS",
+        "name": "ETRS89-NOR [EUREF89] + SVD2024 height",
+        "components": [
+          {
+            "type": "GeographicCRS",
+            "name": "ETRS89-NOR [EUREF89]",
+            "datum": {
+              "type": "GeodeticReferenceFrame",
+              "name": "ETRS89-NOR [EUREF89]",
+              "anchor_epoch": 1995,
+              "ellipsoid": {
+                "name": "GRS 1980",
+                "semi_major_axis": 6378137,
+                "inverse_flattening": 298.257222101
+              }
+            },
+            "coordinate_system": {
+              "subtype": "ellipsoidal",
+              "axis": [
+                {
+                  "name": "Geodetic latitude",
+                  "abbreviation": "Lat",
+                  "direction": "north",
+                  "unit": "degree"
+                },
+                {
+                  "name": "Geodetic longitude",
+                  "abbreviation": "Lon",
+                  "direction": "east",
+                  "unit": "degree"
+                }
+              ]
+            },
+            "remarks": "Horizontal component of the national realization of ETRS89 in Norway."
+          },
+          {
+            "type": "VerticalCRS",
+            "name": "SVD2024 height",
+            "datum": {
+              "type": "VerticalReferenceFrame",
+              "name": "Svalbard vertical datum 2024"
+            },
+            "coordinate_system": {
+              "subtype": "vertical",
+              "axis": [
+                {
+                  "name": "Gravity-related height",
+                  "abbreviation": "H",
+                  "direction": "up",
+                  "unit": "metre"
+                }
+              ]
+            }
+          }
+        ],
+        "id": {
+          "authority": "EPSG",
+          "code": 11000
+        }
+      },
+      "interpolation_crs": {
+        "type": "GeographicCRS",
+        "name": "ETRS89-NOR [EUREF89]",
+        "datum": {
+          "type": "GeodeticReferenceFrame",
+          "name": "ETRS89-NOR [EUREF89]",
+          "anchor_epoch": 1995,
+          "ellipsoid": {
+            "name": "GRS 1980",
+            "semi_major_axis": 6378137,
+            "inverse_flattening": 298.257222101
+          }
+        },
+        "coordinate_system": {
+          "subtype": "ellipsoidal",
+          "axis": [
+            {
+              "name": "Geodetic latitude",
+              "abbreviation": "Lat",
+              "direction": "north",
+              "unit": "degree"
+            },
+            {
+              "name": "Geodetic longitude",
+              "abbreviation": "Lon",
+              "direction": "east",
+              "unit": "degree"
+            }
+          ]
+        },
+        "id": {
+          "authority": "EPSG",
+          "code": 10875
+        },
+        "remarks": "Horizontal component of the national realization of ETRS89 in Norway."
+      },
+      "method": {
+        "name": "Geog3D to Geog2D+GravityRelatedHeight (Gravsoft)",
+        "id": {
+          "authority": "EPSG",
+          "code": 1093
+        }
+      },
+      "parameters": [
+        {
+          "name": "Geoid (height correction) model file",
+          "value": "no_kv_Svalbard_EUREF89_SVD2024.tif",
+          "id": {
+            "authority": "EPSG",
+            "code": 8666
+          }
+        }
+      ],
+      "accuracy": "1.0",
+      "id": {
+        "authority": "DERIVED_FROM(EPSG)",
+        "code": 11004
+      },
+      "remarks": "Reversible alternative to ETRS89-NOR [EUREF89] to SVD2024 height (1) (code 11003). The interpolation CRS is EUREF89 but using any realization of ETRS89 including ensemble-based EPSG:4258 is adequate for grid interpolation."
+    }
+  ],
+  "accuracy": "1.4",
+  "scope": "Change of height to a different vertical reference surface.",
+  "area": "Svalbard including Bear Island.",
+  "bbox": {
+    "south_latitude": 74.3208,
+    "west_longitude": 6.49005,
+    "north_latitude": 81.8504,
+    "east_longitude": 33.50985
+  },
+  "id": {
+    "authority": "EPSG",
+    "code": 11005
+  },
+  "remarks": "Accuracy is RMS of the accuracies of the two concatenated operation steps."
+}

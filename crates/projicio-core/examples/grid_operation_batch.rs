@@ -33,27 +33,9 @@ fn parse(line: &str) -> Case<'_> {
     }
 }
 
-fn register_from(directory: &Path, file_name: &str) -> Result<(), Error> {
-    if horizontal_shift_grid::is_available(file_name) {
-        return Ok(());
-    }
-    let names = horizontal_shift_grid::accepted_names(file_name);
-    let name = names
-        .iter()
-        .find(|name| directory.join(name).is_file())
-        .ok_or_else(|| {
-            Error::GridError(format!(
-                "none of {} is in {}",
-                names.join(", "),
-                directory.display()
-            ))
-        })?;
-    horizontal_shift_grid::register_file(name, directory.join(name))
-}
-
 fn run(case: &Case) -> Result<String, Error> {
     let operation = epsg_grid_operation(case.code)?;
-    register_from(case.grid_directory, operation.grid_file()?)?;
+    horizontal_shift_grid::register_from_directory(case.grid_directory, operation.grid_file()?)?;
     let transformation = operation.transformation()?;
     let point = GeodeticCoord {
         longitude: case.longitude.to_radians(),

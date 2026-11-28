@@ -18,16 +18,16 @@ use super::methods::{
     METHOD_EQUIDISTANT_CYLINDRICAL, METHOD_EQUIDISTANT_CYLINDRICAL_SPHERICAL,
     METHOD_HOTINE_OBLIQUE_MERCATOR_VARIANT_A, METHOD_HOTINE_OBLIQUE_MERCATOR_VARIANT_B,
     METHOD_LAMBERT_CYLINDRICAL_EQUAL_AREA, METHOD_MERCATOR_SPHERICAL, METHOD_MERCATOR_VARIANT_A,
-    METHOD_MERCATOR_VARIANT_B, METHOD_NADCON, METHOD_NTV2, METHOD_POLAR_STEREOGRAPHIC_VARIANT_A,
+    METHOD_MERCATOR_VARIANT_B, METHOD_POLAR_STEREOGRAPHIC_VARIANT_A,
     METHOD_POLAR_STEREOGRAPHIC_VARIANT_B, METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR,
-    METHOD_TRANSVERSE_MERCATOR, METHOD_VERTICAL_OFFSET_AND_SLOPE, METHOD_VERTICAL_PERSPECTIVE,
+    METHOD_TRANSVERSE_MERCATOR, METHOD_VERTICAL_PERSPECTIVE,
     PARAMETER_ANGLE_RECTIFIED_TO_SKEW_GRID, PARAMETER_AZIMUTH_PROJECTION_CENTRE,
     PARAMETER_FALSE_EASTING, PARAMETER_FALSE_NORTHING, PARAMETER_LATITUDE_1ST_STD_PARALLEL,
-    PARAMETER_LATITUDE_DIFFERENCE_FILE, PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
-    PARAMETER_LATITUDE_OF_NATURAL_ORIGIN, PARAMETER_LATITUDE_STD_PARALLEL,
-    PARAMETER_LONGITUDE_OF_NATURAL_ORIGIN, esri_mapping, mapping_by_code, mapping_for_method,
-    method_epsg_code, parameter_epsg_code, parameter_mapping, parameter_si_value,
-    parameter_value_by_code, parameter_value_by_name_or_code, parameter_value_in_unit,
+    PARAMETER_LATITUDE_DIFFERENCE_FILE, PARAMETER_LATITUDE_OF_NATURAL_ORIGIN,
+    PARAMETER_LATITUDE_STD_PARALLEL, PARAMETER_LONGITUDE_OF_NATURAL_ORIGIN, esri_mapping,
+    mapping_by_code, mapping_for_method, method_epsg_code, parameter_epsg_code, parameter_mapping,
+    parameter_si_value, parameter_value_by_code, parameter_value_by_name_or_code,
+    parameter_value_in_unit,
 };
 use super::node::WktNode;
 use super::reader::epsg_parameter;
@@ -46,6 +46,10 @@ use crate::iso19111::datum::{
     GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
 };
 use crate::iso19111::metadata::{Identifier, is_equivalent_name};
+use crate::iso19111::method_and_parameter_codes::{
+    METHOD_NADCON, METHOD_NTV2, METHOD_VERTICAL_OFFSET_AND_SLOPE,
+    PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
+};
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS,
     PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS, ParameterValue, Transformation, towgs84_parameters,

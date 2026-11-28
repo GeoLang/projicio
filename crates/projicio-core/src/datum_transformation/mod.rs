@@ -13,10 +13,14 @@ use helmert::{HelmertTerms, RotationConvention, RotationForm};
 
 const LONGITUDE_ROTATION: u32 = 9601;
 const GEOGRAPHIC2D_OFFSETS: u32 = 9619;
+const GEOGRAPHIC3D_OFFSETS: u32 = 9660;
+const GEOGRAPHIC2D_WITH_HEIGHT_OFFSETS: u32 = 9618;
 const LATITUDE_OFFSET: u32 = 8601;
 const LONGITUDE_OFFSET: u32 = 8602;
+const VERTICAL_OFFSET: u32 = 8603;
+const GEOID_HEIGHT: u32 = 8604;
 
-const HELMERT_METHODS: [(u32, HelmertTerms); 24] = {
+const HELMERT_METHODS: [(u32, HelmertTerms); 25] = {
     use HelmertTerms::{MolodenskyBadekas, SevenParameter, TimeDependent, Translation};
     use RotationConvention::{CoordinateFrame, PositionVector};
     use RotationForm::{Exact, SmallAngle};
@@ -30,6 +34,8 @@ const HELMERT_METHODS: [(u32, HelmertTerms); 24] = {
         (1032, SevenParameter(CoordinateFrame, SmallAngle)),
         (9607, SevenParameter(CoordinateFrame, SmallAngle)),
         (1038, SevenParameter(CoordinateFrame, SmallAngle)),
+        // singleoperation.cpp writes Coordinate Frame rotation (geog3D to compound) as a coordinate_frame helmert step
+        (1149, SevenParameter(CoordinateFrame, SmallAngle)),
         (1132, SevenParameter(CoordinateFrame, Exact)),
         (1133, SevenParameter(CoordinateFrame, Exact)),
         (1140, SevenParameter(CoordinateFrame, Exact)),
@@ -106,6 +112,7 @@ impl DatumTransformation for LongitudeRotation {
 struct GeographicOffsets {
     latitude: f64,
     longitude: f64,
+    height: f64,
 }
 
 impl DatumTransformation for GeographicOffsets {
@@ -114,7 +121,7 @@ impl DatumTransformation for GeographicOffsets {
         Ok(GeodeticCoord {
             longitude: prepared.lambda + self.longitude,
             latitude: prepared.phi + self.latitude,
-            height: point.height,
+            height: point.height + self.height,
         })
     }
 
@@ -122,7 +129,7 @@ impl DatumTransformation for GeographicOffsets {
         Ok(GeodeticCoord {
             longitude: adjlon(point.longitude - self.longitude),
             latitude: point.latitude - self.latitude,
-            height: point.height,
+            height: point.height - self.height,
         })
     }
 }
@@ -176,7 +183,10 @@ pub fn geocentric_transformation_from_epsg_method(
         return Helmert::from_epsg_parameters(&parameters, terms);
     }
     let reason = match method_code {
-        LONGITUDE_ROTATION | GEOGRAPHIC2D_OFFSETS => "works on geographic coordinates only",
+        LONGITUDE_ROTATION
+        | GEOGRAPHIC2D_OFFSETS
+        | GEOGRAPHIC3D_OFFSETS
+        | GEOGRAPHIC2D_WITH_HEIGHT_OFFSETS => "works on geographic coordinates only",
         // singleoperation.cpp writes no PROJ string for the time-specific Helmert methods
         1065 | 1066 => "has no PROJ implementation",
         _ => "is not implemented",
@@ -211,6 +221,17 @@ pub fn transformation_from_epsg_method(
         GEOGRAPHIC2D_OFFSETS => Ok(Box::new(GeographicOffsets {
             latitude: epsg_parameters.get(LATITUDE_OFFSET)?,
             longitude: epsg_parameters.get(LONGITUDE_OFFSET)?,
+            height: 0.0,
+        })),
+        GEOGRAPHIC3D_OFFSETS => Ok(Box::new(GeographicOffsets {
+            latitude: epsg_parameters.get(LATITUDE_OFFSET)?,
+            longitude: epsg_parameters.get(LONGITUDE_OFFSET)?,
+            height: epsg_parameters.get(VERTICAL_OFFSET)?,
+        })),
+        GEOGRAPHIC2D_WITH_HEIGHT_OFFSETS => Ok(Box::new(GeographicOffsets {
+            latitude: epsg_parameters.get(LATITUDE_OFFSET)?,
+            longitude: epsg_parameters.get(LONGITUDE_OFFSET)?,
+            height: epsg_parameters.get(GEOID_HEIGHT)?,
         })),
         _ => {
             let helmert = geocentric_transformation_from_epsg_method(method_code, parameters)?;

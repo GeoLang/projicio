@@ -1,6 +1,7 @@
 // adapted from PROJ src/iso19111/io.cpp, crs.cpp, datum.cpp, coordinatesystem.cpp, common.cpp, metadata.cpp and operation/*.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::streaming_writer::StreamingWriter;
+use crate::Error;
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use crate::iso19111::coordinate_operation::{
     ConcatenatedOperation, CoordinateOperation, PointMotionOperation,
@@ -836,22 +837,35 @@ fn write_crs(f: &mut Formatter, crs: &Crs) {
 }
 
 impl CoordinateOperation {
-    pub fn to_projjson(&self) -> String {
+    pub fn to_projjson(&self) -> Result<String, Error> {
         let mut formatter = Formatter::new();
-        write_coordinate_operation(&mut formatter, self);
-        formatter.writer.into_string()
+        write_coordinate_operation(&mut formatter, self)?;
+        Ok(formatter.writer.into_string())
     }
 }
 
-fn write_coordinate_operation(f: &mut Formatter, operation: &CoordinateOperation) {
+fn write_coordinate_operation(
+    f: &mut Formatter,
+    operation: &CoordinateOperation,
+) -> Result<(), Error> {
     match operation {
         CoordinateOperation::Conversion { conversion, .. } => write_conversion(f, conversion),
         CoordinateOperation::Transformation(transformation) => {
             write_transformation(f, transformation)
         }
         CoordinateOperation::PointMotion(operation) => write_point_motion_operation(f, operation),
-        CoordinateOperation::Concatenated(operation) => write_concatenated_operation(f, operation),
+        CoordinateOperation::Concatenated(operation) => {
+            return write_concatenated_operation(f, operation);
+        }
+        // projbasedoperation.cpp writes the operation's PROJ string as its method name
+        CoordinateOperation::ProjBased(operation) => {
+            return Err(Error::UnsupportedProjJson(format!(
+                "{} is a PROJ-based operation, which PROJ writes with its PROJ string, and projicio builds no PROJ string",
+                operation.name
+            )));
+        }
     }
+    Ok(())
 }
 
 fn write_accuracy(f: &mut Formatter, accuracies: &[String]) {
@@ -917,7 +931,11 @@ fn write_point_motion_operation(f: &mut Formatter, operation: &PointMotionOperat
     );
 }
 
-fn write_concatenated_operation(f: &mut Formatter, operation: &ConcatenatedOperation) {
+fn write_concatenated_operation(
+    f: &mut Formatter,
+    operation: &ConcatenatedOperation,
+) -> Result<(), Error> {
+    let mut written = Ok(());
     f.object(
         Some("ConcatenatedOperation"),
         !operation.identifiers.is_empty(),
@@ -929,7 +947,10 @@ fn write_concatenated_operation(f: &mut Formatter, operation: &ConcatenatedOpera
             f.array(|f| {
                 for step in &operation.steps {
                     f.allow_id_in_immediate_child = true;
-                    write_coordinate_operation(f, step);
+                    written = write_coordinate_operation(f, step);
+                    if written.is_err() {
+                        return;
+                    }
                 }
             });
             write_accuracy(f, &operation.accuracies);
@@ -941,4 +962,5 @@ fn write_concatenated_operation(f: &mut Formatter, operation: &ConcatenatedOpera
             );
         },
     );
+    written
 }

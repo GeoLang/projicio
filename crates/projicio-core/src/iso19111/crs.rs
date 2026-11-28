@@ -420,4 +420,16 @@ impl Crs {
             Self::Compound(crs) => crs.components.iter().find_map(Crs::extract_geographic_crs),
         }
     }
+
+    pub fn extract_vertical_crs(&self) -> Option<&VerticalCrs> {
+        // proj's CRS::extractVerticalCRS
+        match self {
+            Self::Vertical(crs) => Some(crs),
+            Self::Bound(crs) => crs.source_crs.extract_vertical_crs(),
+            Self::Compound(crs) => crs.components.iter().find_map(Crs::extract_vertical_crs),
+            Self::Geographic(_) | Self::Geodetic(_) | Self::Projected(_) | Self::Engineering(_) => {
+                None
+            }
+        }
+    }
 }

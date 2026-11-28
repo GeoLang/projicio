@@ -1,0 +1,208 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "Transformation",
+  "name": "ETRS89/DREF91/2016 to Asse 2025 + Asse 2025 height (1)",
+  "source_crs": {
+    "type": "GeographicCRS",
+    "name": "ETRS89/DREF91/2016",
+    "datum": {
+      "type": "GeodeticReferenceFrame",
+      "name": "ETRS89/DREF91 Realization 2016",
+      "ellipsoid": {
+        "name": "GRS 1980",
+        "semi_major_axis": 6378137,
+        "inverse_flattening": 298.257222101
+      }
+    },
+    "coordinate_system": {
+      "subtype": "ellipsoidal",
+      "axis": [
+        {
+          "name": "Geodetic latitude",
+          "abbreviation": "Lat",
+          "direction": "north",
+          "unit": "degree"
+        },
+        {
+          "name": "Geodetic longitude",
+          "abbreviation": "Lon",
+          "direction": "east",
+          "unit": "degree"
+        },
+        {
+          "name": "Ellipsoidal height",
+          "abbreviation": "h",
+          "direction": "up",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 10283
+    },
+    "remarks": "German national realization of ETRS89. Replaces ETRS89/DREF91 Realization 2002 from 2016-12-01."
+  },
+  "target_crs": {
+    "type": "CompoundCRS",
+    "name": "Asse 2025 + Asse 2025 height",
+    "components": [
+      {
+        "type": "GeographicCRS",
+        "name": "Asse 2025",
+        "datum": {
+          "type": "GeodeticReferenceFrame",
+          "name": "Asse geodetic datum 2025",
+          "ellipsoid": {
+            "name": "Bessel 1841",
+            "semi_major_axis": 6377397.155,
+            "inverse_flattening": 299.1528128
+          }
+        },
+        "coordinate_system": {
+          "subtype": "ellipsoidal",
+          "axis": [
+            {
+              "name": "Geodetic latitude",
+              "abbreviation": "Lat",
+              "direction": "north",
+              "unit": "degree"
+            },
+            {
+              "name": "Geodetic longitude",
+              "abbreviation": "Lon",
+              "direction": "east",
+              "unit": "degree"
+            }
+          ]
+        },
+        "remarks": "Defined through 3-dimensional transformation from ETRS89/DREF91 Realization 2016 (see CT 10905). Coordinate values are close to but not identical to DHDN."
+      },
+      {
+        "type": "VerticalCRS",
+        "name": "Asse 2025 height",
+        "datum": {
+          "type": "VerticalReferenceFrame",
+          "name": "Asse vertical datum 2025"
+        },
+        "coordinate_system": {
+          "subtype": "vertical",
+          "axis": [
+            {
+              "name": "Gravity-related height",
+              "abbreviation": "H",
+              "direction": "up",
+              "unit": "metre"
+            }
+          ]
+        }
+      }
+    ],
+    "id": {
+      "authority": "EPSG",
+      "code": 10904
+    }
+  },
+  "method": {
+    "name": "Coordinate Frame rotation (geog3D to compound)",
+    "id": {
+      "authority": "EPSG",
+      "code": 1149
+    }
+  },
+  "parameters": [
+    {
+      "name": "X-axis translation",
+      "value": -646.6552,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8605
+      }
+    },
+    {
+      "name": "Y-axis translation",
+      "value": -165.0859,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8606
+      }
+    },
+    {
+      "name": "Z-axis translation",
+      "value": -437.6858,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8607
+      }
+    },
+    {
+      "name": "X-axis rotation",
+      "value": 4.77773,
+      "unit": {
+        "type": "AngularUnit",
+        "name": "arc-second",
+        "conversion_factor": 4.84813681109536e-06
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8608
+      }
+    },
+    {
+      "name": "Y-axis rotation",
+      "value": -0.39139,
+      "unit": {
+        "type": "AngularUnit",
+        "name": "arc-second",
+        "conversion_factor": 4.84813681109536e-06
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8609
+      }
+    },
+    {
+      "name": "Z-axis rotation",
+      "value": -1.07485,
+      "unit": {
+        "type": "AngularUnit",
+        "name": "arc-second",
+        "conversion_factor": 4.84813681109536e-06
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8610
+      }
+    },
+    {
+      "name": "Scale difference",
+      "value": 2.0025,
+      "unit": {
+        "type": "ScaleUnit",
+        "name": "parts per million",
+        "conversion_factor": 1e-06
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8611
+      }
+    }
+  ],
+  "accuracy": "0.04",
+  "scope": "Engineering survey, GIS, topographic mapping.",
+  "area": "Germany - Lower Saxony - Asse mining area.",
+  "bbox": {
+    "south_latitude": 52.11,
+    "west_longitude": 10.6,
+    "north_latitude": 52.16,
+    "east_longitude": 10.7
+  },
+  "id": {
+    "authority": "EPSG",
+    "code": 10905
+  },
+  "remarks": "3-dimensional transformation defining the horizontal and vertical CRSs for the Asse mining area."
+}

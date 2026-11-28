@@ -5,15 +5,14 @@ use std::f64::consts::PI;
 use super::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, epsg_code};
 use super::coordinate_operation::{
     ConcatenatedOperation, CoordinateOperation, PARAMETER_GEOCENTRIC_TRANSLATION_FILE,
-    PARAMETER_LATITUDE_DIFFERENCE_FILE, PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
-    PARAMETER_LONGITUDE_DIFFERENCE_FILE, PARAMETER_ORDINATE_1_EVAL_POINT,
-    PARAMETER_ORDINATE_2_EVAL_POINT, PARAMETER_ORDINATE_3_EVAL_POINT,
-    PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE, PARAMETER_POINT_MOTION_VELOCITY_NORTH_GRID_FILE,
-    PARAMETER_RATE_SCALE_DIFFERENCE, PARAMETER_RATE_X_AXIS_ROTATION,
-    PARAMETER_RATE_X_AXIS_TRANSLATION, PARAMETER_RATE_Y_AXIS_ROTATION,
-    PARAMETER_RATE_Y_AXIS_TRANSLATION, PARAMETER_RATE_Z_AXIS_ROTATION,
-    PARAMETER_RATE_Z_AXIS_TRANSLATION, PARAMETER_REFERENCE_EPOCH, PARAMETER_SCALE_DIFFERENCE,
-    PARAMETER_TIN_OFFSET_FILE, PARAMETER_TRANSFORMATION_REFERENCE_EPOCH, PARAMETER_X_AXIS_ROTATION,
+    PARAMETER_LATITUDE_DIFFERENCE_FILE, PARAMETER_LONGITUDE_DIFFERENCE_FILE,
+    PARAMETER_ORDINATE_3_EVAL_POINT, PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE,
+    PARAMETER_POINT_MOTION_VELOCITY_NORTH_GRID_FILE, PARAMETER_RATE_SCALE_DIFFERENCE,
+    PARAMETER_RATE_X_AXIS_ROTATION, PARAMETER_RATE_X_AXIS_TRANSLATION,
+    PARAMETER_RATE_Y_AXIS_ROTATION, PARAMETER_RATE_Y_AXIS_TRANSLATION,
+    PARAMETER_RATE_Z_AXIS_ROTATION, PARAMETER_RATE_Z_AXIS_TRANSLATION, PARAMETER_REFERENCE_EPOCH,
+    PARAMETER_SCALE_DIFFERENCE, PARAMETER_TIN_OFFSET_FILE,
+    PARAMETER_TRANSFORMATION_REFERENCE_EPOCH, PARAMETER_X_AXIS_ROTATION,
     PARAMETER_X_AXIS_TRANSLATION, PARAMETER_Y_AXIS_ROTATION, PARAMETER_Y_AXIS_TRANSLATION,
     PARAMETER_Z_AXIS_ROTATION, PARAMETER_Z_AXIS_TRANSLATION, PointMotionOperation,
     build_operation_name, epsg_parameter, inverse_transformation_name, modified_identifiers,
@@ -32,6 +31,18 @@ use super::datum::{
     WKT1_GEOID_MODEL_DERIVED, ensemble_name_to_non_ensemble_name,
 };
 use super::metadata::{EPSG, Extent, GeographicBoundingBox, Identifier};
+use super::method_and_parameter_codes::{
+    CTABLE2, GENERAL_SHIFT_GTIFF, HORIZONTAL_SHIFT_GTIFF,
+    LATITUDE_LONGITUDE_ELLIPSOIDAL_HEIGHT_DIFFERENCE_FILE, METHOD_AXIS_ORDER_REVERSAL_2D,
+    METHOD_AXIS_ORDER_REVERSAL_3D, METHOD_CHANGE_VERTICAL_UNIT,
+    METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR, METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN,
+    METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_NADCON, METHOD_NADCON5_2D,
+    METHOD_NTV1, METHOD_NTV2, METHOD_VERTCON, PARAMETER_GEOID_CORRECTION_FILE,
+    PARAMETER_GEOID_MODEL_DIFFERENCE_FILE, PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
+    PARAMETER_ORDINATE_1_EVAL_POINT, PARAMETER_ORDINATE_2_EVAL_POINT,
+    PARAMETER_VERTICAL_OFFSET_FILE, is_geographic_3d_to_gravity_related_height,
+    regular_vertical_grid_offset_sign,
+};
 use super::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
     Transformation,
@@ -846,7 +857,13 @@ fn grid_transformation(
 }
 
 // methods proj turns into a Conversion even when proj.db files them as transformations
-const CONVERSION_METHODS_FILED_AS_TRANSFORMATIONS: [i32; 5] = [9843, 9844, 1069, 1104, 1068];
+const CONVERSION_METHODS_FILED_AS_TRANSFORMATIONS: [i32; 5] = [
+    METHOD_AXIS_ORDER_REVERSAL_2D,
+    METHOD_AXIS_ORDER_REVERSAL_3D,
+    METHOD_CHANGE_VERTICAL_UNIT,
+    METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR,
+    METHOD_HEIGHT_DEPTH_REVERSAL,
+];
 
 fn other_transformation(
     record: &OperationRecord<'_>,
@@ -898,20 +915,11 @@ impl<T> KnownInverse<T> {
 fn create_operation_with_known_inverse(
     code: OperationCode<'_>,
 ) -> Result<KnownInverse<CoordinateOperation>, Error> {
-    let Some(record) = registry::coordinate_operation(code) else {
-        if registry::non_geodetic_operation(code).is_some() {
-            return Err(cannot_build(
-                "coordinate operation",
-                code,
-                "the factory builds no operation whose source or target CRS is not geodetic"
-                    .to_string(),
-            ));
-        }
-        return Err(Error::NoSuchAuthorityCode {
+    let record =
+        registry::operation_in_either_section(code).ok_or_else(|| Error::NoSuchAuthorityCode {
             kind: "coordinate operation",
             code: code.to_string(),
-        });
-    };
+        })?;
     match &record.kind {
         OperationKind::HelmertTransformation(helmert) => Ok(KnownInverse::alone(
             CoordinateOperation::Transformation(helmert_transformation(record, helmert)?),
@@ -930,12 +938,7 @@ pub fn create_coordinate_operation(code: OperationCode<'_>) -> Result<Coordinate
     Ok(create_operation_with_known_inverse(code)?.operation)
 }
 
-const METHOD_NTV1: i32 = 9614;
-const METHOD_NTV2: i32 = 9615;
-const METHOD_NADCON: i32 = 9613;
-const METHOD_NADCON5_2D: i32 = 1074;
 const METHOD_NADCON5_3D: i32 = 1075;
-const METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN: i32 = 1087;
 const METHOD_GEOGRAPHIC3D_OFFSET_BY_VELOCITY_GRID_NTV2_VEL: i32 = 1114;
 const METHOD_NEW_ZEALAND_DEFORMATION_MODEL: i32 = 1079;
 const METHOD_VERTICAL_OFFSET_BY_TIN_INTERPOLATION_JSON: i32 = 1137;
@@ -947,12 +950,7 @@ const METHOD_GEOCENTRIC_TRANSLATIONS_USING_NEU_VELOCITY_GRID_GTG: i32 = 1144;
 const METHOD_POINT_MOTION_BY_GRID_CANADA_NTV2_VEL: i32 = 1070;
 const METHOD_POINT_MOTION_GEOG3D_DOMAIN_USING_NEU_VELOCITY_GRID_NTV2_VEL: i32 = 1141;
 const METHOD_POINT_MOTION_GEOCEN_DOMAIN_USING_NEU_VELOCITY_GRID_GRAVSOFT: i32 = 1139;
-
-const HORIZONTAL_SHIFT_GTIFF: &str = "HORIZONTAL_SHIFT_GTIFF";
-const GENERAL_SHIFT_GTIFF: &str = "GENERAL_SHIFT_GTIFF";
-const CTABLE2: &str = "CTABLE2";
-const LATITUDE_LONGITUDE_ELLIPSOIDAL_HEIGHT_DIFFERENCE_FILE: &str =
-    "Latitude, longitude and ellipsoidal height difference file";
+const METHOD_VERTICAL_OFFSET_USING_NEU_VELOCITY_GRID_NTV2_VEL: i32 = 1113;
 
 fn file_parameter(parameter_values: &[OperationParameterValue], code: i32) -> Option<&str> {
     parameter_values
@@ -1118,7 +1116,14 @@ fn single_file_parameter_substitution(
     parameter_code: i32,
     allow_inverse_direction: bool,
 ) -> Result<Option<KnownInverse<Transformation>>, Error> {
-    let Some(file_name) = file_parameter(&transformation.parameter_values, parameter_code) else {
+    let Some(file_value) = transformation
+        .parameter_values
+        .iter()
+        .find(|parameter_value| parameter_value.parameter.epsg_code() == parameter_code)
+    else {
+        return Ok(None);
+    };
+    let ParameterValue::Filename(file_name) = &file_value.value else {
         return Ok(None);
     };
     let Some(alternative) = look_for_grid_alternative(file_name) else {
@@ -1136,8 +1141,9 @@ fn single_file_parameter_substitution(
         name: transformation.method.name.clone(),
         identifiers: transformation.method.identifiers.clone(),
     };
+    // proj.db names these file parameters as proj's createOpParamNameEPSGCode does
     let parameter_values = vec![filename_value(
-        epsg_parameter(parameter_code),
+        file_value.parameter.clone(),
         alternative.proj_file_name,
     )];
     if alternative.inverse_direction {
@@ -1210,6 +1216,36 @@ fn substitute_proj_alternative_grid_names(
         }
     }
 
+    if is_geographic_3d_to_gravity_related_height(method_code, &transformation.method.name) {
+        if let Some(substituted) = single_file_parameter_substitution(
+            &transformation,
+            PARAMETER_GEOID_CORRECTION_FILE,
+            false,
+        )? {
+            return Ok(substituted);
+        }
+    }
+
+    if method_code == METHOD_VERTCON || regular_vertical_grid_offset_sign(method_code).is_some() {
+        let has_vertical_offset_file =
+            transformation
+                .parameter_values
+                .iter()
+                .any(|parameter_value| {
+                    parameter_value.parameter.epsg_code() == PARAMETER_VERTICAL_OFFSET_FILE
+                });
+        let parameter_code = if has_vertical_offset_file {
+            PARAMETER_VERTICAL_OFFSET_FILE
+        } else {
+            PARAMETER_GEOID_MODEL_DIFFERENCE_FILE
+        };
+        if let Some(substituted) =
+            single_file_parameter_substitution(&transformation, parameter_code, true)?
+        {
+            return Ok(substituted);
+        }
+    }
+
     let single_file_cases = [
         (
             METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN,
@@ -1218,6 +1254,11 @@ fn substitute_proj_alternative_grid_names(
         ),
         (
             METHOD_GEOGRAPHIC3D_OFFSET_BY_VELOCITY_GRID_NTV2_VEL,
+            PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE,
+            false,
+        ),
+        (
+            METHOD_VERTICAL_OFFSET_USING_NEU_VELOCITY_GRID_NTV2_VEL,
             PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE,
             false,
         ),
@@ -1383,7 +1424,7 @@ impl ChainStep {
     fn inverse(self) -> Result<ChainStep, Error> {
         match self {
             ChainStep::Conversion { conversion, crs } => Ok(ChainStep::Conversion {
-                conversion: conversion.inverse(),
+                conversion: conversion.inverse()?,
                 crs: crs.map(|(source, target)| (target, source)),
             }),
             // proj's InverseTransformation::inverse gives back the transformation it inverts
@@ -1413,7 +1454,7 @@ impl ChainStep {
 }
 
 fn crs_more_or_less_equivalent(crs: &Crs, other: &Crs) -> bool {
-    // proj's areCRSMoreOrLessEquivalent, without its compound CRS case
+    // proj's areCRSMoreOrLessEquivalent
     let identifiers = crs.identifiers();
     let other_identifiers = other.identifiers();
     if let ([identifier], [other_identifier]) = (identifiers, other_identifiers) {
@@ -1423,7 +1464,18 @@ fn crs_more_or_less_equivalent(crs: &Crs, other: &Crs) -> bool {
             return true;
         }
     }
-    crs.is_equivalent_to(other, Criterion::Equivalent)
+    if crs.is_equivalent_to(other, Criterion::Equivalent) {
+        return true;
+    }
+    // EPSG:10146 chains a compound CRS to a step whose CRS is only its vertical component
+    match (crs, other) {
+        (Crs::Compound(_), Crs::Compound(_)) => false,
+        (Crs::Compound(compound), other) => {
+            crs_more_or_less_equivalent(&compound.components[1], other)
+        }
+        (crs, Crs::Compound(compound)) => crs_more_or_less_equivalent(crs, &compound.components[1]),
+        _ => false,
+    }
 }
 
 fn geographic_and_geocentric(crs: &Crs, other: &Crs) -> bool {
@@ -1433,8 +1485,6 @@ fn geographic_and_geocentric(crs: &Crs, other: &Crs) -> bool {
     )
 }
 
-const METHOD_GEOGRAPHIC_GEOCENTRIC: u32 = 9602;
-
 fn geographic_geocentric_conversion(source: &Crs, target: &Crs) -> ChainStep {
     ChainStep::Conversion {
         conversion: Conversion {
@@ -1442,7 +1492,10 @@ fn geographic_geocentric_conversion(source: &Crs, target: &Crs) -> ChainStep {
             identifiers: Vec::new(),
             method: OperationMethod {
                 name: "Geographic/geocentric conversions".to_string(),
-                identifiers: epsg_identifiers(METHOD_GEOGRAPHIC_GEOCENTRIC),
+                identifiers: vec![Identifier::new(
+                    EPSG,
+                    &METHOD_GEOGRAPHIC_GEOCENTRIC.to_string(),
+                )],
             },
             parameter_values: Vec::new(),
         },
@@ -1499,6 +1552,38 @@ fn conversion_matches_projected(conversion: &Conversion, crs: &Crs) -> bool {
     }
 }
 
+fn depth_crs_of_height_crs(crs: &Crs) -> Option<Crs> {
+    let Crs::Vertical(vertical) = crs else {
+        return None;
+    };
+    let axis = &vertical.coordinate_system.axes[0];
+    if axis.direction != AxisDirection::Up {
+        return None;
+    }
+    let base_name = vertical.name.strip_suffix(" height")?;
+    Some(Crs::Vertical(VerticalCrs {
+        name: format!("{base_name} depth"),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        datum: vertical.datum.clone(),
+        coordinate_system: VerticalCs {
+            axes: vec![CoordinateSystemAxis {
+                name: "Gravity-related depth".to_string(),
+                identifiers: Vec::new(),
+                abbreviation: "D".to_string(),
+                direction: AxisDirection::Down,
+                unit: axis.unit.clone(),
+                minimum_value: None,
+                maximum_value: None,
+                range_meaning: None,
+                meridian: None,
+            }],
+        },
+        geoid_models: Vec::new(),
+    }))
+}
+
 fn fix_steps(
     code: OperationCode<'_>,
     chain: &mut Vec<ChainStep>,
@@ -1506,11 +1591,16 @@ fn fix_steps(
     target: &Crs,
     fix_direction_allowed: bool,
 ) -> Result<(), Error> {
-    // proj's ConcatenatedOperation::fixSteps for chains between geographic, geocentric and projected crs
+    // proj's ConcatenatedOperation::fixSteps, without its DerivedCRS endpoint and PROJ issue 4116 cases
     if fix_direction_allowed {
         fix_first_and_last_direction(chain, source, target)?;
     }
-    let derived_endpoint = |crs: &Crs| matches!(crs, Crs::Projected(_));
+    // proj's extractDerivedCRS: a projected CRS, or a compound CRS whose first component is one
+    let derived_endpoint = |crs: &Crs| match crs {
+        Crs::Projected(_) => true,
+        Crs::Compound(compound) => matches!(compound.components[0], Crs::Projected(_)),
+        _ => false,
+    };
     let mut index = 0;
     while index < chain.len() {
         let last = chain.len() - 1;
@@ -1555,18 +1645,31 @@ fn fix_steps(
                     }
                 }
             }
-            ChainStep::Conversion { .. } if index > 0 && index < last => {
-                if let (Some(previous_target), Some(next_source)) = (previous_target, next_source) {
-                    // PROJ issue 2817: a conversion from a projected to a geographic crs runs inverted
-                    let inverted = fix_direction_allowed
-                        && matches!(previous_target, Crs::Projected(_))
-                        && matches!(next_source, Crs::Geographic(_));
-                    if inverted {
-                        invert_in_place(chain, index)?;
+            ChainStep::Conversion { conversion, .. } if index > 0 && index < last => {
+                let reverses_height_and_depth =
+                    epsg_code(&conversion.method.identifiers) == METHOD_HEIGHT_DEPTH_REVERSAL;
+                match (previous_target, next_source) {
+                    (Some(previous_target), Some(next_source)) => {
+                        // PROJ issue 2817: a conversion from a projected to a geographic crs runs inverted
+                        let inverted = fix_direction_allowed
+                            && matches!(previous_target, Crs::Projected(_))
+                            && matches!(next_source, Crs::Geographic(_));
+                        if inverted {
+                            invert_in_place(chain, index)?;
+                        }
+                        if let ChainStep::Conversion { crs, .. } = &mut chain[index] {
+                            *crs = Some((Box::new(previous_target), Box::new(next_source)));
+                        }
                     }
-                    if let ChainStep::Conversion { crs, .. } = &mut chain[index] {
-                        *crs = Some((Box::new(previous_target), Box::new(next_source)));
+                    (Some(previous_target), None) if reverses_height_and_depth => {
+                        // EPSG:7987 reverses a height into a depth CRS that is in no step
+                        if let Some(depth_crs) = depth_crs_of_height_crs(&previous_target) {
+                            if let ChainStep::Conversion { crs, .. } = &mut chain[index] {
+                                *crs = Some((Box::new(previous_target), Box::new(depth_crs)));
+                            }
+                        }
                     }
+                    _ => {}
                 }
             }
             ChainStep::Conversion { .. } => {}
@@ -1751,13 +1854,16 @@ fn concatenated_operation(
         Some(_) => record_accuracies(record.accuracy),
         None => summed_accuracy(&steps),
     };
+    // proj's ConcatenatedOperation::create takes its CRSs from the first and last steps, not from proj.db's record
+    let chain_source = Box::new(steps[0].source_crs().clone());
+    let chain_target = Box::new(steps[steps.len() - 1].target_crs().clone());
     Ok(ConcatenatedOperation {
         name: record.name.to_string(),
         identifiers: operation_identifiers(code),
         remarks: String::new(),
         domains: usage_domains(&record.extent_codes)?,
-        source_crs: Box::new(source_crs),
-        target_crs: Box::new(target_crs),
+        source_crs: chain_source,
+        target_crs: chain_target,
         steps,
         accuracies,
     })

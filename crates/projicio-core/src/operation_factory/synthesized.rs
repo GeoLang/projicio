@@ -6,37 +6,39 @@ use super::candidate::{
 };
 use super::extent::{AreaOfUse, crs_area_of_use};
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure};
-use crate::iso19111::coordinate_operation::{build_operation_name, epsg_parameter};
+use crate::iso19111::coordinate_operation::{
+    PARAMETER_X_AXIS_TRANSLATION, PARAMETER_Y_AXIS_TRANSLATION, PARAMETER_Z_AXIS_TRANSLATION,
+    build_operation_name, epsg_parameter,
+};
 use crate::iso19111::coordinate_system::EllipsoidalCs;
 use crate::iso19111::datum::{Ellipsoid, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian};
 use crate::iso19111::metadata::Identifier;
+use crate::iso19111::method_and_parameter_codes::{
+    METHOD_AXIS_ORDER_REVERSAL_2D, METHOD_AXIS_ORDER_REVERSAL_3D,
+    METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC, METHOD_GEOGRAPHIC_2D_OFFSETS,
+    METHOD_GEOGRAPHIC_3D_OFFSETS, METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_LONGITUDE_ROTATION,
+    PARAMETER_LATITUDE_OFFSET, PARAMETER_LONGITUDE_OFFSET, PARAMETER_VERTICAL_OFFSET,
+};
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
 };
 use crate::iso19111::{CoordinateOperation, Crs, GeographicCrs};
 
-const LATITUDE_OFFSET: i32 = 8601;
-const LONGITUDE_OFFSET: i32 = 8602;
-const VERTICAL_OFFSET: i32 = 8603;
-const X_AXIS_TRANSLATION: i32 = 8605;
-const Y_AXIS_TRANSLATION: i32 = 8606;
-const Z_AXIS_TRANSLATION: i32 = 8607;
-
-fn epsg_method(code: u32, name: &str) -> OperationMethod {
+pub(crate) fn epsg_method(code: i32, name: &str) -> OperationMethod {
     OperationMethod {
         name: name.to_string(),
         identifiers: vec![Identifier::new("EPSG", &code.to_string())],
     }
 }
 
-fn measure_value(code: i32, measure: Measure) -> OperationParameterValue {
+pub(crate) fn measure_value(code: i32, measure: Measure) -> OperationParameterValue {
     OperationParameterValue {
         parameter: epsg_parameter(code),
         value: ParameterValue::Measure(measure),
     }
 }
 
-fn transformation(
+pub(crate) fn transformation(
     name: String,
     source: &Crs,
     target: &Crs,
@@ -71,7 +73,7 @@ pub(crate) fn geodetic_datum(crs: &Crs) -> Option<&GeodeticDatum> {
     }
 }
 
-fn datum_name(datum: &GeodeticDatum) -> String {
+pub(crate) fn datum_name(datum: &GeodeticDatum) -> String {
     match datum {
         GeodeticDatum::ReferenceFrame(frame) => frame.name.clone(),
         GeodeticDatum::Ensemble(ensemble) => ensemble.as_datum().name,
@@ -130,17 +132,17 @@ pub(crate) fn ballpark_geographic_offset(
     let zero_angle = || Measure::new(0.0, UnitOfMeasure::degree());
     let three_dimensional = axis_count(source) == 3 || axis_count(target) == 3;
     let method = if three_dimensional {
-        epsg_method(9660, "Geographic3D offsets")
+        epsg_method(METHOD_GEOGRAPHIC_3D_OFFSETS, "Geographic3D offsets")
     } else {
-        epsg_method(9619, "Geographic2D offsets")
+        epsg_method(METHOD_GEOGRAPHIC_2D_OFFSETS, "Geographic2D offsets")
     };
     let mut parameter_values = vec![
-        measure_value(LATITUDE_OFFSET, zero_angle()),
-        measure_value(LONGITUDE_OFFSET, zero_angle()),
+        measure_value(PARAMETER_LATITUDE_OFFSET, zero_angle()),
+        measure_value(PARAMETER_LONGITUDE_OFFSET, zero_angle()),
     ];
     if three_dimensional {
         parameter_values.push(measure_value(
-            VERTICAL_OFFSET,
+            PARAMETER_VERTICAL_OFFSET,
             Measure::new(0.0, UnitOfMeasure::metre()),
         ));
     }
@@ -171,8 +173,8 @@ pub(crate) fn longitude_rotation(
         name,
         source,
         target,
-        epsg_method(9601, "Longitude rotation"),
-        vec![measure_value(LONGITUDE_OFFSET, offset)],
+        epsg_method(METHOD_LONGITUDE_ROTATION, "Longitude rotation"),
+        vec![measure_value(PARAMETER_LONGITUDE_OFFSET, offset)],
         Vec::new(),
         Some(AreaOfUse::world()),
     )
@@ -204,18 +206,21 @@ fn zero_geocentric_translation(
         name,
         source,
         target,
-        epsg_method(1031, "Geocentric translations (geocentric domain)"),
+        epsg_method(
+            METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC,
+            "Geocentric translations (geocentric domain)",
+        ),
         vec![
-            measure_value(X_AXIS_TRANSLATION, zero_metres()),
-            measure_value(Y_AXIS_TRANSLATION, zero_metres()),
-            measure_value(Z_AXIS_TRANSLATION, zero_metres()),
+            measure_value(PARAMETER_X_AXIS_TRANSLATION, zero_metres()),
+            measure_value(PARAMETER_Y_AXIS_TRANSLATION, zero_metres()),
+            measure_value(PARAMETER_Z_AXIS_TRANSLATION, zero_metres()),
         ],
         accuracies,
         Some(AreaOfUse::world()),
     )
 }
 
-fn conversion(
+pub(crate) fn conversion(
     name: String,
     method: OperationMethod,
     source: &Crs,
@@ -242,14 +247,17 @@ pub(crate) fn axis_order_reversal(
     if three_dimensional {
         return conversion(
             "axis order change (geographic3D horizontal)".to_string(),
-            epsg_method(9844, "Axis Order Reversal (Geographic3D horizontal)"),
+            epsg_method(
+                METHOD_AXIS_ORDER_REVERSAL_3D,
+                "Axis Order Reversal (Geographic3D horizontal)",
+            ),
             source,
             target,
         );
     }
     conversion(
         "axis order change (2D)".to_string(),
-        epsg_method(9843, "Axis Order Reversal (2D)"),
+        epsg_method(METHOD_AXIS_ORDER_REVERSAL_2D, "Axis Order Reversal (2D)"),
         source,
         target,
     )
@@ -259,7 +267,10 @@ pub(crate) fn geographic_geocentric_conversion(source: &Crs, target: &Crs) -> Ca
     // proj's Conversion::createGeographicGeocentric
     conversion(
         build_operation_name("Conversion", source, target),
-        epsg_method(9602, "Geographic/geocentric conversions"),
+        epsg_method(
+            METHOD_GEOGRAPHIC_GEOCENTRIC,
+            "Geographic/geocentric conversions",
+        ),
         source,
         target,
     )

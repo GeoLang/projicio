@@ -1,0 +1,158 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "ConcatenatedOperation",
+  "name": "NGVD29 height (ftUS) to NAVD88 height (1)",
+  "source_crs": {
+    "type": "VerticalCRS",
+    "name": "NGVD29 height (ftUS)",
+    "datum": {
+      "type": "VerticalReferenceFrame",
+      "name": "National Geodetic Vertical Datum 1929"
+    },
+    "coordinate_system": {
+      "subtype": "vertical",
+      "axis": [
+        {
+          "name": "Gravity-related height",
+          "abbreviation": "H",
+          "direction": "up",
+          "unit": {
+            "type": "LinearUnit",
+            "name": "US survey foot",
+            "conversion_factor": 0.304800609601219
+          }
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 5702
+    }
+  },
+  "target_crs": {
+    "type": "VerticalCRS",
+    "name": "NAVD88 height",
+    "datum": {
+      "type": "VerticalReferenceFrame",
+      "name": "North American Vertical Datum 1988"
+    },
+    "coordinate_system": {
+      "subtype": "vertical",
+      "axis": [
+        {
+          "name": "Gravity-related height",
+          "abbreviation": "H",
+          "direction": "up",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 5703
+    }
+  },
+  "steps": [
+    {
+      "type": "Conversion",
+      "name": "Vertical Axis Unit Conversion",
+      "method": {
+        "name": "Change of Vertical Unit",
+        "id": {
+          "authority": "EPSG",
+          "code": 1104
+        }
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 7813
+      }
+    },
+    {
+      "type": "Transformation",
+      "name": "NGVD29 height (m) to NAVD88 height (1)",
+      "source_crs": {
+        "type": "VerticalCRS",
+        "name": "NGVD29 height (m)",
+        "datum": {
+          "type": "VerticalReferenceFrame",
+          "name": "National Geodetic Vertical Datum 1929"
+        },
+        "coordinate_system": {
+          "subtype": "vertical",
+          "axis": [
+            {
+              "name": "Gravity-related height",
+              "abbreviation": "H",
+              "direction": "up",
+              "unit": "metre"
+            }
+          ]
+        },
+        "id": {
+          "authority": "EPSG",
+          "code": 7968
+        }
+      },
+      "target_crs": {
+        "type": "VerticalCRS",
+        "name": "NAVD88 height",
+        "datum": {
+          "type": "VerticalReferenceFrame",
+          "name": "North American Vertical Datum 1988"
+        },
+        "coordinate_system": {
+          "subtype": "vertical",
+          "axis": [
+            {
+              "name": "Gravity-related height",
+              "abbreviation": "H",
+              "direction": "up",
+              "unit": "metre"
+            }
+          ]
+        },
+        "id": {
+          "authority": "EPSG",
+          "code": 5703
+        }
+      },
+      "method": {
+        "name": "Vertical Offset by Grid Interpolation (VERTCON)",
+        "id": {
+          "authority": "EPSG",
+          "code": 9658
+        }
+      },
+      "parameters": [
+        {
+          "name": "Vertical offset file",
+          "value": "us_noaa_vertconw.tif",
+          "id": {
+            "authority": "EPSG",
+            "code": 8732
+          }
+        }
+      ],
+      "accuracy": "0.02",
+      "id": {
+        "authority": "DERIVED_FROM(EPSG)",
+        "code": 7969
+      },
+      "remarks": "In this area the NGVD29 vertical reference surface is approximately 0.6 to 1.6m below the NAVD88 datum surface. Interpolation within the gridded data file may be made using either NAD27 or any of the realizations of NAD83 applicable to US conus."
+    }
+  ],
+  "accuracy": "0.02",
+  "scope": "Change of height to a different vertical reference surface and unit.",
+  "area": "United States (USA) - CONUS west of 107°W - onshore - Arizona; California; Colorado; Idaho; Montana; Nevada; New Mexico; Oregon; Utah; Washington; Wyoming.",
+  "bbox": {
+    "south_latitude": 31.33,
+    "west_longitude": -124.79,
+    "north_latitude": 49.05,
+    "east_longitude": -107
+  },
+  "id": {
+    "authority": "EPSG",
+    "code": 7973
+  }
+}

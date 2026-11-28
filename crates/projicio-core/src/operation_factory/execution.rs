@@ -1,25 +1,52 @@
-// adapted from PROJ src/iso19111/crs.cpp, operation/singleoperation.cpp, operation/conversion.cpp and operation/transformation.cpp (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/iso19111/crs.cpp, operation/singleoperation.cpp, operation/conversion.cpp, operation/transformation.cpp, operation/concatenatedoperation.cpp, operation/coordinateoperationfactory.cpp and src/transformations/affine.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
-use super::candidate::{CandidateOperation, steps_of};
+mod vertical;
+#[cfg(test)]
+mod vertical_tests;
+
+use super::candidate::{CandidateOperation, INVERSE_OF, steps_of};
 use crate::datum_transformation::{
     DatumTransformation, GeocentricConversion, GeodeticCoord, Helmert,
     geocentric_transformation_from_epsg_method, transformation_from_epsg_method,
 };
-use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystemAxis};
-use crate::iso19111::operation::{OperationParameterValue, ParameterValue};
-use crate::iso19111::{CoordinateOperation, Crs};
+use crate::horizontal_shift_grid::{
+    HeightOffset, InterpolationCrs, general_shift_grid_transformation,
+    grid_transformation_from_epsg_method, interpolation_crs_side, is_vertical_grid_method,
+};
+use crate::iso19111::common::{Measure, UnitOfMeasure};
+use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystem, CoordinateSystemAxis};
+use crate::iso19111::method_and_parameter_codes::{
+    CTABLE2, GENERAL_SHIFT_GTIFF, HORIZONTAL_SHIFT_GTIFF,
+    LATITUDE_LONGITUDE_ELLIPSOIDAL_HEIGHT_DIFFERENCE_FILE, METHOD_AXIS_ORDER_REVERSAL_2D,
+    METHOD_AXIS_ORDER_REVERSAL_3D, METHOD_CARTESIAN_GRID_OFFSETS, METHOD_CHANGE_VERTICAL_UNIT,
+    METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR, METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN,
+    METHOD_GEOGRAPHIC_2D_OFFSETS, METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS,
+    METHOD_GEOGRAPHIC_3D_OFFSETS, METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_HEIGHT_DEPTH_REVERSAL,
+    METHOD_LONGITUDE_ROTATION, METHOD_NADCON, METHOD_NADCON5_2D, METHOD_NTV1, METHOD_NTV2,
+    METHOD_VERTICAL_OFFSET, METHOD_VERTICAL_OFFSET_AND_SLOPE, PARAMETER_EASTING_OFFSET,
+    PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE, PARAMETER_NORTHING_OFFSET,
+    PARAMETER_UNIT_CONVERSION_SCALAR,
+};
+use crate::iso19111::operation::{
+    OperationMethod, OperationParameterValue, ParameterValue, Transformation,
+};
+use crate::iso19111::{CoordinateOperation, Crs, ProjBasedOperation};
 use crate::projection::epsg_method::math::adjlon;
 use crate::{Coord, Ellipsoid, Error, GeocentricCoord, Geographic, Projection, from_epsg_method};
+use vertical::{GridPosition, VerticalStep};
 
-const METHOD_GEOGRAPHIC_GEOCENTRIC: u32 = 9602;
-const METHOD_AXIS_ORDER_REVERSAL_2D: u32 = 9843;
-const METHOD_AXIS_ORDER_REVERSAL_3D: u32 = 9844;
-const METHOD_LONGITUDE_ROTATION: u32 = 9601;
-const METHOD_GEOGRAPHIC2D_OFFSETS: u32 = 9619;
+// these EPSG methods run in horizontal_shift_grid on a registered grid
+const HORIZONTAL_GRID_METHODS: [i32; 5] = [
+    METHOD_NADCON,
+    METHOD_NTV1,
+    METHOD_NTV2,
+    METHOD_NADCON5_2D,
+    METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN,
+];
 // singleoperation.cpp writes no PROJ string for the time-specific Helmert methods
-const TRANSFORMATION_METHODS_WITHOUT_PROJ: [u32; 2] = [1065, 1066];
+const TRANSFORMATION_METHODS_WITHOUT_PROJ: [i32; 2] = [1065, 1066];
 // PROJ 9.8 has no projection for these conversion methods
-const CONVERSION_METHODS_WITHOUT_PROJ: [u32; 5] = [9816, 9817, 9826, 9828, 9830];
+const CONVERSION_METHODS_WITHOUT_PROJ: [i32; 5] = [9816, 9817, 9826, 9828, 9830];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NotExecutableKind {
@@ -38,6 +65,13 @@ impl NotExecutable {
     fn unported(reason: String) -> Self {
         Self {
             kind: NotExecutableKind::Unported,
+            reason,
+        }
+    }
+
+    fn without_proj(reason: String) -> Self {
+        Self {
+            kind: NotExecutableKind::NoProjImplementation,
             reason,
         }
     }
@@ -154,11 +188,9 @@ fn geographic_axes(crs: &Crs) -> Result<GeographicAxes, NotExecutable> {
     let geographic = match crs {
         Crs::Geographic(geographic) => geographic,
         Crs::Bound(bound) => return geographic_axes(&bound.source_crs),
-        Crs::Geodetic(_)
-        | Crs::Projected(_)
-        | Crs::Vertical(_)
-        | Crs::Compound(_)
-        | Crs::Engineering(_) => {
+        // singleoperation.cpp extractGeographicCRSIfGeographicCRSOrEquivalent, where the vertical value passes untouched
+        Crs::Compound(compound) => return geographic_axes(&compound.components[0]),
+        Crs::Geodetic(_) | Crs::Projected(_) | Crs::Vertical(_) | Crs::Engineering(_) => {
             return Err(NotExecutable::unported(format!(
                 "{} is not a geographic CRS",
                 crs.name()
@@ -239,9 +271,19 @@ fn crs_coordinates(crs: &Crs) -> Result<CrsCoordinates, NotExecutable> {
             metres_per_unit: geodetic.coordinate_system.axes[0].unit.conversion_to_si,
         }),
         Crs::Bound(bound) => crs_coordinates(&bound.source_crs),
-        Crs::Vertical(_) | Crs::Compound(_) | Crs::Engineering(_) => Err(NotExecutable::unported(
-            format!("{} is not a geodetic or projected CRS", crs.name()),
-        )),
+        // proj exports a step retagged with a compound CRS through its horizontal CRS
+        Crs::Compound(compound) => crs_coordinates(&compound.components[0]),
+        Crs::Vertical(_) | Crs::Engineering(_) => Err(NotExecutable::unported(format!(
+            "{} is not a geodetic or projected CRS",
+            crs.name()
+        ))),
+    }
+}
+
+fn horizontal_component(crs: &Crs) -> &Crs {
+    match crs {
+        Crs::Compound(compound) => &compound.components[0],
+        other => other,
     }
 }
 
@@ -334,6 +376,22 @@ enum ExecutableStep {
         inverse: bool,
         keep_input_height: bool,
     },
+    // proj's affine step on the native first two coordinates, matrix already inverted when inverse is set
+    Affine {
+        offsets: [f64; 2],
+        matrix: [[f64; 2]; 2],
+        inverse: bool,
+    },
+    CartesianGridOffsets {
+        source: PlanarAxes,
+        target: PlanarAxes,
+        offsets: [f64; 2],
+    },
+    Vertical(VerticalStep),
+    ProjBased {
+        steps: Vec<ExecutableStep>,
+        restores_horizontal: bool,
+    },
 }
 
 impl ExecutableStep {
@@ -416,6 +474,55 @@ impl ExecutableStep {
                 }
                 Ok(output)
             }
+            ExecutableStep::Affine {
+                offsets,
+                matrix,
+                inverse: false,
+            } => {
+                let [x, y, z] = native;
+                Ok([
+                    offsets[0] + matrix[0][0] * x + matrix[0][1] * y,
+                    offsets[1] + matrix[1][0] * x + matrix[1][1] * y,
+                    z,
+                ])
+            }
+            ExecutableStep::Affine {
+                offsets,
+                matrix,
+                inverse: true,
+            } => {
+                // affine.cpp reverse_4d takes the offsets off before the inverted matrix
+                let x = native[0] - offsets[0];
+                let y = native[1] - offsets[1];
+                Ok([
+                    matrix[0][0] * x + matrix[0][1] * y,
+                    matrix[1][0] * x + matrix[1][1] * y,
+                    native[2],
+                ])
+            }
+            ExecutableStep::CartesianGridOffsets {
+                source,
+                target,
+                offsets,
+            } => {
+                let [easting, northing, height] = source.decode(native);
+                Ok(target.encode([easting + offsets[0], northing + offsets[1], height]))
+            }
+            ExecutableStep::Vertical(step) => step.run(native),
+            ExecutableStep::ProjBased {
+                steps,
+                restores_horizontal,
+            } => {
+                let mut point = native;
+                for step in steps {
+                    point = step.run(point, epoch)?;
+                }
+                if *restores_horizontal {
+                    point[0] = native[0];
+                    point[1] = native[1];
+                }
+                Ok(point)
+            }
         }
     }
 }
@@ -428,7 +535,7 @@ impl ExecutionPlan {
     pub(crate) fn new(candidate: &CandidateOperation) -> Result<Self, NotExecutable> {
         let mut steps = Vec::new();
         for step in flattened_steps(&candidate.operation) {
-            steps.push(compile_step(step)?);
+            steps.push(compile_step(step, GridPosition::StepCrs)?);
         }
         Ok(Self { steps })
     }
@@ -453,8 +560,26 @@ fn flattened_steps(operation: &CoordinateOperation) -> Vec<&CoordinateOperation>
 }
 
 struct MethodCode {
-    code: u32,
+    code: i32,
     inverse: bool,
+}
+
+impl MethodCode {
+    fn unsigned_code(&self) -> Result<u32, NotExecutable> {
+        // EPSG method codes are u32 in projection, datum_transformation and horizontal_shift_grid
+        u32::try_from(self.code).map_err(|_| {
+            NotExecutable::unported(format!("EPSG method code {} is negative", self.code))
+        })
+    }
+
+    fn forward<'a>(&self, source: &'a Crs, target: &'a Crs) -> (&'a Crs, &'a Crs) {
+        // an INVERSE(EPSG) method runs its EPSG forward method from the step's target to its source
+        if self.inverse {
+            (target, source)
+        } else {
+            (source, target)
+        }
+    }
 }
 
 fn method_code(
@@ -482,6 +607,26 @@ fn method_code(
     Ok(MethodCode { code, inverse })
 }
 
+// proj_constants.h names of the methods authority_factory substitutes for a grid file proj.db lists
+const PROJ_HORIZONTAL_SHIFT_METHOD_NAMES: [&str; 2] = [HORIZONTAL_SHIFT_GTIFF, CTABLE2];
+
+fn transformation_method_code(method: &OperationMethod) -> Result<MethodCode, NotExecutable> {
+    if method.identifiers.is_empty() {
+        let (forward_name, inverse) = match method.name.strip_prefix("Inverse of ") {
+            Some(forward_name) => (forward_name, true),
+            None => (method.name.as_str(), false),
+        };
+        // singleoperation.cpp exports both as the hgridshift step horizontal_shift_grid runs for NTv2
+        if PROJ_HORIZONTAL_SHIFT_METHOD_NAMES.contains(&forward_name) {
+            return Ok(MethodCode {
+                code: METHOD_NTV2,
+                inverse,
+            });
+        }
+    }
+    method_code(&method.identifiers, &method.name)
+}
+
 fn si_parameters(parameter_values: &[OperationParameterValue]) -> Vec<(u32, f64)> {
     parameter_values
         .iter()
@@ -495,17 +640,61 @@ fn si_parameters(parameter_values: &[OperationParameterValue]) -> Vec<(u32, f64)
         .collect()
 }
 
+fn parameter_measure(
+    parameter_values: &[OperationParameterValue],
+    code: i32,
+) -> Result<&Measure, NotExecutable> {
+    parameter_values
+        .iter()
+        .filter(|parameter_value| parameter_value.parameter.epsg_code() == code)
+        .find_map(|parameter_value| match &parameter_value.value {
+            ParameterValue::Measure(measure) => Some(measure),
+            ParameterValue::Integer(_) | ParameterValue::Filename(_) => None,
+        })
+        .ok_or_else(|| NotExecutable::unported(format!("EPSG parameter {code} is missing")))
+}
+
 fn file_names(parameter_values: &[OperationParameterValue]) -> Vec<&str> {
+    grid_files(parameter_values)
+        .into_iter()
+        .map(|(_, file_name)| file_name)
+        .collect()
+}
+
+fn grid_files(parameter_values: &[OperationParameterValue]) -> Vec<(i32, &str)> {
     parameter_values
         .iter()
         .filter_map(|parameter_value| match &parameter_value.value {
-            ParameterValue::Filename(file_name) => Some(file_name.as_str()),
+            ParameterValue::Filename(file_name) => {
+                Some((parameter_value.parameter.epsg_code(), file_name.as_str()))
+            }
             ParameterValue::Measure(_) | ParameterValue::Integer(_) => None,
         })
         .collect()
 }
 
-fn compile_step(step: &CoordinateOperation) -> Result<ExecutableStep, NotExecutable> {
+fn missing_grid(grids: &[&str]) -> NotExecutable {
+    NotExecutable {
+        kind: NotExecutableKind::MissingGrid,
+        reason: format!("grid {} is not readable", grids.join(", ")),
+    }
+}
+
+fn grid_not_executable(error: Error) -> NotExecutable {
+    match error {
+        Error::GridError(reason) => NotExecutable {
+            kind: NotExecutableKind::MissingGrid,
+            reason,
+        },
+        // horizontal_shift_grid raises the other errors where singleoperation.cpp writes no PROJ string
+        other => NotExecutable::without_proj(other.to_string()),
+    }
+}
+
+fn compile_step(
+    step: &CoordinateOperation,
+    position: GridPosition<'_>,
+) -> Result<ExecutableStep, NotExecutable> {
     match step {
         CoordinateOperation::Conversion {
             conversion,
@@ -513,88 +702,169 @@ fn compile_step(step: &CoordinateOperation) -> Result<ExecutableStep, NotExecuta
             target_crs,
         } => {
             let method = method_code(&conversion.method.identifiers, &conversion.method.name)?;
-            compile_conversion(
-                method,
-                &si_parameters(&conversion.parameter_values),
-                source_crs,
-                target_crs,
-            )
+            compile_conversion(method, &conversion.parameter_values, source_crs, target_crs)
         }
         CoordinateOperation::Transformation(transformation) => {
-            let grids = file_names(&transformation.parameter_values);
-            if !grids.is_empty() {
-                return Err(NotExecutable {
-                    kind: NotExecutableKind::MissingGrid,
-                    reason: format!("grid {} is not readable", grids.join(", ")),
-                });
-            }
-            let method = method_code(
-                &transformation.method.identifiers,
-                &transformation.method.name,
-            )?;
-            if TRANSFORMATION_METHODS_WITHOUT_PROJ.contains(&method.code) {
-                return Err(NotExecutable {
-                    kind: NotExecutableKind::NoProjImplementation,
-                    reason: format!("EPSG method {} has no PROJ implementation", method.code),
-                });
-            }
-            compile_transformation(
-                method,
-                &si_parameters(&transformation.parameter_values),
-                &transformation.source_crs,
-                &transformation.target_crs,
-            )
+            compile_transformation(transformation, position)
         }
         CoordinateOperation::PointMotion(point_motion) => {
-            let grids = file_names(&point_motion.parameter_values);
-            Err(NotExecutable {
-                kind: NotExecutableKind::MissingGrid,
-                reason: format!("grid {} is not readable", grids.join(", ")),
-            })
+            Err(missing_grid(&file_names(&point_motion.parameter_values)))
         }
         CoordinateOperation::Concatenated(concatenated) => Err(NotExecutable::unported(format!(
             "{} is a concatenated operation inside a step",
             concatenated.name
         ))),
+        CoordinateOperation::ProjBased(proj_based) => compile_proj_based(proj_based),
     }
+}
+
+fn compile_proj_based(proj_based: &ProjBasedOperation) -> Result<ExecutableStep, NotExecutable> {
+    // coordinateoperationfactory.cpp MyPROJStringExportableHorizVertical and MyPROJStringExportableHorizVerticalHorizPROJBased
+    // pushOmitZUnitConversion leaves out only the height unit conversion, so the interpolation CRS to target step in 3D changes the height
+    let mut steps = Vec::new();
+    for step in proj_based.steps.iter().flat_map(flattened_steps) {
+        steps.push(compile_step(step, GridPosition::ProjBased(proj_based))?);
+    }
+    Ok(ExecutableStep::ProjBased {
+        steps,
+        restores_horizontal: proj_based.restores_horizontal,
+    })
+}
+
+const METHOD_AFFINE_PARAMETRIC: i32 = 9624;
+const METHOD_SIMILARITY: i32 = 9621;
+const PARAMETER_A0: i32 = 8623;
+const PARAMETER_A1: i32 = 8624;
+const PARAMETER_A2: i32 = 8625;
+const PARAMETER_B0: i32 = 8639;
+const PARAMETER_B1: i32 = 8640;
+const PARAMETER_B2: i32 = 8641;
+const PARAMETER_ORDINATE_1_EVAL_POINT_TARGET_CRS: i32 = 8621;
+const PARAMETER_ORDINATE_2_EVAL_POINT_TARGET_CRS: i32 = 8622;
+const PARAMETER_SCALE_FACTOR_FOR_SOURCE_CRS_AXES: i32 = 1061;
+const PARAMETER_ROTATION_ANGLE_OF_SOURCE_CRS_AXES: i32 = 8614;
+
+fn compile_generic(
+    method: &MethodCode,
+    parameter_values: &[OperationParameterValue],
+    source: &Crs,
+    target: &Crs,
+) -> Result<Option<ExecutableStep>, NotExecutable> {
+    // singleoperation.cpp SingleOperation::exportToPROJStringGeneric, shared by conversions and transformations
+    let raw = |code: i32| -> Result<f64, NotExecutable> {
+        Ok(parameter_measure(parameter_values, code)?.value)
+    };
+    let step = match method.code {
+        METHOD_AFFINE_PARAMETRIC => affine(
+            [raw(PARAMETER_A0)?, raw(PARAMETER_B0)?],
+            [
+                [raw(PARAMETER_A1)?, raw(PARAMETER_A2)?],
+                [raw(PARAMETER_B1)?, raw(PARAMETER_B2)?],
+            ],
+            method.inverse,
+        )?,
+        METHOD_SIMILARITY => {
+            let scale = raw(PARAMETER_SCALE_FACTOR_FOR_SOURCE_CRS_AXES)?;
+            let rotation = parameter_measure(
+                parameter_values,
+                PARAMETER_ROTATION_ANGLE_OF_SOURCE_CRS_AXES,
+            )?
+            .si_value();
+            affine(
+                [
+                    raw(PARAMETER_ORDINATE_1_EVAL_POINT_TARGET_CRS)?,
+                    raw(PARAMETER_ORDINATE_2_EVAL_POINT_TARGET_CRS)?,
+                ],
+                [
+                    [scale * rotation.cos(), scale * rotation.sin()],
+                    [-scale * rotation.sin(), scale * rotation.cos()],
+                ],
+                method.inverse,
+            )?
+        }
+        METHOD_AXIS_ORDER_REVERSAL_2D | METHOD_AXIS_ORDER_REVERSAL_3D => {
+            ExecutableStep::AxisOrder {
+                source: geographic_axes(source)?,
+                target: geographic_axes(target)?,
+            }
+        }
+        METHOD_GEOGRAPHIC_GEOCENTRIC => ExecutableStep::GeographicGeocentric {
+            source: GeodeticEnd::new(source)?,
+            target: GeodeticEnd::new(target)?,
+        },
+        METHOD_CHANGE_VERTICAL_UNIT => ExecutableStep::Vertical(vertical::vertical_scale(
+            parameter_measure(parameter_values, PARAMETER_UNIT_CONVERSION_SCALAR)?.si_value(),
+            method.inverse,
+        )?),
+        METHOD_HEIGHT_DEPTH_REVERSAL => {
+            ExecutableStep::Vertical(vertical::vertical_scale(-1.0, method.inverse)?)
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(step))
+}
+
+fn affine(
+    offsets: [f64; 2],
+    matrix: [[f64; 2]; 2],
+    inverse: bool,
+) -> Result<ExecutableStep, NotExecutable> {
+    if !inverse {
+        return Ok(ExecutableStep::Affine {
+            offsets,
+            matrix,
+            inverse,
+        });
+    }
+    // affine.cpp computeReverseParameters with the third row and column of the identity
+    let [[a, b], [d, e]] = matrix;
+    let determinant = a * e - b * d;
+    if determinant == 0.0 {
+        return Err(NotExecutable::unported(
+            "the affine matrix is not invertible".to_string(),
+        ));
+    }
+    Ok(ExecutableStep::Affine {
+        offsets,
+        matrix: [
+            [e / determinant, -b / determinant],
+            [-d / determinant, a / determinant],
+        ],
+        inverse,
+    })
 }
 
 fn compile_conversion(
     method: MethodCode,
-    parameters: &[(u32, f64)],
+    parameter_values: &[OperationParameterValue],
     source: &Crs,
     target: &Crs,
 ) -> Result<ExecutableStep, NotExecutable> {
+    if let Some(step) = compile_generic(&method, parameter_values, source, target)? {
+        return Ok(step);
+    }
     match method.code {
-        METHOD_GEOGRAPHIC_GEOCENTRIC => Ok(ExecutableStep::GeographicGeocentric {
-            source: GeodeticEnd::new(source)?,
-            target: GeodeticEnd::new(target)?,
-        }),
-        METHOD_AXIS_ORDER_REVERSAL_2D | METHOD_AXIS_ORDER_REVERSAL_3D => {
-            Ok(ExecutableStep::AxisOrder {
-                source: geographic_axes(source)?,
-                target: geographic_axes(target)?,
-            })
-        }
-        code if CONVERSION_METHODS_WITHOUT_PROJ.contains(&code) => Err(NotExecutable {
-            kind: NotExecutableKind::NoProjImplementation,
-            reason: format!("EPSG method {code} has no PROJ implementation"),
-        }),
-        code => {
-            let (geographic_crs, projected_crs) = if method.inverse {
-                (target, source)
-            } else {
-                (source, target)
-            };
+        METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR => Ok(ExecutableStep::Vertical(
+            vertical::vertical_unit_change_from_crs(&method, source, target)?,
+        )),
+        code if CONVERSION_METHODS_WITHOUT_PROJ.contains(&code) => Err(
+            NotExecutable::without_proj(format!("EPSG method {code} has no PROJ implementation")),
+        ),
+        _ => {
+            let (geographic_crs, projected_crs) = method.forward(source, target);
             let geographic = geographic_axes(geographic_crs)?;
-            let Crs::Projected(projected) = projected_crs else {
+            let Crs::Projected(projected) = horizontal_component(projected_crs) else {
                 return Err(NotExecutable::unported(format!(
                     "{} is not a projected CRS",
                     projected_crs.name()
                 )));
             };
-            let projection = from_epsg_method(code, parameters, &geographic.ellipsoid)
-                .map_err(|error| NotExecutable::unported(error.to_string()))?;
+            let projection = from_epsg_method(
+                method.unsigned_code()?,
+                &si_parameters(parameter_values),
+                &geographic.ellipsoid,
+            )
+            .map_err(|error| NotExecutable::unported(error.to_string()))?;
             Ok(ExecutableStep::Projection {
                 geographic,
                 planar: planar_axes(&projected.coordinate_system.axes),
@@ -605,39 +875,295 @@ fn compile_conversion(
     }
 }
 
+const METHOD_GEOGRAPHIC3D_TO_GRAVITY_RELATED_HEIGHT: i32 = 1136;
+const METHOD_GEOGRAPHIC3D_TO_GEOGRAPHIC2D_GRAVITY_RELATED_HEIGHT: i32 = 1131;
+
 fn compile_transformation(
-    method: MethodCode,
-    parameters: &[(u32, f64)],
+    transformation: &Transformation,
+    position: GridPosition<'_>,
+) -> Result<ExecutableStep, NotExecutable> {
+    let parameter_values = &transformation.parameter_values;
+    if let Some(inverse) = general_shift_direction(&transformation.method) {
+        return general_shift_grid(inverse, transformation);
+    }
+    let grids = file_names(parameter_values);
+    let method = match transformation_method_code(&transformation.method) {
+        Ok(method) => method,
+        Err(_) if !grids.is_empty() => return Err(missing_grid(&grids)),
+        Err(error) => return Err(error),
+    };
+    if TRANSFORMATION_METHODS_WITHOUT_PROJ.contains(&method.code) {
+        return Err(NotExecutable::without_proj(format!(
+            "EPSG method {} has no PROJ implementation",
+            method.code
+        )));
+    }
+    let (source, target) = (&*transformation.source_crs, &*transformation.target_crs);
+    if let Some(step) = compile_generic(&method, parameter_values, source, target)? {
+        return Ok(step);
+    }
+    let method_name = transformation.method.name.as_str();
+    let forward_method_name = method_name.strip_prefix(INVERSE_OF).unwrap_or(method_name);
+    match method.code {
+        METHOD_CARTESIAN_GRID_OFFSETS => {
+            cartesian_grid_offsets(&method, parameter_values, source, target)
+        }
+        METHOD_VERTICAL_OFFSET => {
+            vertical::vertical_offset(&method, parameter_values, source, target)
+                .map(ExecutableStep::Vertical)
+        }
+        METHOD_VERTICAL_OFFSET_AND_SLOPE => {
+            vertical::vertical_offset_and_slope(&method, parameter_values, source, target, position)
+                .map(ExecutableStep::Vertical)
+        }
+        METHOD_GEOGRAPHIC3D_TO_GRAVITY_RELATED_HEIGHT
+        | METHOD_GEOGRAPHIC3D_TO_GEOGRAPHIC2D_GRAVITY_RELATED_HEIGHT => {
+            vertical::constant_geoid_height(&method, parameter_values, source, target)
+                .map(ExecutableStep::Vertical)
+        }
+        code if HORIZONTAL_GRID_METHODS.contains(&code) => horizontal_grid(&method, transformation),
+        code if is_vertical_grid_method(code, forward_method_name) => vertical::vertical_grid(
+            &method,
+            forward_method_name,
+            parameter_values,
+            source,
+            target,
+            position,
+        )
+        .map(ExecutableStep::Vertical),
+        _ if !grids.is_empty() => Err(missing_grid(&grids)),
+        code => compile_geodetic_transformation(&method, parameter_values, source, target).map_err(
+            |error| NotExecutable {
+                reason: format!("EPSG method {code} ({method_name}): {}", error.reason),
+                ..error
+            },
+        ),
+    }
+}
+
+fn cartesian_grid_offsets(
+    method: &MethodCode,
+    parameter_values: &[OperationParameterValue],
     source: &Crs,
     target: &Crs,
 ) -> Result<ExecutableStep, NotExecutable> {
+    // singleoperation.cpp converts a projected CRS's units and axes, and writes the step for an engineering CRS only with metre Cartesian axes
+    let planar = |crs: &Crs| match crs {
+        Crs::Projected(projected) => Ok(planar_axes(&projected.coordinate_system.axes)),
+        Crs::Engineering(engineering) => match &engineering.coordinate_system {
+            CoordinateSystem::Cartesian(cartesian)
+                if cartesian.axes[0]
+                    .unit
+                    .is_equivalent_to(&UnitOfMeasure::metre()) =>
+            {
+                Ok(PlanarAxes {
+                    indices: [0, 1],
+                    signs: [1.0, 1.0],
+                    metres_per_unit: 1.0,
+                    metres_per_height_unit: None,
+                })
+            }
+            _ => Err(NotExecutable::without_proj(format!(
+                "singleoperation.cpp applies Cartesian grid offsets only to an engineering CRS with metre Cartesian axes, not {}",
+                crs.name()
+            ))),
+        },
+        _ => Err(NotExecutable::without_proj(format!(
+            "singleoperation.cpp applies Cartesian grid offsets only to a projected or engineering CRS, not {}",
+            crs.name()
+        ))),
+    };
+    let metres = |code: i32| -> Result<f64, NotExecutable> {
+        Ok(parameter_measure(parameter_values, code)?.si_value())
+    };
+    let sign = if method.inverse { -1.0 } else { 1.0 };
+    Ok(ExecutableStep::CartesianGridOffsets {
+        source: planar(source)?,
+        target: planar(target)?,
+        offsets: [
+            sign * metres(PARAMETER_EASTING_OFFSET)?,
+            sign * metres(PARAMETER_NORTHING_OFFSET)?,
+        ],
+    })
+}
+
+fn horizontal_grid(
+    method: &MethodCode,
+    transformation: &Transformation,
+) -> Result<ExecutableStep, NotExecutable> {
+    let (source, target) = (&*transformation.source_crs, &*transformation.target_crs);
+    let (forward_source, forward_target) = method.forward(source, target);
+    let geocentric_translation = method.code == METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN;
+    // singleoperation.cpp writes xyzgridshift only between geographic CRSs
+    let strictly_geographic = |crs: &Crs| {
+        if geocentric_translation && !matches!(crs, Crs::Geographic(_)) {
+            return Err(NotExecutable::without_proj(format!(
+                "singleoperation.cpp applies a geocentric translation grid only to a geographic CRS, not {}",
+                crs.name()
+            )));
+        }
+        geographic_axes(crs)
+    };
+    let source_axes = strictly_geographic(source)?;
+    let target_axes = strictly_geographic(target)?;
+    let (forward_source_axes, forward_target_axes) = if method.inverse {
+        (&target_axes, &source_axes)
+    } else {
+        (&source_axes, &target_axes)
+    };
+    let interpolation_crs: Option<InterpolationCrs> = match &transformation.interpolation_crs {
+        Some(interpolation) if geocentric_translation => Some(
+            interpolation_crs_side(interpolation, forward_source, forward_target)
+                .map_err(|error| NotExecutable::without_proj(error.to_string()))?,
+        ),
+        _ => None,
+    };
+    let horizontal_grid_files = grid_files(&transformation.parameter_values)
+        .into_iter()
+        .map(|(parameter_code, file_name)| {
+            let parameter_code = u32::try_from(parameter_code).map_err(|_| {
+                NotExecutable::unported(format!(
+                    "file parameter {file_name} has the negative EPSG code {parameter_code}"
+                ))
+            })?;
+            Ok((parameter_code, file_name))
+        })
+        .collect::<Result<Vec<_>, NotExecutable>>()?;
+    let grid_transformation = grid_transformation_from_epsg_method(
+        method.unsigned_code()?,
+        &horizontal_grid_files,
+        &forward_source_axes.ellipsoid,
+        &forward_target_axes.ellipsoid,
+        interpolation_crs,
+    )
+    .map_err(grid_not_executable)?;
+    // singleoperation.cpp wraps the grid steps in addAngularUnitConvertAndAxisSwap, and xyzgridshift in push and pop v_3
+    Ok(ExecutableStep::GeographicDatumShift {
+        source: source_axes,
+        target: target_axes,
+        transformation: grid_transformation,
+        inverse: method.inverse,
+        greenwich: false,
+        keep_input_height: true,
+    })
+}
+
+fn general_shift_direction(method: &OperationMethod) -> Option<bool> {
+    // singleoperation.cpp _getHorizontalShiftGTIFFFilename compares the names ignoring case
+    let name = method.name.to_ascii_lowercase();
+    let forward = GENERAL_SHIFT_GTIFF.to_ascii_lowercase();
+    if name == forward {
+        return Some(false);
+    }
+    (name == format!("inverse of {forward}")).then_some(true)
+}
+
+fn general_shift_grid(
+    inverse: bool,
+    transformation: &Transformation,
+) -> Result<ExecutableStep, NotExecutable> {
+    // singleoperation.cpp Transformation::_exportToPROJString for GENERAL_SHIFT_GTIFF: a gridshift step
+    let file_of = |matches: &dyn Fn(&OperationParameterValue) -> bool| {
+        transformation
+            .parameter_values
+            .iter()
+            .filter(|parameter_value| matches(parameter_value))
+            .find_map(|parameter_value| match &parameter_value.value {
+                ParameterValue::Filename(file_name) => Some(file_name.as_str()),
+                ParameterValue::Measure(_) | ParameterValue::Integer(_) => None,
+            })
+    };
+    let height_difference_file = file_of(&|parameter_value| {
+        parameter_value.parameter.name == LATITUDE_LONGITUDE_ELLIPSOIDAL_HEIGHT_DIFFERENCE_FILE
+    });
+    let file_name = file_of(&|parameter_value| {
+        parameter_value.parameter.epsg_code() == PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE
+    })
+    .or(height_difference_file)
+    .ok_or_else(|| {
+        NotExecutable::without_proj(format!("{} names no grid file", transformation.method.name))
+    })?;
+    let source_axes = geographic_axes(&transformation.source_crs)?;
+    let target_axes = geographic_axes(&transformation.target_crs)?;
+    let forward_source_axes = if inverse { &target_axes } else { &source_axes };
+    // singleoperation.cpp adds no_z_transform for a 2D source CRS with the ellipsoidal height difference file
+    let height_offset = if forward_source_axes.metres_per_height_unit.is_none()
+        && height_difference_file.is_some()
+    {
+        HeightOffset::Skipped
+    } else {
+        HeightOffset::Applied
+    };
+    let grid_transformation =
+        general_shift_grid_transformation(file_name, height_offset).map_err(grid_not_executable)?;
+    Ok(ExecutableStep::GeographicDatumShift {
+        source: source_axes,
+        target: target_axes,
+        transformation: grid_transformation,
+        inverse,
+        greenwich: false,
+        keep_input_height: false,
+    })
+}
+
+fn compile_geodetic_transformation(
+    method: &MethodCode,
+    parameter_values: &[OperationParameterValue],
+    source: &Crs,
+    target: &Crs,
+) -> Result<ExecutableStep, NotExecutable> {
+    let parameters = si_parameters(parameter_values);
     let unported = |error: Error| NotExecutable::unported(error.to_string());
-    let both_geographic = matches!(
-        (crs_coordinates(source)?, crs_coordinates(target)?),
-        (CrsCoordinates::Geographic(_), CrsCoordinates::Geographic(_))
-    );
-    if both_geographic {
-        let source_axes = geographic_axes(source)?;
-        let target_axes = geographic_axes(target)?;
+    let geographic_pair = match method.code {
+        METHOD_LONGITUDE_ROTATION
+        | METHOD_GEOGRAPHIC_2D_OFFSETS
+        | METHOD_GEOGRAPHIC_3D_OFFSETS
+        | METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS => {
+            Some((geographic_axes(source)?, geographic_axes(target)?))
+        }
+        _ => match (crs_coordinates(source)?, crs_coordinates(target)?) {
+            (CrsCoordinates::Geographic(source_axes), CrsCoordinates::Geographic(target_axes)) => {
+                Some((source_axes, target_axes))
+            }
+            _ => None,
+        },
+    };
+    if let Some((source_axes, target_axes)) = geographic_pair {
         let (forward_source_ellipsoid, forward_target_ellipsoid) = if method.inverse {
             (&target_axes.ellipsoid, &source_axes.ellipsoid)
         } else {
             (&source_axes.ellipsoid, &target_axes.ellipsoid)
         };
         let transformation = transformation_from_epsg_method(
-            method.code,
-            parameters,
+            method.unsigned_code()?,
+            &parameters,
             forward_source_ellipsoid,
             forward_target_ellipsoid,
         )
         .map_err(unported)?;
-        // singleoperation.cpp exports these two with unit conversion and axis swap only, so the prime meridian stays
+        // singleoperation.cpp exports these with unit conversion and axis swap only, so the prime meridian stays
         let greenwich = !matches!(
             method.code,
-            METHOD_LONGITUDE_ROTATION | METHOD_GEOGRAPHIC2D_OFFSETS
+            METHOD_LONGITUDE_ROTATION
+                | METHOD_GEOGRAPHIC_2D_OFFSETS
+                | METHOD_GEOGRAPHIC_3D_OFFSETS
+                | METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS
         );
-        let keep_input_height = source_axes.metres_per_height_unit.is_none()
-            || target_axes.metres_per_height_unit.is_none();
+        // geogoffset adds its height offset to whatever height a 2D CRS passes through
+        let adds_height_offset = matches!(
+            method.code,
+            METHOD_GEOGRAPHIC_3D_OFFSETS | METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS
+        );
+        let geographic_3d = |crs: &Crs| matches!(crs, Crs::Geographic(geographic) if geographic.coordinate_system.axes.len() == 3);
+        let compound = |crs: &Crs| matches!(crs, Crs::Compound(_));
+        // singleoperation.cpp pushes and pops no height for a Helmert step between a geographic 3D CRS and a compound CRS, as for EPSG:10905
+        let geographic_3d_and_compound = greenwich
+            && ((geographic_3d(source) && compound(target))
+                || (compound(source) && geographic_3d(target)));
+        let keep_input_height = !adds_height_offset
+            && !geographic_3d_and_compound
+            && (source_axes.metres_per_height_unit.is_none()
+                || target_axes.metres_per_height_unit.is_none());
         return Ok(ExecutableStep::GeographicDatumShift {
             source: source_axes,
             target: target_axes,
@@ -647,8 +1173,8 @@ fn compile_transformation(
             keep_input_height,
         });
     }
-    let helmert =
-        geocentric_transformation_from_epsg_method(method.code, parameters).map_err(unported)?;
+    let helmert = geocentric_transformation_from_epsg_method(method.unsigned_code()?, &parameters)
+        .map_err(unported)?;
     let source = GeodeticEnd::new(source)?;
     let target = GeodeticEnd::new(target)?;
     // singleoperation.cpp pushes and pops the height around a Helmert step that touches a 2D CRS
@@ -674,35 +1200,71 @@ pub(crate) fn pipeline_key(candidate: &CandidateOperation) -> Option<String> {
     // stands in for proj's exportToPROJString when removeDuplicateOps compares operations
     let mut key = String::new();
     for step in flattened_steps(&candidate.operation) {
-        let (method, parameter_values) = match step {
-            CoordinateOperation::Conversion { conversion, .. } => {
-                (&conversion.method, &conversion.parameter_values)
-            }
-            CoordinateOperation::Transformation(transformation) => {
-                (&transformation.method, &transformation.parameter_values)
-            }
-            CoordinateOperation::PointMotion(point_motion) => {
-                (&point_motion.method, &point_motion.parameter_values)
-            }
-            CoordinateOperation::Concatenated(_) => return None,
-        };
-        let source = crs_coordinates(step.source_crs()).ok()?;
-        let target = crs_coordinates(step.target_crs()).ok()?;
-        key.push_str(&format!(
-            "{:?}|{:?}|{:?}|{:?}|{source:?}|{target:?};",
-            method.identifiers,
-            method.name,
-            si_parameters(parameter_values),
-            file_names(parameter_values),
-        ));
+        key.push_str(&step_key(step)?);
     }
     Some(key)
+}
+
+fn step_key(step: &CoordinateOperation) -> Option<String> {
+    let (method, parameter_values) = match step {
+        CoordinateOperation::Conversion { conversion, .. } => {
+            (&conversion.method, &conversion.parameter_values)
+        }
+        CoordinateOperation::Transformation(transformation) => {
+            (&transformation.method, &transformation.parameter_values)
+        }
+        CoordinateOperation::PointMotion(point_motion) => {
+            (&point_motion.method, &point_motion.parameter_values)
+        }
+        CoordinateOperation::Concatenated(_) => return None,
+        CoordinateOperation::ProjBased(proj_based) => return proj_based_key(proj_based),
+    };
+    let source = crs_key(step.source_crs())?;
+    let target = crs_key(step.target_crs())?;
+    Some(format!(
+        "{:?}|{:?}|{:?}|{:?}|{source}|{target};",
+        method.identifiers,
+        method.name,
+        si_parameters(parameter_values),
+        file_names(parameter_values),
+    ))
+}
+
+fn proj_based_key(proj_based: &ProjBasedOperation) -> Option<String> {
+    let interpolation = match &proj_based.interpolation_crs {
+        Some(interpolation) => crs_key(interpolation)?,
+        None => String::new(),
+    };
+    let mut key = format!(
+        "{:?}|{interpolation}|{}[",
+        proj_based.horizontal_crs, proj_based.restores_horizontal
+    );
+    for step in proj_based.steps.iter().flat_map(flattened_steps) {
+        key.push_str(&step_key(step)?);
+    }
+    key.push_str("];");
+    Some(key)
+}
+
+fn crs_key(crs: &Crs) -> Option<String> {
+    match crs {
+        Crs::Vertical(vertical) => Some(format!("{:?}", vertical::vertical_axis(vertical))),
+        Crs::Compound(compound) => {
+            let components: Option<Vec<String>> = compound.components.iter().map(crs_key).collect();
+            Some(components?.join("+"))
+        }
+        _ => Some(format!("{:?}", crs_coordinates(crs).ok()?)),
+    }
 }
 
 // proj_create_crs_to_crs places an area of use in a CRS with an operation from
 // longitude and latitude in degrees on the CRS's own ellipsoid, and a geocentric
 // CRS the other way round
-pub(crate) struct GeographicToCrs(GeographicToCrsKind);
+pub(crate) struct GeographicToCrs {
+    kind: GeographicToCrsKind,
+    // coord_operation.cpp tests the degree axes only of a geographic source CRS, never of a compound one
+    is_compound: bool,
+}
 
 enum GeographicToCrsKind {
     Geographic(GeographicAxes),
@@ -719,54 +1281,72 @@ enum GeographicToCrsKind {
 
 impl GeographicToCrs {
     pub(crate) fn new(crs: &Crs) -> Result<Self, NotExecutable> {
-        match crs {
-            Crs::Geographic(_) => Ok(GeographicToCrs(GeographicToCrsKind::Geographic(
-                geographic_axes(crs)?,
-            ))),
+        let kind = match crs {
+            Crs::Geographic(_) => GeographicToCrsKind::Geographic(geographic_axes(crs)?),
             Crs::Projected(projected) => {
                 let base = Crs::Geographic((*projected.base_crs).clone());
                 let geographic = geographic_axes(&base)?;
                 let conversion = &projected.conversion;
                 let method = method_code(&conversion.method.identifiers, &conversion.method.name)?;
                 let projection = from_epsg_method(
-                    method.code,
+                    method.unsigned_code()?,
                     &si_parameters(&conversion.parameter_values),
                     &geographic.ellipsoid,
                 )
                 .map_err(|error| NotExecutable::unported(error.to_string()))?;
-                Ok(GeographicToCrs(GeographicToCrsKind::Projected {
+                GeographicToCrsKind::Projected {
                     geographic,
                     planar: planar_axes(&projected.coordinate_system.axes),
                     projection,
-                }))
+                }
             }
-            Crs::Geodetic(geodetic) => Ok(GeographicToCrs(GeographicToCrsKind::Geocentric {
+            Crs::Geodetic(geodetic) => GeographicToCrsKind::Geocentric {
                 metres_per_unit: geodetic.coordinate_system.axes[0].unit.conversion_to_si,
                 conversion: GeocentricConversion::new(&Ellipsoid::from(geodetic.datum.ellipsoid()))
                     .map_err(|error| NotExecutable::unported(error.to_string()))?,
-            })),
-            Crs::Bound(bound) => GeographicToCrs::new(&bound.source_crs),
-            Crs::Vertical(_) | Crs::Compound(_) | Crs::Engineering(_) => {
-                Err(NotExecutable::unported(format!(
+            },
+            Crs::Bound(bound) => return GeographicToCrs::new(&bound.source_crs),
+            // proj_crs_get_geodetic_crs and demoteTo2D place a compound CRS's areas through its horizontal CRS
+            Crs::Compound(_) => {
+                return Ok(GeographicToCrs {
+                    is_compound: true,
+                    ..GeographicToCrs::new(horizontal_component(crs))?
+                });
+            }
+            // crs_to_crs.cpp create_operation_to_geog_crs finds no geodetic CRS in a vertical CRS
+            Crs::Vertical(_) => {
+                return Err(NotExecutable::unported(format!(
+                    "{} is a vertical CRS, which has no geodetic CRS to place an area of use with",
+                    crs.name()
+                )));
+            }
+            Crs::Engineering(_) => {
+                return Err(NotExecutable::unported(format!(
                     "{} is not a geodetic or projected CRS",
                     crs.name()
-                )))
+                )));
             }
-        }
+        };
+        Ok(GeographicToCrs {
+            kind,
+            is_compound: false,
+        })
     }
 
     pub(crate) fn is_geocentric(&self) -> bool {
-        matches!(self.0, GeographicToCrsKind::Geocentric { .. })
+        matches!(self.kind, GeographicToCrsKind::Geocentric { .. })
     }
 
     pub(crate) fn is_longitude_first_degree(&self) -> bool {
         // coord_operation.cpp compares the unit factor with 1e-14
-        matches!(&self.0, GeographicToCrsKind::Geographic(axes)
+        !self.is_compound
+            && matches!(&self.kind, GeographicToCrsKind::Geographic(axes)
             if !axes.latitude_first && (axes.radians_per_unit - std::f64::consts::PI / 180.0).abs() < 1e-14)
     }
 
     pub(crate) fn is_latitude_first_degree(&self) -> bool {
-        matches!(&self.0, GeographicToCrsKind::Geographic(axes)
+        !self.is_compound
+            && matches!(&self.kind, GeographicToCrsKind::Geographic(axes)
             if axes.latitude_first && (axes.radians_per_unit - std::f64::consts::PI / 180.0).abs() < 1e-14)
     }
 
@@ -776,7 +1356,7 @@ impl GeographicToCrs {
             latitude: latitude.to_radians(),
             height: 0.0,
         };
-        match &self.0 {
+        match &self.kind {
             GeographicToCrsKind::Geographic(axes) => {
                 let [x, y, _] = axes.encode(axes.relative_to_prime_meridian(greenwich));
                 Some([x, y])
@@ -802,7 +1382,7 @@ impl GeographicToCrs {
 
     pub(crate) fn bounds_coordinates(&self, native: [f64; 3]) -> [f64; 2] {
         // proj_trans compares a geocentric point with an area of use in longitude and latitude
-        match &self.0 {
+        match &self.kind {
             GeographicToCrsKind::Geocentric {
                 metres_per_unit,
                 conversion,

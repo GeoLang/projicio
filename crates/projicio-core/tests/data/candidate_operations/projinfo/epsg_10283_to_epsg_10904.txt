@@ -1,0 +1,2 @@
+Candidate operations found: 1
+EPSG:10905, ETRS89/DREF91/2016 to Asse 2025 + Asse 2025 height (1), 0.04 m, Germany - Lower Saxony - Asse mining area.

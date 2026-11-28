@@ -1,0 +1,119 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "Transformation",
+  "name": "CGVD28 height to CGVD2013a(1997) height (2)",
+  "source_crs": {
+    "type": "VerticalCRS",
+    "name": "CGVD28 height",
+    "datum": {
+      "type": "VerticalReferenceFrame",
+      "name": "Canadian Geodetic Vertical Datum of 1928"
+    },
+    "coordinate_system": {
+      "subtype": "vertical",
+      "axis": [
+        {
+          "name": "Gravity-related height",
+          "abbreviation": "H",
+          "direction": "up",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 5713
+    }
+  },
+  "target_crs": {
+    "type": "VerticalCRS",
+    "name": "CGVD2013a(1997) height",
+    "datum": {
+      "type": "VerticalReferenceFrame",
+      "name": "Canadian Geodetic Vertical Datum of 2013 (CGG2013a) epoch 1997",
+      "anchor_epoch": 1997
+    },
+    "coordinate_system": {
+      "subtype": "vertical",
+      "axis": [
+        {
+          "name": "Gravity-related height",
+          "abbreviation": "H",
+          "direction": "up",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 20035
+    }
+  },
+  "interpolation_crs": {
+    "type": "GeographicCRS",
+    "name": "NAD83(CSRS)v3",
+    "datum": {
+      "type": "GeodeticReferenceFrame",
+      "name": "North American Datum of 1983 (CSRS) version 3",
+      "anchor_epoch": 1997,
+      "ellipsoid": {
+        "name": "GRS 1980",
+        "semi_major_axis": 6378137,
+        "inverse_flattening": 298.257222101
+      }
+    },
+    "coordinate_system": {
+      "subtype": "ellipsoidal",
+      "axis": [
+        {
+          "name": "Geodetic latitude",
+          "abbreviation": "Lat",
+          "direction": "north",
+          "unit": "degree"
+        },
+        {
+          "name": "Geodetic longitude",
+          "abbreviation": "Lon",
+          "direction": "east",
+          "unit": "degree"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 8240
+    },
+    "remarks": "Adopted by the Canadian federal government from 1999-01-01 and by the provincial governments of Alberta, British Columbia, Manitoba, Newfoundland and Labrador, Nova Scotia, Ontario and Saskatchewan. Replaces NAD83(CSRS)v2. Replaced by NAD83(CSRS)v4."
+  },
+  "method": {
+    "name": "Vertical change by geoid grid difference (NRCan)",
+    "id": {
+      "authority": "EPSG",
+      "code": 1126
+    }
+  },
+  "parameters": [
+    {
+      "name": "Geoid model difference file",
+      "value": "ca_nrc_HT2_1997_CGG2013a.tif",
+      "id": {
+        "authority": "EPSG",
+        "code": 1063
+      }
+    }
+  ],
+  "accuracy": "0.05",
+  "scope": "Change of height to a different vertical reference surface.",
+  "area": "Canada - onshore - Alberta; British Columbia; Manitoba south of 59°N; New Brunswick; Newfoundland, Labrador between 52°50’N and 54°30’N; Northwest Territories south west of a line between 60°40’N, 110°W and the coast at 132°W; Nova Scotia; Ontario south of 52°20'N; Prince Edward Island; Quebec - mainland south of 55°N and west of 64°W, north of 55°N between 70°W and 66°W, coastal area between 66°W and 64°W, and Anticosta island; Saskatchewan south of 58°30’N; Yukon.",
+  "bbox": {
+    "south_latitude": 41.67,
+    "west_longitude": -141.01,
+    "north_latitude": 69.81,
+    "east_longitude": -52.54
+  },
+  "id": {
+    "authority": "DERIVED_FROM(EPSG)",
+    "code": 10518
+  },
+  "remarks": "Equal to HT2_1997 hybrid geoid model minus CGG2013a geoid model (CT 9983 minus CT 10111). Specified interpolation CRS is NAD83(CSRS)v3, but NAD83(CSRS)v2 or any later realization may be used without error. See also CT 10617 from CGVD28(v2.0) height."
+}

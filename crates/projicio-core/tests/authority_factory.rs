@@ -12,7 +12,7 @@ use projicio_core::iso19111::coordinate_system::{AxisDirection, CoordinateSystem
 use projicio_core::iso19111::datum::{EllipsoidShape, GeodeticDatum, VerticalDatum};
 use projicio_core::iso19111::operation::ParameterValue;
 use projicio_core::iso19111::{CoordinateOperation, Crs};
-use projicio_core::registry::OperationCode;
+use projicio_core::registry::{self, OperationCode};
 
 // projinfo -q -o PROJJSON EPSG:<code>, with the code in the file name
 const CRS_FIXTURES: [(u32, &str); 20] = [
@@ -90,6 +90,41 @@ const OPERATION_FIXTURES: [(OperationCode<'static>, &str); 12] = [
     ),
 ];
 
+// projinfo -q -k operation -o PROJJSON EPSG:<code> for operations whose source or target CRS is not geodetic
+const NON_GEODETIC_OPERATION_FIXTURES: [(u32, &str); 13] = [
+    (
+        10084,
+        include_str!("data/projjson/operation_epsg_10084.json"),
+    ),
+    (9229, include_str!("data/projjson/operation_epsg_9229.json")),
+    (9312, include_str!("data/projjson/operation_epsg_9312.json")),
+    (
+        10518,
+        include_str!("data/projjson/operation_epsg_10518.json"),
+    ),
+    (
+        10350,
+        include_str!("data/projjson/operation_epsg_10350.json"),
+    ),
+    (7980, include_str!("data/projjson/operation_epsg_7980.json")),
+    (
+        15596,
+        include_str!("data/projjson/operation_epsg_15596.json"),
+    ),
+    (4651, include_str!("data/projjson/operation_epsg_4651.json")),
+    (
+        10905,
+        include_str!("data/projjson/operation_epsg_10905.json"),
+    ),
+    (7973, include_str!("data/projjson/operation_epsg_7973.json")),
+    (7987, include_str!("data/projjson/operation_epsg_7987.json")),
+    (8363, include_str!("data/projjson/operation_epsg_8363.json")),
+    (
+        11005,
+        include_str!("data/projjson/operation_epsg_11005.json"),
+    ),
+];
+
 // the registry leaves out proj.db's scope text, remarks and extent descriptions
 const UNSTORED_KEYS: [&str; 3] = ["\"scope\": ", "\"area\": ", "\"remarks\": "];
 
@@ -137,17 +172,48 @@ fn factory_crs_write_the_projjson_projinfo_writes() {
     }
 }
 
+fn assert_factory_writes_projinfo_projjson(code: OperationCode<'_>, projjson: &str) {
+    let operation =
+        create_coordinate_operation(code).unwrap_or_else(|error| panic!("{code}: {error}"));
+    assert_eq!(
+        without_unstored_text(&operation.to_projjson().unwrap()),
+        without_unstored_text(projjson),
+        "{code}"
+    );
+}
+
 #[test]
 fn factory_operations_write_the_projjson_projinfo_writes() {
     for (code, projjson) in OPERATION_FIXTURES {
-        let operation =
-            create_coordinate_operation(code).unwrap_or_else(|error| panic!("{code}: {error}"));
-        assert_eq!(
-            without_unstored_text(&operation.to_projjson()),
-            without_unstored_text(projjson),
-            "{code}"
-        );
+        assert_factory_writes_projinfo_projjson(code, projjson);
     }
+}
+
+#[test]
+fn factory_operations_between_non_geodetic_crs_write_the_projjson_projinfo_writes() {
+    for (code, projjson) in NON_GEODETIC_OPERATION_FIXTURES {
+        assert_factory_writes_projinfo_projjson(OperationCode::Epsg(code), projjson);
+    }
+}
+
+#[test]
+fn factory_builds_every_operation_touching_a_non_geodetic_crs() {
+    // sqlite3 /usr/share/proj/proj.db < data/non_geodetic_operation_count.sql > data/non_geodetic_operation_count.txt
+    let proj_db_count: usize = include_str!("data/non_geodetic_operation_count.txt")
+        .trim()
+        .parse()
+        .unwrap();
+    let records = registry::non_geodetic_operations();
+    assert_eq!(records.len(), proj_db_count);
+    let failures: Vec<String> = records
+        .iter()
+        .filter_map(|record| {
+            create_coordinate_operation(record.code)
+                .err()
+                .map(|error| format!("{}: {error}", record.code))
+        })
+        .collect();
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 #[test]
@@ -156,7 +222,7 @@ fn projinfo_operation_projjson_reads_back_byte_for_byte() {
         let operation = CoordinateOperation::from_projjson(projjson)
             .unwrap_or_else(|error| panic!("{code}: {error}"));
         assert_eq!(
-            operation.to_projjson(),
+            operation.to_projjson().unwrap(),
             projjson.trim_end_matches('\n'),
             "{code}"
         );
@@ -494,12 +560,81 @@ fn compound_crs_builds_from_its_horizontal_and_vertical_codes() {
 }
 
 #[test]
-fn operations_touching_a_vertical_crs_are_refused_by_name() {
-    let message = create_coordinate_operation(OperationCode::Epsg(10084))
-        .unwrap_err()
-        .to_string();
+fn geoid_grid_takes_proj_file_name_unless_proj_leaves_out_the_method() {
+    let CoordinateOperation::Transformation(wgs84_to_egm96) =
+        create_coordinate_operation(OperationCode::Epsg(10084)).unwrap()
+    else {
+        panic!("EPSG:10084 is a transformation");
+    };
     assert_eq!(
-        message,
-        "cannot build coordinate operation EPSG:10084: the factory builds no operation whose source or target CRS is not geodetic"
+        wgs84_to_egm96.parameter_values[0].value,
+        ParameterValue::Filename("us_nga_egm96_15.tif".to_string())
     );
+    assert_eq!(
+        wgs84_to_egm96.identifiers[0].code_space,
+        "DERIVED_FROM(EPSG)"
+    );
+
+    // proj's isGeographic3DToGravityRelatedHeight leaves out Geographic3D to Depth (gtx)
+    let CoordinateOperation::Transformation(etrs89_to_lat_nl_depth) =
+        create_coordinate_operation(OperationCode::Epsg(10350)).unwrap()
+    else {
+        panic!("EPSG:10350 is a transformation");
+    };
+    assert_eq!(
+        etrs89_to_lat_nl_depth.parameter_values[0].value,
+        ParameterValue::Filename("nllat2018.gtx".to_string())
+    );
+    assert_eq!(etrs89_to_lat_nl_depth.identifiers[0].code_space, "EPSG");
+}
+
+#[test]
+fn height_depth_reversal_step_leads_to_a_depth_crs() {
+    let CoordinateOperation::Concatenated(koc_cd_to_koc_wd_depth) =
+        create_coordinate_operation(OperationCode::Epsg(7987)).unwrap()
+    else {
+        panic!("EPSG:7987 is concatenated");
+    };
+    let CoordinateOperation::Conversion {
+        source_crs,
+        target_crs,
+        ..
+    } = &koc_cd_to_koc_wd_depth.steps[1]
+    else {
+        panic!("the second step of EPSG:7987 is a conversion");
+    };
+    assert_eq!(source_crs.name(), "KOC WD height");
+    assert_eq!(target_crs.name(), "KOC WD depth");
+    let Crs::Vertical(depth) = &**target_crs else {
+        panic!("the depth CRS is vertical");
+    };
+    assert_eq!(
+        depth.coordinate_system.axes[0].direction,
+        AxisDirection::Down
+    );
+    let CoordinateOperation::Conversion { source_crs, .. } = &koc_cd_to_koc_wd_depth.steps[2]
+    else {
+        panic!("the last step of EPSG:7987 is a conversion");
+    };
+    assert_eq!(source_crs.name(), "KOC WD depth");
+}
+
+#[test]
+fn compound_crs_chains_to_a_step_on_its_vertical_component() {
+    let CoordinateOperation::Concatenated(svd2006_to_svd2024) =
+        create_coordinate_operation(OperationCode::Epsg(11005)).unwrap()
+    else {
+        panic!("EPSG:11005 is concatenated");
+    };
+    // projinfo -k operation EPSG:11005 -o PROJJSON writes the compound CRS of the first step, not proj.db's vertical source
+    assert_eq!(
+        svd2006_to_svd2024.source_crs.name(),
+        "ETRS89-NOR [EUREF89] + SVD2006 height"
+    );
+    let first_step = &svd2006_to_svd2024.steps[0];
+    assert_eq!(
+        first_step.name(),
+        "Inverse of 'ETRS89-NOR [EUREF89] to ETRS89-NOR [EUREF89] + SVD2006 height (1)'"
+    );
+    assert!(matches!(first_step.source_crs(), Crs::Compound(_)));
 }

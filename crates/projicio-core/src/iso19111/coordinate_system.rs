@@ -131,7 +131,7 @@ impl CoordinateSystemAxis {
         Self::new("Longitude", "lon", AxisDirection::East, unit)
     }
 
-    fn ellipsoidal_height_up(unit: &UnitOfMeasure) -> Self {
+    pub(crate) fn ellipsoidal_height_up(unit: &UnitOfMeasure) -> Self {
         Self::new("Ellipsoidal height", "h", AxisDirection::Up, unit)
     }
 

@@ -155,17 +155,22 @@ fn reproject_bounds(
     bounds
 }
 
+struct PreparedAreas {
+    areas: Vec<PreparedArea>,
+    source_to_bounds: GeographicToCrs,
+    source_is_longitude_first_degree: bool,
+    source_is_latitude_first_degree: bool,
+}
+
 pub struct CandidateOperations {
     source: Crs,
     target: Crs,
     epoch: Option<f64>,
     candidates: Vec<PreparedCandidate>,
-    areas: Vec<PreparedArea>,
+    // None when a CRS has no geodetic CRS and the only operation runs without an area check
+    prepared_areas: Option<PreparedAreas>,
     // proj_create_crs_to_crs hands back the operation itself when only one is left
     single: bool,
-    source_to_bounds: GeographicToCrs,
-    source_is_longitude_first_degree: bool,
-    source_is_latitude_first_degree: bool,
 }
 
 struct ConvertedPoint {
@@ -205,9 +210,11 @@ impl CandidateOperations {
     pub fn convert(&self, point: [f64; 3]) -> Result<[f64; 3], Error> {
         let conversion = self.convert_as_proj_does(point)?;
         let candidate = &self.candidates[conversion.candidate];
-        let outside_its_area = (self.single || conversion.through_fallback)
-            && candidate.operation.has_transformation_step()
-            && !self.covers(conversion.candidate, point);
+        let outside_its_area = self.prepared_areas.as_ref().is_some_and(|prepared_areas| {
+            (self.single || conversion.through_fallback)
+                && candidate.operation.has_transformation_step()
+                && !prepared_areas.covers(conversion.candidate, point)
+        });
         if candidate.is_ballpark() || outside_its_area {
             return Err(self.no_operation());
         }
@@ -227,10 +234,6 @@ impl CandidateOperations {
 
     fn build(source: &Crs, target: &Crs, epoch: Option<f64>) -> Result<Self, Error> {
         // proj_create_crs_to_crs_from_pj with no options: known grids count as available, and with no grid readable proj retries discarding them
-        let source_to_bounds =
-            GeographicToCrs::new(source).map_err(|error| error.into_error(source.name()))?;
-        let target_to_bounds =
-            GeographicToCrs::new(target).map_err(|error| error.into_error(target.name()))?;
         let candidates_with = |grid_availability| -> Result<Vec<PreparedCandidate>, Error> {
             let context = OperationContext::crs_to_crs(grid_availability);
             Ok(create_operations(source, target, &context)?
@@ -247,6 +250,23 @@ impl CandidateOperations {
             });
         }
         let first_is_executable = candidates.len() == 1 && candidates[0].plan.is_ok();
+        let bounds = (GeographicToCrs::new(source), GeographicToCrs::new(target));
+        let (source_to_bounds, target_to_bounds) = match bounds {
+            (Ok(source_to_bounds), Ok(target_to_bounds)) => (source_to_bounds, target_to_bounds),
+            // proj_create_crs_to_crs returns a single instantiable operation before pj_create_prepared_operations runs
+            _ if first_is_executable => {
+                return Ok(Self {
+                    source: source.clone(),
+                    target: target.clone(),
+                    epoch,
+                    candidates,
+                    prepared_areas: None,
+                    single: true,
+                });
+            }
+            (Err(error), _) => return Err(error.into_error(source.name())),
+            (_, Err(error)) => return Err(error.into_error(target.name())),
+        };
         let mut areas = prepare_areas(&candidates, &source_to_bounds, &target_to_bounds);
         let found_executable_non_ballpark = candidates.iter().any(|candidate| {
             !candidate.operation.has_ballpark_transformation && candidate.plan.is_ok()
@@ -276,14 +296,82 @@ impl CandidateOperations {
             target: target.clone(),
             epoch,
             candidates,
-            areas,
+            prepared_areas: Some(PreparedAreas {
+                areas,
+                source_is_longitude_first_degree: source_to_bounds.is_longitude_first_degree(),
+                source_is_latitude_first_degree: source_to_bounds.is_latitude_first_degree(),
+                source_to_bounds,
+            }),
             single,
-            source_is_longitude_first_degree: source_to_bounds.is_longitude_first_degree(),
-            source_is_latitude_first_degree: source_to_bounds.is_latitude_first_degree(),
-            source_to_bounds,
         })
     }
 
+    fn convert_as_proj_does(&self, point: [f64; 3]) -> Result<ConvertedPoint, Error> {
+        // proj_trans on a fresh transformation object, whose first failure turns on skipping operations that cannot run
+        let prepared_areas = match &self.prepared_areas {
+            Some(prepared_areas) if !self.single => prepared_areas,
+            _ => {
+                return Ok(ConvertedPoint {
+                    point: self.candidates[0].run(point, self.epoch)?,
+                    candidate: 0,
+                    through_fallback: false,
+                });
+            }
+        };
+        let mut excluded: [Option<usize>; ATTEMPTS - 1] = [None; ATTEMPTS - 1];
+        let mut skip_non_executable = false;
+        let mut last_error = None;
+        for attempt in 0..ATTEMPTS {
+            let Some(best) = prepared_areas.suggested_area(
+                &self.candidates,
+                point,
+                &excluded,
+                skip_non_executable,
+            ) else {
+                break;
+            };
+            let candidate = prepared_areas.areas[best].candidate;
+            match self.candidates[candidate].run(point, self.epoch) {
+                Ok(converted) => {
+                    return Ok(ConvertedPoint {
+                        point: converted,
+                        candidate,
+                        through_fallback: false,
+                    });
+                }
+                Err(error) => {
+                    last_error = Some(error);
+                    skip_non_executable = true;
+                }
+            }
+            if attempt == ATTEMPTS - 1 {
+                break;
+            }
+            excluded[attempt] = Some(best);
+        }
+        // proj_trans falls back on the first operation that needs no grid, wherever its area of use is
+        let fallback = prepared_areas
+            .areas
+            .iter()
+            .map(|area| area.candidate)
+            .find(|candidate| {
+                self.candidates[*candidate]
+                    .operation
+                    .grid_file_names()
+                    .is_empty()
+            });
+        if let Some(candidate) = fallback {
+            return Ok(ConvertedPoint {
+                point: self.candidates[candidate].run(point, self.epoch)?,
+                candidate,
+                through_fallback: true,
+            });
+        }
+        Err(last_error.unwrap_or_else(|| self.no_operation()))
+    }
+}
+
+impl PreparedAreas {
     fn area_contains(&self, area: &PreparedArea, point: [f64; 3]) -> bool {
         let bounds = &area.source_bounds;
         if self.source_to_bounds.is_geocentric() {
@@ -316,6 +404,7 @@ impl CandidateOperations {
 
     fn suggested_area(
         &self,
+        candidates: &[PreparedCandidate],
         point: [f64; 3],
         excluded: &[Option<usize>],
         skip_non_executable: bool,
@@ -343,69 +432,13 @@ impl CandidateOperations {
             if !better {
                 continue;
             }
-            if skip_non_executable && self.candidates[area.candidate].plan.is_err() {
+            if skip_non_executable && candidates[area.candidate].plan.is_err() {
                 continue;
             }
             best = Some(index);
             best_accuracy = area.accuracy;
         }
         best
-    }
-
-    fn convert_as_proj_does(&self, point: [f64; 3]) -> Result<ConvertedPoint, Error> {
-        // proj_trans on a fresh transformation object, whose first failure turns on skipping operations that cannot run
-        if self.single {
-            return Ok(ConvertedPoint {
-                point: self.candidates[0].run(point, self.epoch)?,
-                candidate: 0,
-                through_fallback: false,
-            });
-        }
-        let mut excluded: [Option<usize>; ATTEMPTS - 1] = [None; ATTEMPTS - 1];
-        let mut skip_non_executable = false;
-        let mut last_error = None;
-        for attempt in 0..ATTEMPTS {
-            let Some(best) = self.suggested_area(point, &excluded, skip_non_executable) else {
-                break;
-            };
-            let candidate = self.areas[best].candidate;
-            match self.candidates[candidate].run(point, self.epoch) {
-                Ok(converted) => {
-                    return Ok(ConvertedPoint {
-                        point: converted,
-                        candidate,
-                        through_fallback: false,
-                    });
-                }
-                Err(error) => {
-                    last_error = Some(error);
-                    skip_non_executable = true;
-                }
-            }
-            if attempt == ATTEMPTS - 1 {
-                break;
-            }
-            excluded[attempt] = Some(best);
-        }
-        // proj_trans falls back on the first operation that needs no grid, wherever its area of use is
-        let fallback = self
-            .areas
-            .iter()
-            .map(|area| area.candidate)
-            .find(|candidate| {
-                self.candidates[*candidate]
-                    .operation
-                    .grid_file_names()
-                    .is_empty()
-            });
-        if let Some(candidate) = fallback {
-            return Ok(ConvertedPoint {
-                point: self.candidates[candidate].run(point, self.epoch)?,
-                candidate,
-                through_fallback: true,
-            });
-        }
-        Err(last_error.unwrap_or_else(|| self.no_operation()))
     }
 }
 

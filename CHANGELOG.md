@@ -24,6 +24,32 @@ All notable changes to this project will be documented in this file.
   Interpolation CRS parameter into the interpolation CRS. `data/esri_names.tsv` adds the
   non-EPSG_OLD aliases of EPSG geodetic CRSs (1907) and projected CRSs (11458), and every
   geodetic datum alias (1236), 1.30 to 2.18 MB.
+- 2026-11-28: the operation search covers vertical, compound and engineering CRSs, ported from
+  `coordinateoperationfactory.cpp`: geoid models, vertical to vertical and vertical to
+  geographic operations, compound to geographic and compound to compound through PROJ's
+  interpolation CRS and its PROJ-based operations (`CoordinateOperation::ProjBased`), and the
+  promotion of geographic 2D CRSs to 3D. `create_coordinate_operation` builds all 797 registry
+  operations touching a non-geodetic CRS. `horizontal_shift_grid` reads GTX and PROJ's
+  GeoTIFF geoid and vertical offset grids, and `vertical_grid_transformation_from_epsg_method`
+  runs the geoid and vertical offset grid methods. `CandidateOperation::from_epsg(code)` and
+  `convert` run one registry operation, `register_from_directory` registers an operation's
+  grid from a directory, and `examples/epsg_operation_batch.rs` runs `forward|inverse <code>
+  <grid directory> <x> <y> <z>` lines. A pair `cs2cs` refuses, such as EPSG:4979 to the
+  vertical EPSG:5703, raises, and so do the branches not ported: a BoundCRS of a vertical CRS
+  to a geographic CRS, a compound CRS with a BoundCRS component, and a vertical CRS or datum
+  with no identifier that PROJ looks up by name. A PROJ-based operation raises from
+  `CoordinateOperation::to_projjson`, which now returns a `Result`, as PROJ writes it with its
+  PROJ string. `Conversion::inverse` returns a `Result` and raises on a zero vertical unit
+  factor. Method 1149, Coordinate Frame rotation (geog3D to compound), runs. The method and
+  parameter codes shared across modules are in `iso19111::method_and_parameter_codes`. The datum pivot runs its Helmert step between the candidates
+  promoted to 3D when both CRSs are 3D, as PROJ does, so the height is no longer kept through
+  it. Candidates are ordered with a port of libstdc++'s `std::sort`, since PROJ's
+  `SortFunction` is not a strict weak order and Rust's sort panicked on it. A concatenated
+  operation takes its CRSs from its first and last steps, as PROJ's does. PROJ's
+  `GENERAL_SHIFT_GTIFF` method, which the factory gives NADCON5 operations with a GeoTIFF
+  grid, runs as a `gridshift` step through `general_shift_grid_transformation`, applying the
+  grid's ellipsoidal height band unless the source CRS is 2D and the file is the ellipsoidal
+  height difference file, as `singleoperation.cpp` writes `no_z_transform`.
 - 2026-11-28: the ISO 19111 model holds vertical CRSs (vertical reference frames, dynamic
   frames, vertical datum ensembles and geoid models), compound CRSs and engineering CRSs, as
   `Crs::Vertical`, `Crs::Compound` and `Crs::Engineering` with `is_equivalent_to` ported from

@@ -3,6 +3,17 @@
 use super::common::{Measure, ObjectDomain, UnitOfMeasure, epsg_code};
 use super::crs::Crs;
 use super::metadata::Identifier;
+use super::method_and_parameter_codes::{
+    METHOD_CARTESIAN_GRID_OFFSETS, METHOD_CHANGE_VERTICAL_UNIT,
+    METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR, METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC,
+    METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D,
+    METHOD_GEOGRAPHIC_2D_OFFSETS, METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS,
+    METHOD_GEOGRAPHIC_3D_OFFSETS, METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_LONGITUDE_ROTATION,
+    METHOD_VERTICAL_OFFSET, PARAMETER_EASTING_OFFSET, PARAMETER_GEOID_HEIGHT,
+    PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE, PARAMETER_LATITUDE_OFFSET,
+    PARAMETER_LONGITUDE_OFFSET, PARAMETER_NORTHING_OFFSET, PARAMETER_ORDINATE_1_EVAL_POINT,
+    PARAMETER_ORDINATE_2_EVAL_POINT, PARAMETER_UNIT_CONVERSION_SCALAR, PARAMETER_VERTICAL_OFFSET,
+};
 use super::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
     Transformation,
@@ -25,27 +36,18 @@ pub(crate) const PARAMETER_RATE_Z_AXIS_ROTATION: i32 = 1045;
 pub(crate) const PARAMETER_RATE_SCALE_DIFFERENCE: i32 = 1046;
 pub(crate) const PARAMETER_REFERENCE_EPOCH: i32 = 1047;
 pub(crate) const PARAMETER_TRANSFORMATION_REFERENCE_EPOCH: i32 = 1049;
-pub(crate) const PARAMETER_ORDINATE_1_EVAL_POINT: i32 = 8617;
-pub(crate) const PARAMETER_ORDINATE_2_EVAL_POINT: i32 = 8618;
 pub(crate) const PARAMETER_ORDINATE_3_EVAL_POINT: i32 = 8667;
-pub(crate) const PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE: i32 = 8656;
 pub(crate) const PARAMETER_LATITUDE_DIFFERENCE_FILE: i32 = 8657;
 pub(crate) const PARAMETER_LONGITUDE_DIFFERENCE_FILE: i32 = 8658;
 pub(crate) const PARAMETER_GEOCENTRIC_TRANSLATION_FILE: i32 = 8727;
 pub(crate) const PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE: i32 = 1050;
 pub(crate) const PARAMETER_POINT_MOTION_VELOCITY_NORTH_GRID_FILE: i32 = 1072;
 pub(crate) const PARAMETER_TIN_OFFSET_FILE: i32 = 1064;
-const PARAMETER_LATITUDE_OFFSET: i32 = 8601;
-const PARAMETER_LONGITUDE_OFFSET: i32 = 8602;
-const PARAMETER_VERTICAL_OFFSET: i32 = 8603;
-const PARAMETER_GEOID_HEIGHT: i32 = 8604;
-const PARAMETER_EASTING_OFFSET: i32 = 8728;
-const PARAMETER_NORTHING_OFFSET: i32 = 8729;
 const PARAMETER_SEMI_MAJOR_AXIS_DIFFERENCE: i32 = 8654;
 const PARAMETER_FLATTENING_DIFFERENCE: i32 = 8655;
 
 // proj_constants.h has these names, which proj's createOpParamNameEPSGCode gives the codes
-const EPSG_PARAMETER_NAMES: [(i32, &str); 34] = [
+const EPSG_PARAMETER_NAMES: [(i32, &str); 35] = [
     (PARAMETER_X_AXIS_TRANSLATION, "X-axis translation"),
     (PARAMETER_Y_AXIS_TRANSLATION, "Y-axis translation"),
     (PARAMETER_Z_AXIS_TRANSLATION, "Z-axis translation"),
@@ -134,6 +136,7 @@ const EPSG_PARAMETER_NAMES: [(i32, &str); 34] = [
         "Semi-major axis length difference",
     ),
     (PARAMETER_FLATTENING_DIFFERENCE, "Flattening difference"),
+    (PARAMETER_UNIT_CONVERSION_SCALAR, "Unit conversion scalar"),
 ];
 
 pub(crate) fn epsg_parameter(code: i32) -> OperationParameter {
@@ -147,16 +150,8 @@ pub(crate) fn epsg_parameter(code: i32) -> OperationParameter {
     }
 }
 
-const METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC: i32 = 1031;
-const METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D: i32 = 9603;
-const METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D: i32 = 1035;
 const METHOD_MOLODENSKY: i32 = 9604;
 const METHOD_ABRIDGED_MOLODENSKY: i32 = 9605;
-const METHOD_LONGITUDE_ROTATION: i32 = 9601;
-const METHOD_GEOGRAPHIC_2D_OFFSETS: i32 = 9619;
-const METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS: i32 = 9618;
-const METHOD_GEOGRAPHIC_3D_OFFSETS: i32 = 9660;
-const METHOD_CARTESIAN_GRID_OFFSETS: i32 = 9656;
 
 const INVERSE_OF: &str = "Inverse of ";
 
@@ -185,6 +180,30 @@ pub struct ConcatenatedOperation {
     pub accuracies: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerticalHorizontalCrs {
+    // the vertical step of proj's MyPROJStringExportableHorizVertical runs in the geographic target crs
+    Target,
+    // the vertical step of proj's MyPROJStringExportableHorizVerticalHorizPROJBased runs in its interpolation crs
+    Interpolation,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjBasedOperation {
+    pub name: String,
+    pub remarks: String,
+    pub domains: Vec<ObjectDomain>,
+    pub source_crs: Box<Crs>,
+    pub target_crs: Box<Crs>,
+    // the crs at whose longitude and latitude vertical grids are read, which createPROJBased leaves out of proj's interpolationCRS
+    pub interpolation_crs: Option<Box<Crs>>,
+    pub steps: Vec<CoordinateOperation>,
+    pub horizontal_crs: VerticalHorizontalCrs,
+    // proj's push and pop of v_1 v_2 around a Helmert there and back
+    pub restores_horizontal: bool,
+    pub accuracies: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum CoordinateOperation {
     // proj gives a conversion the crs it runs between when it chains the conversion
@@ -196,6 +215,8 @@ pub enum CoordinateOperation {
     Transformation(Transformation),
     PointMotion(PointMotionOperation),
     Concatenated(ConcatenatedOperation),
+    // proj's PROJBasedOperation as coordinateoperationfactory.cpp builds it between compound crs, one step to proj's sort
+    ProjBased(ProjBasedOperation),
 }
 
 impl CoordinateOperation {
@@ -205,6 +226,7 @@ impl CoordinateOperation {
             Self::Transformation(transformation) => &transformation.name,
             Self::PointMotion(operation) => &operation.name,
             Self::Concatenated(operation) => &operation.name,
+            Self::ProjBased(operation) => &operation.name,
         }
     }
 
@@ -214,6 +236,18 @@ impl CoordinateOperation {
             Self::Transformation(transformation) => &transformation.identifiers,
             Self::PointMotion(operation) => &operation.identifiers,
             Self::Concatenated(operation) => &operation.identifiers,
+            Self::ProjBased(_) => &[],
+        }
+    }
+
+    pub fn remarks(&self) -> &str {
+        match self {
+            // TODO: proj's conversions carry remarks, which projicio's Conversion does not hold
+            Self::Conversion { .. } => "",
+            Self::Transformation(transformation) => &transformation.remarks,
+            Self::PointMotion(operation) => &operation.remarks,
+            Self::Concatenated(operation) => &operation.remarks,
+            Self::ProjBased(operation) => &operation.remarks,
         }
     }
 
@@ -223,6 +257,7 @@ impl CoordinateOperation {
             Self::Transformation(transformation) => &transformation.source_crs,
             Self::PointMotion(operation) => &operation.crs,
             Self::Concatenated(operation) => &operation.source_crs,
+            Self::ProjBased(operation) => &operation.source_crs,
         }
     }
 
@@ -232,6 +267,7 @@ impl CoordinateOperation {
             Self::Transformation(transformation) => &transformation.target_crs,
             Self::PointMotion(operation) => &operation.crs,
             Self::Concatenated(operation) => &operation.target_crs,
+            Self::ProjBased(operation) => &operation.target_crs,
         }
     }
 
@@ -242,6 +278,7 @@ impl CoordinateOperation {
             Self::Transformation(transformation) => &transformation.accuracies,
             Self::PointMotion(operation) => &operation.accuracies,
             Self::Concatenated(operation) => &operation.accuracies,
+            Self::ProjBased(operation) => &operation.accuracies,
         }
     }
 }
@@ -260,9 +297,9 @@ impl CoordinateOperation {
             Self::Conversion { conversion, .. } => &conversion.parameter_values,
             Self::Transformation(transformation) => &transformation.parameter_values,
             Self::PointMotion(operation) => &operation.parameter_values,
-            Self::Concatenated(operation) => {
-                return operation
-                    .steps
+            Self::Concatenated(ConcatenatedOperation { steps, .. })
+            | Self::ProjBased(ProjBasedOperation { steps, .. }) => {
+                return steps
                     .iter()
                     .flat_map(CoordinateOperation::file_names)
                     .collect();
@@ -426,15 +463,61 @@ pub(crate) fn inverse_transformation_name(
     format!("{INVERSE_OF}{forward_name}")
 }
 
+fn inverted_scale(parameter_values: &[OperationParameterValue]) -> Vec<OperationParameterValue> {
+    // proj's inverse of a change of vertical unit divides one by the factor
+    parameter_values
+        .iter()
+        .map(|parameter_value| match &parameter_value.value {
+            ParameterValue::Measure(measure)
+                if parameter_value.parameter.epsg_code() == PARAMETER_UNIT_CONVERSION_SCALAR =>
+            {
+                let factor = measure.si_value();
+                OperationParameterValue {
+                    parameter: parameter_value.parameter.clone(),
+                    value: ParameterValue::Measure(Measure::new(
+                        if factor == 0.0 { 0.0 } else { 1.0 / factor },
+                        UnitOfMeasure::scale_unity(),
+                    )),
+                }
+            }
+            _ => parameter_value.clone(),
+        })
+        .collect()
+}
+
 impl Conversion {
-    pub fn inverse(&self) -> Conversion {
-        // proj's InverseConversion, written as a Conversion with inverted names
-        Conversion {
-            name: inverse_conversion_name(&self.name),
-            identifiers: modified_identifiers(&self.identifiers, true, false),
-            method: inverse_method(&self.method),
-            parameter_values: self.parameter_values.clone(),
+    pub fn inverse(&self) -> Result<Conversion, Error> {
+        // proj's Conversion::inverse builds the vertical unit and height depth conversions again with the same method
+        let method_code = epsg_code(&self.method.identifiers);
+        let zero_factor = self.parameter_values.iter().any(|parameter_value| {
+            parameter_value.parameter.epsg_code() == PARAMETER_UNIT_CONVERSION_SCALAR
+                && matches!(&parameter_value.value, ParameterValue::Measure(measure) if measure.si_value() == 0.0)
+        });
+        if method_code == METHOD_CHANGE_VERTICAL_UNIT && zero_factor {
+            return Err(Error::Factory {
+                kind: "conversion",
+                code: self.name.clone(),
+                reason: "Invalid conversion factor".to_string(),
+            });
         }
+        let inverse = match method_code {
+            METHOD_CHANGE_VERTICAL_UNIT
+            | METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR
+            | METHOD_HEIGHT_DEPTH_REVERSAL => Conversion {
+                name: inverse_conversion_name(&self.name),
+                identifiers: modified_identifiers(&self.identifiers, true, false),
+                method: self.method.clone(),
+                parameter_values: inverted_scale(&self.parameter_values),
+            },
+            // proj's InverseConversion, written as a Conversion with inverted names
+            _ => Conversion {
+                name: inverse_conversion_name(&self.name),
+                identifiers: modified_identifiers(&self.identifiers, true, false),
+                method: inverse_method(&self.method),
+                parameter_values: self.parameter_values.clone(),
+            },
+        };
+        Ok(inverse)
     }
 }
 
@@ -544,6 +627,8 @@ impl Transformation {
                     PARAMETER_EASTING_OFFSET,
                     PARAMETER_NORTHING_OFFSET,
                 ])?),
+                METHOD_VERTICAL_OFFSET => Some(offsets(&[PARAMETER_VERTICAL_OFFSET])?),
+                METHOD_CHANGE_VERTICAL_UNIT => Some(inverted_scale(&self.parameter_values)),
                 _ => None,
             }
         };
@@ -656,5 +741,32 @@ mod tests {
             modified_identifiers(&forward, true, true),
             [Identifier::new("INVERSE(DERIVED_FROM(EPSG))", "1311")]
         );
+    }
+
+    #[test]
+    fn change_of_vertical_unit_with_a_zero_factor_has_no_inverse() {
+        let unit_change = |factor: f64| Conversion {
+            name: "Change of vertical unit".to_string(),
+            identifiers: Vec::new(),
+            method: OperationMethod {
+                name: "Change of Vertical Unit".to_string(),
+                identifiers: vec![Identifier::new(
+                    "EPSG",
+                    &METHOD_CHANGE_VERTICAL_UNIT.to_string(),
+                )],
+            },
+            parameter_values: vec![OperationParameterValue {
+                parameter: epsg_parameter(PARAMETER_UNIT_CONVERSION_SCALAR),
+                value: ParameterValue::Measure(Measure::new(factor, UnitOfMeasure::scale_unity())),
+            }],
+        };
+        // conversion.cpp Conversion::inverse throws "Invalid conversion factor"
+        let error = unit_change(0.0).inverse().unwrap_err().to_string();
+        assert!(error.contains("Invalid conversion factor"), "{error}");
+        let inverse = unit_change(0.3048).inverse().unwrap();
+        assert!(matches!(
+            &inverse.parameter_values[0].value,
+            ParameterValue::Measure(measure) if (measure.value - 1.0 / 0.3048).abs() < 1e-12
+        ));
     }
 }

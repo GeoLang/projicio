@@ -1,0 +1,424 @@
+// adapted from PROJ src/iso19111/operation/singleoperation.cpp, conversion.cpp, coordinateoperationfactory.cpp, src/iso19111/crs.cpp and src/transformations/vertoffset.cpp (MIT), see LICENSES/PROJ-MIT.txt
+
+use super::{
+    GeographicAxes, MethodCode, NotExecutable, geographic_axes, grid_files, grid_not_executable,
+    parameter_measure,
+};
+use crate::horizontal_shift_grid::{
+    VerticalGridShift, vertical_grid_transformation_from_epsg_method,
+};
+use crate::iso19111::coordinate_system::AxisDirection;
+use crate::iso19111::method_and_parameter_codes::{
+    PARAMETER_GEOID_HEIGHT, PARAMETER_ORDINATE_1_EVAL_POINT, PARAMETER_ORDINATE_2_EVAL_POINT,
+    PARAMETER_VERTICAL_OFFSET,
+};
+use crate::iso19111::operation::OperationParameterValue;
+use crate::iso19111::{Criterion, Crs, ProjBasedOperation, VerticalCrs, VerticalHorizontalCrs};
+use crate::projection::epsg_method::math::{adjlon, prepare_angular_input};
+use crate::{Ellipsoid, Error};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct HorizontalPosition {
+    latitude_first: bool,
+    radians_per_unit: f64,
+}
+
+impl HorizontalPosition {
+    // cct converts the degrees of an angular pipeline's input to radians, longitude first
+    const LONGITUDE_LATITUDE_DEGREES: Self = Self {
+        latitude_first: false,
+        radians_per_unit: std::f64::consts::PI / 180.0,
+    };
+
+    fn from_geographic_axes(axes: &GeographicAxes) -> Self {
+        // GeographicCRS::addAngularUnitConvertAndAxisSwap converts units and order and leaves the prime meridian
+        Self {
+            latitude_first: axes.latitude_first,
+            radians_per_unit: axes.radians_per_unit,
+        }
+    }
+
+    fn longitude_latitude(&self, native: [f64; 3]) -> (f64, f64) {
+        let first = native[0] * self.radians_per_unit;
+        let second = native[1] * self.radians_per_unit;
+        if self.latitude_first {
+            (second, first)
+        } else {
+            (first, second)
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum GridPosition<'a> {
+    // grids are read at the horizontal coordinates of the step's CRS
+    StepCrs,
+    // with proj's pushOmitHorizontalConversionInVertTransformation, the vertical step runs on the coordinates of the PROJ-based operation's horizontal CRS
+    ProjBased(&'a ProjBasedOperation),
+}
+
+impl GridPosition<'_> {
+    fn resolve(
+        self,
+        step_position: HorizontalPosition,
+    ) -> Result<HorizontalPosition, NotExecutable> {
+        let GridPosition::ProjBased(proj_based) = self else {
+            return Ok(step_position);
+        };
+        let crs = match proj_based.horizontal_crs {
+            VerticalHorizontalCrs::Interpolation => {
+                proj_based.interpolation_crs.as_deref().ok_or_else(|| {
+                    NotExecutable::unported(format!("{} has no interpolation CRS", proj_based.name))
+                })?
+            }
+            VerticalHorizontalCrs::Target => [&*proj_based.target_crs, &*proj_based.source_crs]
+                .into_iter()
+                .find(|crs| matches!(crs, Crs::Geographic(_)))
+                .ok_or_else(|| {
+                    NotExecutable::unported(format!(
+                        "{} runs between no geographic CRS",
+                        proj_based.name
+                    ))
+                })?,
+        };
+        if !matches!(crs, Crs::Geographic(_)) {
+            return Err(NotExecutable::unported(format!(
+                "{} reads its vertical grid in {}, which is not a geographic CRS",
+                proj_based.name,
+                crs.name()
+            )));
+        }
+        Ok(HorizontalPosition::from_geographic_axes(&geographic_axes(
+            crs,
+        )?))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct VerticalAxis {
+    metres_per_unit: f64,
+    down: bool,
+}
+
+pub(super) fn vertical_axis(crs: &VerticalCrs) -> VerticalAxis {
+    let axis = &crs.coordinate_system.axes[0];
+    VerticalAxis {
+        metres_per_unit: axis.unit.conversion_to_si,
+        down: axis.direction == AxisDirection::Down,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct LinearOffset {
+    metres_per_source_unit: f64,
+    offset: f64,
+    metres_per_target_unit: f64,
+}
+
+impl LinearOffset {
+    fn directed(self, inverse: bool) -> Self {
+        if !inverse {
+            return self;
+        }
+        LinearOffset {
+            metres_per_source_unit: self.metres_per_target_unit,
+            offset: -self.offset,
+            metres_per_target_unit: self.metres_per_source_unit,
+        }
+    }
+
+    fn apply(&self, height: f64) -> f64 {
+        (height * self.metres_per_source_unit + self.offset) / self.metres_per_target_unit
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct SlopedOffset {
+    position: HorizontalPosition,
+    metres_per_source_unit: f64,
+    metres_per_target_unit: f64,
+    latitude_origin: f64,
+    longitude_origin: f64,
+    offset: f64,
+    latitude_slope: f64,
+    longitude_slope: f64,
+    meridian_radius: f64,
+    normal_radius: f64,
+}
+
+impl SlopedOffset {
+    fn at(&self, latitude: f64, longitude_from_origin: f64) -> f64 {
+        // vertoffset.cpp get_forward_offset
+        self.offset
+            + self.latitude_slope * self.meridian_radius * (latitude - self.latitude_origin)
+            + self.longitude_slope * self.normal_radius * longitude_from_origin * latitude.cos()
+    }
+
+    fn forward(&self, native: [f64; 3]) -> Result<f64, Error> {
+        let (longitude, latitude) = self.position.longitude_latitude(native);
+        // fwd.cpp fwd_prepare checks and wraps the input, then takes lon_0 off the longitude
+        let prepared = prepare_angular_input(longitude, latitude)?;
+        let longitude_from_origin = adjlon(prepared.lambda - self.longitude_origin);
+        let height = native[2] * self.metres_per_source_unit;
+        Ok((height + self.at(prepared.phi, longitude_from_origin)) / self.metres_per_target_unit)
+    }
+
+    fn inverse(&self, native: [f64; 3]) -> f64 {
+        let (longitude, latitude) = self.position.longitude_latitude(native);
+        let height = native[2] * self.metres_per_target_unit;
+        // vertoffset.cpp reverse_3d takes lon_0 off without wrapping
+        (height - self.at(latitude, longitude - self.longitude_origin))
+            / self.metres_per_source_unit
+    }
+}
+
+pub(super) enum VerticalStep {
+    Scale {
+        factor: f64,
+    },
+    Offset(LinearOffset),
+    OffsetAndSlope {
+        offset: SlopedOffset,
+        inverse: bool,
+    },
+    Grid {
+        position: HorizontalPosition,
+        grid: VerticalGridShift,
+        target_is_depth: bool,
+        inverse: bool,
+    },
+}
+
+impl VerticalStep {
+    pub(super) fn run(&self, native: [f64; 3]) -> Result<[f64; 3], Error> {
+        let height = match self {
+            VerticalStep::Scale { factor } => native[2] * factor,
+            VerticalStep::Offset(offset) => offset.apply(native[2]),
+            VerticalStep::OffsetAndSlope {
+                offset,
+                inverse: false,
+            } => offset.forward(native)?,
+            VerticalStep::OffsetAndSlope {
+                offset,
+                inverse: true,
+            } => offset.inverse(native),
+            VerticalStep::Grid {
+                position,
+                grid,
+                target_is_depth,
+                inverse: false,
+            } => {
+                let (longitude, latitude) = position.longitude_latitude(native);
+                let height = grid.forward(longitude, latitude, native[2])?;
+                if *target_is_depth { -height } else { height }
+            }
+            VerticalStep::Grid {
+                position,
+                grid,
+                target_is_depth,
+                inverse: true,
+            } => {
+                let (longitude, latitude) = position.longitude_latitude(native);
+                let height = if *target_is_depth {
+                    -native[2]
+                } else {
+                    native[2]
+                };
+                grid.inverse(longitude, latitude, height)?
+            }
+        };
+        Ok([native[0], native[1], height])
+    }
+}
+
+pub(super) fn vertical_scale(factor: f64, inverse: bool) -> Result<VerticalStep, NotExecutable> {
+    if !inverse {
+        return Ok(VerticalStep::Scale { factor });
+    }
+    // conversion.cpp Conversion::inverse refuses a zero factor
+    if factor == 0.0 {
+        return Err(NotExecutable::unported(
+            "Change of Vertical Unit has a zero factor, which has no inverse".to_string(),
+        ));
+    }
+    Ok(VerticalStep::Scale {
+        factor: 1.0 / factor,
+    })
+}
+
+pub(super) fn vertical_unit_change_from_crs(
+    method: &MethodCode,
+    source: &Crs,
+    target: &Crs,
+) -> Result<VerticalStep, NotExecutable> {
+    let (forward_source, forward_target) = method.forward(source, target);
+    let (Crs::Vertical(source_vertical), Crs::Vertical(target_vertical)) =
+        (forward_source, forward_target)
+    else {
+        return Err(NotExecutable::without_proj(format!(
+            "conversion.cpp exports Change of Vertical Unit without a factor only between two vertical CRSs, not {} and {}",
+            forward_source.name(),
+            forward_target.name()
+        )));
+    };
+    vertical_scale(
+        vertical_axis(source_vertical).metres_per_unit
+            / vertical_axis(target_vertical).metres_per_unit,
+        method.inverse,
+    )
+}
+
+fn vertical_pair<'a>(
+    source: &'a Crs,
+    target: &'a Crs,
+    method_name: &str,
+) -> Result<(&'a VerticalCrs, &'a VerticalCrs), NotExecutable> {
+    // singleoperation.cpp runs these methods between the vertical components of two compound CRSs with an equivalent horizontal CRS
+    let (source, target) = match (source, target) {
+        (Crs::Compound(source_compound), Crs::Compound(target_compound))
+            if source_compound.components[0]
+                .is_equivalent_to(&target_compound.components[0], Criterion::Equivalent) =>
+        {
+            (
+                &source_compound.components[1],
+                &target_compound.components[1],
+            )
+        }
+        _ => (source, target),
+    };
+    match (source, target) {
+        (Crs::Vertical(source_vertical), Crs::Vertical(target_vertical)) => {
+            Ok((source_vertical, target_vertical))
+        }
+        _ => Err(NotExecutable::without_proj(format!(
+            "singleoperation.cpp applies {method_name} only to vertical CRSs, not {} and {}",
+            source.name(),
+            target.name()
+        ))),
+    }
+}
+
+pub(super) fn vertical_offset(
+    method: &MethodCode,
+    parameter_values: &[OperationParameterValue],
+    source: &Crs,
+    target: &Crs,
+) -> Result<VerticalStep, NotExecutable> {
+    let (forward_source, forward_target) = method.forward(source, target);
+    let (source_vertical, target_vertical) =
+        vertical_pair(forward_source, forward_target, "Vertical Offset")?;
+    let offset = LinearOffset {
+        metres_per_source_unit: vertical_axis(source_vertical).metres_per_unit,
+        offset: parameter_measure(parameter_values, PARAMETER_VERTICAL_OFFSET)?.si_value(),
+        metres_per_target_unit: vertical_axis(target_vertical).metres_per_unit,
+    };
+    Ok(VerticalStep::Offset(offset.directed(method.inverse)))
+}
+
+pub(super) fn constant_geoid_height(
+    method: &MethodCode,
+    parameter_values: &[OperationParameterValue],
+    source: &Crs,
+    target: &Crs,
+) -> Result<VerticalStep, NotExecutable> {
+    let (_, forward_target) = method.forward(source, target);
+    let target_component = match forward_target {
+        Crs::Compound(compound) => &compound.components[1],
+        other => other,
+    };
+    let Crs::Vertical(target_vertical) = target_component else {
+        return Err(NotExecutable::without_proj(format!(
+            "singleoperation.cpp applies Geographic3D to GravityRelatedHeight only to a vertical CRS, not {}",
+            forward_target.name()
+        )));
+    };
+    // singleoperation.cpp subtracts the geoid height in the forward direction and converts no source height unit
+    let offset = LinearOffset {
+        metres_per_source_unit: 1.0,
+        offset: -parameter_measure(parameter_values, PARAMETER_GEOID_HEIGHT)?.si_value(),
+        metres_per_target_unit: vertical_axis(target_vertical).metres_per_unit,
+    };
+    Ok(VerticalStep::Offset(offset.directed(method.inverse)))
+}
+
+const PARAMETER_INCLINATION_IN_LATITUDE: i32 = 8730;
+const PARAMETER_INCLINATION_IN_LONGITUDE: i32 = 8731;
+
+pub(super) fn vertical_offset_and_slope(
+    method: &MethodCode,
+    parameter_values: &[OperationParameterValue],
+    source: &Crs,
+    target: &Crs,
+    position: GridPosition<'_>,
+) -> Result<VerticalStep, NotExecutable> {
+    let (forward_source, forward_target) = method.forward(source, target);
+    let (source_vertical, target_vertical) =
+        vertical_pair(forward_source, forward_target, "Vertical Offset and Slope")?;
+    let si = |code: i32| -> Result<f64, NotExecutable> {
+        Ok(parameter_measure(parameter_values, code)?.si_value())
+    };
+    let latitude_origin = si(PARAMETER_ORDINATE_1_EVAL_POINT)?;
+    // proj's pipeline gives vertoffset no ellipsoid, so pj_init's default GRS80 applies
+    let ellipsoid = Ellipsoid::GRS80;
+    let eccentricity_squared = ellipsoid.e2();
+    let sine_origin = latitude_origin.sin();
+    let one_minus_es_sine_squared = 1.0 - eccentricity_squared * (sine_origin * sine_origin);
+    let offset = SlopedOffset {
+        position: position.resolve(HorizontalPosition::LONGITUDE_LATITUDE_DEGREES)?,
+        metres_per_source_unit: vertical_axis(source_vertical).metres_per_unit,
+        metres_per_target_unit: vertical_axis(target_vertical).metres_per_unit,
+        latitude_origin,
+        longitude_origin: si(PARAMETER_ORDINATE_2_EVAL_POINT)?,
+        offset: si(PARAMETER_VERTICAL_OFFSET)?,
+        latitude_slope: si(PARAMETER_INCLINATION_IN_LATITUDE)?,
+        longitude_slope: si(PARAMETER_INCLINATION_IN_LONGITUDE)?,
+        meridian_radius: ellipsoid.a * (1.0 - eccentricity_squared)
+            / (one_minus_es_sine_squared * one_minus_es_sine_squared.sqrt()),
+        normal_radius: ellipsoid.a / one_minus_es_sine_squared.sqrt(),
+    };
+    Ok(VerticalStep::OffsetAndSlope {
+        offset,
+        inverse: method.inverse,
+    })
+}
+
+pub(super) fn vertical_grid(
+    method: &MethodCode,
+    method_name: &str,
+    parameter_values: &[OperationParameterValue],
+    source: &Crs,
+    target: &Crs,
+    position: GridPosition<'_>,
+) -> Result<VerticalStep, NotExecutable> {
+    let (forward_source, forward_target) = method.forward(source, target);
+    let (step_position, target_is_depth) = if matches!(forward_source, Crs::Vertical(_)) {
+        // singleoperation.cpp exports VERTCON and the regular vertical grid methods as a bare vgridshift
+        (HorizontalPosition::LONGITUDE_LATITUDE_DEGREES, false)
+    } else {
+        let source_axes = geographic_axes(forward_source)?;
+        let target_vertical = forward_target.extract_vertical_crs().ok_or_else(|| {
+            NotExecutable::without_proj(format!(
+                "singleoperation.cpp applies {method_name} only to a target CRS that has a vertical CRS, not {}",
+                forward_target.name()
+            ))
+        })?;
+        // singleoperation.cpp reverses the height for a depth target whatever the method
+        (
+            HorizontalPosition::from_geographic_axes(&source_axes),
+            vertical_axis(target_vertical).down,
+        )
+    };
+    let position = position.resolve(step_position)?;
+    let grid = vertical_grid_transformation_from_epsg_method(
+        method.code,
+        method_name,
+        &grid_files(parameter_values),
+    )
+    .map_err(grid_not_executable)?;
+    Ok(VerticalStep::Grid {
+        position,
+        grid,
+        target_is_depth,
+        inverse: method.inverse,
+    })
+}

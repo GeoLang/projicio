@@ -205,6 +205,13 @@ fn find_operation<'r>(
     Some(&operations[index])
 }
 
+pub fn operation_in_either_section(
+    code: OperationCode<'_>,
+) -> Option<&'static OperationRecord<'static>> {
+    // proj.db's coordinate_operation_view holds the operations kept here in two sections
+    coordinate_operation(code).or_else(|| non_geodetic_operation(code))
+}
+
 pub fn grid_alternative(original_name: &str) -> Option<&'static GridAlternativeRecord<'static>> {
     let alternatives = &registry().grid_alternatives;
     let index = alternatives
@@ -258,6 +265,51 @@ pub fn operations_from(crs_code: u32) -> Vec<DirectedOperation> {
     .iter()
     .map(|endpoint| registry.directed(endpoint))
     .collect()
+}
+
+pub fn non_geodetic_operations_between(
+    source_crs_code: u32,
+    target_crs_code: u32,
+) -> Vec<DirectedOperation> {
+    let registry = registry();
+    equal_range(
+        &registry.non_geodetic_operation_endpoints,
+        (source_crs_code, target_crs_code),
+        |endpoint| (endpoint.crs_code, endpoint.other_crs_code),
+    )
+    .iter()
+    .map(|endpoint| registry.directed_non_geodetic(endpoint))
+    .collect()
+}
+
+pub fn non_geodetic_operations_from(crs_code: u32) -> Vec<DirectedOperation> {
+    let registry = registry();
+    equal_range(
+        &registry.non_geodetic_operation_endpoints,
+        crs_code,
+        |endpoint| endpoint.crs_code,
+    )
+    .iter()
+    .map(|endpoint| registry.directed_non_geodetic(endpoint))
+    .collect()
+}
+
+pub fn non_geodetic_operations() -> &'static [OperationRecord<'static>] {
+    &registry().non_geodetic_operations
+}
+
+pub fn vertical_crs_with_datum(datum_code: u32) -> Vec<u32> {
+    registry()
+        .crs_definitions
+        .iter()
+        .filter(|definition| {
+            matches!(
+                definition.kind,
+                CrsDefinitionKind::Vertical { datum_code: code, .. } if code == datum_code
+            )
+        })
+        .map(|definition| definition.code)
+        .collect()
 }
 
 pub fn geodetic_crs_with_datum(datum_code: u32) -> Vec<u32> {
@@ -331,6 +383,7 @@ struct Registry {
     grid_alternatives: Vec<GridAlternativeRecord<'static>>,
     supersessions: Vec<SupersessionRecord>,
     operation_endpoints: Vec<OperationEndpoint>,
+    non_geodetic_operation_endpoints: Vec<OperationEndpoint>,
 }
 
 impl Registry {
@@ -353,6 +406,13 @@ impl Registry {
     fn directed(&'static self, endpoint: &OperationEndpoint) -> DirectedOperation {
         DirectedOperation {
             operation: &self.operations[endpoint.operation_index],
+            inverse: endpoint.inverse,
+        }
+    }
+
+    fn directed_non_geodetic(&'static self, endpoint: &OperationEndpoint) -> DirectedOperation {
+        DirectedOperation {
+            operation: &self.non_geodetic_operations[endpoint.operation_index],
             inverse: endpoint.inverse,
         }
     }
@@ -505,6 +565,7 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
         });
     }
     let operation_endpoints = index_operation_endpoints(&operations);
+    let non_geodetic_operation_endpoints = index_operation_endpoints(&non_geodetic_operations);
 
     Ok(Registry {
         crs,
@@ -524,6 +585,7 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
         grid_alternatives,
         supersessions,
         operation_endpoints,
+        non_geodetic_operation_endpoints,
     })
 }
 

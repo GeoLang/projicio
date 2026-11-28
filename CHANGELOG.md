@@ -305,6 +305,15 @@ All notable changes to this project will be documented in this file.
   zero geocentric translation between GRS80 and WGS84 (or one ellipsoid), and a change of
   vertical unit with the same factor to a different geographic CRS. EPSG:5628 to
   EPSG:4979 lists projinfo's 3 candidates, where it listed 6.
+- 2026-11-28: an operation's Helmert steps between geographic CRSs run as PROJ's cart,
+  helmert, inverse cart and push and pop of the height, and the execution plan removes steps
+  as io.cpp's `PROJStringFormatter::toString` does: zero helmert steps first, then from the
+  left a cart beside its inverse, a cart pair between WGS84 and GRS80, a pop beside a push
+  and a geographic CRS's unit and axis steps beside their inverse. Geocentric coordinates
+  now pass from one Helmert to the next in a concatenated operation, with the height popped
+  at the end. A zero translation to WGS 84 from ETRS89, NAD83 and similar datums, as the
+  first step, and `+towgs84=0,0,0` on GRS80, were about 1e-4 m off cs2cs, as was ETRS89 to
+  OSGB 1936 through WGS 84.
 - 2026-11-28: `Crs::from_wkt` reads WKT1 as projinfo 9.8.1 does in four more ways. A
   WKT1 UTM conversion is named "UTM zone 15N" with its EPSG code, as `Conversion::identify`
   names it, where it was "unnamed". A WKT1 datum name is looked up among the datums and

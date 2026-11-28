@@ -1,4 +1,4 @@
-// adapted from PROJ src/transformations/helmert.cpp and src/iso19111/operation/singleoperation.cpp (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/transformations/helmert.cpp, src/iso19111/operation/singleoperation.cpp and src/iso19111/io.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::GeocentricCoord;
 use crate::Error;
@@ -183,6 +183,23 @@ impl Helmert {
             convention,
             rotation_form,
         })
+    }
+
+    pub(crate) fn proj_removes_step(&self) -> bool {
+        // singleoperation.cpp writes only these terms as a bare helmert step, which io.cpp PROJStringFormatter::toString removes when every value is zero
+        let bare_step = matches!(
+            super::helmert_terms(self.method_code),
+            Some(
+                HelmertTerms::Translation
+                    | HelmertTerms::SevenParameter(_, RotationForm::SmallAngle)
+            )
+        );
+        bare_step
+            && self.rates.is_none()
+            && self.evaluation_point == [0.0; 3]
+            && self.reference.translation == [0.0; 3]
+            && self.reference.rotation == [0.0; 3]
+            && self.reference.scale_difference == 0.0
     }
 
     fn parameters_at(&self, epoch: Option<f64>) -> Result<HelmertParameters, Error> {

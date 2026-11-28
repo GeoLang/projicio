@@ -1,4 +1,4 @@
-// adapted from PROJ src/iso19111/crs.cpp, operation/singleoperation.cpp, operation/conversion.cpp, operation/transformation.cpp, operation/concatenatedoperation.cpp, operation/coordinateoperationfactory.cpp and src/transformations/affine.cpp (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/iso19111/crs.cpp, operation/singleoperation.cpp, operation/conversion.cpp, operation/transformation.cpp, operation/concatenatedoperation.cpp, operation/coordinateoperationfactory.cpp, io.cpp and src/transformations/affine.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 mod vertical;
 #[cfg(test)]
@@ -368,8 +368,25 @@ enum ExecutableStep {
         target: GeographicAxes,
         transformation: Box<dyn DatumTransformation + Send + Sync>,
         inverse: bool,
-        greenwich: bool,
         keep_input_height: bool,
+    },
+    // proj's unitconvert, axisswap and longlat steps between a geographic CRS's axes and radians from Greenwich
+    GeodeticFromNative(GeographicAxes),
+    GeodeticToNative(GeographicAxes),
+    // proj's push v_3 and pop v_3
+    PushHeight,
+    PopHeight,
+    Cart {
+        ellipsoid: Ellipsoid,
+        conversion: GeocentricConversion,
+    },
+    InverseCart {
+        ellipsoid: Ellipsoid,
+        conversion: GeocentricConversion,
+    },
+    Helmert {
+        helmert: Box<Helmert>,
+        inverse: bool,
     },
     GeocentricHelmert {
         source: GeodeticEnd,
@@ -396,8 +413,38 @@ enum ExecutableStep {
     },
 }
 
+fn run_steps(
+    steps: &[ExecutableStep],
+    point: [f64; 3],
+    epoch: Option<f64>,
+) -> Result<[f64; 3], Error> {
+    let mut heights = Vec::new();
+    let mut native = point;
+    for step in steps {
+        native = step.run(native, epoch, &mut heights)?;
+    }
+    Ok(native)
+}
+
+fn geodetic_coord([longitude, latitude, height]: [f64; 3]) -> GeodeticCoord {
+    GeodeticCoord {
+        longitude,
+        latitude,
+        height,
+    }
+}
+
+fn geocentric_coord([x, y, z]: [f64; 3]) -> GeocentricCoord {
+    GeocentricCoord { x, y, z }
+}
+
 impl ExecutableStep {
-    fn run(&self, native: [f64; 3], epoch: Option<f64>) -> Result<[f64; 3], Error> {
+    fn run(
+        &self,
+        native: [f64; 3],
+        epoch: Option<f64>,
+        heights: &mut Vec<f64>,
+    ) -> Result<[f64; 3], Error> {
         match self {
             ExecutableStep::AxisOrder { source, target } => {
                 Ok(target.encode(source.decode(native)))
@@ -437,25 +484,52 @@ impl ExecutableStep {
                 target,
                 transformation,
                 inverse,
-                greenwich,
                 keep_input_height,
             } => {
-                let mut point = source.decode(native);
-                if *greenwich {
-                    point = source.relative_to_greenwich(point);
-                }
+                let point = source.decode(native);
                 let mut shifted = if *inverse {
                     transformation.inverse(point, epoch)?
                 } else {
                     transformation.forward(point, epoch)?
                 };
-                if *greenwich {
-                    shifted = target.relative_to_prime_meridian(shifted);
-                }
                 if *keep_input_height {
                     shifted.height = point.height;
                 }
                 Ok(target.encode(shifted))
+            }
+            ExecutableStep::GeodeticFromNative(axes) => {
+                let point = axes.relative_to_greenwich(axes.decode(native));
+                Ok([point.longitude, point.latitude, point.height])
+            }
+            ExecutableStep::GeodeticToNative(axes) => {
+                Ok(axes.encode(axes.relative_to_prime_meridian(geodetic_coord(native))))
+            }
+            ExecutableStep::PushHeight => {
+                heights.push(native[2]);
+                Ok(native)
+            }
+            ExecutableStep::PopHeight => {
+                let height = heights
+                    .pop()
+                    .expect("proj_optimized removes push and pop steps only in adjacent pairs");
+                Ok([native[0], native[1], height])
+            }
+            ExecutableStep::Cart { conversion, .. } => {
+                let point = conversion.forward(geodetic_coord(native))?;
+                Ok([point.x, point.y, point.z])
+            }
+            ExecutableStep::InverseCart { conversion, .. } => {
+                let point = conversion.inverse(geocentric_coord(native));
+                Ok([point.longitude, point.latitude, point.height])
+            }
+            ExecutableStep::Helmert { helmert, inverse } => {
+                let point = geocentric_coord(native);
+                let shifted = if *inverse {
+                    helmert.inverse(point, epoch)?
+                } else {
+                    helmert.forward(point, epoch)?
+                };
+                Ok([shifted.x, shifted.y, shifted.z])
             }
             ExecutableStep::GeocentricHelmert {
                 source,
@@ -515,10 +589,7 @@ impl ExecutableStep {
                 steps,
                 restores_horizontal,
             } => {
-                let mut point = native;
-                for step in steps {
-                    point = step.run(point, epoch)?;
-                }
+                let mut point = run_steps(steps, native, epoch)?;
                 if *restores_horizontal {
                     point[0] = native[0];
                     point[1] = native[1];
@@ -533,21 +604,81 @@ pub(crate) struct ExecutionPlan {
     steps: Vec<ExecutableStep>,
 }
 
+fn proj_writes_wgs84_or_grs80(ellipsoid: &Ellipsoid) -> bool {
+    // datum.cpp lookForProjWellKnownEllps writes a named ellipsoid for a semi-major axis and inverse flattening within a relative 1e-10 of its own
+    [Ellipsoid::WGS84, Ellipsoid::GRS80].iter().any(|known| {
+        (ellipsoid.a - known.a).abs() < 1e-10 * known.a
+            && (1.0 / ellipsoid.f - 1.0 / known.f).abs() < 1e-10 / known.f
+    })
+}
+
+fn adjacent_steps_cancel(previous: &ExecutableStep, current: &ExecutableStep) -> bool {
+    match (previous, current) {
+        (
+            ExecutableStep::GeodeticToNative(previous_axes),
+            ExecutableStep::GeodeticFromNative(current_axes),
+        ) => previous_axes == current_axes,
+        (ExecutableStep::PopHeight, ExecutableStep::PushHeight)
+        | (ExecutableStep::PushHeight, ExecutableStep::PopHeight) => true,
+        (
+            ExecutableStep::Cart {
+                ellipsoid: previous_ellipsoid,
+                ..
+            },
+            ExecutableStep::InverseCart {
+                ellipsoid: current_ellipsoid,
+                ..
+            },
+        )
+        | (
+            ExecutableStep::InverseCart {
+                ellipsoid: previous_ellipsoid,
+                ..
+            },
+            ExecutableStep::Cart {
+                ellipsoid: current_ellipsoid,
+                ..
+            },
+        ) => {
+            // io.cpp PROJStringFormatter::toString removes a cart step beside its inverse, and a cart pair between WGS84 and GRS80
+            previous_ellipsoid == current_ellipsoid
+                || (proj_writes_wgs84_or_grs80(previous_ellipsoid)
+                    && proj_writes_wgs84_or_grs80(current_ellipsoid))
+        }
+        _ => false,
+    }
+}
+
+fn proj_optimized(mut steps: Vec<ExecutableStep>) -> Vec<ExecutableStep> {
+    // io.cpp PROJStringFormatter::toString removes zero helmert steps first, then scans adjacent pairs from the left, stepping back one after each removal
+    steps.retain(|step| {
+        !matches!(step, ExecutableStep::Helmert { helmert, .. } if helmert.proj_removes_step())
+    });
+    let mut current = 1;
+    while current < steps.len() {
+        if adjacent_steps_cancel(&steps[current - 1], &steps[current]) {
+            steps.drain(current - 1..=current);
+            current = current.saturating_sub(2).max(1);
+        } else {
+            current += 1;
+        }
+    }
+    steps
+}
+
 impl ExecutionPlan {
     pub(crate) fn new(candidate: &CandidateOperation) -> Result<Self, NotExecutable> {
         let mut steps = Vec::new();
         for step in flattened_steps(&candidate.operation) {
-            steps.push(compile_step(step, GridPosition::StepCrs)?);
+            steps.extend(compile_step(step, GridPosition::StepCrs)?);
         }
-        Ok(Self { steps })
+        Ok(Self {
+            steps: proj_optimized(steps),
+        })
     }
 
     pub(crate) fn run(&self, point: [f64; 3], epoch: Option<f64>) -> Result<[f64; 3], Error> {
-        let mut native = point;
-        for step in &self.steps {
-            native = step.run(native, epoch)?;
-        }
-        Ok(native)
+        run_steps(&self.steps, point, epoch)
     }
 }
 
@@ -696,7 +827,7 @@ fn grid_not_executable(error: Error) -> NotExecutable {
 fn compile_step(
     step: &CoordinateOperation,
     position: GridPosition<'_>,
-) -> Result<ExecutableStep, NotExecutable> {
+) -> Result<Vec<ExecutableStep>, NotExecutable> {
     match step {
         CoordinateOperation::Conversion {
             conversion,
@@ -705,6 +836,7 @@ fn compile_step(
         } => {
             let method = method_code(&conversion.method.identifiers, &conversion.method.name)?;
             compile_conversion(method, &conversion.parameter_values, source_crs, target_crs)
+                .map(|step| vec![step])
         }
         CoordinateOperation::Transformation(transformation) => {
             compile_transformation(transformation, position)
@@ -716,7 +848,9 @@ fn compile_step(
             "{} is a concatenated operation inside a step",
             concatenated.name
         ))),
-        CoordinateOperation::ProjBased(proj_based) => compile_proj_based(proj_based),
+        CoordinateOperation::ProjBased(proj_based) => {
+            compile_proj_based(proj_based).map(|step| vec![step])
+        }
     }
 }
 
@@ -725,10 +859,10 @@ fn compile_proj_based(proj_based: &ProjBasedOperation) -> Result<ExecutableStep,
     // pushOmitZUnitConversion leaves out only the height unit conversion, so the interpolation CRS to target step in 3D changes the height
     let mut steps = Vec::new();
     for step in proj_based.steps.iter().flat_map(flattened_steps) {
-        steps.push(compile_step(step, GridPosition::ProjBased(proj_based))?);
+        steps.extend(compile_step(step, GridPosition::ProjBased(proj_based))?);
     }
     Ok(ExecutableStep::ProjBased {
-        steps,
+        steps: proj_optimized(steps),
         restores_horizontal: proj_based.restores_horizontal,
     })
 }
@@ -883,10 +1017,10 @@ const METHOD_GEOGRAPHIC3D_TO_GEOGRAPHIC2D_GRAVITY_RELATED_HEIGHT: i32 = 1131;
 fn compile_transformation(
     transformation: &Transformation,
     position: GridPosition<'_>,
-) -> Result<ExecutableStep, NotExecutable> {
+) -> Result<Vec<ExecutableStep>, NotExecutable> {
     let parameter_values = &transformation.parameter_values;
     if let Some(inverse) = general_shift_direction(&transformation.method) {
-        return general_shift_grid(inverse, transformation);
+        return general_shift_grid(inverse, transformation).map(|step| vec![step]);
     }
     let grids = file_names(parameter_values);
     let method = match transformation_method_code(&transformation.method) {
@@ -902,11 +1036,11 @@ fn compile_transformation(
     }
     let (source, target) = (&*transformation.source_crs, &*transformation.target_crs);
     if let Some(step) = compile_generic(&method, parameter_values, source, target)? {
-        return Ok(step);
+        return Ok(vec![step]);
     }
     let method_name = transformation.method.name.as_str();
     let forward_method_name = method_name.strip_prefix(INVERSE_OF).unwrap_or(method_name);
-    match method.code {
+    let step = match method.code {
         METHOD_CARTESIAN_GRID_OFFSETS => {
             cartesian_grid_offsets(&method, parameter_values, source, target)
         }
@@ -934,13 +1068,15 @@ fn compile_transformation(
         )
         .map(ExecutableStep::Vertical),
         _ if !grids.is_empty() => Err(missing_grid(&grids)),
-        code => compile_geodetic_transformation(&method, parameter_values, source, target).map_err(
-            |error| NotExecutable {
-                reason: format!("EPSG method {code} ({method_name}): {}", error.reason),
-                ..error
-            },
-        ),
-    }
+        code => {
+            return compile_geodetic_transformation(&method, parameter_values, source, target)
+                .map_err(|error| NotExecutable {
+                    reason: format!("EPSG method {code} ({method_name}): {}", error.reason),
+                    ..error
+                });
+        }
+    };
+    step.map(|step| vec![step])
 }
 
 fn cartesian_grid_offsets(
@@ -1045,7 +1181,6 @@ fn horizontal_grid(
         target: target_axes,
         transformation: grid_transformation,
         inverse: method.inverse,
-        greenwich: false,
         keep_input_height: true,
     })
 }
@@ -1103,7 +1238,6 @@ fn general_shift_grid(
         target: target_axes,
         transformation: grid_transformation,
         inverse,
-        greenwich: false,
         keep_input_height: false,
     })
 }
@@ -1113,7 +1247,7 @@ fn compile_geodetic_transformation(
     parameter_values: &[OperationParameterValue],
     source: &Crs,
     target: &Crs,
-) -> Result<ExecutableStep, NotExecutable> {
+) -> Result<Vec<ExecutableStep>, NotExecutable> {
     let parameters = si_parameters(parameter_values);
     let unported = |error: Error| NotExecutable::unported(error.to_string());
     let geographic_pair = match method.code {
@@ -1131,20 +1265,8 @@ fn compile_geodetic_transformation(
         },
     };
     if let Some((source_axes, target_axes)) = geographic_pair {
-        let (forward_source_ellipsoid, forward_target_ellipsoid) = if method.inverse {
-            (&target_axes.ellipsoid, &source_axes.ellipsoid)
-        } else {
-            (&source_axes.ellipsoid, &target_axes.ellipsoid)
-        };
-        let transformation = transformation_from_epsg_method(
-            method.unsigned_code()?,
-            &parameters,
-            forward_source_ellipsoid,
-            forward_target_ellipsoid,
-        )
-        .map_err(unported)?;
         // singleoperation.cpp exports these with unit conversion and axis swap only, so the prime meridian stays
-        let greenwich = !matches!(
+        let geographic_method = matches!(
             method.code,
             METHOD_LONGITUDE_ROTATION
                 | METHOD_GEOGRAPHIC_2D_OFFSETS
@@ -1159,21 +1281,63 @@ fn compile_geodetic_transformation(
         let geographic_3d = |crs: &Crs| matches!(crs, Crs::Geographic(geographic) if geographic.coordinate_system.axes.len() == 3);
         let compound = |crs: &Crs| matches!(crs, Crs::Compound(_));
         // singleoperation.cpp pushes and pops no height for a Helmert step between a geographic 3D CRS and a compound CRS, as for EPSG:10905
-        let geographic_3d_and_compound = greenwich
+        let geographic_3d_and_compound = !geographic_method
             && ((geographic_3d(source) && compound(target))
                 || (compound(source) && geographic_3d(target)));
         let keep_input_height = !adds_height_offset
             && !geographic_3d_and_compound
             && (source_axes.metres_per_height_unit.is_none()
                 || target_axes.metres_per_height_unit.is_none());
-        return Ok(ExecutableStep::GeographicDatumShift {
-            source: source_axes,
-            target: target_axes,
-            transformation,
-            inverse: method.inverse,
-            greenwich,
-            keep_input_height,
+        if geographic_method {
+            let (forward_source_ellipsoid, forward_target_ellipsoid) = if method.inverse {
+                (&target_axes.ellipsoid, &source_axes.ellipsoid)
+            } else {
+                (&source_axes.ellipsoid, &target_axes.ellipsoid)
+            };
+            let transformation = transformation_from_epsg_method(
+                method.unsigned_code()?,
+                &parameters,
+                forward_source_ellipsoid,
+                forward_target_ellipsoid,
+            )
+            .map_err(unported)?;
+            return Ok(vec![ExecutableStep::GeographicDatumShift {
+                source: source_axes,
+                target: target_axes,
+                transformation,
+                inverse: method.inverse,
+                keep_input_height,
+            }]);
+        }
+        let helmert =
+            geocentric_transformation_from_epsg_method(method.unsigned_code()?, &parameters)
+                .map_err(unported)?;
+        let cart = |axes: &GeographicAxes| {
+            GeocentricConversion::new(&axes.ellipsoid)
+                .map_err(|error| NotExecutable::unported(error.to_string()))
+        };
+        // singleoperation.cpp setupPROJGeodeticSourceCRS and setupPROJGeodeticTargetCRS around the helmert step
+        let mut steps = vec![ExecutableStep::GeodeticFromNative(source_axes)];
+        if keep_input_height {
+            steps.push(ExecutableStep::PushHeight);
+        }
+        steps.push(ExecutableStep::Cart {
+            ellipsoid: source_axes.ellipsoid,
+            conversion: cart(&source_axes)?,
         });
+        steps.push(ExecutableStep::Helmert {
+            helmert: Box::new(helmert),
+            inverse: method.inverse,
+        });
+        steps.push(ExecutableStep::InverseCart {
+            ellipsoid: target_axes.ellipsoid,
+            conversion: cart(&target_axes)?,
+        });
+        if keep_input_height {
+            steps.push(ExecutableStep::PopHeight);
+        }
+        steps.push(ExecutableStep::GeodeticToNative(target_axes));
+        return Ok(steps);
     }
     let helmert = geocentric_transformation_from_epsg_method(method.unsigned_code()?, &parameters)
         .map_err(unported)?;
@@ -1181,13 +1345,13 @@ fn compile_geodetic_transformation(
     let target = GeodeticEnd::new(target)?;
     // singleoperation.cpp pushes and pops the height around a Helmert step that touches a 2D CRS
     let keep_input_height = source.is_geographic_2d() || target.is_geographic_2d();
-    Ok(ExecutableStep::GeocentricHelmert {
+    Ok(vec![ExecutableStep::GeocentricHelmert {
         source,
         target,
         helmert: Box::new(helmert),
         inverse: method.inverse,
         keep_input_height,
-    })
+    }])
 }
 
 pub(crate) fn proj_exportable(candidate: &CandidateOperation) -> bool {

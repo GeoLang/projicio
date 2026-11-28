@@ -151,8 +151,9 @@ fn compare_both_ways(
         .unwrap_or_else(|e| panic!("{label} inverse transform: {e}"));
     let expected = cs2cs(geographic, other, points);
     for (&point, &want) in points.iter().zip(&expected) {
+        // cs2cs answers outside every operation's area of use and through a ballpark operation
         let got = forward
-            .convert(point.0, point.1)
+            .convert_allowing_ballpark(point.0, point.1)
             .unwrap_or_else(|e| panic!("{label} forward: {e}"));
         mismatches.check(
             &format!("{label} forward"),
@@ -165,7 +166,7 @@ fn compare_both_ways(
     let recovered = cs2cs(other, geographic, &expected);
     for (&point, &want) in expected.iter().zip(&recovered) {
         let got = inverse
-            .convert(point.0, point.1)
+            .convert_allowing_ballpark(point.0, point.1)
             .unwrap_or_else(|e| panic!("{label} inverse: {e}"));
         mismatches.check(
             &format!("{label} inverse"),
@@ -407,6 +408,11 @@ const DATUM_CASES: &[DatumCase] = &[
             (-87.3954, 46.5436),
             (-85.6, 44.8),
         ],
+    },
+    DatumCase {
+        name: "UTM on GRS80 with a null three parameter shift",
+        crs: "+proj=utm +zone=33 +ellps=GRS80 +towgs84=0,0,0 +units=m +no_defs",
+        points: &[(15.0, 52.0), (13.4, 52.52), (18.0, 60.0), (10.0, 48.0)],
     },
     DatumCase {
         name: "ED50, three geocentric translations",

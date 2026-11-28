@@ -174,15 +174,18 @@ fn same_ellipsoid(source: &Ellipsoid, target: &Ellipsoid) -> bool {
         && (source.f - target.f).abs() <= 1e-10 * source.f.abs()
 }
 
+fn helmert_terms(method_code: u32) -> Option<HelmertTerms> {
+    HELMERT_METHODS
+        .iter()
+        .find(|(code, _)| *code == method_code)
+        .map(|(_, terms)| *terms)
+}
+
 pub fn geocentric_transformation_from_epsg_method(
     method_code: u32,
     parameters: &[(u32, f64)],
 ) -> Result<Helmert, Error> {
-    let terms = HELMERT_METHODS
-        .iter()
-        .find(|(code, _)| *code == method_code)
-        .map(|(_, terms)| *terms);
-    if let Some(terms) = terms {
+    if let Some(terms) = helmert_terms(method_code) {
         let parameters = Parameters {
             method_code,
             values: parameters,

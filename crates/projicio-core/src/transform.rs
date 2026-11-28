@@ -260,6 +260,32 @@ mod tests {
     }
 
     #[test]
+    fn osgb_1936_to_etrs89_through_wgs84_matches_cs2cs_both_ways() {
+        // cs2cs -d 12 with only proj.db in PROJ_DATA, which runs EPSG:1314 and the zero ETRS89 to WGS 84 (1)
+        let to_etrs89 = Transform::new("EPSG:4277", "EPSG:4258").unwrap();
+        let (lon, lat) = to_etrs89.convert(-0.1275, 51.5072).unwrap();
+        assert!((lat - 51.507_710_349_028).abs() < 1e-10, "{lat}");
+        assert!((lon - (-0.129_106_327_436)).abs() < 1e-10, "{lon}");
+        let from_etrs89 = Transform::new("EPSG:4258", "EPSG:4277").unwrap();
+        let (lon, lat) = from_etrs89.convert(-0.1275, 51.5072).unwrap();
+        assert!((lat - 51.506_689_562_556).abs() < 1e-10, "{lat}");
+        assert!((lon - (-0.125_893_498_175)).abs() < 1e-10, "{lon}");
+    }
+
+    #[test]
+    fn null_towgs84_on_grs80_matches_cs2cs() {
+        // cs2cs -f %.12f +proj=longlat +datum=WGS84 +no_defs +to the target string
+        let t = Transform::new(
+            "+proj=longlat +datum=WGS84 +no_defs",
+            "+proj=utm +zone=33 +ellps=GRS80 +towgs84=0,0,0 +units=m +no_defs",
+        )
+        .unwrap();
+        let (x, y) = t.convert(15.0, 52.0).unwrap();
+        assert!((x - 500_000.0).abs() < 1e-6, "{x}");
+        assert!((y - 5_761_038.212_466_6).abs() < 1e-6, "{y}");
+    }
+
+    #[test]
     fn projjson_and_proj_string_inputs_read() {
         let projjson = Crs::from_wkt(UTM_18N_WKT).unwrap().to_projjson();
         let from_projjson = Transform::new(&projjson, "EPSG:4269").unwrap();

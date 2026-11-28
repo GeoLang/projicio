@@ -279,6 +279,14 @@ Between two different datums the accuracy is the accuracy of the operation PROJ 
 which is often a grid. Where its grid is not registered, the next operation runs, as in
 `cs2cs` with the grid missing.
 
+A Helmert step between geographic CRSs runs as the cart, helmert and inverse cart steps of
+the pipeline `projinfo` prints, and the steps PROJ's pipeline optimizer removes are removed
+across the whole operation: zero helmert steps, a cart beside its inverse, a cart pair
+between WGS84 and GRS80, and the height push and pop and unit and axis steps between two
+operations. So `+towgs84=0,0,0` on GRS80 and the zero ETRS89 to WGS 84 (1) leave
+coordinates unchanged unless a Helmert step comes right before them, where the round trip through
+geocentric coordinates moves latitude by up to 1e-9 degrees between WGS84 and GRS80.
+
 ### PROJ's gie tests
 
 `crates/projicio-core/tests/data` has PROJ's declarative tests: `test/gie` and the IOGP

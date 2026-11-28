@@ -18,6 +18,24 @@ All notable changes to this project will be documented in this file.
   in a section of their own with their grid alternatives, which
   `registry::non_geodetic_operation` looks up and `operations_between` leaves out. The
   factory raises for those operations. The blob grows from 1,047,886 to 1,163,794 bytes.
+- 2026-11-28: `horizontal_shift_grid` reads PROJ's GeoTIFF grids through geotiff-reader,
+  each IFD a subgrid, with band roles, units and sign from GDAL_METADATA as `grids.cpp`
+  reads them. `grid_transformation_from_epsg_method` now takes both ellipsoids and the
+  interpolation CRS, and adds NADCON5 2D (1074), ported from `gridshift.cpp` with its
+  biquadratic interpolation and single-step inverse, and the IGN geocentric translations
+  by grid (1087), ported from `xyzgridshift.cpp`. `epsg_grid_operation(code)` reads an
+  EPSG grid operation's inputs from the registry. `examples/grid_operation_batch.rs` runs
+  an EPSG operation by code on a directory of grids and replaces
+  `grid_transformation_batch`. `Transform` does not use the store yet. The workspace
+  needs Rust 1.87, the minimum geotiff-reader declares.
+- 2026-11-28: GeoTIFF registration reads headers and metadata only, and pixels are read a
+  block at a time when a point needs them, with the 12 block cache of `grids.cpp`, so a
+  small file declaring a huge raster no longer allocates it. Reading stops at the first IFD
+  after IFD 0 that PROJ cannot read and keeps the grids before it. A NaN node in a 256 by
+  256 float32 tile with no nodata gives NaN in `gridshift` as in PROJ, and the inverse
+  iterations of `hgridshift` and `gridshift` stop on a NaN difference as PROJ's do. CI
+  fetches the six proj-data grids of `horizontal_shift_grid_proj_data_geotiff` from
+  cdn.proj.org, and those tests fail on a missing grid when `PROJICIO_PROJ_DATA_DIR` is set.
 - 2026-11-27: `operation_factory::CandidateOperations` lists the operations PROJ 9.8.1's
   `proj_create_crs_to_crs` considers between two ISO 19111 CRSs and converts a point with the
   one `proj_trans` picks there, ported from `coordinateoperationfactory.cpp`, `crs_to_crs.cpp`

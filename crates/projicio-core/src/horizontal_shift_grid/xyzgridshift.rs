@@ -1,0 +1,192 @@
+// adapted from PROJ src/transformations/xyzgridshift.cpp and src/grids.cpp (MIT), see LICENSES/PROJ-MIT.txt
+
+use std::f64::consts::PI;
+
+use super::InterpolationCrs;
+use super::geotiff::GenericShiftGridSet;
+use super::grid::outside_grid;
+use crate::datum_transformation::{DatumTransformation, GeocentricConversion, GeodeticCoord};
+use crate::projection::epsg_method::LambdaPhi;
+use crate::{Ellipsoid, Error, GeocentricCoord};
+
+fn translation_bands(grids: &GenericShiftGridSet, index: usize) -> Result<[usize; 3], String> {
+    // xyzgridshift.cpp get_grid_values
+    let grid = &grids.grids[index];
+    let band_count = grid.raster.band_count();
+    if band_count < 3 {
+        return Err("xyzgridshift: grid has not enough samples".into());
+    }
+    let mut bands = [0, 1, 2];
+    for band in 0..band_count {
+        match grid.metadata_item("DESCRIPTION", Some(band)) {
+            Some("x_translation") => bands[0] = band,
+            Some("y_translation") => bands[1] = band,
+            Some("z_translation") => bands[2] = band,
+            _ => {}
+        }
+    }
+    let unit = grid.metadata_item("UNITTYPE", Some(bands[0]));
+    if unit.is_some_and(|unit| unit != "metre") {
+        return Err("xyzgridshift: Only unit=metre currently handled".into());
+    }
+    Ok(bands)
+}
+
+pub(super) struct GeocentricTranslationGrids {
+    grids: GenericShiftGridSet,
+    // one per grid of grids, by index
+    translation_bands: Vec<[usize; 3]>,
+    source: GeocentricConversion,
+    target: GeocentricConversion,
+    // xyzgridshift.cpp's own cart step, on the ellipsoid of the interpolation CRS
+    grid_frame: GeocentricConversion,
+    interpolation_crs: InterpolationCrs,
+}
+
+impl GeocentricTranslationGrids {
+    pub fn new(
+        grids: GenericShiftGridSet,
+        source_ellipsoid: &Ellipsoid,
+        target_ellipsoid: &Ellipsoid,
+        interpolation_crs: InterpolationCrs,
+    ) -> Result<Self, Error> {
+        let translation_bands = (0..grids.grids.len())
+            .map(|index| translation_bands(&grids, index))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|reason| Error::GridError(format!("grid {}: {reason}", grids.name)))?;
+        let grid_ellipsoid = match interpolation_crs {
+            InterpolationCrs::Source => source_ellipsoid,
+            InterpolationCrs::Target => target_ellipsoid,
+        };
+        Ok(Self {
+            grids,
+            translation_bands,
+            source: GeocentricConversion::new(source_ellipsoid)?,
+            target: GeocentricConversion::new(target_ellipsoid)?,
+            grid_frame: GeocentricConversion::new(grid_ellipsoid)?,
+            interpolation_crs,
+        })
+    }
+
+    fn translation_at(&self, point: GeocentricCoord) -> Result<[f64; 3], Error> {
+        // xyzgridshift.cpp get_grid_values and grids.cpp pj_bilinear_interpolation_three_samples
+        let geodetic = self.grid_frame.inverse(point);
+        let location = LambdaPhi {
+            lambda: geodetic.longitude,
+            phi: geodetic.latitude,
+        };
+        let outside = || outside_grid(&self.grids.name, location);
+        let index = self.grids.grid_at(None, location).ok_or_else(outside)?;
+        let raster = &self.grids.grids[index].raster;
+        let extent = &raster.extent;
+        let inverse_resolution_x = 1.0 / extent.resolution_x;
+        let inverse_resolution_y = 1.0 / extent.resolution_y;
+        let lambda = if location.lambda < extent.west {
+            location.lambda + 2.0 * PI
+        } else if location.lambda > extent.east {
+            location.lambda - 2.0 * PI
+        } else {
+            location.lambda
+        };
+        let grid_x = (lambda - extent.west) * inverse_resolution_x;
+        let grid_y = (location.phi - extent.south) * inverse_resolution_y;
+        let column = grid_x.trunc();
+        let row = grid_y.trunc();
+        if !(column >= 0.0
+            && row >= 0.0
+            && column < raster.width as f64
+            && row < raster.height as f64)
+        {
+            return Err(outside());
+        }
+        let (column, row) = (column as usize, row as usize);
+        let next_column = (column + 1).min(raster.width - 1);
+        let next_row = (row + 1).min(raster.height - 1);
+        let fraction_x = grid_x - column as f64;
+        let fraction_y = grid_y - row as f64;
+        let weight_south_west = (1.0 - fraction_x) * (1.0 - fraction_y);
+        let weight_south_east = fraction_x * (1.0 - fraction_y);
+        let weight_north_west = (1.0 - fraction_x) * fraction_y;
+        let weight_north_east = fraction_x * fraction_y;
+        let bands = self.translation_bands[index];
+        let south_west = raster.values(bands, column, row)?;
+        let south_east = raster.values(bands, next_column, row)?;
+        let north_west = raster.values(bands, column, next_row)?;
+        let north_east = raster.values(bands, next_column, next_row)?;
+        Ok([0, 1, 2].map(|axis| {
+            weight_south_west * f64::from(south_west[axis])
+                + weight_south_east * f64::from(south_east[axis])
+                + weight_north_west * f64::from(north_west[axis])
+                + weight_north_east * f64::from(north_east[axis])
+        }))
+    }
+
+    fn direct_adjustment(
+        &self,
+        point: GeocentricCoord,
+        factor: f64,
+    ) -> Result<GeocentricCoord, Error> {
+        // xyzgridshift.cpp direct_adjustment
+        let [x, y, z] = self.translation_at(point)?;
+        Ok(GeocentricCoord {
+            x: point.x + factor * x,
+            y: point.y + factor * y,
+            z: point.z + factor * z,
+        })
+    }
+
+    fn iterative_adjustment(
+        &self,
+        start: GeocentricCoord,
+        factor: f64,
+    ) -> Result<GeocentricCoord, Error> {
+        // xyzgridshift.cpp iterative_adjustment, which keeps its last estimate after ten passes
+        let mut point = start;
+        for _ in 0..10 {
+            let [x, y, z] = self
+                .translation_at(point)?
+                .map(|translation| translation * factor);
+            let square = |value: f64| value * value;
+            let squared_error = square((point.x - start.x) - x)
+                + square((point.y - start.y) - y)
+                + square((point.z - start.z) - z);
+            point = GeocentricCoord {
+                x: start.x + x,
+                y: start.y + y,
+                z: start.z + z,
+            };
+            if squared_error < 1e-10 {
+                break;
+            }
+        }
+        Ok(point)
+    }
+}
+
+impl DatumTransformation for GeocentricTranslationGrids {
+    fn forward(&self, point: GeodeticCoord, _epoch: Option<f64>) -> Result<GeodeticCoord, Error> {
+        // singleoperation.cpp's pipeline: push v_3, cart, xyzgridshift, inverse cart, pop v_3
+        let geocentric = self.source.forward(point)?;
+        // xyzgridshift.cpp reads a grid referenced to the target CRS at the point it is computing
+        let shifted = match self.interpolation_crs {
+            InterpolationCrs::Source => self.direct_adjustment(geocentric, 1.0)?,
+            InterpolationCrs::Target => self.iterative_adjustment(geocentric, 1.0)?,
+        };
+        Ok(GeodeticCoord {
+            height: point.height,
+            ..self.target.inverse(shifted)
+        })
+    }
+
+    fn inverse(&self, point: GeodeticCoord, _epoch: Option<f64>) -> Result<GeodeticCoord, Error> {
+        let geocentric = self.target.forward(point)?;
+        let shifted = match self.interpolation_crs {
+            InterpolationCrs::Source => self.iterative_adjustment(geocentric, -1.0)?,
+            InterpolationCrs::Target => self.direct_adjustment(geocentric, -1.0)?,
+        };
+        Ok(GeodeticCoord {
+            height: point.height,
+            ..self.source.inverse(shifted)
+        })
+    }
+}

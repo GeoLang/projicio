@@ -15,7 +15,18 @@
     cct -d 12 -o <name>.cct_forward.txt $pipeline <name>.input.txt
     cct -I -d 12 -o <name>.cct_inverse.txt $pipeline <name>.cct_forward.txt
 
-`epsg_<code>.*` use the pipeline `projinfo -k operation EPSG:<code> -o PROJ -q --single-line` prints, which reads PROJ's GeoTIFF grids from proj-data. The test reads the same grid in its older form (`ntf_r93.gsb`, `conus`, `ntv1_can.dat`), and cct gives the same output for those files to 1e-10 degrees.
+The GeoTIFFs `geotiff_*.tif`, `gridshift_*.tif` and `geocentric_translation_varying.tif` are written by the same script, each to exercise one branch of PROJ's GeoTIFF reading: subgrids nested by extent with no `grid_name`, an 8 bit IFD that PROJ stops at (second) or refuses (first), PixelIsArea, the south row stored first under a ModelTransformation, int16 bands with GDAL scale and offset, `positive_value=west`, shifts in degrees and in radians, NaN shifts, GDAL_NODATA and NaN nodes in strips, a NaN node in a 256 by 256 float32 tile, and geocentric translations that vary by tens of metres between nodes. The `geotiff_*` cct files use `geotiff_parent_area.input.txt` and the pipeline above. The `gridshift_*` files put `+proj=gridshift +grids=$PWD/<grid>` in place of the hgridshift step. Where a grid holds NaN or nodata (`geotiff_nan_in_strips`, `gridshift_nodata`, `gridshift_nan_in_256_tile`), cct cannot read its forward output back, so the inverse file is `cct -I` run on `<name>.input.txt`. These cct files are saved with a shell redirect in place of `-o`. `geocentric_translation_<grid_ref>.*` use the EPSG:9327 pipeline with the test grid, run once with `+grid_ref=input_crs +ellps=clrk80ign` and once with `+grid_ref=output_crs +ellps=GRS80` on the xyzgridshift step:
+
+    pipeline="+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=push +v_3 +step +proj=cart +ellps=clrk80ign +step +proj=xyzgridshift +grids=$PWD/geocentric_translation_varying.tif +grid_ref=<grid_ref> +ellps=<ellipsoid> +step +inv +proj=cart +ellps=GRS80 +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+    cct -d 12 $pipeline geocentric_translation_varying.input.txt > geocentric_translation_<grid_ref>.cct_forward.txt
+    cct -I -d 12 $pipeline geocentric_translation_<grid_ref>.cct_forward.txt > geocentric_translation_<grid_ref>.cct_inverse.txt
+
+`epsg_<code>.*` use the pipeline `projinfo -k operation EPSG:<code> -o PROJ -q --single-line` prints, which reads PROJ's GeoTIFF grids from proj-data (PROJ 9.8.1, proj-data in `/usr/share/proj`):
+
+    cct -d 12 -o epsg_<code>.cct_forward.txt $(projinfo -k operation EPSG:<code> -o PROJ -q --single-line) epsg_<code>.input.txt
+    cct -I -d 12 -o epsg_<code>.cct_inverse.txt $(projinfo -k operation EPSG:<code> -o PROJ -q --single-line) epsg_<code>.cct_forward.txt
+
+`tests/horizontal_shift_grid_proj_data.rs` reads the grids of EPSG:15958, 1241 and 1312 in their older form (`ntf_r93.gsb`, `conus`, `ntv1_can.dat`), for which cct gives the same output to 1e-10 degrees. `tests/horizontal_shift_grid_proj_data_geotiff.rs` reads the GeoTIFF grids of those three, EPSG:1313, 8555 (NADCON5) and 9327 (IGN) from the directory `PROJICIO_PROJ_DATA_DIR` names, or from `/usr/share/proj` without it.
 
 `wkt/` is projinfo 9.8.1 output (EPSG v12.029) saved with a shell redirect: `projinfo EPSG:<code> -o <dialect> -q > wkt/<dialect>/epsg_<code>.wkt`, PROJJSON in `wkt/projjson`. The non-EPSG files name the projinfo input in a comment beside the test that reads them.
 

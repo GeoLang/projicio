@@ -9,7 +9,7 @@ license = "MPL-2.0"
 repository = "https://github.com/GeoLang/projicio"
 authors = ["GeoLang <tiletopia@proton.me>"]
 description = "Coordinate reference system transformations"
-rust-version = "1.85"
+rust-version = "1.87"
 
 [patch.crates-io]
 # NTv2 parsing on wasm32, until proj4rs 0.2.0 ships it upstream

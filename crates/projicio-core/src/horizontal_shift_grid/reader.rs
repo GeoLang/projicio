@@ -2,10 +2,13 @@
 
 use std::collections::HashMap;
 use std::f64::consts::PI;
+use std::sync::Arc;
 
-use super::grid::{Extent, HorizontalShiftGrid, HorizontalShiftGridSet};
+use super::GridFile;
+use super::geotiff::read_geotiff_rasters;
+use super::grid::{Extent, HorizontalShiftGrid, HorizontalShiftGridSet, ShiftNodes};
 
-const ARC_SECOND_TO_RADIAN: f64 = (PI / 180.0) / 3600.0;
+pub(super) const ARC_SECOND_TO_RADIAN: f64 = (PI / 180.0) / 3600.0;
 
 #[derive(Clone, Copy)]
 enum ByteOrder {
@@ -64,10 +67,7 @@ fn is_tiff(bytes: &[u8]) -> bool {
     byte_order_mark && [[0x2A, 0], [0, 0x2A], [0x2B, 0], [0, 0x2B]].contains(&version)
 }
 
-pub(super) fn read_horizontal_shift_grids(
-    name: &str,
-    bytes: &[u8],
-) -> Result<HorizontalShiftGridSet, String> {
+pub(super) fn read_grid_file(name: &str, bytes: &[u8]) -> Result<GridFile, String> {
     // grids.cpp HorizontalShiftGridSet::open picks the format from the first 160 bytes
     let grid = if bytes.len() >= 160
         && starts_with_at(bytes, 0, b"HEADER")
@@ -78,21 +78,22 @@ pub(super) fn read_horizontal_shift_grids(
     } else if starts_with_at(bytes, 0, b"CTABLE V2") {
         read_ctable2(bytes)?
     } else if starts_with_at(bytes, 0, b"NUM_OREC") && starts_with_at(bytes, 48, b"GS_TYPE") {
-        return read_ntv2(name, bytes);
+        return Ok(GridFile::Ntv1Ntv2Ctable2(Arc::new(read_ntv2(name, bytes)?)));
     } else if is_tiff(bytes) {
-        // TODO: read GeoTIFF grids through terrano-core once its reader returns each IFD's GDAL_METADATA, tiepoint and NewSubfileType
-        return Err("it is a GeoTIFF, and projicio reads no GeoTIFF grids yet".into());
+        return Ok(GridFile::GeoTiff(read_geotiff_rasters(name, bytes)?));
     } else {
-        return Err("it is not an NTv1, NTv2 or CTable2 grid".into());
+        return Err("it is not an NTv1, NTv2 or CTable2 grid, nor a GeoTIFF".into());
     };
-    Ok(HorizontalShiftGridSet {
-        name: name.to_string(),
-        grids: vec![grid],
-        top_level_indices: vec![0],
-    })
+    Ok(GridFile::Ntv1Ntv2Ctable2(Arc::new(
+        HorizontalShiftGridSet {
+            name: name.to_string(),
+            grids: vec![grid],
+            top_level_indices: vec![0],
+        },
+    )))
 }
 
-fn checked_extent(extent: Extent) -> Result<Extent, String> {
+pub(super) fn checked_extent(extent: Extent) -> Result<Extent, String> {
     let consistent = extent.west.abs() <= 4.0 * PI
         && extent.east.abs() <= 4.0 * PI
         && extent.north.abs() <= PI + 1e-5
@@ -179,7 +180,7 @@ fn read_ntv1(bytes: &[u8]) -> Result<HorizontalShiftGrid, String> {
         width,
         height,
         extent,
-        shifts,
+        nodes: ShiftNodes::Radians(shifts),
         child_indices: Vec::new(),
     })
 }
@@ -227,7 +228,7 @@ fn read_ctable2(bytes: &[u8]) -> Result<HorizontalShiftGrid, String> {
         width,
         height,
         extent,
-        shifts,
+        nodes: ShiftNodes::Radians(shifts),
         child_indices: Vec::new(),
     })
 }
@@ -308,7 +309,7 @@ fn read_ntv2(name: &str, bytes: &[u8]) -> Result<HorizontalShiftGridSet, String>
             width,
             height,
             extent,
-            shifts,
+            nodes: ShiftNodes::Radians(shifts),
             child_indices: Vec::new(),
         });
         // NTv2GridSet::open skips GS_COUNT nodes, which may be more than width times height

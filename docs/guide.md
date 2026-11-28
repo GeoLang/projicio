@@ -178,6 +178,10 @@ whatever you write. Registration is process wide, and a name can be registered o
 `grids::missing_grids("EPSG:4267")` names what a CRS is still waiting on, and returns an
 empty list once it transforms.
 
+`grids` reads NTv2 only. PROJ's GeoTIFF grids from proj-data register with
+`horizontal_shift_grid` instead, which `Transform` does not use yet, see
+[horizontal grid transformations by EPSG method](#horizontal-grid-transformations-by-epsg-method).
+
 Grids the embedded table asks for, by number of codes waiting on them:
 
 | Grid | Codes | Source |
@@ -412,30 +416,51 @@ both directions.
 
 ### Horizontal grid transformations by EPSG method
 
-`horizontal_shift_grid` is projicio's own grid store, separate from `grids` above, which
-`Transform` still uses. `horizontal_shift_grid::register_file(name, path)` and
-`register_bytes(name, bytes)` read an NTv2, NTv1 or CTable2 grid, subgrids included, and
-raise at once on a file they cannot read. A name registers once and stays for the life of
-the process. GeoTIFF grids, the form proj-data ships, raise for now.
+`horizontal_shift_grid` is projicio's own grid store, separate from `grids` above.
+`Transform` does not use it until it moves off proj4rs, and the wasm bindings still
+register into `grids`. `horizontal_shift_grid::register_file(name, path)` and
+`register_bytes(name, bytes)` read an NTv2, NTv1 or CTable2 grid or one of PROJ's GeoTIFF
+grids, subgrids included. An NTv2, NTv1 or CTable2 file is read whole, and any error in it
+raises at registration. GeoTIFF grids are read through
+[geotiff-reader](https://github.com/GeoLang/geotiff-reader), every IFD a subgrid, and must
+be in geographic coordinates. Registration reads only their headers and metadata, and
+raises on a file geotiff-reader cannot parse, a first IFD PROJ cannot read or a grid in
+projected coordinates. Reading stops at the first later IFD PROJ cannot read and keeps the
+grids before it, as PROJ does. Pixels are read a block at a time when a point needs them,
+with the last 12 blocks cached as in PROJ, so a block that fails to decode raises from
+`forward` or `inverse`. Band roles and units are checked when a method builds its
+transformation. A name registers once and stays for the life of the process.
 
-`grid_transformation_from_epsg_method(method_code, grid_files)` takes an EPSG method code
-and the operation's `(EPSG parameter code, file name)` pairs as the registry holds them,
-and returns a transformation with the same `forward` and `inverse` as above. It covers
-NTv2 (9615), NTv1 (9614) and NADCON (9613). A grid counts as present when it is registered
+`grid_transformation_from_epsg_method(method_code, grid_files, source_ellipsoid,
+target_ellipsoid, interpolation_crs)` takes an EPSG method code, the operation's
+`(EPSG parameter code, file name)` pairs as the registry holds them, the ellipsoids of its
+source and target CRSs and whether its interpolation CRS is the source or the target, and
+returns a transformation with the same `forward` and `inverse` as above. It covers NTv2
+(9615), NTv1 (9614) and NADCON (9613) on either the original file or the GeoTIFF, NADCON5 2D
+(1074), with the biquadratic interpolation and single-step inverse of PROJ's `gridshift`,
+and the IGN geocentric translations (1087), which alone read the ellipsoids and the
+interpolation CRS. `epsg_grid_operation(code)` gathers these from the registry for an EPSG
+operation, and its `grid_file()` names the file to register. A grid counts as present when it is registered
 under any name `accepted_names(file_name)` lists: for an EPSG file name, PROJ's CDN name,
 PROJ's older name and EPSG's own, so `conus` serves EPSG's `conus.las`, and for a PROJ file
 name, PROJ's two names. A file proj.db marks as running in reverse, such as `ntf_r93.gsb`
 for EPSG's `rgf93_ntf.gsb`, runs in reverse when the operation names EPSG's file, and
 forward when it names PROJ's, as PROJ's factory does. A grid nobody
 registered raises naming every accepted name, and a point outside every grid raises naming
-the grid. NADCON5 (1074) and the IGN geocentric translations (1087) raise, since PROJ has
-those grids only as GeoTIFF.
+the grid.
 
 Reading, subgrid selection, bilinear interpolation and the iterative inverse are ported
-from PROJ 9.8.1's `grids.cpp`. The `horizontal_shift_grid` tests compare small NTv2, NTv1
-and CTable2 grids against `cct` in both directions, and
-`horizontal_shift_grid_proj_data` compares EPSG:15940, 1241 and 1312 on copies of their
-grids in NTv2, CTable2 and NTv1 form from PROJ 9.8.1's `data/tests`.
+from PROJ 9.8.1's `grids.cpp`, NADCON5 from `gridshift.cpp` and the IGN grids from
+`xyzgridshift.cpp`. The `horizontal_shift_grid` tests compare small NTv2, NTv1, CTable2 and
+GeoTIFF grids against `cct` in both directions, and check GeoTIFF grids the test writes
+from known values. `horizontal_shift_grid_proj_data` compares EPSG:15958, 1241 and 1312 on
+copies of their grids in NTv2, CTable2 and NTv1 form from PROJ 9.8.1's `data/tests`, and
+`horizontal_shift_grid_proj_data_geotiff` compares EPSG:1313, 15958, 1241, 1312, 8555
+(NADCON5) and 9327 (IGN) on proj-data's GeoTIFF grids. It reads them from the directory
+`PROJICIO_PROJ_DATA_DIR` names and fails on a missing one, or without the variable reads
+`/usr/share/proj` and skips each grid that is absent. CI fetches the six grids from
+cdn.proj.org with pinned SHA-256 sums and sets the variable. `examples/grid_operation_batch.rs`
+runs an EPSG operation by code on the grids in a directory, one case per stdin line.
 
 ## WKT in the ISO 19111 model
 

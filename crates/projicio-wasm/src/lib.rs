@@ -17,7 +17,7 @@ pub fn transform_coordinates(
     to: &str,
     coordinates: &[f64],
 ) -> Result<Vec<f64>, JsError> {
-    if coordinates.len() % 2 != 0 {
+    if !coordinates.len().is_multiple_of(2) {
         return Err(JsError::new("coordinates must be a flat list of x,y pairs"));
     }
     let transform = Transform::new(from, to).map_err(|e| JsError::new(&e.to_string()))?;

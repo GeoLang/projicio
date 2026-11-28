@@ -24,8 +24,8 @@ Transforms coordinates between 5935 EPSG codes without linking C PROJ or GDAL.
 - **ISO 19111 model ported from PROJ**: geodetic, projected, vertical, compound and
   engineering CRSs with PROJJSON, WKT1 and WKT2 read and write, an authority factory,
   operation selection as `proj_create_crs_to_crs` does it between geodetic and projected
-  CRSs, and datum and grid transformations by EPSG method. `Transform` does not use these
-  yet
+  CRSs, and datum and grid transformations by EPSG method on NTv2, NTv1, CTable2 and PROJ's
+  GeoTIFF grids. `Transform` does not use these yet
 - **CLI and WebAssembly bindings**, grid registration included
 - **Pure Rust**: no C dependencies and no data files to install
 

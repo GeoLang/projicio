@@ -16,6 +16,32 @@ jobs:
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
+  proj-data-grids:
+    runs-on: ubuntu-latest
+    env:
+      PROJICIO_PROJ_DATA_DIR: ${{ github.workspace }}/proj-data
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Fetch the proj-data grids the GeoTIFF tests read
+        run: |
+          mkdir -p "$PROJICIO_PROJ_DATA_DIR"
+          cd "$PROJICIO_PROJ_DATA_DIR"
+          while read -r sha256 grid; do
+            curl -sSfL "https://cdn.proj.org/${grid}" -o "${grid}"
+            echo "${sha256}  ${grid}" | sha256sum -c -
+          done <<'EOF'
+          1c71996385fc51b4bcfb0d9119ebf4f14d632987cb116127c2110840cdbc0897 ca_nrc_ntv2_0.tif
+          0aa738b3e00fd2d64f8e3cd0e76034d4792374624fa0e133922433c9491bbf2a fr_ign_ntf_r93.tif
+          44611d823c48e5347500ee6afe40ff33d2b88cf817bf59f705ed4a4c3bd687d7 us_noaa_conus.tif
+          ee6aec1b395e3bd8c92f2596d72bd912f63b0ef1eadb84eed98ce01f9cf3fd5a ca_nrc_ntv1_can.tif
+          c7d587e0d0b39b9f46c7de850b9a6a468c17b7139f82a313aa43aa4a64d94fa8 us_noaa_nadcon5_nad27_nad83_1986_conus.tif
+          63a13d7a38f9e0fc1edcbff8fc2248cc4e1a80a8df5fe3b43a0c11a6393c5544 fr_ign_gr3df97a.tif
+          EOF
+      - name: GeoTIFF grid tests
+        run: cargo test -p projicio-core --test horizontal_shift_grid_proj_data_geotiff
+
   registry:
     runs-on: ubuntu-latest
     env:

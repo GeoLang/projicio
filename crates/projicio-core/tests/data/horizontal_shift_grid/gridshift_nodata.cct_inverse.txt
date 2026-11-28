@@ -1,0 +1,6 @@
+# Record 0 TRANSFORMATION ERROR: 46.3 2.2 0 0
+ (Coordinate to transform falls outside grid)
+# Record 1 TRANSFORMATION ERROR: 45.7 3.7 0 0
+ (Coordinate to transform falls outside grid)
+45.299482724717  1.199495284370  0.000000000000        0.0000
+46.899473104863  1.399345748493  0.000000000000        0.0000

@@ -2,6 +2,7 @@
 
 use std::f64::consts::PI;
 
+use super::geotiff::GeoTiffShiftBands;
 use crate::Error;
 use crate::projection::epsg_method::LambdaPhi;
 use crate::projection::epsg_method::math::adjlon;
@@ -19,11 +20,19 @@ pub(super) struct Extent {
 }
 
 impl Extent {
-    fn epsilon(&self) -> f64 {
+    pub fn epsilon(&self) -> f64 {
         (self.resolution_x + self.resolution_y) * GRID_SHIFT_RELATIVE_TOLERANCE
     }
 
-    fn contains(&self, point: LambdaPhi, epsilon: f64) -> bool {
+    pub fn encloses(&self, other: &Extent) -> bool {
+        // grids.cpp ExtentAndRes::contains
+        other.west >= self.west
+            && other.east <= self.east
+            && other.south >= self.south
+            && other.north <= self.north
+    }
+
+    pub fn contains(&self, point: LambdaPhi, epsilon: f64) -> bool {
         // grids.cpp isPointInExtent
         if !(point.phi + epsilon >= self.south && point.phi - epsilon <= self.north) {
             return false;
@@ -55,7 +64,7 @@ impl Extent {
     }
 }
 
-fn cell_and_fraction(position: f64, node_count: usize) -> Option<(usize, f64)> {
+pub(super) fn cell_and_fraction(position: f64, node_count: usize) -> Option<(usize, f64)> {
     // pj_hgrid_interpolate lets a point up to ten tolerances past the first or last node use the edge cell
     let edge_tolerance = 10.0 * GRID_SHIFT_RELATIVE_TOLERANCE;
     let index = if position.is_nan() {
@@ -80,27 +89,40 @@ fn cell_and_fraction(position: f64, node_count: usize) -> Option<(usize, f64)> {
     Some((index as usize, fraction))
 }
 
+pub(super) enum ShiftNodes {
+    // ntv1, ntv2 and ctable2 shifts in radians positive east and north, longitude first, row 0 at the south edge and column 0 at the west edge
+    Radians(Vec<[f32; 2]>),
+    GeoTiff(GeoTiffShiftBands),
+}
+
 pub(super) struct HorizontalShiftGrid {
     pub width: usize,
     pub height: usize,
     pub extent: Extent,
-    // radians positive east and north, longitude first, row 0 at the south edge and column 0 at the west edge
-    pub shifts: Vec<[f32; 2]>,
+    pub nodes: ShiftNodes,
     pub child_indices: Vec<usize>,
 }
 
 impl HorizontalShiftGrid {
-    fn interpolate(&self, offset: LambdaPhi) -> Option<LambdaPhi> {
+    fn interpolate(&self, offset: LambdaPhi) -> Result<Option<LambdaPhi>, Error> {
         // grids.cpp pj_hgrid_interpolate, with the shifts already in the east positive convention
-        let (column, fraction_lambda) =
-            cell_and_fraction(offset.lambda / self.extent.resolution_x, self.width)?;
-        let (row, fraction_phi) =
-            cell_and_fraction(offset.phi / self.extent.resolution_y, self.height)?;
-        let node = |column: usize, row: usize| self.shifts[row * self.width + column];
-        let south_west = node(column, row);
-        let south_east = node(column + 1, row);
-        let north_west = node(column, row + 1);
-        let north_east = node(column + 1, row + 1);
+        let column_and_fraction =
+            cell_and_fraction(offset.lambda / self.extent.resolution_x, self.width);
+        let row_and_fraction =
+            cell_and_fraction(offset.phi / self.extent.resolution_y, self.height);
+        let (Some((column, fraction_lambda)), Some((row, fraction_phi))) =
+            (column_and_fraction, row_and_fraction)
+        else {
+            return Ok(None);
+        };
+        let node = |column: usize, row: usize| match &self.nodes {
+            ShiftNodes::Radians(shifts) => Ok(shifts[row * self.width + column]),
+            ShiftNodes::GeoTiff(bands) => bands.shift_at(column, row),
+        };
+        let south_west = node(column, row)?;
+        let south_east = node(column + 1, row)?;
+        let north_west = node(column, row + 1)?;
+        let north_east = node(column + 1, row + 1)?;
 
         let weight_south_west = (1.0 - fraction_lambda) * (1.0 - fraction_phi);
         let weight_south_east = fraction_lambda * (1.0 - fraction_phi);
@@ -112,15 +134,34 @@ impl HorizontalShiftGrid {
                 + weight_north_west * f64::from(north_west[component])
                 + weight_north_east * f64::from(north_east[component])
         };
-        Some(LambdaPhi {
+        Ok(Some(LambdaPhi {
             lambda: weighted(0),
             phi: weighted(1),
-        })
+        }))
     }
 }
 
-const MAX_ITERATIONS: u32 = 10;
+pub(super) const MAX_ITERATIONS: u32 = 10;
 const TOLERANCE: f64 = 1e-12;
+
+pub(super) fn converged(difference: LambdaPhi) -> bool {
+    let squared_difference =
+        difference.lambda * difference.lambda + difference.phi * difference.phi;
+    // grids.cpp and gridshift.cpp loop while dif * dif > TOL * TOL, which is false for NaN
+    squared_difference.is_nan() || squared_difference <= TOLERANCE * TOLERANCE
+}
+
+pub(super) fn cell_position_fits_int32(position: f64) -> bool {
+    position.is_nan() || position.abs() <= f64::from(i32::MAX)
+}
+
+pub(super) fn outside_grid(name: &str, point: LambdaPhi) -> Error {
+    Error::GridError(format!(
+        "longitude {} latitude {} is outside grid {name}",
+        point.lambda.to_degrees(),
+        point.phi.to_degrees(),
+    ))
+}
 
 struct FirstInterpolation<'a> {
     grid: &'a HorizontalShiftGrid,
@@ -155,21 +196,14 @@ impl HorizontalShiftGridSet {
         Some(grid)
     }
 
-    fn outside(&self, point: LambdaPhi) -> Error {
-        Error::GridError(format!(
-            "longitude {} latitude {} is outside grid {}",
-            point.lambda.to_degrees(),
-            point.phi.to_degrees(),
-            self.name
-        ))
-    }
-
     fn first_interpolation(&self, point: LambdaPhi) -> Result<FirstInterpolation<'_>, Error> {
-        let grid = self.grid_at(point).ok_or_else(|| self.outside(point))?;
+        let grid = self
+            .grid_at(point)
+            .ok_or_else(|| outside_grid(&self.name, point))?;
         let offset = grid.extent.offset_from_corner(point, grid.extent.epsilon());
         let shift = grid
-            .interpolate(offset)
-            .ok_or_else(|| self.outside(point))?;
+            .interpolate(offset)?
+            .ok_or_else(|| outside_grid(&self.name, point))?;
         Ok(FirstInterpolation {
             grid,
             offset,
@@ -186,7 +220,7 @@ impl HorizontalShiftGridSet {
         };
         // pj_hgrid_apply reports an infinite result as outside the grid
         if shifted.lambda.is_infinite() || shifted.phi.is_infinite() {
-            return Err(self.outside(point));
+            return Err(outside_grid(&self.name, point));
         }
         Ok(shifted)
     }
@@ -204,17 +238,15 @@ impl HorizontalShiftGridSet {
             lambda: target.lambda - shift.lambda,
             phi: target.phi - shift.phi,
         };
-        let cell_position_fits_int32 =
-            |position: f64| position.is_nan() || position.abs() <= f64::from(i32::MAX);
         let mut iterations_left = MAX_ITERATIONS;
         loop {
             // pj_hgrid_interpolate casts cell indices to int32, and cct reports estimates past that range as outside the grid
             if !(cell_position_fits_int32(estimate.lambda / grid.extent.resolution_x)
                 && cell_position_fits_int32(estimate.phi / grid.extent.resolution_y))
             {
-                return Err(self.outside(point));
+                return Err(outside_grid(&self.name, point));
             }
-            let difference = match grid.interpolate(estimate) {
+            let difference = match grid.interpolate(estimate)? {
                 Some(shift) => {
                     let difference = LambdaPhi {
                         lambda: estimate.lambda + shift.lambda - target.lambda,
@@ -248,9 +280,7 @@ impl HorizontalShiftGridSet {
                 }
             };
             iterations_left -= 1;
-            let squared_difference =
-                difference.lambda * difference.lambda + difference.phi * difference.phi;
-            if iterations_left == 0 || squared_difference <= TOLERANCE * TOLERANCE {
+            if iterations_left == 0 || converged(difference) {
                 break;
             }
         }

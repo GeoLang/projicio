@@ -32,6 +32,7 @@ pub(super) const METHOD_LAMBERT_CYLINDRICAL_EQUAL_AREA_SPHERICAL: i32 = 9834;
 pub(super) const METHOD_EQUIDISTANT_CYLINDRICAL: i32 = 1028;
 pub(super) const METHOD_EQUIDISTANT_CYLINDRICAL_SPHERICAL: i32 = 1029;
 pub(super) const METHOD_VERTICAL_PERSPECTIVE: i32 = 9838;
+pub(super) const METHOD_VERTICAL_OFFSET_AND_SLOPE: i32 = 1046;
 pub(super) const METHOD_NTV2: i32 = 9615;
 pub(super) const METHOD_NADCON: i32 = 9613;
 pub(super) const METHOD_POSITION_VECTOR_GEOCENTRIC: i32 = 1033;
@@ -57,7 +58,7 @@ pub(super) const PARAMETER_Y_AXIS_ROTATION: i32 = 8609;
 pub(super) const PARAMETER_Z_AXIS_ROTATION: i32 = 8610;
 pub(super) const PARAMETER_SCALE_DIFFERENCE: i32 = 8611;
 
-pub(super) fn method_epsg_code(method: &OperationMethod) -> i32 {
+pub(in crate::iso19111) fn method_epsg_code(method: &OperationMethod) -> i32 {
     // OperationMethod::getEPSGCode
     let code = epsg_code(&method.identifiers);
     if code != 0 {
@@ -70,7 +71,7 @@ pub(super) fn method_epsg_code(method: &OperationMethod) -> i32 {
         .map_or(0, |(_, code)| *code)
 }
 
-pub(super) fn parameter_epsg_code(parameter: &OperationParameter) -> i32 {
+pub(in crate::iso19111) fn parameter_epsg_code(parameter: &OperationParameter) -> i32 {
     // OperationParameter::getEPSGCode
     let code = epsg_code(&parameter.identifiers);
     if code != 0 {

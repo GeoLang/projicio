@@ -23,6 +23,12 @@ struct EsriNames {
     // name, authority and code, official name, deprecated
     datum_search_lines: Vec<[&'static str; 4]>,
     geodetic_crs_remarks: HashMap<&'static str, &'static str>,
+    // table, EPSG code, alias
+    #[cfg(feature = "registry")]
+    crs_aliases: Vec<(&'static str, u32, &'static str)>,
+    // authority and code, alias, source
+    #[cfg(feature = "registry")]
+    datum_aliases: Vec<(&'static str, &'static str, &'static str)>,
 }
 
 #[cfg(feature = "registry")]
@@ -105,6 +111,16 @@ impl EsriNames {
                 ["crs_remarks", _, code_key, remarks] => {
                     names.geodetic_crs_remarks.insert(*code_key, *remarks);
                 }
+                ["crs_alias", table, code_key, alias] => {
+                    let code = code_key
+                        .strip_prefix("EPSG:")
+                        .and_then(|code| code.parse().ok())
+                        .unwrap_or_else(|| panic!("esri_names.tsv has a malformed line: {line}"));
+                    names.crs_aliases.push((*table, code, *alias));
+                }
+                ["datum_alias", code_key, alias, source] => {
+                    names.datum_aliases.push((*code_key, *alias, *source));
+                }
                 _ => panic!("esri_names.tsv has a malformed line: {line}"),
             }
         }
@@ -148,7 +164,10 @@ fn code_key(identifier: &Identifier) -> String {
     format!("{}:{}", identifier.code_space, identifier.code)
 }
 
-pub(super) fn esri_alias_of_code(identifier: &Identifier, table: &str) -> Option<&'static str> {
+pub(in crate::iso19111) fn esri_alias_of_code(
+    identifier: &Identifier,
+    table: &str,
+) -> Option<&'static str> {
     // DatabaseContext::getAliases(auth, code, "", table, "ESRI") finding one alias
     lookup(&esri_names().alias_by_code, table, &code_key(identifier))
 }
@@ -239,7 +258,7 @@ const ACCENTED_LETTERS: [(&str, u8); 10] = [
     ("\u{e7}", b'c'),
 ];
 
-fn canonicalize_name(name: &str) -> String {
+pub(in crate::iso19111) fn canonicalize_name(name: &str) -> String {
     // metadata::Identifier::canonicalizeName with bigger differences allowed
     let bytes = name.as_bytes();
     let byte_at = |index: usize| bytes.get(index).copied().unwrap_or(0);
@@ -310,13 +329,13 @@ fn canonicalize_name(name: &str) -> String {
     String::from_utf8_lossy(&canonical).into_owned()
 }
 
-struct DatumSearchRow {
-    name: &'static str,
+pub(in crate::iso19111) struct DatumSearchRow {
+    pub(in crate::iso19111) name: &'static str,
     code_key: &'static str,
-    code_space: &'static str,
-    code: &'static str,
-    official_name: &'static str,
-    deprecated: bool,
+    pub(in crate::iso19111) code_space: &'static str,
+    pub(in crate::iso19111) code: &'static str,
+    pub(in crate::iso19111) official_name: &'static str,
+    pub(in crate::iso19111) deprecated: bool,
 }
 
 struct DatumSearch {
@@ -415,6 +434,104 @@ pub(super) fn geodetic_datums_named(name: &str, limit: usize) -> Vec<NamedGeodet
             }
         })
         .collect()
+}
+
+#[cfg(feature = "registry")]
+pub(in crate::iso19111) fn geodetic_datum_rows() -> &'static [DatumSearchRow] {
+    // every geodetic_datum name and alias in proj.db, ordered by deprecated, is_alias, length(name), name
+    &datum_search().rows
+}
+
+#[cfg(feature = "registry")]
+pub(in crate::iso19111) fn crs_aliases(table: &str) -> impl Iterator<Item = (u32, &'static str)> {
+    // alias_name rows of EPSG CRSs other than EPSG_OLD ones
+    esri_names()
+        .crs_aliases
+        .iter()
+        .filter(move |(alias_table, _, _)| *alias_table == table)
+        .map(|(_, code, alias)| (*code, *alias))
+}
+
+#[cfg(feature = "registry")]
+#[derive(Default)]
+struct GeodeticDatumAliases {
+    official_name_by_code: HashMap<&'static str, &'static str>,
+    first_code_by_official_name: HashMap<&'static str, &'static str>,
+    aliases_by_code: HashMap<&'static str, Vec<&'static str>>,
+    codes_by_epsg_or_proj_alias: HashMap<&'static str, Vec<&'static str>>,
+}
+
+#[cfg(feature = "registry")]
+fn geodetic_datum_aliases_table() -> &'static GeodeticDatumAliases {
+    static TABLE: OnceLock<GeodeticDatumAliases> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table = GeodeticDatumAliases::default();
+        // generate.py writes the datum_search rows sorted by deprecated first, as DatabaseContext::getAliases sorts them
+        for row in &datum_search().rows {
+            table
+                .official_name_by_code
+                .insert(row.code_key, row.official_name);
+            table
+                .first_code_by_official_name
+                .entry(row.official_name)
+                .or_insert(row.code_key);
+        }
+        for &(datum, alias, source) in &esri_names().datum_aliases {
+            table.aliases_by_code.entry(datum).or_default().push(alias);
+            if source == "EPSG" || source == "PROJ" {
+                table
+                    .codes_by_epsg_or_proj_alias
+                    .entry(alias)
+                    .or_default()
+                    .push(datum);
+            }
+        }
+        table
+    })
+}
+
+#[cfg(feature = "registry")]
+pub(in crate::iso19111) fn geodetic_datum_official_name(
+    identifier: &Identifier,
+) -> Option<&'static str> {
+    // DatabaseContext::getName("geodetic_datum", auth_name, code)
+    geodetic_datum_aliases_table()
+        .official_name_by_code
+        .get(code_key(identifier).as_str())
+        .copied()
+}
+
+#[cfg(feature = "registry")]
+pub(in crate::iso19111) fn geodetic_datum_aliases_of_code(
+    identifier: &Identifier,
+) -> &'static [&'static str] {
+    // DatabaseContext::getAliases(auth_name, code, name, "geodetic_datum", "")
+    geodetic_datum_aliases_table()
+        .aliases_by_code
+        .get(code_key(identifier).as_str())
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+#[cfg(feature = "registry")]
+pub(in crate::iso19111) fn geodetic_datum_aliases_of_name(name: &str) -> &'static [&'static str] {
+    // DatabaseContext::getAliases("", "", name, "geodetic_datum", ""), which finds the datum by its exact name, else by its one EPSG or PROJ alias
+    let table = geodetic_datum_aliases_table();
+    let datum = match table.first_code_by_official_name.get(name) {
+        Some(datum) => Some(*datum),
+        None => match table
+            .codes_by_epsg_or_proj_alias
+            .get(name)
+            .map(Vec::as_slice)
+        {
+            Some([datum]) => Some(*datum),
+            _ => None,
+        },
+    };
+    datum
+        .and_then(|datum| table.aliases_by_code.get(datum))
+        .map(Vec::as_slice)
+        .unwrap_or_default()
 }
 
 pub(super) fn registered_projected_crs(identifier: &Identifier) -> Option<ProjectedCrs> {

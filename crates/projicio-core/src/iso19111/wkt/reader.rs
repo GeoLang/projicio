@@ -31,12 +31,14 @@ use super::methods::{
     PARAMETER_Z_AXIS_ROTATION, PARAMETER_Z_AXIS_TRANSLATION, are_equivalent_parameters,
     esri_mappings_from_esri_name, mapping_by_code, mapping_by_wkt2_name, mapping_from_wkt1,
     method_epsg_code, method_name_of_code, parameter_epsg_code, parameter_mapping_from_wkt1,
-    parameter_name_of_code, parameter_value_in_unit,
+    parameter_name_of_code, parameter_value_by_name_or_code, parameter_value_in_unit,
 };
 use super::node::{WktNode, as_double, parse_error, strip_quotes};
 use super::other_method::conversion_from_method_code;
 use super::writer::demoted_geographic_crs;
 use crate::Error;
+#[cfg(feature = "registry")]
+use crate::iso19111::authority_factory::create_coordinate_reference_system;
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, Meridian,
@@ -196,7 +198,7 @@ fn wgs84_geocentric_crs() -> GeodeticCrs {
     }
 }
 
-fn epsg_parameter(code: i32, value: ParameterValue) -> OperationParameterValue {
+pub(super) fn epsg_parameter(code: i32, value: ParameterValue) -> OperationParameterValue {
     OperationParameterValue {
         parameter: OperationParameter {
             name: parameter_name_of_code(code).to_string(),
@@ -323,6 +325,7 @@ fn promoted_projected_crs(
         )),
         conversion: crs.conversion,
         coordinate_system: CartesianCs { axes },
+        coordinate_system_is_implicit: false,
         wkt1_compound_form: None,
     }
 }
@@ -2058,12 +2061,7 @@ impl Parser {
                 }
             }
             let parameter = OperationParameter { name, identifiers };
-            let code = parameter_epsg_code(&parameter);
-            let is_integer = parameter.name == "EPSG code for Interpolation CRS"
-                || code == PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS
-                || parameter.name == "EPSG code for Horizontal CRS"
-                || code == PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS;
-            let value = if is_integer {
+            let value = if is_epsg_code_for_interpolation_parameter(&parameter) {
                 ParameterValue::Integer(leading_integer(value_text).ok_or_else(unhandled)?)
             } else {
                 ParameterValue::Measure(Measure::new(value, unit))
@@ -2525,6 +2523,7 @@ impl Parser {
             }
             (None, None) => return Err(parse_error("missing CONVERSION node")),
         };
+        let coordinate_system_is_implicit = node.look_for_child(&["AXIS"]).is_none();
 
         if cs_node.is_none() && node.count_children_of_name("AXIS") == 0 {
             let method_code = method_epsg_code(&conversion.method);
@@ -2588,6 +2587,7 @@ impl Parser {
             base_crs: Box::new(base),
             conversion,
             coordinate_system: cartesian,
+            coordinate_system_is_implicit,
             wkt1_compound_form: None,
         })
     }
@@ -2625,26 +2625,27 @@ impl Parser {
             .build_properties(method_node, true)?
             .without_usage(&method_node.value)?;
         let properties = self.build_properties(node, false)?;
+        let transformation = transformation_for_bound_crs(Transformation {
+            name: transformation_name,
+            identifiers: transformation_identifiers,
+            source_crs: Box::new(transformation_source),
+            target_crs: Box::new(target_crs.clone()),
+            method: OperationMethod {
+                name: method_name,
+                identifiers: method_identifiers,
+            },
+            parameter_values,
+            remarks: String::new(),
+            domains: Vec::new(),
+            interpolation_crs: None,
+            accuracies: Vec::new(),
+        })?;
         Ok(BoundCrs {
             name: source_crs.name().to_string(),
             identifiers: properties.identifiers,
             remarks: properties.remarks,
             domains: properties.domains,
-            transformation: Transformation {
-                name: transformation_name,
-                identifiers: transformation_identifiers,
-                source_crs: Box::new(transformation_source),
-                target_crs: Box::new(target_crs.clone()),
-                method: OperationMethod {
-                    name: method_name,
-                    identifiers: method_identifiers,
-                },
-                parameter_values,
-                remarks: String::new(),
-                domains: Vec::new(),
-                interpolation_crs: None,
-                accuracies: Vec::new(),
-            },
+            transformation,
             source_crs: Box::new(source_crs),
             target_crs: Box::new(target_crs),
         })
@@ -2814,9 +2815,8 @@ fn create_compound_crs_lax(properties: Properties, components: Vec<Crs>) -> Resu
             _ => None,
         };
         if let Some(horizontal_geographic) = horizontal_geographic {
-            // PROJ compares with its STRICT criterion, which is not ported
             let equivalent = horizontal_geographic
-                .is_equivalent_to(&demoted_geographic_crs(geographic), Criterion::Equivalent);
+                .is_equivalent_to(&demoted_geographic_crs(geographic), Criterion::Strict);
             if !equivalent {
                 return Err(Error::InvalidCompoundCrs(
                     "The 'vertical' geographic CRS is not equivalent to the geographic CRS of the horizontal part".to_string(),
@@ -2971,6 +2971,7 @@ fn pseudo_mercator(properties: Properties, coordinate_system: CartesianCs) -> Pr
             ..conversion
         },
         coordinate_system,
+        coordinate_system_is_implicit: false,
         wkt1_compound_form: None,
     }
 }
@@ -3134,14 +3135,14 @@ fn polar_stereographic(projected_node: &WktNode, units: &DefaultUnits) -> Option
     None
 }
 
-struct UtmZone {
-    zone: i32,
-    north: bool,
+pub(in crate::iso19111) struct UtmZone {
+    pub(in crate::iso19111) zone: i32,
+    pub(in crate::iso19111) north: bool,
 }
 
 const PARAMETER_LONGITUDE_OF_ORIGIN: i32 = 8833;
 
-fn utm_zone(conversion: &Conversion) -> Option<UtmZone> {
+pub(in crate::iso19111) fn utm_zone(conversion: &Conversion) -> Option<UtmZone> {
     // Conversion::isUTM
     if method_epsg_code(&conversion.method) != METHOD_TRANSVERSE_MERCATOR {
         return None;
@@ -3200,7 +3201,7 @@ fn utm_zone(conversion: &Conversion) -> Option<UtmZone> {
     is_utm.then_some(UtmZone { zone, north })
 }
 
-fn identified(conversion: Conversion) -> Conversion {
+pub(in crate::iso19111) fn identified(conversion: Conversion) -> Conversion {
     // Conversion::identify names a UTM conversion as EPSG does, with its EPSG code
     let Some(UtmZone { zone, north }) = utm_zone(&conversion) else {
         return conversion;
@@ -3478,5 +3479,112 @@ fn bound_crs_from_nadgrids(base: Crs, filename: String) -> Result<BoundCrs, Erro
         source_crs: Box::new(base),
         target_crs: Box::new(target),
         transformation,
+    })
+}
+
+pub(in crate::iso19111) fn is_epsg_code_for_interpolation_parameter(
+    parameter: &OperationParameter,
+) -> bool {
+    // isEPSGCodeForInterpolationParameter
+    let code = parameter_epsg_code(parameter);
+    parameter.name == "EPSG code for Interpolation CRS"
+        || code == PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS
+        || parameter.name == "EPSG code for Horizontal CRS"
+        || code == PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS
+}
+
+#[cfg(feature = "registry")]
+pub(in crate::iso19111) fn interpolation_crs_from_epsg_code_parameter(
+    parameter_values: &mut Vec<OperationParameterValue>,
+) -> Result<Option<Box<Crs>>, Error> {
+    // dealWithEPSGCodeForInterpolationCRSParameter, which reads 0 from a value that is not an integer
+    let mut resolved = None;
+    for (index, parameter_value) in parameter_values.iter().enumerate() {
+        if !is_epsg_code_for_interpolation_parameter(&parameter_value.parameter) {
+            continue;
+        }
+        let code = match parameter_value.value {
+            ParameterValue::Integer(code) => code,
+            ParameterValue::Measure(_) | ParameterValue::Filename(_) => 0,
+        };
+        // createGeographicCRS raises for a code that is not a geographic CRS, inside PROJ's try/catch
+        match u32::try_from(code).map(create_coordinate_reference_system) {
+            Ok(Ok(Crs::Geographic(crs))) => {
+                resolved = Some((index, crs));
+                break;
+            }
+            Ok(Ok(_) | Err(Error::NoSuchAuthorityCode { .. } | Error::Factory { .. })) | Err(_) => {
+            }
+            Ok(Err(error)) => return Err(error),
+        }
+    }
+    let Some((index, crs)) = resolved else {
+        return Ok(None);
+    };
+    parameter_values.remove(index);
+    Ok(Some(Box::new(Crs::Geographic(crs))))
+}
+
+#[cfg(not(feature = "registry"))]
+pub(in crate::iso19111) fn interpolation_crs_from_epsg_code_parameter(
+    _parameter_values: &mut Vec<OperationParameterValue>,
+) -> Result<Option<Box<Crs>>, Error> {
+    // PROJ resolves the code only with a database
+    Ok(None)
+}
+
+// Transformation::isGeographic3DToGravityRelatedHeight's EPSG method codes
+const GEOGRAPHIC_3D_TO_GRAVITY_RELATED_HEIGHT_METHODS: &[&str] = &[
+    "1025", "1030", "1045", "1047", "1048", "1050", "1059", "1088", "1060", "1072", "1073", "1081",
+    "1083", "1089", "1090", "1091", "1092", "1093", "1094", "1095", "1096", "1097", "1098", "1100",
+    "1103", "1105", "1109", "1110", "1115", "1118", "1122", "1124", "1126", "1127", "1128", "1135",
+    "9661", "9662", "9663", "9664", "9665", "9635",
+];
+
+fn is_geographic_3d_to_gravity_related_height(method: &OperationMethod) -> bool {
+    // Transformation::isGeographic3DToGravityRelatedHeight with allowInverse
+    let name = "Geographic3D to GravityRelatedHeight";
+    let named = starts_with_ignoring_case(&method.name, name)
+        || starts_with_ignoring_case(&method.name, &format!("Inverse of {name}"));
+    named
+        || method.identifiers.iter().any(|identifier| {
+            let epsg = identifier.code_space.eq_ignore_ascii_case(EPSG)
+                || identifier.code_space.eq_ignore_ascii_case("INVERSE(EPSG)");
+            epsg && GEOGRAPHIC_3D_TO_GRAVITY_RELATED_HEIGHT_METHODS
+                .contains(&identifier.code.as_str())
+        })
+}
+
+const PARAMETER_GEOID_CORRECTION_FILENAME: i32 = 8666;
+
+pub(in crate::iso19111) fn transformation_for_bound_crs(
+    mut transformation: Transformation,
+) -> Result<Transformation, Error> {
+    // buildTransformationForBoundCRS, given the transformation read from the abridged node
+    transformation.interpolation_crs =
+        interpolation_crs_from_epsg_code_parameter(&mut transformation.parameter_values)?;
+    // in a BoundCRS the geoid model runs from the vertical CRS to the geographic one, against EPSG's direction
+    let reversed = is_geographic_3d_to_gravity_related_height(&transformation.method)
+        && matches!(*transformation.source_crs, Crs::Vertical(_))
+        && matches!(*transformation.target_crs, Crs::Geographic(_));
+    let geoid_file = parameter_value_by_name_or_code(
+        &transformation.parameter_values,
+        parameter_name_of_code(PARAMETER_GEOID_CORRECTION_FILENAME),
+        PARAMETER_GEOID_CORRECTION_FILENAME,
+    );
+    let file_name = match geoid_file {
+        Some(ParameterValue::Filename(file_name)) if reversed => file_name.clone(),
+        _ => return Ok(transformation),
+    };
+    Ok(Transformation {
+        method: OperationMethod {
+            name: "GravityRelatedHeight to Geographic3D".to_string(),
+            identifiers: Vec::new(),
+        },
+        parameter_values: vec![epsg_parameter(
+            PARAMETER_GEOID_CORRECTION_FILENAME,
+            ParameterValue::Filename(file_name),
+        )],
+        ..transformation
     })
 }

@@ -177,6 +177,10 @@ pub fn crs_definition(code: u32) -> Option<&'static CrsDefinitionRecord> {
     })
 }
 
+pub fn crs_definitions() -> &'static [CrsDefinitionRecord] {
+    &registry().crs_definitions
+}
+
 pub fn conversion(code: u32) -> Option<&'static ConversionRecord<'static>> {
     find_by_code(&registry().conversions, code, |conversion| conversion.code)
 }

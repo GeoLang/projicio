@@ -183,6 +183,16 @@ fn shorten_word_to_first_char(ch: u8, text: &[u8], index: &mut usize, word: &[u8
 }
 
 pub fn is_equivalent_name(a: &str, b: &str) -> bool {
+    names_match(a, b, true)
+}
+
+#[cfg(feature = "registry")]
+pub(crate) fn is_equivalent_name_without_bigger_differences(a: &str, b: &str) -> bool {
+    // Identifier::isEquivalentName with biggerDifferencesAllowed false compares "zone", "height", "north" and "south" like any word
+    names_match(a, b, false)
+}
+
+fn names_match(a: &str, b: &str, bigger_differences_allowed: bool) -> bool {
     let a = a.as_bytes();
     let b = b.as_bytes();
     let mut i = 0usize;
@@ -247,22 +257,24 @@ pub fn is_equivalent_name(a: &str, b: &str) -> bool {
             continue;
         }
 
-        let skipped_zone_a = skip_word_after_ignored(a_ch, a, &mut i, b"zone");
-        let skipped_zone_b = skip_word_after_ignored(b_ch, b, &mut j, b"zone");
-        if skipped_zone_a || skipped_zone_b {
-            continue;
-        }
-        let skipped_height_a = skip_word_after_ignored(a_ch, a, &mut i, b"height");
-        let skipped_height_b = skip_word_after_ignored(b_ch, b, &mut j, b"height");
-        if skipped_height_a || skipped_height_b {
-            continue;
-        }
+        if bigger_differences_allowed {
+            let skipped_zone_a = skip_word_after_ignored(a_ch, a, &mut i, b"zone");
+            let skipped_zone_b = skip_word_after_ignored(b_ch, b, &mut j, b"zone");
+            if skipped_zone_a || skipped_zone_b {
+                continue;
+            }
+            let skipped_height_a = skip_word_after_ignored(a_ch, a, &mut i, b"height");
+            let skipped_height_b = skip_word_after_ignored(b_ch, b, &mut j, b"height");
+            if skipped_height_a || skipped_height_b {
+                continue;
+            }
 
-        if !shorten_word_to_first_char(a_ch, a, &mut i, b"north") {
-            shorten_word_to_first_char(a_ch, a, &mut i, b"south");
-        }
-        if !shorten_word_to_first_char(b_ch, b, &mut j, b"north") {
-            shorten_word_to_first_char(b_ch, b, &mut j, b"south");
+            if !shorten_word_to_first_char(a_ch, a, &mut i, b"north") {
+                shorten_word_to_first_char(a_ch, a, &mut i, b"south");
+            }
+            if !shorten_word_to_first_char(b_ch, b, &mut j, b"north") {
+                shorten_word_to_first_char(b_ch, b, &mut j, b"south");
+            }
         }
 
         if a_ch > 127 {

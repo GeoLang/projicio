@@ -6,6 +6,24 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-28: `Crs::identify` for geographic, geocentric and projected CRSs, ported from
+  `GeodeticCRS::identify` and `ProjectedCRS::identify` with an EPSG authority factory and the
+  `factory.cpp` searches they call, answers registry CRSs with PROJ's confidence in PROJ's
+  order. `examples/identify_batch.rs` prints the matches of one PROJJSON per line. A WKT1
+  PROJCS without AXIS reads with PROJ's implicit coordinate system flag, and with the
+  `registry` feature geodetic datum names match through proj.db's datum aliases.
+  `Criterion::Strict` ports PROJ's STRICT criterion to `is_equivalent_to`, except for the
+  datum publication date and conventional RS, the vertical frame realization method, the
+  coordinate system name and the PROJ4 extension string, which the model does not hold, and
+  the operation factory's dedupe of equal candidates, which still compares under
+  `Equivalent`. A COMPD_CS whose second geographic CRS differs from the horizontal CRS's in
+  name is now refused, and the WKT1 COMPD_CS of a horizontal CRS and its geographic CRS writes the
+  registry CRS identify matches at 100%, so UTM 31N + WGS 84 keeps its AUTHORITY. A WKT or
+  PROJJSON BoundCRS from a vertical CRS turns a Geographic3D to GravityRelatedHeight method
+  into GravityRelatedHeight to Geographic3D, and a WKT one turns its EPSG code for
+  Interpolation CRS parameter into the interpolation CRS. `data/esri_names.tsv` adds the
+  non-EPSG_OLD aliases of EPSG geodetic CRSs (1907) and projected CRSs (11458), and every
+  geodetic datum alias (1236), 1.30 to 2.18 MB.
 - 2026-11-28: the ISO 19111 model holds vertical CRSs (vertical reference frames, dynamic
   frames, vertical datum ensembles and geoid models), compound CRSs and engineering CRSs, as
   `Crs::Vertical`, `Crs::Compound` and `Crs::Engineering` with `is_equivalent_to` ported from

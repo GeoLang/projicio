@@ -25,9 +25,12 @@ use crate::iso19111::metadata::{
     EPSG, Extent, GeographicBoundingBox, Identifier, TemporalExtent, VerticalExtent,
 };
 use crate::iso19111::operation::{
-    Conversion, OperationMethod, OperationParameter, OperationParameterValue,
-    PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS, PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS,
-    ParameterValue, Transformation,
+    Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
+    Transformation,
+};
+use crate::iso19111::wkt::{
+    interpolation_crs_from_epsg_code_parameter, is_epsg_code_for_interpolation_parameter,
+    transformation_for_bound_crs,
 };
 
 type Object = Map<String, Value>;
@@ -698,6 +701,7 @@ fn build_projected_crs(j: &Object) -> Result<ProjectedCrs, Error> {
         base_crs: Box::new(base_crs),
         conversion,
         coordinate_system,
+        coordinate_system_is_implicit: false,
         wkt1_compound_form: None,
     })
 }
@@ -857,12 +861,7 @@ fn build_conversion(j: &Object) -> Result<Conversion, Error> {
             .iter()
             .map(|parameter| {
                 let (parameter_object, parameter) = build_parameter(parameter)?;
-                let code = parameter.epsg_code();
-                let is_crs_code = parameter.name == "EPSG code for Interpolation CRS"
-                    || code == PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS
-                    || parameter.name == "EPSG code for Horizontal CRS"
-                    || code == PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS;
-                let value = if is_crs_code {
+                let value = if is_epsg_code_for_interpolation_parameter(&parameter) {
                     ParameterValue::Integer(get_integer(parameter_object, "value")?)
                 } else {
                     ParameterValue::Measure(get_measure(parameter_object)?)
@@ -971,13 +970,14 @@ fn build_bound_crs(j: &Object) -> Result<BoundCrs, Error> {
     let transformation_object = get_object(j, "transformation")?;
     let method = build_method(get_object(transformation_object, "method")?)?;
     let parameter_values = build_transformation_parameter_values(transformation_object)?;
-    // PROJ accepts an explicit source_crs on the transformation, PROJ issue 3428
-    let transformation_source = if transformation_object.contains_key("source_crs") {
+    // PROJ accepts an explicit source_crs on the transformation, PROJ issue 3428, and then leaves the method as given
+    let explicit_source = transformation_object.contains_key("source_crs");
+    let transformation_source = if explicit_source {
         build_crs(get_object(transformation_object, "source_crs")?)?
     } else {
         bound_crs_transformation_source(&source_crs, &target_crs)?
     };
-    let transformation = Transformation {
+    let mut transformation = Transformation {
         name: get_string(transformation_object, "name")?,
         identifiers: build_identifiers(transformation_object)?,
         remarks: String::new(),
@@ -989,6 +989,12 @@ fn build_bound_crs(j: &Object) -> Result<BoundCrs, Error> {
         parameter_values,
         accuracies: Vec::new(),
     };
+    if explicit_source {
+        transformation.interpolation_crs =
+            interpolation_crs_from_epsg_code_parameter(&mut transformation.parameter_values)?;
+    } else {
+        transformation = transformation_for_bound_crs(transformation)?;
+    }
     let name = get_optional_string(j, "name")?.unwrap_or_else(|| source_crs.name().to_string());
     Ok(BoundCrs {
         name,

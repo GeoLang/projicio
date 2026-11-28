@@ -143,7 +143,7 @@ release tarball and regenerates the blob with `--check` to prove it still matche
 for byte.
 
 The WKT method and parameter tables (`src/iso19111/wkt/mappings.rs`) and the ESRI name
-table (`data/esri_names.tsv`, 1.3 MB, embedded with the `registry` feature) come from a
+table (`data/esri_names.tsv`, 2.2 MB, embedded with the `registry` feature) come from a
 PROJ 9.8.1 source checkout and its proj.db:
 
 ```bash
@@ -473,13 +473,53 @@ models), compound and engineering CRSs read and write in all four dialects, and 
 PROJJSON through `Crs::from_projjson` and `Crs::to_projjson`. An ESRI compound CRS writes as
 its two components one after the other, as projinfo writes it. A COMPD_CS whose VERT_CS has
 the ellipsoidal datum type 2002, or whose second component is the geographic CRS of the
-first, reads as the 3D CRS PROJ makes of it and writes back as a COMPD_CS in WKT1 GDAL. A
-BOUNDCRS or PROJJSON BoundCRS from a vertical CRS reads. A vertical datum with a
+first under PROJ's STRICT criterion, reads as the 3D CRS PROJ makes of it and writes back as
+a COMPD_CS in WKT1 GDAL. With the `registry` feature its horizontal CRS writes as the
+registry CRS `identify` matches at 100%, so UTM 31N + WGS 84 keeps its AUTHORITY. A
+BOUNDCRS or PROJJSON BoundCRS from a vertical CRS reads, and a Geographic3D to
+GravityRelatedHeight method in it becomes GravityRelatedHeight to Geographic3D as PROJ makes
+it. With the `registry` feature a BOUNDCRS's `EPSG code for Interpolation CRS` parameter
+becomes its interpolation CRS and writes back as that parameter. A vertical datum with a
 PROJ4_GRIDS extension, derived, temporal and parametric CRSs raise. With the
 `registry` feature, EPSG identifiers give a WKT1 geographic CRS its EPSG axes, ESRI
 names map to and from EPSG names, and a WKT1 datum name takes the name of the first datum
 of any authority in proj.db that PROJ's name search finds. `Transform` still reads WKT
 through proj4wkt.
+
+`Crs::is_equivalent_to(other, criterion)` takes PROJ's three criteria. `Criterion::Strict`
+also compares names without case, abbreviations, anchors, unit names and exact values, and
+never equates a datum with a datum ensemble. With the `registry` feature, the other two
+criteria also match geodetic datum names through proj.db's datum aliases, EPSG_OLD ones
+included, as PROJ does with a database.
+
+## Identifying a CRS
+
+With the `registry` feature, `Crs::identify()` finds the registry CRSs a geographic,
+geocentric or projected CRS matches, each an `IdentifiedCrs` with PROJ's confidence: 100 for
+an equivalent CRS of the same name, 90 for an equivalent CRS of an equivalent name, 70 for an
+equivalent CRS, 60 when the ellipsoid, prime meridian and axes match or a projected CRS's datum
+name differs, 50 for a projected CRS whose ellipsoid and conversion match but not its axes,
+and 25 for a CRS found by name or parameters that matches none of these. A projected CRS
+read from a WKT1 PROJCS without AXIS compares the unit of its first axis in place of its
+axes. It is ported from `GeodeticCRS::identify` and `ProjectedCRS::identify` with an EPSG
+authority factory, which is `projinfo --identify --authority EPSG`. Run on 12852 PROJJSON
+inputs built from 6426 registry CRSs, it returns the codes, order and confidences projinfo
+prints for each. Other CRS kinds raise `Error::UnsupportedCrs`.
+
+```rust
+use projicio_core::iso19111::Crs;
+
+let crs = Crs::from_wkt(r#"GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433],AXIS["Latitude",NORTH],AXIS["Longitude",EAST]]"#).unwrap();
+let best = &crs.identify().unwrap()[0];
+println!("{:?} {}", best.crs.identifiers(), best.confidence);
+```
+
+`examples/identify_batch.rs` reads one PROJJSON per stdin line and prints its matches as
+`<authority>:<code> <confidence>` separated by spaces, `none`, or `error <message>`.
+
+It differs from projinfo where the answer needs a deprecated CRS the registry holds no
+definition for. The text-definition search for projected CRSs is not ported, and it finds
+no EPSG CRS in PROJ either.
 
 ## Choosing an operation between two CRSs
 

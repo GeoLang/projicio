@@ -12,6 +12,7 @@ use crate::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Criterion {
+    Strict,
     Equivalent,
     EquivalentExceptAxisOrderGeogcrs,
 }
@@ -38,11 +39,20 @@ pub struct GeographicCrs {
 
 impl GeographicCrs {
     pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
-        if self.datum.is_equivalent_to(&other.datum)
-            && self
-                .coordinate_system
-                .is_equivalent_to(&other.coordinate_system)
-        {
+        // SingleCRS::baseIsEquivalentTo, which compares the CRS names only under STRICT
+        let base_equivalent = if criterion == Criterion::Strict {
+            self.name.eq_ignore_ascii_case(&other.name)
+                && self.datum.is_strictly_equivalent_to(&other.datum)
+                && self
+                    .coordinate_system
+                    .is_strictly_equivalent_to(&other.coordinate_system)
+        } else {
+            self.datum.is_equivalent_to(&other.datum)
+                && self
+                    .coordinate_system
+                    .is_equivalent_to(&other.coordinate_system)
+        };
+        if base_equivalent {
             // PROJ: GeoPackage's "Undefined geographic SRS" must not match EPSG:4326
             let undefined = "Undefined geographic SRS";
             let either_undefined = self.name == undefined || other.name == undefined;
@@ -85,6 +95,14 @@ impl GeodeticCrs {
                 .coordinate_system
                 .is_equivalent_to(&other.coordinate_system)
     }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        self.name.eq_ignore_ascii_case(&other.name)
+            && self.datum.is_strictly_equivalent_to(&other.datum)
+            && self
+                .coordinate_system
+                .is_strictly_equivalent_to(&other.coordinate_system)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -96,11 +114,23 @@ pub struct ProjectedCrs {
     pub base_crs: Box<GeographicCrs>,
     pub conversion: Conversion,
     pub coordinate_system: CartesianCs,
+    pub coordinate_system_is_implicit: bool,
     pub wkt1_compound_form: Option<Wkt1CompoundForm>,
 }
 
 impl ProjectedCrs {
     pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
+        if criterion == Criterion::Strict {
+            // DerivedCRS::_isEquivalentTo under STRICT
+            return self.name.eq_ignore_ascii_case(&other.name)
+                && self
+                    .coordinate_system
+                    .is_strictly_equivalent_to(&other.coordinate_system)
+                && self
+                    .base_crs
+                    .is_equivalent_to(&other.base_crs, Criterion::Strict)
+                && self.conversion.is_strictly_equivalent_to(&other.conversion);
+        }
         // PROJ ignores the base axis order when either base CRS has an implicit coordinate system
         let base_criterion = if criterion == Criterion::Equivalent
             && (self.base_crs.coordinate_system_is_implicit
@@ -136,12 +166,22 @@ pub struct BoundCrs {
 
 impl BoundCrs {
     pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
-        self.source_crs
-            .is_equivalent_to(&other.source_crs, criterion)
+        // BoundCRS::_isEquivalentTo
+        let strict = criterion == Criterion::Strict;
+        let transformations_equivalent = if strict {
+            self.transformation
+                .is_strictly_equivalent_to(&other.transformation)
+        } else {
+            self.transformation.is_equivalent_to(&other.transformation)
+        };
+        (!strict || self.name.eq_ignore_ascii_case(&other.name))
+            && self
+                .source_crs
+                .is_equivalent_to(&other.source_crs, criterion)
             && self
                 .target_crs
                 .is_equivalent_to(&other.target_crs, criterion)
-            && self.transformation.is_equivalent_to(&other.transformation)
+            && transformations_equivalent
     }
 }
 
@@ -170,6 +210,14 @@ impl VerticalCrs {
             && self
                 .coordinate_system
                 .is_equivalent_to(&other.coordinate_system)
+    }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        self.name.eq_ignore_ascii_case(&other.name)
+            && self.datum.is_strictly_equivalent_to(&other.datum)
+            && self
+                .coordinate_system
+                .is_strictly_equivalent_to(&other.coordinate_system)
     }
 }
 
@@ -224,7 +272,8 @@ impl CompoundCrs {
 
     pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
         // CompoundCRS::_isEquivalentTo
-        self.components.len() == other.components.len()
+        (criterion != Criterion::Strict || self.name.eq_ignore_ascii_case(&other.name))
+            && self.components.len() == other.components.len()
             && self
                 .components
                 .iter()
@@ -283,6 +332,14 @@ impl EngineeringCrs {
             _ => false,
         }
     }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        self.name.eq_ignore_ascii_case(&other.name)
+            && self.datum.is_strictly_equivalent_to(&other.datum)
+            && self
+                .coordinate_system
+                .is_strictly_equivalent_to(&other.coordinate_system)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -322,9 +379,13 @@ impl Crs {
     }
 
     pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
+        let strict = criterion == Criterion::Strict;
         match (self, other) {
             (Self::Geographic(crs), Self::Geographic(other_crs)) => {
                 crs.is_equivalent_to(other_crs, criterion)
+            }
+            (Self::Geodetic(crs), Self::Geodetic(other_crs)) if strict => {
+                crs.is_strictly_equivalent_to(other_crs)
             }
             (Self::Geodetic(crs), Self::Geodetic(other_crs)) => crs.is_equivalent_to(other_crs),
             (Self::Projected(crs), Self::Projected(other_crs)) => {
@@ -333,9 +394,15 @@ impl Crs {
             (Self::Bound(crs), Self::Bound(other_crs)) => {
                 crs.is_equivalent_to(other_crs, criterion)
             }
+            (Self::Vertical(crs), Self::Vertical(other_crs)) if strict => {
+                crs.is_strictly_equivalent_to(other_crs)
+            }
             (Self::Vertical(crs), Self::Vertical(other_crs)) => crs.is_equivalent_to(other_crs),
             (Self::Compound(crs), Self::Compound(other_crs)) => {
                 crs.is_equivalent_to(other_crs, criterion)
+            }
+            (Self::Engineering(crs), Self::Engineering(other_crs)) if strict => {
+                crs.is_strictly_equivalent_to(other_crs)
             }
             (Self::Engineering(crs), Self::Engineering(other_crs)) => {
                 crs.is_equivalent_to(other_crs)

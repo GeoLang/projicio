@@ -20,7 +20,7 @@ use super::methods::{
     METHOD_LAMBERT_CYLINDRICAL_EQUAL_AREA, METHOD_MERCATOR_SPHERICAL, METHOD_MERCATOR_VARIANT_A,
     METHOD_MERCATOR_VARIANT_B, METHOD_NADCON, METHOD_NTV2, METHOD_POLAR_STEREOGRAPHIC_VARIANT_A,
     METHOD_POLAR_STEREOGRAPHIC_VARIANT_B, METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR,
-    METHOD_TRANSVERSE_MERCATOR, METHOD_VERTICAL_PERSPECTIVE,
+    METHOD_TRANSVERSE_MERCATOR, METHOD_VERTICAL_OFFSET_AND_SLOPE, METHOD_VERTICAL_PERSPECTIVE,
     PARAMETER_ANGLE_RECTIFIED_TO_SKEW_GRID, PARAMETER_AZIMUTH_PROJECTION_CENTRE,
     PARAMETER_FALSE_EASTING, PARAMETER_FALSE_NORTHING, PARAMETER_LATITUDE_1ST_STD_PARALLEL,
     PARAMETER_LATITUDE_DIFFERENCE_FILE, PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
@@ -30,9 +30,10 @@ use super::methods::{
     parameter_value_by_code, parameter_value_by_name_or_code, parameter_value_in_unit,
 };
 use super::node::WktNode;
+use super::reader::epsg_parameter;
 use super::{WktDialect, WktLayout};
 use crate::Error;
-use crate::iso19111::common::{ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
+use crate::iso19111::common::{ObjectDomain, UnitOfMeasure, UnitType, epsg_code, leading_integer};
 use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, Meridian,
 };
@@ -46,8 +47,8 @@ use crate::iso19111::datum::{
 };
 use crate::iso19111::metadata::{Identifier, is_equivalent_name};
 use crate::iso19111::operation::{
-    Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
-    towgs84_parameters,
+    Conversion, OperationMethod, OperationParameterValue, PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS,
+    PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS, ParameterValue, Transformation, towgs84_parameters,
 };
 use crate::iso19111::projjson::rounded_epoch_in_decimal_year;
 
@@ -798,6 +799,22 @@ fn write_geodetic_crs(f: &mut Formatter, crs: &GeodeticCrsParts) -> Result<(), E
     Ok(())
 }
 
+#[cfg(feature = "registry")]
+fn registry_crs_identified_fully(crs: Crs) -> Result<Crs, Error> {
+    // GeodeticCRS::_exportToWKT and ProjectedCRS::_exportToWKT take the registry CRS when identify finds only it, at 100%
+    let mut matches = crs.identify()?;
+    if matches.len() == 1 && matches[0].confidence == 100 {
+        return Ok(matches.remove(0).crs);
+    }
+    Ok(crs)
+}
+
+#[cfg(not(feature = "registry"))]
+fn registry_crs_identified_fully(crs: Crs) -> Result<Crs, Error> {
+    // PROJ identifies only with a database
+    Ok(crs)
+}
+
 fn write_geographic_crs(f: &mut Formatter, crs: &GeographicCrs) -> Result<(), Error> {
     // the geographic 3D branch of GeodeticCRS::_exportToWKT in WKT1 GDAL
     let wkt1_gdal_3d = !f.is_wkt2()
@@ -809,13 +826,13 @@ fn write_geographic_crs(f: &mut Formatter, crs: &GeographicCrs) -> Result<(), Er
     }
     match &crs.wkt1_compound_form {
         Some(Wkt1CompoundForm::HorizontalPlusGeographic) => {
-            // TODO: PROJ writes the registry CRS that identify matches fully in place of the 2D CRS
-            let geographic_2d = demoted_geographic_crs(crs);
+            let geographic_2d =
+                registry_crs_identified_fully(Crs::Geographic(demoted_geographic_crs(crs)))?;
             f.start_node("COMPD_CS", false);
             f.add_quoted_string(&format!("{} + {}", crs.name, crs.name));
-            write_geodetic_crs(f, &GeodeticCrsParts::geographic(&geographic_2d))?;
+            write_crs(f, &geographic_2d)?;
             let towgs84_parameters = f.towgs84_parameters.take();
-            let result = write_geodetic_crs(f, &GeodeticCrsParts::geographic(&geographic_2d));
+            let result = write_crs(f, &geographic_2d);
             f.towgs84_parameters = towgs84_parameters;
             result?;
             f.end_node();
@@ -1411,6 +1428,7 @@ fn demoted_projected_crs(crs: &ProjectedCrs) -> ProjectedCrs {
         coordinate_system: CartesianCs {
             axes: crs.coordinate_system.axes[..2].to_vec(),
         },
+        coordinate_system_is_implicit: false,
         wkt1_compound_form: None,
     }
 }
@@ -1483,10 +1501,11 @@ fn write_projected_crs(f: &mut Formatter, crs: &ProjectedCrs) -> Result<(), Erro
         }
         return match &crs.wkt1_compound_form {
             Some(Wkt1CompoundForm::HorizontalPlusGeographic) => {
-                // TODO: PROJ writes the registry CRS that identify matches fully in place of the 2D projected CRS
+                let projected_2d =
+                    registry_crs_identified_fully(Crs::Projected(demoted_projected_crs(crs)))?;
                 f.start_node("COMPD_CS", false);
                 f.add_quoted_string(&format!("{} + {}", crs.name, crs.base_crs.name));
-                write_projected_crs(f, &demoted_projected_crs(crs))?;
+                write_crs(f, &projected_2d)?;
                 write_geographic_crs(f, &demoted_geographic_crs(&crs.base_crs))?;
                 f.end_node();
                 Ok(())
@@ -1595,8 +1614,26 @@ fn write_transformation(f: &mut Formatter, transformation: &Transformation) -> R
     );
     f.add_quoted_string(&transformation.name);
     write_method(f, &transformation.method)?;
+    let mut has_interpolation_crs_parameter = false;
     for parameter_value in &transformation.parameter_values {
+        let code = parameter_epsg_code(&parameter_value.parameter);
+        has_interpolation_crs_parameter |= code == PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS
+            || code == PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS;
         write_parameter_value(f, parameter_value, None)?;
+    }
+    let interpolation_crs_code = transformation
+        .interpolation_crs
+        .as_ref()
+        .map_or(0, |crs| epsg_code(crs.identifiers()));
+    if !has_interpolation_crs_parameter && interpolation_crs_code != 0 {
+        // SingleOperation::createOperationParameterValueFromInterpolationCRS
+        let code = if method_epsg_code(&transformation.method) == METHOD_VERTICAL_OFFSET_AND_SLOPE {
+            PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS
+        } else {
+            PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS
+        };
+        let parameter_value = epsg_parameter(code, ParameterValue::Integer(interpolation_crs_code));
+        write_parameter_value(f, &parameter_value, None)?;
     }
     write_usage(f, &[], &transformation.identifiers, "");
     f.end_node();

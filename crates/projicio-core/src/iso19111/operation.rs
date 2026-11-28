@@ -6,7 +6,7 @@ use super::datum::Ellipsoid;
 use super::metadata::{Identifier, is_equivalent_name};
 
 const METHOD_LAMBERT_CONIC_CONFORMAL_1SP: i32 = 9801;
-const METHOD_LAMBERT_CONIC_CONFORMAL_2SP: i32 = 9802;
+pub(crate) const METHOD_LAMBERT_CONIC_CONFORMAL_2SP: i32 = 9802;
 const METHOD_MERCATOR_VARIANT_A: i32 = 9804;
 const METHOD_MERCATOR_VARIANT_B: i32 = 9805;
 const METHOD_LAMBERT_AZIMUTHAL_EQUAL_AREA: i32 = 9820;
@@ -34,8 +34,8 @@ const PARAMETER_LATITUDE_OF_NATURAL_ORIGIN: i32 = 8801;
 const PARAMETER_SCALE_FACTOR_AT_NATURAL_ORIGIN: i32 = 8805;
 const PARAMETER_AZIMUTH_PROJECTION_CENTRE: i32 = 8813;
 const PARAMETER_ANGLE_RECTIFIED_TO_SKEW_GRID: i32 = 8814;
-const PARAMETER_LATITUDE_1ST_STD_PARALLEL: i32 = 8823;
-const PARAMETER_LATITUDE_2ND_STD_PARALLEL: i32 = 8824;
+pub(crate) const PARAMETER_LATITUDE_1ST_STD_PARALLEL: i32 = 8823;
+pub(crate) const PARAMETER_LATITUDE_2ND_STD_PARALLEL: i32 = 8824;
 const PARAMETER_X_AXIS_TRANSLATION: i32 = 8605;
 const PARAMETER_Y_AXIS_TRANSLATION: i32 = 8606;
 const PARAMETER_Z_AXIS_TRANSLATION: i32 = 8607;
@@ -81,6 +81,10 @@ impl OperationParameter {
         let code = self.epsg_code();
         code != 0 && code == other.epsg_code()
     }
+
+    fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        self.name.eq_ignore_ascii_case(&other.name)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -95,6 +99,17 @@ impl ParameterValue {
         match (self, other) {
             (Self::Measure(measure), Self::Measure(other_measure)) => {
                 measure.is_equivalent_to(other_measure, 2e-10)
+            }
+            (Self::Integer(value), Self::Integer(other_value)) => value == other_value,
+            (Self::Filename(name), Self::Filename(other_name)) => name == other_name,
+            _ => false,
+        }
+    }
+
+    fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Measure(measure), Self::Measure(other_measure)) => {
+                measure.is_identical_to(other_measure)
             }
             (Self::Integer(value), Self::Integer(other_value)) => value == other_value,
             (Self::Filename(name), Self::Filename(other_name)) => name == other_name,
@@ -133,6 +148,26 @@ impl OperationParameterValue {
         let b = (other_measure.convert_to_unit(&degree) + 360.0) % 360.0;
         (a - b).abs() <= 1e-10 * a.abs()
     }
+
+    fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        self.parameter.is_strictly_equivalent_to(&other.parameter)
+            && self.value.is_strictly_equivalent_to(&other.value)
+    }
+}
+
+fn operations_are_strictly_equivalent(
+    method: &OperationMethod,
+    values: &[OperationParameterValue],
+    other_method: &OperationMethod,
+    other_values: &[OperationParameterValue],
+) -> bool {
+    // SingleOperation::_isEquivalentTo and OperationMethod::_isEquivalentTo under STRICT, which take parameters in order
+    method.name.eq_ignore_ascii_case(&other_method.name)
+        && values.len() == other_values.len()
+        && values
+            .iter()
+            .zip(other_values)
+            .all(|(value, other_value)| value.is_strictly_equivalent_to(other_value))
 }
 
 fn parameter_value_by_code(
@@ -174,6 +209,16 @@ impl Conversion {
             source_ellipsoid.is_sphere() && other_source_ellipsoid.is_sphere();
         operation.is_equivalent_to(&other_operation, both_sources_are_spheres, false)
     }
+
+    pub(crate) fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        self.name.eq_ignore_ascii_case(&other.name)
+            && operations_are_strictly_equivalent(
+                &self.method,
+                &self.parameter_values,
+                &other.method,
+                &other.parameter_values,
+            )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -204,6 +249,16 @@ impl Transformation {
             conversion_with_source_ellipsoid: None,
         };
         operation.is_equivalent_to(&other_operation, false, false)
+    }
+
+    pub(crate) fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        self.name.eq_ignore_ascii_case(&other.name)
+            && operations_are_strictly_equivalent(
+                &self.method,
+                &self.parameter_values,
+                &other.method,
+                &other.parameter_values,
+            )
     }
 }
 

@@ -517,6 +517,7 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
                 base_crs: Box::new(base_crs),
                 conversion: create_conversion(conversion_code)?,
                 coordinate_system,
+                coordinate_system_is_implicit: false,
                 wkt1_compound_form: None,
             }))
         }
@@ -814,7 +815,10 @@ fn grid_transformation(
     let common = operation_common(record)?;
     // proj tells a point motion operation by its method name
     if parameters.method.name.starts_with("Point motion") {
-        if !crs_more_or_less_equivalent(&common.source_crs, &common.target_crs) {
+        if !common
+            .source_crs
+            .is_equivalent_to(&common.target_crs, Criterion::Strict)
+        {
             return Err(cannot_build(
                 "point motion operation",
                 record.code,

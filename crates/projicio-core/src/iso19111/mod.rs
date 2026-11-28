@@ -5,6 +5,8 @@ pub mod coordinate_operation;
 pub mod coordinate_system;
 pub mod crs;
 pub mod datum;
+#[cfg(feature = "registry")]
+mod identify;
 pub mod metadata;
 pub mod operation;
 mod projjson;
@@ -15,4 +17,6 @@ pub use crs::{
     BoundCrs, CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs, GeoidModel,
     ProjectedCrs, VerticalCrs,
 };
+#[cfg(feature = "registry")]
+pub use identify::IdentifiedCrs;
 pub use wkt::{WktDialect, WktLayout};

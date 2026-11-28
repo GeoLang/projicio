@@ -23,7 +23,8 @@ Transforms coordinates between 5935 EPSG codes without linking C PROJ or GDAL.
   coordinate operations behind every current EPSG CRS, generated from PROJ 9.8.1's proj.db
 - **ISO 19111 model ported from PROJ**: geodetic, projected, vertical, compound and
   engineering CRSs with PROJJSON, WKT1 and WKT2 read and write, an authority factory,
-  operation selection as `proj_create_crs_to_crs` does it between geodetic and projected
+  identification of a geodetic or projected CRS against the registry as `projinfo
+  --identify` does it, operation selection as `proj_create_crs_to_crs` does it between geodetic and projected
   CRSs, and datum and grid transformations by EPSG method on NTv2, NTv1, CTable2 and PROJ's
   GeoTIFF grids. `Transform` does not use these yet
 - **CLI and WebAssembly bindings**, grid registration included
@@ -71,7 +72,8 @@ over every current EPSG CRS and operation. The current scores are in the
   too, and OSTN15
 - [Accuracy](docs/guide.md#accuracy): parity tests, proj-agreement and PROJ's gie tests
 - [Architecture](docs/guide.md#architecture) and [supported CRSs](docs/guide.md#supported-crs)
-- [WKT in the ISO 19111 model](docs/guide.md#wkt-in-the-iso-19111-model)
+- [WKT in the ISO 19111 model](docs/guide.md#wkt-in-the-iso-19111-model) and
+  [identifying a CRS](docs/guide.md#identifying-a-crs)
 - [Datum transforms](docs/guide.md#datum-transforms) and
   [choosing an operation between two CRSs](docs/guide.md#choosing-an-operation-between-two-crss)
 

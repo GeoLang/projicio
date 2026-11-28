@@ -139,6 +139,14 @@ impl CoordinateSystemAxis {
         // PROJ compares names and abbreviations only under its STRICT criterion
         self.direction == other.direction && self.unit.is_equivalent_to(&other.unit)
     }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        // CoordinateSystemAxis::_isEquivalentTo under STRICT
+        self.direction == other.direction
+            && self.unit.has_same_name(&other.unit)
+            && self.name.eq_ignore_ascii_case(&other.name)
+            && self.abbreviation == other.abbreviation
+    }
 }
 
 fn axes_are_equivalent(axes: &[CoordinateSystemAxis], other_axes: &[CoordinateSystemAxis]) -> bool {
@@ -147,6 +155,17 @@ fn axes_are_equivalent(axes: &[CoordinateSystemAxis], other_axes: &[CoordinateSy
             .iter()
             .zip(other_axes)
             .all(|(axis, other_axis)| axis.is_equivalent_to(other_axis))
+}
+
+fn axes_are_strictly_equivalent(
+    axes: &[CoordinateSystemAxis],
+    other_axes: &[CoordinateSystemAxis],
+) -> bool {
+    axes.len() == other_axes.len()
+        && axes
+            .iter()
+            .zip(other_axes)
+            .all(|(axis, other_axis)| axis.is_strictly_equivalent_to(other_axis))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,6 +245,10 @@ impl EllipsoidalCs {
     pub fn is_equivalent_to(&self, other: &Self) -> bool {
         axes_are_equivalent(&self.axes, &other.axes)
     }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        axes_are_strictly_equivalent(&self.axes, &other.axes)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -236,6 +259,10 @@ pub struct CartesianCs {
 impl CartesianCs {
     pub fn is_equivalent_to(&self, other: &Self) -> bool {
         axes_are_equivalent(&self.axes, &other.axes)
+    }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        axes_are_strictly_equivalent(&self.axes, &other.axes)
     }
 }
 
@@ -259,6 +286,10 @@ impl VerticalCs {
 
     pub fn is_equivalent_to(&self, other: &Self) -> bool {
         axes_are_equivalent(&self.axes, &other.axes)
+    }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        axes_are_strictly_equivalent(&self.axes, &other.axes)
     }
 }
 
@@ -289,5 +320,10 @@ impl CoordinateSystem {
     pub fn is_equivalent_to(&self, other: &Self) -> bool {
         // CoordinateSystem::_isEquivalentTo
         self.wkt2_type() == other.wkt2_type() && axes_are_equivalent(self.axes(), other.axes())
+    }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        self.wkt2_type() == other.wkt2_type()
+            && axes_are_strictly_equivalent(self.axes(), other.axes())
     }
 }

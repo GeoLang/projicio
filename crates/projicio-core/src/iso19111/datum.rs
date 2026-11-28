@@ -4,6 +4,10 @@ use super::common::{
     DEFAULT_MAX_RELATIVE_ERROR, Measure, ObjectDomain, UnitOfMeasure, names_are_equivalent,
 };
 use super::metadata::{EPSG, Identifier, is_equivalent_name};
+#[cfg(feature = "registry")]
+use super::wkt::{
+    geodetic_datum_aliases_of_code, geodetic_datum_aliases_of_name, geodetic_datum_official_name,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EllipsoidShape {
@@ -88,6 +92,24 @@ impl Ellipsoid {
         self.compute_semi_minor_axis()
             .is_equivalent_to(&other.compute_semi_minor_axis(), DEFAULT_MAX_RELATIVE_ERROR)
     }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        // Ellipsoid::_isEquivalentTo under STRICT, where a sphere has neither inverse flattening nor semi-minor axis
+        let same_shape = match (&self.shape, &other.shape) {
+            (EllipsoidShape::Sphere, EllipsoidShape::Sphere) => true,
+            (
+                EllipsoidShape::InverseFlattening(inverse_flattening),
+                EllipsoidShape::InverseFlattening(other_inverse_flattening),
+            ) => inverse_flattening == other_inverse_flattening,
+            (EllipsoidShape::SemiMinorAxis(b), EllipsoidShape::SemiMinorAxis(other_b)) => {
+                b.is_identical_to(other_b)
+            }
+            _ => false,
+        };
+        self.name.eq_ignore_ascii_case(&other.name)
+            && self.semi_major_axis.is_identical_to(&other.semi_major_axis)
+            && same_shape
+    }
 }
 
 impl From<&Ellipsoid> for crate::Ellipsoid {
@@ -123,6 +145,11 @@ impl PrimeMeridian {
         names_are_equivalent(&self.name, &other.name)
             && self.longitude.is_equivalent_to(&other.longitude, 1e-8)
     }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        self.name.eq_ignore_ascii_case(&other.name)
+            && self.longitude.is_identical_to(&other.longitude)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -149,27 +176,84 @@ fn starts_with_ignoring_case(text: &str, prefix: &str) -> bool {
         && text.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
 }
 
-fn frame_names_match_without_aliases(name: &str, other_name: &str) -> bool {
-    // TODO: PROJ also matches datum names through the alias table in proj.db
-    let names_match = |this_name: &str, that_name: &str| {
-        this_name == that_name || this_name == "unknown" || that_name == "unknown"
+#[cfg(feature = "registry")]
+fn names_match_through_aliases(
+    frame: &GeodeticReferenceFrame,
+    other: &GeodeticReferenceFrame,
+    frame_name: &str,
+    other_name: &str,
+) -> bool {
+    // compareFromThisId and compareFromThisName of GeodeticReferenceFrame::hasEquivalentNameToUsingAlias
+    let compare_from_id =
+        |datum: &GeodeticReferenceFrame, datum_name: &str, compared_name: &str| {
+            let Some(identifier) = datum.identifiers.first() else {
+                return false;
+            };
+            let official_name = geodetic_datum_official_name(identifier);
+            let aliases = geodetic_datum_aliases_of_code(identifier);
+            let name_matches = |name: &str| {
+                official_name.is_some_and(|official_name| is_equivalent_name(name, official_name))
+                    || aliases.iter().any(|alias| is_equivalent_name(name, alias))
+            };
+            name_matches(datum_name) && name_matches(compared_name)
+        };
+    let compare_from_name = |datum_name: &str, compared_name: &str| {
+        geodetic_datum_aliases_of_name(datum_name)
+            .iter()
+            .any(|alias| is_equivalent_name(compared_name, alias))
+    };
+    compare_from_id(frame, frame_name, other_name)
+        || compare_from_id(other, other_name, frame_name)
+        || compare_from_name(frame_name, other_name)
+        || compare_from_name(other_name, frame_name)
+}
+
+#[cfg(not(feature = "registry"))]
+fn names_match_through_aliases(
+    _frame: &GeodeticReferenceFrame,
+    _other: &GeodeticReferenceFrame,
+    _frame_name: &str,
+    _other_name: &str,
+) -> bool {
+    // PROJ looks aliases up only with a database
+    false
+}
+
+fn has_equivalent_name_using_alias(
+    frame: &GeodeticReferenceFrame,
+    other: &GeodeticReferenceFrame,
+) -> bool {
+    // GeodeticReferenceFrame::hasEquivalentNameToUsingAlias
+    let compare = |frame_name: &str, other_name: &str| {
+        if frame_name == other_name || frame_name == "unknown" || other_name == "unknown" {
+            return true;
+        }
+        let unknown_based_on = "Unknown based on ";
+        if starts_with_ignoring_case(frame_name, unknown_based_on)
+            || starts_with_ignoring_case(other_name, unknown_based_on)
+        {
+            return false;
+        }
+        names_match_through_aliases(frame, other, frame_name, other_name)
     };
     // PROJ: Esri prefixes datum names with "D_", PROJ issue 4514
+    let name = frame.name.as_str();
+    let other_name = other.name.as_str();
     let this_has_prefix = starts_with_ignoring_case(name, "D_");
     let other_has_prefix = starts_with_ignoring_case(other_name, "D_");
     if this_has_prefix && !other_has_prefix {
-        return is_equivalent_name(&name[2..], other_name) || names_match(&name[2..], other_name);
+        return is_equivalent_name(&name[2..], other_name) || compare(&name[2..], other_name);
     }
     if !this_has_prefix && other_has_prefix {
-        return is_equivalent_name(name, &other_name[2..]) || names_match(name, &other_name[2..]);
+        return is_equivalent_name(name, &other_name[2..]) || compare(name, &other_name[2..]);
     }
-    names_match(name, other_name)
+    compare(name, other_name)
 }
 
 impl GeodeticReferenceFrame {
     pub fn is_equivalent_to(&self, other: &Self) -> bool {
         let names_equivalent = is_equivalent_name(&self.name, &other.name)
-            || frame_names_match_without_aliases(&self.name, &other.name)
+            || has_equivalent_name_using_alias(self, other)
             || names_are_equivalent(&self.name, &other.name);
         if !names_equivalent
             || !self.prime_meridian.is_equivalent_to(&other.prime_meridian)
@@ -178,6 +262,35 @@ impl GeodeticReferenceFrame {
             return false;
         }
         dynamic_frames_are_equivalent(self.dynamic.as_ref(), other.dynamic.as_ref())
+    }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        // GeodeticReferenceFrame::_isEquivalentTo under STRICT, where Datum::_isEquivalentTo compares names and anchors
+        self.name.eq_ignore_ascii_case(&other.name)
+            && self.anchor == other.anchor
+            && self
+                .prime_meridian
+                .is_strictly_equivalent_to(&other.prime_meridian)
+            && self.ellipsoid.is_strictly_equivalent_to(&other.ellipsoid)
+            && dynamic_frames_are_strictly_equivalent(self.dynamic.as_ref(), other.dynamic.as_ref())
+    }
+}
+
+fn dynamic_frames_are_strictly_equivalent(
+    dynamic: Option<&DynamicFrame>,
+    other: Option<&DynamicFrame>,
+) -> bool {
+    // under PROJ's STRICT criterion a dynamic frame never equals a static one
+    match (dynamic, other) {
+        (None, None) => true,
+        (Some(dynamic), Some(other)) => {
+            dynamic.frame_reference_epoch == other.frame_reference_epoch
+                && is_equivalent_name(
+                    dynamic.deformation_model_name.as_deref().unwrap_or(""),
+                    other.deformation_model_name.as_deref().unwrap_or(""),
+                )
+        }
+        _ => false,
     }
 }
 
@@ -264,6 +377,27 @@ impl GeodeticDatum {
         }
     }
 
+    pub fn as_reference_frame(&self) -> GeodeticReferenceFrame {
+        // SingleCRS::datumNonNull
+        match self {
+            Self::ReferenceFrame(frame) => (**frame).clone(),
+            Self::Ensemble(ensemble) => ensemble.as_datum(),
+        }
+    }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        // SingleCRS::baseIsEquivalentTo under STRICT compares two ensembles by name only, and a frame never equals an ensemble
+        match (self, other) {
+            (Self::ReferenceFrame(frame), Self::ReferenceFrame(other_frame)) => {
+                frame.is_strictly_equivalent_to(other_frame)
+            }
+            (Self::Ensemble(ensemble), Self::Ensemble(other_ensemble)) => {
+                ensemble.name.eq_ignore_ascii_case(&other_ensemble.name)
+            }
+            _ => false,
+        }
+    }
+
     pub fn is_equivalent_to(&self, other: &Self) -> bool {
         // PROJ compares a datum ensemble through the datum it stands for
         match (self, other) {
@@ -304,6 +438,12 @@ impl VerticalReferenceFrame {
         // VerticalReferenceFrame::isEquivalentToNoExactTypeCheck and DynamicVerticalReferenceFrame::_isEquivalentTo
         is_equivalent_name(&self.name, &other.name)
             && dynamic_frames_are_equivalent(self.dynamic.as_ref(), other.dynamic.as_ref())
+    }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        self.name.eq_ignore_ascii_case(&other.name)
+            && self.anchor == other.anchor
+            && dynamic_frames_are_strictly_equivalent(self.dynamic.as_ref(), other.dynamic.as_ref())
     }
 }
 
@@ -361,6 +501,18 @@ impl VerticalDatum {
                 .as_reference_frame()
                 .is_equivalent_to(&other.as_reference_frame())
     }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::ReferenceFrame(frame), Self::ReferenceFrame(other_frame)) => {
+                frame.is_strictly_equivalent_to(other_frame)
+            }
+            (Self::Ensemble(ensemble), Self::Ensemble(other_ensemble)) => {
+                ensemble.name.eq_ignore_ascii_case(&other_ensemble.name)
+            }
+            _ => false,
+        }
+    }
 }
 
 // datum.cpp UNKNOWN_ENGINEERING_DATUM
@@ -383,5 +535,9 @@ impl EngineeringDatum {
     pub fn is_equivalent_to(&self, other: &Self) -> bool {
         // EngineeringDatum::_isEquivalentTo
         (self.is_unknown() && other.is_unknown()) || is_equivalent_name(&self.name, &other.name)
+    }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        self.name.eq_ignore_ascii_case(&other.name) && self.anchor == other.anchor
     }
 }

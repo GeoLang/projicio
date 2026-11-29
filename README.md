@@ -18,8 +18,8 @@ linking C PROJ or GDAL.
   PROJ string, which is legacy input read into the same model and never produced
 - **ISO 19111 model ported from PROJ**: geodetic, projected, vertical, compound and
   engineering CRSs with PROJJSON, WKT1 and WKT2 read and write, an authority factory, and
-  identification of a geodetic or projected CRS against the registry as `projinfo
-  --identify` does it
+  identification of a geodetic, projected, vertical or compound CRS against the registry as
+  `projinfo --identify` does it
 - **Operation selection as `proj_create_crs_to_crs` does it**: registry operations, pivots
   and PROJ's sort order between geodetic, projected, vertical and compound CRSs, picked per
   point as `proj_trans` picks them. `convert` answers where `cs2cs` with PROJ's shipped

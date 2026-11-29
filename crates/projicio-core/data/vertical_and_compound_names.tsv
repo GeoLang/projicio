@@ -1,3 +1,1524 @@
+compound_crs	EPSG	10156	ETRS89 + MSL UK & Ireland VORF08 depth	0	0
+compound_crs	EPSG	10156	ETRS_1989_and_MSL_UK_Ireland_VORF08_depth	0	1
+compound_crs	EPSG	10157	ETRS89 + CD UK & Ireland VORF08 depth	0	0
+compound_crs	EPSG	10157	ETRS_1989_and_CD_UK_Ireland_VORF08_depth	0	1
+compound_crs	EPSG	10162	JGD2011 / Japan Plane Rectangular CS I + JGD2011 (vertical) height	0	0
+compound_crs	EPSG	10162	JGD2011_Japan_Plane_Rectangular_CS_I_and_JGD2011_(vertical)_height	0	1
+compound_crs	EPSG	10163	JGD2011 / Japan Plane Rectangular CS II + JGD2011 (vertical) height	0	0
+compound_crs	EPSG	10163	JGD2011_Japan_Plane_Rectangular_CS_II_and_JGD2011_(vertical)_height	0	1
+compound_crs	EPSG	10164	JGD2011 / Japan Plane Rectangular CS III + JGD2011 (vertical) height	0	0
+compound_crs	EPSG	10164	JGD2011_Japan_Plane_Rectangular_CS_III_and_JGD2011_(vertical)_height	0	1
+compound_crs	EPSG	10165	JGD2011 / Japan Plane Rectangular CS IV + JGD2011 (vertical) height	0	0
+compound_crs	EPSG	10165	JGD2011_Japan_Plane_Rectangular_CS_IV_and_JGD2011_(vertical)_height	0	1
+compound_crs	EPSG	10166	JGD2011 / Japan Plane Rectangular CS V + JGD2011 (vertical) height	0	0
+compound_crs	EPSG	10166	JGD2011_Japan_Plane_Rectangular_CS_V_and_JGD2011_(vertical)_height	0	1
+compound_crs	EPSG	10167	JGD2011 / Japan Plane Rectangular CS VI + JGD2011 (vertical) height	0	0
+compound_crs	EPSG	10167	JGD2011_Japan_Plane_Rectangular_CS_VI_and_JGD2011_(vertical)_height	0	1
+compound_crs	EPSG	10168	JGD2011 / Japan Plane Rectangular CS VII + JGD2011 (vertical) height	0	0
+compound_crs	EPSG	10168	JGD2011_Japan_Plane_Rectangular_CS_VII_and_JGD2011_(vertical)_height	0	1
+compound_crs	EPSG	10169	JGD2011 / Japan Plane Rectangular CS VIII + JGD2011 (vertical) height	0	0
+compound_crs	EPSG	10169	JGD2011_Japan_Plane_Rectangular_CS_VIII_and_JGD2011_(vertical)_height	0	1
+compound_crs	EPSG	10170	JGD2011 / Japan Plane Rectangular CS IX + JGD2011 (vertical) height	0	0
+compound_crs	EPSG	10170	JGD2011_Japan_Plane_Rectangular_CS_IX_and_JGD2011_(vertical)_height	0	1
+compound_crs	EPSG	10171	JGD2011 / Japan Plane Rectangular CS X + JGD2011 (vertical) height	0	0
+compound_crs	EPSG	10171	JGD2011_Japan_Plane_Rectangular_CS_X_and_JGD2011_(vertical)_height	0	1
+compound_crs	EPSG	10172	JGD2011 / Japan Plane Rectangular CS XI + JGD2011 (vertical) height	0	0
+compound_crs	EPSG	10172	JGD2011_Japan_Plane_Rectangular_CS_XI_and_JGD2011_(vertical)_height	0	1
+compound_crs	EPSG	10173	JGD2011 / Japan Plane Rectangular CS XII + JGD2011 (vertical) height	0	0
+compound_crs	EPSG	10173	JGD2011_Japan_Plane_Rectangular_CS_XII_and_JGD2011_(vertical)_height	0	1
+compound_crs	EPSG	10174	JGD2011 / Japan Plane Rectangular CS XIII + JGD2011 (vertical) height	0	0
+compound_crs	EPSG	10174	JGD2011_Japan_Plane_Rectangular_CS_XIII_and_JGD2011_(vertical)_height	0	1
+compound_crs	EPSG	10184	DoPw22 Grid + ODN height	0	0
+compound_crs	EPSG	10184	DoPw22_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10184	ETRS89 / DoPw22 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10189	ETRS89 / ShAb07 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10189	ShAb07 Grid + ODN height	0	0
+compound_crs	EPSG	10189	ShAb07_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10195	CNH22 Grid + ODN height	0	0
+compound_crs	EPSG	10195	CNH22_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10195	ETRS89 / CNH22 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10200	CWS13 Grid + ODN height	0	0
+compound_crs	EPSG	10200	CWS13_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10200	ETRS89 / CWS13 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10208	DIBA15 Grid + ODN height	0	0
+compound_crs	EPSG	10208	DIBA15_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10208	ETRS89 / DIBA15 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10213	ETRS89 / GWPBS22 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10213	GWPBS22 Grid + ODN height	0	0
+compound_crs	EPSG	10213	GWPBS22_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10218	ETRS89 / GWWAB22 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10218	GWWAB22 Grid + ODN height	0	0
+compound_crs	EPSG	10218	GWWAB22_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10223	ETRS89 / GWWWA22 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10223	GWWWA22 Grid + ODN height	0	0
+compound_crs	EPSG	10223	GWWWA22_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10228	ETRS89 / MALS09 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10228	MALS09 Grid + ODN height	0	0
+compound_crs	EPSG	10228	MALS09_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10236	ETRS89 / OxWo08 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10236	OxWo08 Grid + ODN height	0	0
+compound_crs	EPSG	10236	OxWo08_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10241	ETRS89 / SYC20 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10241	SYC20 Grid + ODN height	0	0
+compound_crs	EPSG	10241	SYC20_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10245	D96 + SVS2010/Koper	0	1
+compound_crs	EPSG	10245	Slovenia 1996 + SVS2010 height	0	0
+compound_crs	EPSG	10245	Slovenia_1996_and_SVS2010_height	0	1
+compound_crs	EPSG	10246	D96/TM + SVS2010/Koper	0	1
+compound_crs	EPSG	10246	Slovenia 1996 / Slovene National Grid + SVS2010 height	0	0
+compound_crs	EPSG	10246	Slovenia_1996_Slovene_National_Grid_and_SVS2010_height	0	1
+compound_crs	EPSG	10276	ETRS89 / SMITB20 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10276	SMITB20 Grid + ODN height	0	0
+compound_crs	EPSG	10276	SMITB20_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10281	ETRS89 / RBEPP12 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10281	RBEPP12 Grid + ODN height	0	0
+compound_crs	EPSG	10281	RBEPP12_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10293	ETRS89/DREF91/2016 + DHHN2016 height	0	0
+compound_crs	EPSG	10293	ETRS_1989_DREF91_2016_and_DHHN2016_height	0	1
+compound_crs	EPSG	10318	RGNC15 (lon-lat) + NGNC height	0	1
+compound_crs	EPSG	10318	RGNC15 (lon-lat) + NGNC08 height	0	0
+compound_crs	EPSG	10318	RGNC15_(lon-lat)_and_NGNC08_height	0	1
+compound_crs	EPSG	10355	ETRS89 + Formentera height	0	0
+compound_crs	EPSG	10355	ETRS89_and_Formentera_height	0	1
+compound_crs	EPSG	10356	ETRS89 + Alboran height	0	0
+compound_crs	EPSG	10356	ETRS89_and_Alboran_height	0	1
+compound_crs	EPSG	10357	ETRS89 + Melilla height	0	0
+compound_crs	EPSG	10357	ETRS89_and_Melilla_height	0	1
+compound_crs	EPSG	10365	KGD2002 + KVD1964 height	0	0
+compound_crs	EPSG	10365	KGD2002_and_KVD1964_height	0	1
+compound_crs	EPSG	10472	COV23 Grid + ODN height	0	0
+compound_crs	EPSG	10472	COV23_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10472	ETRS89 / COV23 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10486	ETRS89 + DVR90(2002) height	0	0
+compound_crs	EPSG	10486	ETRS89_and_DVR90(2002)_height	0	1
+compound_crs	EPSG	10487	ETRS89 + DVR90(2013) height	0	0
+compound_crs	EPSG	10487	ETRS89_and_DVR90(2013)_height	0	1
+compound_crs	EPSG	10488	ETRS89 + DVR90(2023) height	0	0
+compound_crs	EPSG	10488	ETRS89_and_DVR90(2023)_height	0	1
+compound_crs	EPSG	10497	RGF93 v2 / Lambert-93 + NGF-IGN69 height	0	0
+compound_crs	EPSG	10497	RGF93_v2_Lambert-93_and_NGF-IGN69_height	0	1
+compound_crs	EPSG	10498	RGF93 v2 / Lambert-93 + NGF-IGN78 height	0	0
+compound_crs	EPSG	10498	RGF93_v2_Lambert-93_and_NGF-IGN78_height	0	1
+compound_crs	EPSG	10499	RGF93 v2b / Lambert-93 + NGF-IGN69 height	0	0
+compound_crs	EPSG	10499	RGF93_v2b_Lambert-93_and_NGF-IGN69_height	0	1
+compound_crs	EPSG	10500	RGF93 v2b / Lambert-93 + NGF-IGN78 height	0	0
+compound_crs	EPSG	10500	RGF93_v2b_Lambert-93_and_NGF-IGN78_height	0	1
+compound_crs	EPSG	10507	RGF93 v2b + NGF-IGN78 height	0	0
+compound_crs	EPSG	10507	RGF93_v2b_and_NGF-IGN78_height	0	1
+compound_crs	EPSG	10545	ETRS89 + Cascais height	0	0
+compound_crs	EPSG	10545	ETRS89_and_Cascais_height	0	1
+compound_crs	EPSG	10553	ETRS89 + DKMSL(2022) depth	0	0
+compound_crs	EPSG	10553	ETRS89_and_DKMSL(2022)_depth	0	1
+compound_crs	EPSG	10554	ETRS89 + DKLAT(2022) depth	0	0
+compound_crs	EPSG	10554	ETRS89_and_DKLAT(2022)_depth	0	1
+compound_crs	EPSG	10555	ETRS89 + DKMSL(2023) depth	0	0
+compound_crs	EPSG	10555	ETRS89_and_DKMSL(2023)_depth	0	1
+compound_crs	EPSG	10556	ETRS89 + DKLAT(2023) depth	0	0
+compound_crs	EPSG	10556	ETRS89_and_DKLAT(2023)_depth	0	1
+compound_crs	EPSG	10627	ECML14 Grid + ODN height	0	0
+compound_crs	EPSG	10627	ECML14_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10627	ETRS89 / ECML14 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10633	RGAF09 / UTM zone 20N + Martinique 1987 height	0	0
+compound_crs	EPSG	10633	RGAF09_UTM_zone_20N_and_Martinique_1987_height	0	1
+compound_crs	EPSG	10643	Saba + Saba height	0	0
+compound_crs	EPSG	10643	Saba_and_Saba_height	0	1
+compound_crs	EPSG	10644	BES2020 Saba + Saba height	0	0
+compound_crs	EPSG	10644	BES2020_Saba_and_Saba_height	0	1
+compound_crs	EPSG	10645	Saba / Saba TM 2020 + Saba height	0	1
+compound_crs	EPSG	10645	Saba DPnet + Saba height	0	0
+compound_crs	EPSG	10645	Saba_DPnet_and_Saba_height	0	1
+compound_crs	EPSG	10651	GR96 + GLMSL(2023) depth	0	0
+compound_crs	EPSG	10651	GR96_and_GLMSL(2023)_depth	0	1
+compound_crs	EPSG	10652	GR96 + GLLAT(2023) depth	0	0
+compound_crs	EPSG	10652	GR96_and_GLLAT(2023)_depth	0	1
+compound_crs	EPSG	10659	ETRF2000 + EOMA 1980 height	0	0
+compound_crs	EPSG	10659	ETRF2000_and_EOMA_1980_height	0	1
+compound_crs	EPSG	10659	ETRS89 + EOMA 1980 height	0	1
+compound_crs	EPSG	10660	HD72 / EOV + EOMA 1980 height	0	0
+compound_crs	EPSG	10660	HD72_EOV_and_EOMA_1980_height	0	1
+compound_crs	EPSG	10679	ETRS89 + BSCD2000 depth	0	0
+compound_crs	EPSG	10679	ETRS89_and_BSCD2000_depth	0	1
+compound_crs	EPSG	10686	D96 + SVS2000/Trst	0	1
+compound_crs	EPSG	10686	Slovenia 1996 + SVS2000 height	0	0
+compound_crs	EPSG	10686	Slovenia_1996_and_SVS2000_height	0	1
+compound_crs	EPSG	10687	D96/TM + SVS2000/Trst	0	1
+compound_crs	EPSG	10687	Slovenia 1996 / Slovene National Grid + SVS2000 height	0	0
+compound_crs	EPSG	10687	Slovenia_1996_Slovene_National_Grid_and_SVS2000_height	0	1
+compound_crs	EPSG	10691	ETRS89 + N60 height	0	1
+compound_crs	EPSG	10691	EUREF-FIN + N60 height	0	0
+compound_crs	EPSG	10691	EUREF-FIN_and_N60_height	0	1
+compound_crs	EPSG	10692	ETRS89 + N2000 height	0	1
+compound_crs	EPSG	10692	EUREF-FIN + N2000 height	0	0
+compound_crs	EPSG	10692	EUREF-FIN_and_N2000_height	0	1
+compound_crs	EPSG	10741	Sint Eustatius + Sint Eustatius height	0	0
+compound_crs	EPSG	10741	Sint_Eustatius_and_Sint_Eustatius_height	0	1
+compound_crs	EPSG	10742	BES2020 Sint Eustatius + Sint Eustatius height	0	0
+compound_crs	EPSG	10742	BES2020_Sint_Eustatius_and_Sint_Eustatius_height	0	1
+compound_crs	EPSG	10746	Sint Eustatius / Sint Eustatius TM 2020 + Sint Eustatius height	0	1
+compound_crs	EPSG	10746	Sint Eustatius DPnet short + Sint Eustatius height	0	0
+compound_crs	EPSG	10746	Sint_Eustatius_DPnet_short_and_Sint_Eustatius_height	0	1
+compound_crs	EPSG	10747	Sint Eustatius / UTM 20N + Sint Eustatius height	0	1
+compound_crs	EPSG	10747	Sint Eustatius DPnet long + Sint Eustatius height	0	0
+compound_crs	EPSG	10747	Sint_Eustatius_DPnet_long_and_Sint_Eustatius_height	0	1
+compound_crs	EPSG	10764	Bonaire / Bonaire TM + Bonaire height	0	1
+compound_crs	EPSG	10764	Bonaire DPnet + Bonaire KADpeil	0	1
+compound_crs	EPSG	10764	Bonaire DPnet + Bonaire height	0	0
+compound_crs	EPSG	10764	Bonaire_DPnet_and_Bonaire_height	0	1
+compound_crs	EPSG	10765	Bonaire 2004 + Bonaire KADpeil	0	1
+compound_crs	EPSG	10765	Bonaire 2004 + Bonaire height	0	0
+compound_crs	EPSG	10765	Bonaire_2004_and_Bonaire_height	0	1
+compound_crs	EPSG	10774	ETRS-TM35FIN/N2000	0	1
+compound_crs	EPSG	10774	EUREF-FIN / TM35FIN(E,N) + N2000 height	0	0
+compound_crs	EPSG	10774	EUREF-FIN_TM35FIN(E,N)_and_N2000_height	0	1
+compound_crs	EPSG	10826	ETRS89 + LAS-2000 height	0	1
+compound_crs	EPSG	10826	LKS-92 + Latvia 2000 height	0	0
+compound_crs	EPSG	10826	LKS-92_and_Latvia_2000_height	0	1
+compound_crs	EPSG	10839	ETRS89 + LAS-2000 height	0	1
+compound_crs	EPSG	10839	LKS-2020 + Latvia 2000 height	0	0
+compound_crs	EPSG	10839	LKS-2020_and_Latvia_2000_height	0	1
+compound_crs	EPSG	10852	ETRS89 / EWR3 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10852	EWR3 Grid + ODN height	0	0
+compound_crs	EPSG	10852	EWR3_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10864	ETRS89 / WSPG SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	10864	WSPG Grid + ODN height	0	0
+compound_crs	EPSG	10864	WSPG_Grid_and_ODN_height	0	1
+compound_crs	EPSG	10865	CGRS93 + Famagusta 1960 height	0	0
+compound_crs	EPSG	10865	CGRS93_and_Famagusta_1960_height	0	1
+compound_crs	EPSG	10904	Asse 2025 + Asse 2025 height	0	0
+compound_crs	EPSG	10904	Asse_2025_and_Asse_2025_height	0	1
+compound_crs	EPSG	10906	Asse 2025 / 3-degree Gauss-Kruger zone 4 (E-N) + Asse 2025 height	0	1
+compound_crs	EPSG	10906	Asse 2025 / Gauss-Kruger zone 4 (E-N) + Asse 2025 height	0	0
+compound_crs	EPSG	10906	Asse_2025_Gauss-Kruger_zone_4_(E-N)_and_Asse_2025_height	0	1
+compound_crs	EPSG	10920	CSRN2025 (NAD83 2011) + COH88 2025 (NAVD88) height	0	0
+compound_crs	EPSG	10920	CSRN2025_(NAD83_2011)_and_COH88_2025_(NAVD88)_height	0	1
+compound_crs	EPSG	11000	ETRS89-NOR [EUREF89] + SVD2024 height	0	0
+compound_crs	EPSG	11000	EUREF89 + SVD2024 height	0	1
+compound_crs	EPSG	11158	RGM23 + IGN 2023 Mayotte height	0	0
+compound_crs	EPSG	20001	ETRS89 + SVD2006 height	0	1
+compound_crs	EPSG	20001	ETRS89-NOR [EUREF89] + SVD2006 height	0	0
+compound_crs	EPSG	20001	ETRS_1989_and_SVD2006_height	0	1
+compound_crs	EPSG	20001	EUREF89 + SVD2006 height	0	1
+compound_crs	EPSG	20003	ETRS89 / MWC18 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	20003	MWC18 Grid + ODN height	0	0
+compound_crs	EPSG	20003	MWC18_Grid_and_ODN_height	0	1
+compound_crs	EPSG	20037	NAD83(CSRS) 2002 + CGVD2013(CGG2013a) epoch 2002 height	0	1
+compound_crs	EPSG	20037	NAD83(CSRS)v4 + CGVD2013a(2002) height	0	0
+compound_crs	EPSG	20037	NAD_1983_CSRS_v4_and_CGVD2013a(2002)_height	0	1
+compound_crs	EPSG	20038	NAD83(CSRS) 1997 + CGVD2013(CGG2013a) epoch 1997 height	0	1
+compound_crs	EPSG	20038	NAD83(CSRS)v3 + CGVD2013a(1997) height	0	0
+compound_crs	EPSG	20038	NAD_1983_CSRS_v3_and_CGVD2013a(1997)_height	0	1
+compound_crs	EPSG	20043	SRGI2013 + INAGeoid2020 v2 height	0	0
+compound_crs	EPSG	20043	SRGI2013_and_INAGeoid2020_v2_height	0	1
+compound_crs	EPSG	3901	KKJ / Finland Uniform Coordinate System + N60 height	0	0
+compound_crs	EPSG	3901	KKJ_Finland_Uniform_Coordinate_System_and_N60_height	0	1
+compound_crs	EPSG	3901	YKJ + N60 height	0	1
+compound_crs	EPSG	3901	YKJ/N60	0	1
+compound_crs	EPSG	3902	ETRS-TM35FIN(N,E)/N60	0	1
+compound_crs	EPSG	3902	ETRS89 / TM35FIN(N,E) + N60 height	0	1
+compound_crs	EPSG	3902	EUREF-FIN / TM35FIN(N,E) + N60 height	0	0
+compound_crs	EPSG	3902	EUREF-FIN_TM35FIN_and_N60_height	0	1
+compound_crs	EPSG	3903	ETRS-TM35FIN(N,E)/N2000	0	1
+compound_crs	EPSG	3903	ETRS89 / TM35FIN(N,E) + N2000 height	0	1
+compound_crs	EPSG	3903	EUREF-FIN / TM35FIN(N,E) + N2000 height	0	0
+compound_crs	EPSG	3903	EUREF-FIN_TM35FIN_and_N2000_height	0	1
+compound_crs	EPSG	4097	ETRS89 / DKTM1 + DVR90 height	0	0
+compound_crs	EPSG	4097	ETRS_1989_DKTM1_and_DVR90_height	0	1
+compound_crs	EPSG	4098	ETRS89 / DKTM2 + DVR90 height	0	0
+compound_crs	EPSG	4098	ETRS_1989_DKTM2_and_DVR90_height	0	1
+compound_crs	EPSG	4099	ETRS89 / DKTM3 + DVR90 height	0	0
+compound_crs	EPSG	4099	ETRS_1989_DKTM3_and_DVR90_height	0	1
+compound_crs	EPSG	4100	ETRS89 / DKTM4 + DVR90 height	0	0
+compound_crs	EPSG	4100	ETRS_1989_DKTM4_and_DVR90_height	0	1
+compound_crs	EPSG	5318	ETRS89 / Faroe TM + FVR09 height	0	0
+compound_crs	EPSG	5318	HVC_ETRS_1989_Faroe_TM_and_FVR09_height	0	1
+compound_crs	EPSG	5498	HVC_NAD_1983_and_NAVD88_height	0	1
+compound_crs	EPSG	5498	NAD83 + NAVD88 height	0	0
+compound_crs	EPSG	5499	HVC_NAD_1983_HARN_and_NAVD88_height	0	1
+compound_crs	EPSG	5499	NAD83(HARN) + NAVD88 height	0	0
+compound_crs	EPSG	5500	HVC_NAD_1983_NSRS2007_and_NAVD88_height	0	1
+compound_crs	EPSG	5500	NAD83(NSRS2007) + NAVD88 height	0	0
+compound_crs	EPSG	5554	ETRS89 / UTM zone 31N + DHHN92 height	0	0
+compound_crs	EPSG	5554	HVC_ETRS_1989_UTM_Zone_31N_and_DHHN92_Height	0	1
+compound_crs	EPSG	5555	ETRS89 / UTM zone 32N + DHHN92 height	0	0
+compound_crs	EPSG	5555	HVC_ETRS_1989_UTM_Zone_32N_and_DHHN92_Height	0	1
+compound_crs	EPSG	5556	ETRS89 / UTM zone 33N + DHHN92 height	0	0
+compound_crs	EPSG	5556	HVC_ETRS_1989_UTM_Zone_33N_and_DHHN92_Height	0	1
+compound_crs	EPSG	5598	FCS + FCSVR10 height	0	1
+compound_crs	EPSG	5598	FEH2010 / Fehmarnbelt TM + FCSVR10 height	0	0
+compound_crs	EPSG	5598	HVC_FEH2010_Fehmarnbelt_TM_and_FCSVR10_Height	0	1
+compound_crs	EPSG	5628	HVC_SWEREF99_and_RH2000_height	0	1
+compound_crs	EPSG	5628	SWEREF99 + RH2000 height	0	0
+compound_crs	EPSG	5698	HVC_RGF_1993_Lambert_93_and_NGF_IGN69_Height	0	1
+compound_crs	EPSG	5698	RGF93 / Lambert-93 + NGF-IGN69 height	0	1
+compound_crs	EPSG	5698	RGF93 v1 / Lambert-93 + NGF-IGN69 height	0	0
+compound_crs	EPSG	5699	HVC_RGF_1993_Lambert_93_and_NGF_IGN78_Height	0	1
+compound_crs	EPSG	5699	RGF93 / Lambert-93 + NGF-IGN78 height	0	1
+compound_crs	EPSG	5699	RGF93 v1 / Lambert-93 + NGF-IGN78 height	0	0
+compound_crs	EPSG	5707	HVC_NTF_Paris_Lambert_Zone_I_and_NGF_IGN69_Height	0	1
+compound_crs	EPSG	5707	NTF (Paris) / Lambert zone I + NGF-IGN69 height	0	0
+compound_crs	EPSG	5708	HVC_NTF_Paris_Lambert_Zone_IV_and_NGF_IGN78_Height	0	1
+compound_crs	EPSG	5708	NTF (Paris) / Lambert zone IV + NGF-IGN78 height	0	0
+compound_crs	EPSG	5832	DB_REF / 3-degree Gauss-Kruger zone 2 (E-N) + DHHN92 height	1	0
+compound_crs	EPSG	5832	HVC_DB_REF_3_Degree_GK_Zone_2_E-N_and_DHHN92	1	1
+compound_crs	EPSG	5833	DB_REF / 3-degree Gauss-Kruger zone 3 (E-N) + DHHN92 height	1	0
+compound_crs	EPSG	5833	HVC_DB_REF_3_Degree_GK_Zone_3_E-N_and_DHHN92	1	1
+compound_crs	EPSG	5834	DB_REF / 3-degree Gauss-Kruger zone 4 (E-N) + DHHN92 height	1	0
+compound_crs	EPSG	5834	HVC_DB_REF_3_Degree_GK_Zone_4_E-N_and_DHHN92	1	1
+compound_crs	EPSG	5835	DB_REF / 3-degree Gauss-Kruger zone 5 (E-N) + DHHN92 height	1	0
+compound_crs	EPSG	5835	HVC_DB_REF_3_Degree_GK_Zone_5_E-N_and_DHHN92	1	1
+compound_crs	EPSG	5845	HVC_SWEREF99_TM_and_RH2000_height	0	1
+compound_crs	EPSG	5845	SWEREF99 TM + RH2000 height	0	0
+compound_crs	EPSG	5846	HVC_SWEREF99_12_00_and_RH2000_height	0	1
+compound_crs	EPSG	5846	SWEREF99 12 00 + RH2000 height	0	0
+compound_crs	EPSG	5847	HVC_SWEREF99_13_30_and_RH2000_height	0	1
+compound_crs	EPSG	5847	SWEREF99 13 30 + RH2000 height	0	0
+compound_crs	EPSG	5848	HVC_SWEREF99_15_00_and_RH2000_height	0	1
+compound_crs	EPSG	5848	SWEREF99 15 00 + RH2000 height	0	0
+compound_crs	EPSG	5849	HVC_SWEREF99_16_30_and_RH2000_height	0	1
+compound_crs	EPSG	5849	SWEREF99 16 30 + RH2000 height	0	0
+compound_crs	EPSG	5850	HVC_SWEREF99_18_00_and_RH2000_height	0	1
+compound_crs	EPSG	5850	SWEREF99 18 00 + RH2000 height	0	0
+compound_crs	EPSG	5851	HVC_SWEREF99_14_15_and_RH2000_height	0	1
+compound_crs	EPSG	5851	SWEREF99 14 15 + RH2000 height	0	0
+compound_crs	EPSG	5852	HVC_SWEREF99_15_45_and_RH2000_height	0	1
+compound_crs	EPSG	5852	SWEREF99 15 45 + RH2000 height	0	0
+compound_crs	EPSG	5853	HVC_SWEREF99_17_15_and_RH2000_height	0	1
+compound_crs	EPSG	5853	SWEREF99 17 15 + RH2000 height	0	0
+compound_crs	EPSG	5854	HVC_SWEREF99_18_45_and_RH2000_height	0	1
+compound_crs	EPSG	5854	SWEREF99 18 45 + RH2000 height	0	0
+compound_crs	EPSG	5855	HVC_SWEREF99_20_15_and_RH2000_height	0	1
+compound_crs	EPSG	5855	SWEREF99 20 15 + RH2000 height	0	0
+compound_crs	EPSG	5856	HVC_SWEREF99_21_45_and_RH2000_height	0	1
+compound_crs	EPSG	5856	SWEREF99 21 45 + RH2000 height	0	0
+compound_crs	EPSG	5857	HVC_SWEREF99_23_15_and_RH2000_height	0	1
+compound_crs	EPSG	5857	SWEREF99 23 15 + RH2000 height	0	0
+compound_crs	EPSG	5942	ETRS89 + NN2000 height	0	1
+compound_crs	EPSG	5942	ETRS89-NOR [EUREF89] + NN2000 height	0	0
+compound_crs	EPSG	5942	HVC_ETRS_1989_and_NN2000_height	0	1
+compound_crs	EPSG	5945	ETRS89 / NTM zone 5 + NN2000 height	0	1
+compound_crs	EPSG	5945	ETRS89-NOR [EUREF89] / NTM zone 5 + NN2000 height	0	0
+compound_crs	EPSG	5945	EUREF89 / NTM zone 5 + NN2000	0	1
+compound_crs	EPSG	5945	HVC_ETRS_1989_NTM_Zone_5_and_NN2000_height	0	1
+compound_crs	EPSG	5946	ETRS89 / NTM zone 6 + NN2000 height	0	1
+compound_crs	EPSG	5946	ETRS89-NOR [EUREF89] / NTM zone 6 + NN2000 height	0	0
+compound_crs	EPSG	5946	EUREF89 / NTM zone 6 + NN2000 height	0	1
+compound_crs	EPSG	5946	HVC_ETRS_1989_NTM_Zone_6_and_NN2000_height	0	1
+compound_crs	EPSG	5947	ETRS89 / NTM zone 7 + NN2000 height	0	1
+compound_crs	EPSG	5947	ETRS89-NOR [EUREF89] / NTM zone 7 + NN2000 height	0	0
+compound_crs	EPSG	5947	EUREF89 / NTM zone 7 + NN2000 height	0	1
+compound_crs	EPSG	5947	HVC_ETRS_1989_NTM_Zone_7_and_NN2000_height	0	1
+compound_crs	EPSG	5948	ETRS89 / NTM zone 8 + NN2000 height	0	1
+compound_crs	EPSG	5948	ETRS89-NOR [EUREF89] / NTM zone 8 + NN2000 height	0	0
+compound_crs	EPSG	5948	EUREF89 / NTM zone 8 + NN2000 height	0	1
+compound_crs	EPSG	5948	HVC_ETRS_1989_NTM_Zone_8_and_NN2000_height	0	1
+compound_crs	EPSG	5949	ETRS89 / NTM zone 9 + NN2000 height	0	1
+compound_crs	EPSG	5949	ETRS89-NOR [EUREF89] / NTM zone 9 + NN2000 height	0	0
+compound_crs	EPSG	5949	EUREF89 / NTM zone 9 + NN2000 height	0	1
+compound_crs	EPSG	5949	HVC_ETRS_1989_NTM_Zone_9_and_NN2000_height	0	1
+compound_crs	EPSG	5950	ETRS89 / NTM zone 10 + NN2000 height	0	1
+compound_crs	EPSG	5950	ETRS89-NOR [EUREF89] / NTM zone 10 + NN2000 height	0	0
+compound_crs	EPSG	5950	EUREF89 / NTM zone 10 + NN2000 height	0	1
+compound_crs	EPSG	5950	HVC_ETRS_1989_NTM_Zone_10_and_NN2000_height	0	1
+compound_crs	EPSG	5951	ETRS89 / NTM zone 11 + NN2000 height	0	1
+compound_crs	EPSG	5951	ETRS89-NOR [EUREF89] / NTM zone 11 + NN2000 height	0	0
+compound_crs	EPSG	5951	EUREF89 / NTM zone 11 + NN2000 height	0	1
+compound_crs	EPSG	5951	HVC_ETRS_1989_NTM_Zone_11_and_NN2000_height	0	1
+compound_crs	EPSG	5952	ETRS89 / NTM zone 12 + NN2000 height	0	1
+compound_crs	EPSG	5952	ETRS89-NOR [EUREF89] / NTM zone 12 + NN2000 height	0	0
+compound_crs	EPSG	5952	EUREF89 / NTM zone 12 + NN2000 height	0	1
+compound_crs	EPSG	5952	HVC_ETRS_1989_NTM_Zone_12_and_NN2000_height	0	1
+compound_crs	EPSG	5953	ETRS89 / NTM zone 13 + NN2000 height	0	1
+compound_crs	EPSG	5953	ETRS89-NOR [EUREF89 / NTM zone 13 + NN2000 height	0	0
+compound_crs	EPSG	5953	EUREF89 / NTM zone 13 + NN2000 height	0	1
+compound_crs	EPSG	5953	HVC_ETRS_1989_NTM_Zone_13_and_NN2000_height	0	1
+compound_crs	EPSG	5954	ETRS89 / NTM zone 14 + NN2000 height	0	1
+compound_crs	EPSG	5954	ETRS89-NOR [EUREF89] / NTM zone 14 + NN2000 height	0	0
+compound_crs	EPSG	5954	EUREF89 / NTM zone 14 + NN2000 height	0	1
+compound_crs	EPSG	5954	HVC_ETRS_1989_NTM_Zone_14_and_NN2000_height	0	1
+compound_crs	EPSG	5955	ETRS89 / NTM zone 15 + NN2000 height	0	1
+compound_crs	EPSG	5955	ETRS89-NOR [EUREF89] / NTM zone 15 + NN2000 height	0	0
+compound_crs	EPSG	5955	EUREF89 / NTM zone 15 + NN2000 height	0	1
+compound_crs	EPSG	5955	HVC_ETRS_1989_NTM_Zone_15_and_NN2000_height	0	1
+compound_crs	EPSG	5956	ETRS89 / NTM zone 16 + NN2000 height	0	1
+compound_crs	EPSG	5956	ETRS89-NOR [EUREF89] / NTM zone 16 + NN2000 height	0	0
+compound_crs	EPSG	5956	EUREF89 / NTM zone 16 + NN2000 height	0	1
+compound_crs	EPSG	5956	HVC_ETRS_1989_NTM_Zone_16_and_NN2000_height	0	1
+compound_crs	EPSG	5957	ETRS89 / NTM zone 17 + NN2000 height	0	1
+compound_crs	EPSG	5957	ETRS89-NOR [EUREF89] / NTM zone 17 + NN2000 height	0	0
+compound_crs	EPSG	5957	EUREF89 / NTM zone 17 + NN2000 height	0	1
+compound_crs	EPSG	5957	HVC_ETRS_1989_NTM_Zone_17_and_NN2000_height	0	1
+compound_crs	EPSG	5958	ETRS89 / NTM zone 18 + NN2000 height	0	1
+compound_crs	EPSG	5958	ETRS89-NOR [EUREF89] / NTM zone 18 + NN2000 height	0	0
+compound_crs	EPSG	5958	EUREF89 / NTM zone 18 + NN2000 height	0	1
+compound_crs	EPSG	5958	HVC_ETRS_1989_NTM_Zone_18_and_NN2000_height	0	1
+compound_crs	EPSG	5959	ETRS89 / NTM zone 19 + NN2000 height	0	1
+compound_crs	EPSG	5959	ETRS89-NOR [EUREF89] / NTM zone 19 + NN2000 height	0	0
+compound_crs	EPSG	5959	EUREF89 / NTM zone 19 + NN2000 height	0	1
+compound_crs	EPSG	5959	HVC_ETRS_1989_NTM_Zone_19_and_NN2000_height	0	1
+compound_crs	EPSG	5960	ETRS89 / NTM zone 20 + NN2000 height	0	1
+compound_crs	EPSG	5960	ETRS89-NOR [EUREF89] / NTM zone 20 + NN2000 height	0	0
+compound_crs	EPSG	5960	EUREF89 / NTM zone 20 + NN2000 height	0	1
+compound_crs	EPSG	5960	HVC_ETRS_1989_NTM_Zone_20_and_NN2000_height	0	1
+compound_crs	EPSG	5961	ETRS89 / NTM zone 21 + NN2000 height	0	1
+compound_crs	EPSG	5961	ETRS89-NOR [EUREF89] / NTM zone 21 + NN2000 height	0	0
+compound_crs	EPSG	5961	EUREF89 / NTM zone 21 + NN2000 height	0	1
+compound_crs	EPSG	5961	HVC_ETRS_1989_NTM_Zone_21_and_NN2000_height	0	1
+compound_crs	EPSG	5962	ETRS89 / NTM zone 22 + NN2000 height	0	1
+compound_crs	EPSG	5962	ETRS89-NOR [EUREF89] / NTM zone 22 + NN2000 height	0	0
+compound_crs	EPSG	5962	EUREF89 / NTM zone 22 + NN2000 height	0	1
+compound_crs	EPSG	5962	HVC_ETRS_1989_NTM_Zone_22_and_NN2000_height	0	1
+compound_crs	EPSG	5963	ETRS89 / NTM zone 23 + NN2000 height	0	1
+compound_crs	EPSG	5963	ETRS89-NOR [EUREF89] / NTM zone 23 + NN2000 height	0	0
+compound_crs	EPSG	5963	EUREF89 / NTM zone 23 + NN2000 height	0	1
+compound_crs	EPSG	5963	HVC_ETRS_1989_NTM_Zone_23_and_NN2000_height	0	1
+compound_crs	EPSG	5964	ETRS89 / NTM zone 24 + NN2000 height	0	1
+compound_crs	EPSG	5964	ETRS89-NOR [EUREF89] / NTM zone 24 + NN2000 height	0	0
+compound_crs	EPSG	5964	EUREF89 / NTM zone 24 + NN2000 height	0	1
+compound_crs	EPSG	5964	HVC_ETRS_1989_NTM_Zone_24_and_NN2000_height	0	1
+compound_crs	EPSG	5965	ETRS89 / NTM zone 25 + NN2000 height	0	1
+compound_crs	EPSG	5965	ETRS89-NOR [EUREF89] / NTM zone 25 + NN2000 height	0	0
+compound_crs	EPSG	5965	EUREF89 / NTM zone 25 + NN2000 height	0	1
+compound_crs	EPSG	5965	HVC_ETRS_1989_NTM_Zone_25_and_NN2000_height	0	1
+compound_crs	EPSG	5966	ETRS89 / NTM zone 26 + NN2000 height	0	1
+compound_crs	EPSG	5966	ETRS89-NOR [EUREF89] / NTM zone 26 + NN2000 height	0	0
+compound_crs	EPSG	5966	EUREF89 / NTM zone 26 + NN2000 height	0	1
+compound_crs	EPSG	5966	HVC_ETRS_1989_NTM_Zone_26_and_NN2000_height	0	1
+compound_crs	EPSG	5967	ETRS89 / NTM zone 27 + NN2000 height	0	1
+compound_crs	EPSG	5967	ETRS89-NOR [EUREF89] / NTM zone 27 + NN2000 height	0	0
+compound_crs	EPSG	5967	EUREF89 / NTM zone 27 + NN2000 height	0	1
+compound_crs	EPSG	5967	HVC_ETRS_1989_NTM_Zone_27_and_NN2000_height	0	1
+compound_crs	EPSG	5968	ETRS89 / NTM zone 28 + NN2000 height	0	1
+compound_crs	EPSG	5968	ETRS89-NOR [EUREF89] / NTM zone 28 + NN2000 height	0	0
+compound_crs	EPSG	5968	EUREF89 / NTM zone 28 + NN2000 height	0	1
+compound_crs	EPSG	5968	HVC_ETRS_1989_NTM_Zone_28_and_NN2000_height	0	1
+compound_crs	EPSG	5969	ETRS89 / NTM zone 29 + NN2000 height	0	1
+compound_crs	EPSG	5969	ETRS89-NOR [EUREF89] / NTM zone 29 + NN2000 height	0	0
+compound_crs	EPSG	5969	EUREF89 / NTM zone 29 + NN2000 height	0	1
+compound_crs	EPSG	5969	HVC_ETRS_1989_NTM_Zone_29_and_NN2000_height	0	1
+compound_crs	EPSG	5970	ETRS89 / NTM zone 30 + NN2000 height	0	1
+compound_crs	EPSG	5970	ETRS89-NOR [EUREF89] / NTM zone 30 + NN2000 height	0	0
+compound_crs	EPSG	5970	EUREF89 / NTM zone 30 + NN2000 height	0	1
+compound_crs	EPSG	5970	HVC_ETRS_1989_NTM_Zone_30_and_NN2000_height	0	1
+compound_crs	EPSG	5971	ETRS89 / UTM zone 31N + NN2000 height	0	1
+compound_crs	EPSG	5971	ETRS89-NOR [EUREF89] / UTM zone 31N + NN2000 height	0	0
+compound_crs	EPSG	5971	EUREF89 / UTM zone 31 + NN2000 height	0	1
+compound_crs	EPSG	5971	HVC_ETRS_1989_UTM_Zone_31_and_NN2000_height	0	1
+compound_crs	EPSG	5972	ETRS89 / UTM zone 32N + NN2000 height	0	1
+compound_crs	EPSG	5972	ETRS89-NOR [EUREF89] / UTM zone 32N + NN2000 height	0	0
+compound_crs	EPSG	5972	EUREF89 / UTM zone 32 + NN2000 height	0	1
+compound_crs	EPSG	5972	HVC_ETRS_1989_UTM_Zone_32_and_NN2000_height	0	1
+compound_crs	EPSG	5973	ETRS89 / UTM zone 33N + NN2000 height	0	1
+compound_crs	EPSG	5973	ETRS89-NOR [EUREF89] / UTM zone 33N + NN2000 height	0	0
+compound_crs	EPSG	5973	EUREF89 / UTM zone 33 + NN2000 height	0	1
+compound_crs	EPSG	5973	HVC_ETRS_1989_UTM_Zone_33_and_NN2000_height	0	1
+compound_crs	EPSG	5974	ETRS89 / UTM zone 34N + NN2000 height	0	1
+compound_crs	EPSG	5974	ETRS89-NOR [EUREF89] / UTM zone 34N + NN2000 height	0	0
+compound_crs	EPSG	5974	EUREF89 / UTM zone 34 + NN2000 height	0	1
+compound_crs	EPSG	5974	HVC_ETRS_1989_UTM_Zone_34_and_NN2000_height	0	1
+compound_crs	EPSG	5975	ETRS89 / UTM zone 35N + NN2000 height	0	1
+compound_crs	EPSG	5975	ETRS89-NOR [EUREF89] / UTM zone 35N + NN2000 height	0	0
+compound_crs	EPSG	5975	EUREF89 / UTM zone 35 + NN2000 height	0	1
+compound_crs	EPSG	5975	HVC_ETRS_1989_UTM_Zone_35_and_NN2000_height	0	1
+compound_crs	EPSG	5976	ETRS89 / UTM zone 36N + NN2000 height	0	1
+compound_crs	EPSG	5976	ETRS89-NOR [EUREF89] / UTM zone 36N + NN2000 height	0	0
+compound_crs	EPSG	5976	EUREF89 / UTM zone 36 + NN2000 height	0	1
+compound_crs	EPSG	5976	HVC_ETRS_1989_UTM_Zone_36_and_NN2000_height	0	1
+compound_crs	EPSG	6144	ETRS89 + NN54 height	0	1
+compound_crs	EPSG	6144	ETRS89-NOR [EUREF89] + NN54 height	0	0
+compound_crs	EPSG	6144	HVC_ETRS_1989_and_NN54_height	0	1
+compound_crs	EPSG	6145	ETRS89 / NTM zone 5 + NN54 height	0	1
+compound_crs	EPSG	6145	ETRS89-NOR [EUREF89] / NTM zone 5 + NN54 height	0	0
+compound_crs	EPSG	6145	EUREF89 / NTM zone 5 + NN54	0	1
+compound_crs	EPSG	6145	HVC_ETRS_1989_NTM_Zone_5_and_NN54_height	0	1
+compound_crs	EPSG	6146	ETRS89 / NTM zone 6 + NN54 height	0	1
+compound_crs	EPSG	6146	ETRS89-NOR [EUREF89] / NTM zone 6 + NN54 height	0	0
+compound_crs	EPSG	6146	EUREF89 / NTM zone 6 + NN54 height	0	1
+compound_crs	EPSG	6146	HVC_ETRS_1989_NTM_Zone_6_and_NN54_height	0	1
+compound_crs	EPSG	6147	ETRS89 / NTM zone 7 + NN54 height	0	1
+compound_crs	EPSG	6147	ETRS89-NOR [EUREF89] / NTM zone 7 + NN54 height	0	0
+compound_crs	EPSG	6147	HVC_ETRS_1989_NTM_Zone_7_and_NN54_height	0	1
+compound_crs	EPSG	6148	ETRS89 / NTM zone 8 + NN54 height	0	1
+compound_crs	EPSG	6148	ETRS89-NOR [EUREF89] / NTM zone 8 + NN54 height	0	0
+compound_crs	EPSG	6148	HVC_ETRS_1989_NTM_Zone_8_and_NN54_height	0	1
+compound_crs	EPSG	6149	ETRS89 / NTM zone 9 + NN54 height	0	1
+compound_crs	EPSG	6149	ETRS89-NOR [EUREF89] / NTM zone 9 + NN54 height	0	0
+compound_crs	EPSG	6149	EUREF89 / NTM zone 9 + NN54 height	0	1
+compound_crs	EPSG	6149	HVC_ETRS_1989_NTM_Zone_9_and_NN54_height	0	1
+compound_crs	EPSG	6150	ETRS89 / NTM zone 10 + NN54 height	0	1
+compound_crs	EPSG	6150	ETRS89-NOR [EUREF89] / NTM zone 10 + NN54 height	0	0
+compound_crs	EPSG	6150	EUREF89 / NTM zone 10 + NN54 height	0	1
+compound_crs	EPSG	6150	HVC_ETRS_1989_NTM_Zone_10_and_NN54_height	0	1
+compound_crs	EPSG	6151	ETRS89 / NTM zone 11 + NN54 height	0	1
+compound_crs	EPSG	6151	ETRS89-NOR [EUREF89] / NTM zone 11 + NN54 height	0	0
+compound_crs	EPSG	6151	EUREF89 / NTM zone 11 + NN54 height	0	1
+compound_crs	EPSG	6151	HVC_ETRS_1989_NTM_Zone_11_and_NN54_height	0	1
+compound_crs	EPSG	6152	ETRS89 / NTM zone 12 + NN54 height	0	1
+compound_crs	EPSG	6152	ETRS89-NOR [EUREF89] / NTM zone 12 + NN54 height	0	0
+compound_crs	EPSG	6152	EUREF89 / NTM zone 12 + NN54 height	0	1
+compound_crs	EPSG	6152	HVC_ETRS_1989_NTM_Zone_12_and_NN54_height	0	1
+compound_crs	EPSG	6153	ETRS89 / NTM zone 13 + NN54 height	0	1
+compound_crs	EPSG	6153	ETRS89-NOR [EUREF89] / NTM zone 13 + NN54 height	0	0
+compound_crs	EPSG	6153	EUREF89 / NTM zone 13 + NN54 height	0	1
+compound_crs	EPSG	6153	HVC_ETRS_1989_NTM_Zone_13_and_NN54_height	0	1
+compound_crs	EPSG	6154	ETRS89 / NTM zone 14 + NN54 height	0	1
+compound_crs	EPSG	6154	ETRS89-NOR [EUREF89] / NTM zone 14 + NN54 height	0	0
+compound_crs	EPSG	6154	EUREF89 / NTM zone 14 + NN54 height	0	1
+compound_crs	EPSG	6154	HVC_ETRS_1989_NTM_Zone_14_and_NN54_height	0	1
+compound_crs	EPSG	6155	ETRS89 / NTM zone 15 + NN54 height	0	1
+compound_crs	EPSG	6155	ETRS89-NOR [EUREF89] / NTM zone 15 + NN54 height	0	0
+compound_crs	EPSG	6155	EUREF89 / NTM zone 15 + NN54 height	0	1
+compound_crs	EPSG	6155	HVC_ETRS_1989_NTM_Zone_15_and_NN54_height	0	1
+compound_crs	EPSG	6156	ETRS89 / NTM zone 16 + NN54 height	0	1
+compound_crs	EPSG	6156	ETRS89-NOR [EUREF89] / NTM zone 16 + NN54 height	0	0
+compound_crs	EPSG	6156	EUREF89 / NTM zone 16 + NN54 height	0	1
+compound_crs	EPSG	6156	HVC_ETRS_1989_NTM_Zone_16_and_NN54_height	0	1
+compound_crs	EPSG	6157	ETRS89 / NTM zone 17 + NN54 height	0	1
+compound_crs	EPSG	6157	ETRS89-NOR [EUREF89] / NTM zone 17 + NN54 height	0	0
+compound_crs	EPSG	6157	EUREF89 / NTM zone 17 + NN54 height	0	1
+compound_crs	EPSG	6157	HVC_ETRS_1989_NTM_Zone_17_and_NN54_height	0	1
+compound_crs	EPSG	6158	ETRS89 / NTM zone 18 + NN54 height	0	1
+compound_crs	EPSG	6158	ETRS89-NOR [EUREF89] / NTM zone 18 + NN54 height	0	0
+compound_crs	EPSG	6158	EUREF89 / NTM zone 18 + NN54 height	0	1
+compound_crs	EPSG	6158	HVC_ETRS_1989_NTM_Zone_18_and_NN54_height	0	1
+compound_crs	EPSG	6159	ETRS89 / NTM zone 19 + NN54 height	0	1
+compound_crs	EPSG	6159	ETRS89-NOR [EUREF89] / NTM zone 19 + NN54 height	0	0
+compound_crs	EPSG	6159	EUREF89 / NTM zone 19 + NN54 height	0	1
+compound_crs	EPSG	6159	HVC_ETRS_1989_NTM_Zone_19_and_NN54_height	0	1
+compound_crs	EPSG	6160	ETRS89 / NTM zone 20 + NN54 height	0	1
+compound_crs	EPSG	6160	ETRS89-NOR [EUREF89] / NTM zone 20 + NN54 height	0	0
+compound_crs	EPSG	6160	EUREF89 / NTM zone 20 + NN54 height	0	1
+compound_crs	EPSG	6160	HVC_ETRS_1989_NTM_Zone_20_and_NN54_height	0	1
+compound_crs	EPSG	6161	ETRS89 / NTM zone 21 + NN54 height	0	1
+compound_crs	EPSG	6161	ETRS89-NOR [EUREF89] / NTM zone 21 + NN54 height	0	0
+compound_crs	EPSG	6161	EUREF89 / NTM zone 21 + NN54 height	0	1
+compound_crs	EPSG	6161	HVC_ETRS_1989_NTM_Zone_21_and_NN54_height	0	1
+compound_crs	EPSG	6162	ETRS89 / NTM zone 22 + NN54 height	0	1
+compound_crs	EPSG	6162	ETRS89-NOR [EUREF89] / NTM zone 22 + NN54 height	0	0
+compound_crs	EPSG	6162	EUREF89 / NTM zone 22 + NN54 height	0	1
+compound_crs	EPSG	6162	HVC_ETRS_1989_NTM_Zone_22_and_NN54_height	0	1
+compound_crs	EPSG	6163	ETRS89 / NTM zone 23 + NN54 height	0	1
+compound_crs	EPSG	6163	ETRS89-NOR [EUREF89] / NTM zone 23 + NN54 height	0	0
+compound_crs	EPSG	6163	EUREF89 / NTM zone 23 + NN54 height	0	1
+compound_crs	EPSG	6163	HVC_ETRS_1989_NTM_Zone_23_and_NN54_height	0	1
+compound_crs	EPSG	6164	ETRS89 / NTM zone 24 + NN54 height	0	1
+compound_crs	EPSG	6164	ETRS89-NOR [EUREF89] / NTM zone 24 + NN54 height	0	0
+compound_crs	EPSG	6164	EUREF89 / NTM zone 24 + NN54 height	0	1
+compound_crs	EPSG	6164	HVC_ETRS_1989_NTM_Zone_24_and_NN54_height	0	1
+compound_crs	EPSG	6165	ETRS89 / NTM zone 25 + NN54 height	0	1
+compound_crs	EPSG	6165	ETRS89-NOR [EUREF89] / NTM zone 25 + NN54 height	0	0
+compound_crs	EPSG	6165	EUREF89 / NTM zone 25 + NN54 height	0	1
+compound_crs	EPSG	6165	HVC_ETRS_1989_NTM_Zone_25_and_NN54_height	0	1
+compound_crs	EPSG	6166	ETRS89 / NTM zone 26 + NN54 height	0	1
+compound_crs	EPSG	6166	ETRS89-NOR [EUREF89] / NTM zone 26 + NN54 height	0	0
+compound_crs	EPSG	6166	EUREF89 / NTM zone 26 + NN54 height	0	1
+compound_crs	EPSG	6166	HVC_ETRS_1989_NTM_Zone_26_and_NN54_height	0	1
+compound_crs	EPSG	6167	ETRS89 / NTM zone 27 + NN54 height	0	1
+compound_crs	EPSG	6167	ETRS89-NOR [EUREF89] / NTM zone 27 + NN54 height	0	0
+compound_crs	EPSG	6167	EUREF89 / NTM zone 27 + NN54 height	0	1
+compound_crs	EPSG	6167	HVC_ETRS_1989_NTM_Zone_27_and_NN54_height	0	1
+compound_crs	EPSG	6168	ETRS89 / NTM zone 28 + NN54 height	0	1
+compound_crs	EPSG	6168	ETRS89-NOR [EUREF89] / NTM zone 28 + NN54 height	0	0
+compound_crs	EPSG	6168	EUREF89 / NTM zone 28 + NN54 height	0	1
+compound_crs	EPSG	6168	HVC_ETRS_1989_NTM_Zone_28_and_NN54_height	0	1
+compound_crs	EPSG	6169	ETRS89 / NTM zone 29 + NN54 height	0	1
+compound_crs	EPSG	6169	ETRS89-NOR [EUREF89] / NTM zone 29 + NN54 height	0	0
+compound_crs	EPSG	6169	EUREF89 / NTM zone 29 + NN54 height	0	1
+compound_crs	EPSG	6169	HVC_ETRS_1989_NTM_Zone_29_and_NN54_height	0	1
+compound_crs	EPSG	6170	ETRS89 / NTM zone 30 + NN54 height	0	1
+compound_crs	EPSG	6170	ETRS89-NOR [EUREF89] / NTM zone 30 + NN54 height	0	0
+compound_crs	EPSG	6170	EUREF89 / NTM zone 30 + NN54 height	0	1
+compound_crs	EPSG	6170	HVC_ETRS_1989_NTM_Zone_30_and_NN54_height	0	1
+compound_crs	EPSG	6171	ETRS89 / UTM zone 31N + NN54 height	0	1
+compound_crs	EPSG	6171	ETRS89-NOR [EUREF89] / UTM zone 31N + NN54 height	0	0
+compound_crs	EPSG	6171	EUREF89 / UTM zone 31 + NN54 height	0	1
+compound_crs	EPSG	6171	HVC_ETRS_1989_NTM_Zone_31_and_NN54_height	0	1
+compound_crs	EPSG	6172	ETRS89 / UTM zone 32N + NN54 height	0	1
+compound_crs	EPSG	6172	ETRS89-NOR [EUREF89] / UTM zone 32N + NN54 height	0	0
+compound_crs	EPSG	6172	EUREF89 / UTM zone 32 + NN54 height	0	1
+compound_crs	EPSG	6172	HVC_ETRS_1989_NTM_Zone_32_and_NN54_height	0	1
+compound_crs	EPSG	6173	ETRS89 / UTM zone 33N + NN54 height	0	1
+compound_crs	EPSG	6173	ETRS89-NOR [EUREF89] / UTM zone 33N + NN54 height	0	0
+compound_crs	EPSG	6173	EUREF89 / UTM zone 33 + NN54 height	0	1
+compound_crs	EPSG	6173	HVC_ETRS_1989_NTM_Zone_33_and_NN54_height	0	1
+compound_crs	EPSG	6174	ETRS89 / UTM zone 34N + NN54 height	0	1
+compound_crs	EPSG	6174	ETRS89-NOR [EUREF89] / UTM zone 34N + NN54 height	0	0
+compound_crs	EPSG	6174	EUREF89 / UTM zone 34 + NN54 height	0	1
+compound_crs	EPSG	6174	HVC_ETRS_1989_NTM_Zone_34_and_NN54_height	0	1
+compound_crs	EPSG	6175	ETRS89 / UTM zone 35N + NN54 height	0	1
+compound_crs	EPSG	6175	ETRS89-NOR [EUREF89] / UTM zone 35N + NN54 height	0	0
+compound_crs	EPSG	6175	EUREF89 / UTM zone 35 + NN54 height	0	1
+compound_crs	EPSG	6175	HVC_ETRS_1989_NTM_Zone_35_and_NN54_height	0	1
+compound_crs	EPSG	6176	ETRS89 / UTM zone 36N + NN54 height	0	1
+compound_crs	EPSG	6176	ETRS89-NOR [EUREF89] / UTM zone 36N + NN54 height	0	0
+compound_crs	EPSG	6176	EUREF89 / UTM zone 36 + NN54 height	0	1
+compound_crs	EPSG	6176	HVC_ETRS_1989_NTM_Zone_36_and_NN54_height	0	1
+compound_crs	EPSG	6190	BD72 / Belgian Lambert 72 + Oostende height	0	1
+compound_crs	EPSG	6190	BD72 / Belgian Lambert 72 + Ostend height	0	0
+compound_crs	EPSG	6190	Belge 1972 / Belgian Lambert 72 + Ostend height	0	1
+compound_crs	EPSG	6190	HVC_Belge_1972_Belgian_Lambert_72_and_Ostend_height	0	1
+compound_crs	EPSG	6349	HVC_NAD_1983_2011_and_NAVD88_height	0	1
+compound_crs	EPSG	6349	NAD83(2011) + NAVD88 height	0	0
+compound_crs	EPSG	6649	HVC_NAD_1983_CSRS_and_CGVD2013_height	0	1
+compound_crs	EPSG	6649	NAD83(CSRS) + CGVD2013 height	0	1
+compound_crs	EPSG	6649	NAD83(CSRS) + CGVD2013(CGG2013) height	0	0
+compound_crs	EPSG	6650	HVC_NAD_1983_CSRS_UTM_Zone_7N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6650	NAD83(CSRS) / UTM zone 7N + CGVD2013 height	0	0
+compound_crs	EPSG	6651	HVC_NAD_1983_CSRS_UTM_Zone_8N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6651	NAD83(CSRS) / UTM zone 8N + CGVD2013 height	0	0
+compound_crs	EPSG	6652	HVC_NAD_1983_CSRS_UTM_Zone_9N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6652	NAD83(CSRS) / UTM zone 9N + CGVD2013 height	0	0
+compound_crs	EPSG	6653	HVC_NAD_1983_CSRS_UTM_Zone_10N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6653	NAD83(CSRS) / UTM zone 10N + CGVD2013 height	0	0
+compound_crs	EPSG	6654	HVC_NAD_1983_CSRS_UTM_Zone_11N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6654	NAD83(CSRS) / UTM zone 11N + CGVD2013 height	0	0
+compound_crs	EPSG	6655	HVC_NAD_1983_CSRS_UTM_Zone_12N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6655	NAD83(CSRS) / UTM zone 12N + CGVD2013 height	0	0
+compound_crs	EPSG	6656	HVC_NAD_1983_CSRS_UTM_Zone_13N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6656	NAD83(CSRS) / UTM zone 13N + CGVD2013 height	0	0
+compound_crs	EPSG	6657	HVC_NAD_1983_CSRS_UTM_Zone_14N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6657	NAD83(CSRS) / UTM zone 14N + CGVD2013 height	0	0
+compound_crs	EPSG	6658	HVC_NAD_1983_CSRS_UTM_Zone_15N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6658	NAD83(CSRS) / UTM zone 15N + CGVD2013 height	0	0
+compound_crs	EPSG	6659	HVC_NAD_1983_CSRS_UTM_Zone_16N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6659	NAD83(CSRS) / UTM zone 16N + CGVD2013 height	0	0
+compound_crs	EPSG	6660	HVC_NAD_1983_CSRS_UTM_Zone_17N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6660	NAD83(CSRS) / UTM zone 17N + CGVD2013 height	0	0
+compound_crs	EPSG	6661	HVC_NAD_1983_CSRS_UTM_Zone_18N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6661	NAD83(CSRS) / UTM zone 18N + CGVD2013 height	0	0
+compound_crs	EPSG	6662	HVC_NAD_1983_CSRS_UTM_Zone_19N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6662	NAD83(CSRS) / UTM zone 19N + CGVD2013 height	0	0
+compound_crs	EPSG	6663	HVC_NAD_1983_CSRS_UTM_Zone_20N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6663	NAD83(CSRS) / UTM zone 20N + CGVD2013 height	0	0
+compound_crs	EPSG	6664	HVC_NAD_1983_CSRS_UTM_Zone_21N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6664	NAD83(CSRS) / UTM zone 21N + CGVD2013 height	0	0
+compound_crs	EPSG	6665	HVC_NAD_1983_CSRS_UTM_Zone_22N_and_CGVD2013_height	0	1
+compound_crs	EPSG	6665	NAD83(CSRS) / UTM zone 22N + CGVD2013 height	0	0
+compound_crs	EPSG	6696	HVC_JGD2000_and_JGD2000_vertical_height	0	1
+compound_crs	EPSG	6696	JGD2000	0	1
+compound_crs	EPSG	6696	JGD2000 + JGD2000 (vertical) height	0	0
+compound_crs	EPSG	6697	HVC_JGD2011_and_JGD2011_vertical_height	0	1
+compound_crs	EPSG	6697	JGD2011	0	1
+compound_crs	EPSG	6697	JGD2011 + JGD2011 (vertical) height	0	0
+compound_crs	EPSG	6700	HVC_Tokyo_and_JSLD72_height	0	1
+compound_crs	EPSG	6700	Tokyo + JSLD72 height	0	0
+compound_crs	EPSG	6871	WGS 84 / Pseudo-Mercator +  EGM2008 geoid height	1	0
+compound_crs	EPSG	6893	HVC_WGS_1984_World_Mercator_and_EGM2008_height	0	1
+compound_crs	EPSG	6893	WGS 84 / World Mercator + EGM2008 height	0	0
+compound_crs	EPSG	6917	HVC_SVY21_and_SHD_height	0	1
+compound_crs	EPSG	6917	SVY21 + SHD height	0	0
+compound_crs	EPSG	6927	HVC_SVY21_Singapore_TM_and_SHD_height	0	1
+compound_crs	EPSG	6927	SVY21 / Singapore TM + SHD height	0	0
+compound_crs	EPSG	7400	HVC_NTF_Paris_and_NGF_IGN69_Height	0	1
+compound_crs	EPSG	7400	NTF (Paris) + NGF IGN69 height	0	1
+compound_crs	EPSG	7400	NTF (Paris) + NGF-IGN69 height	0	0
+compound_crs	EPSG	7401	NTF (Paris) / France II + NGF Lallemand	1	0
+compound_crs	EPSG	7401	NTF / France II + Lalle	1	1
+compound_crs	EPSG	7402	NTF (Paris) / France II + NGF IGN69	1	0
+compound_crs	EPSG	7402	NTF / France II + IGN69	1	1
+compound_crs	EPSG	7403	NTF (Paris) / France III + NGF IGN69	1	0
+compound_crs	EPSG	7403	NTF / France III + IGN69	1	1
+compound_crs	EPSG	7404	HVC_RT90_and_RH70_Height	0	1
+compound_crs	EPSG	7404	RT90 + RH70 height	0	0
+compound_crs	EPSG	7405	GB Nat Grid + ODN ht	0	1
+compound_crs	EPSG	7405	HVC_OSGB36_British_National_Grid_and_ODN_Height	0	1
+compound_crs	EPSG	7405	OSGB 1936 / British National Grid + Newlyn height	0	1
+compound_crs	EPSG	7405	OSGB36 / British National Grid + ODN height	0	0
+compound_crs	EPSG	7406	HVC_NAD27_and_NGVD29_Height	0	1
+compound_crs	EPSG	7406	NAD27 + NGVD29 height	0	1
+compound_crs	EPSG	7406	NAD27 + NGVD29 height (ftUS)	0	0
+compound_crs	EPSG	7407	HVC_NAD27_Texas_North_and_NGVD29_Height	0	1
+compound_crs	EPSG	7407	NAD27 / TX_N + NGVD29 ht (ftUS)	0	1
+compound_crs	EPSG	7407	NAD27 / Texas North + NGVD29 height	0	1
+compound_crs	EPSG	7407	NAD27 / Texas North + NGVD29 height (ftUS)	0	0
+compound_crs	EPSG	7408	RD/NAP	1	0
+compound_crs	EPSG	7409	ETRS89 + EVRF2000 height	0	0
+compound_crs	EPSG	7409	HVC_ETRF89_and_EVRF2000_Height	0	1
+compound_crs	EPSG	7410	HVC_PSD93_and_PHD93	0	1
+compound_crs	EPSG	7410	PSD93 + PHD93	0	1
+compound_crs	EPSG	7410	PSHD93	0	0
+compound_crs	EPSG	7411	HVC_NTF_Paris_Lambert_Zone_II_and_NGF_Lallemand_Height	0	1
+compound_crs	EPSG	7411	NTF (Paris) / Lambert zone II + NGF Lallemand height	0	0
+compound_crs	EPSG	7412	NTF (Paris) / Lambert zone II + NGF IGN69	1	0
+compound_crs	EPSG	7413	NTF (Paris) / Lambert zone III + NGF IGN69	1	0
+compound_crs	EPSG	7414	HVC_Tokyo_and_JSLD_Height	0	1
+compound_crs	EPSG	7414	Tokyo + JSLD69 height	0	0
+compound_crs	EPSG	7415	Amersfoort / RD New + NAP height	0	0
+compound_crs	EPSG	7415	HVC_Amersfoort_RD_New_and_NAP_Height	0	1
+compound_crs	EPSG	7415	RDNAP	0	1
+compound_crs	EPSG	7416	ETRS89 / UTM zone 32N + DVR90 height	0	0
+compound_crs	EPSG	7416	HVC_ETRF89_UTM_Zone_32N_and_DVR90_Height	0	1
+compound_crs	EPSG	7417	ETRS89 / UTM zone 33N + DVR90 height	0	0
+compound_crs	EPSG	7417	HVC_ETRF89_UTM_Zone_33N_and_DVR90_Height	0	1
+compound_crs	EPSG	7418	ETRS89 / Kp2000 Jutland + DVR90 height	0	0
+compound_crs	EPSG	7418	HVC_ETRF89_KP2000_Jutland_and_DVR90_Height	0	1
+compound_crs	EPSG	7419	ETRS89 / Kp2000 Zealand + DVR90 height	0	0
+compound_crs	EPSG	7419	HVC_ETRF89_KP2000_Zealand_and_DVR90_Height	0	1
+compound_crs	EPSG	7420	ETRS89 / Kp2000 Bornholm + DVR90 height	0	0
+compound_crs	EPSG	7420	HVC_ETRF89_KP2000_Bornholm_and_DVR90_Height	0	1
+compound_crs	EPSG	7421	HVC_NTF_Paris_Lambert_Zone_II_and_NGF_IGN69_Height	0	1
+compound_crs	EPSG	7421	NTF (Paris) / Lambert zone II + NGF-IGN69 height	0	0
+compound_crs	EPSG	7422	HVC_NTF_Paris_Lambert_Zone_III_and_NGF_IGN69_Height	0	1
+compound_crs	EPSG	7422	NTF (Paris) / Lambert zone III + NGF-IGN69 height	0	0
+compound_crs	EPSG	7423	ETRS89 + EVRF2007 height	0	0
+compound_crs	EPSG	7423	HVC_ETRS_1989_and_EVRF2007_height	0	1
+compound_crs	EPSG	7954	Astro DOS 71 / UTM zone 30S + Jamestown 1971 height	0	0
+compound_crs	EPSG	7954	Astro_DOS_71_UTM_Zone_30S_and_Jamestown_1971_height	0	1
+compound_crs	EPSG	7954	St. Helena 1971 / UTM zone 30S + Jamestown 1971 height	0	1
+compound_crs	EPSG	7955	St. Helena Tritan / UTM zone 30S + Tritan 2011 height	0	0
+compound_crs	EPSG	7955	St_Helena_Tritan_UTM_Zone_30S_and_Tritan_2011_height	0	1
+compound_crs	EPSG	7956	SHMG2015 + SHVD2015 height	0	0
+compound_crs	EPSG	7956	SHMG2015_and_SHVD2015_height	0	1
+compound_crs	EPSG	7956	St. Helena Map Grid 2015 + SHVD2015 height	0	1
+compound_crs	EPSG	8349	GR96 + GVR2000 height	0	0
+compound_crs	EPSG	8349	GR96_and_GVR2000_height	0	1
+compound_crs	EPSG	8350	GR96 + GVR2016 height	0	0
+compound_crs	EPSG	8350	GR96_and_GVR2016_height	0	1
+compound_crs	EPSG	8360	ETRS89 + Baltic 1957 height	0	0
+compound_crs	EPSG	8360	ETRS89 [ETRF2000] + Bpv	0	1
+compound_crs	EPSG	8360	ETRS_1989_and_Baltic_1957_height	0	1
+compound_crs	EPSG	8370	ETRS89 / Belgian Lambert 2008 + Ostend height	0	0
+compound_crs	EPSG	8370	ETRS89 / Lambert 2008 + Oostende height	0	1
+compound_crs	EPSG	8370	ETRS_1989_Belgian_Lambert_2008_and_Ostend_height	0	1
+compound_crs	EPSG	8700	NAD83 / AZ_E + NAVD88 ht (ft)	0	1
+compound_crs	EPSG	8700	NAD83 / Arizona East (ft) + NAVD88 height (ft)	0	0
+compound_crs	EPSG	8700	NAD_1983_Arizona_East_Ft_Intl_and_NAVD88_height_Ft_Intl	0	1
+compound_crs	EPSG	8701	NAD83 / AZ_C + NAVD88 ht (ft)	0	1
+compound_crs	EPSG	8701	NAD83 / Arizona Central (ft) + NAVD88 height (ft)	0	0
+compound_crs	EPSG	8701	NAD_1983_Arizona_Central_Ft_Intl_and_NAVD88_height_Ft_Intl	0	1
+compound_crs	EPSG	8702	NAD83 / AZ_W+ NAVD88 ht (ft)	0	1
+compound_crs	EPSG	8702	NAD83 / Arizona West (ft) + NAVD88 height (ft)	0	0
+compound_crs	EPSG	8702	NAD_1983_Arizona_West_Ft_Intl_and_NAVD88_height_Ft_Intl	0	1
+compound_crs	EPSG	8703	NAD83 / MI_N + NAVD88 ht (ft)	0	1
+compound_crs	EPSG	8703	NAD83 / Michigan North (ft) + NAVD88 height (ft)	0	0
+compound_crs	EPSG	8703	NAD_1983_Michigan_North_Ft_Intl_and_NAVD88_height_Ft_Intl	0	1
+compound_crs	EPSG	8704	NAD83 / MI_C + NAVD88 ht (ft)	0	1
+compound_crs	EPSG	8704	NAD83 / Michigan Central (ft) + NAVD88 height (ft)	0	0
+compound_crs	EPSG	8704	NAD_1983_Michigan_Central_Ft_Intl_and_NAVD88_height_Ft_Intl	0	1
+compound_crs	EPSG	8705	NAD83 / MI_S+ NAVD88 ht (ft)	0	1
+compound_crs	EPSG	8705	NAD83 / Michigan South (ft) + NAVD88 height (ft)	0	0
+compound_crs	EPSG	8705	NAD_1983_Michigan_South_Ft_Intl_and_NAVD88_height_Ft_Intl	0	1
+compound_crs	EPSG	8706	NAD83 / MT + NAVD88 ht (ft)	0	1
+compound_crs	EPSG	8706	NAD83 / Montana (ft) + NAVD88 height (ft)	0	0
+compound_crs	EPSG	8706	NAD_1983_Montana_Ft_Intl_and_NAVD88_height_Ft_Intl	0	1
+compound_crs	EPSG	8707	NAD83 / ND_N + NAVD88 ht (ft)	0	1
+compound_crs	EPSG	8707	NAD83 / North Dakota North (ft) + NAVD88 height (ft)	0	0
+compound_crs	EPSG	8707	NAD_1983_North_Dakota_North_Ft_Intl_and_NAVD88_height_Ft_Intl	0	1
+compound_crs	EPSG	8708	NAD83 / ND_S + NAVD88 ht (ft)	0	1
+compound_crs	EPSG	8708	NAD83 / North Dakota South (ft) + NAVD88 height (ft)	0	0
+compound_crs	EPSG	8708	NAD_1983_North_Dakota_South_Ft_Intl_and_NAVD88_height_Ft_Intl	0	1
+compound_crs	EPSG	8709	NAD83 / OR_N + NAVD88 ht (ft)	0	1
+compound_crs	EPSG	8709	NAD83 / Oregon North (ft) + NAVD88 height (ft)	0	0
+compound_crs	EPSG	8709	NAD_1983_Oregon_North_Ft_Intl_and_NAVD88_height_Ft_Intl	0	1
+compound_crs	EPSG	8710	NAD83 / OR_S + NAVD88 ht (ft)	0	1
+compound_crs	EPSG	8710	NAD83 / Oregon South (ft) + NAVD88 height (ft)	0	0
+compound_crs	EPSG	8710	NAD_1983_Oregon_South_Ft_Intl_and_NAVD88_height_Ft_Intl	0	1
+compound_crs	EPSG	8711	NAD83 / SC + NAVD88 ht (ft)	0	1
+compound_crs	EPSG	8711	NAD83 / South Carolina (ft) + NAVD88 height (ft)	0	0
+compound_crs	EPSG	8711	NAD_1983_South_Carolina_Ft_Intl_and_NAVD88_height_Ft_Intl	0	1
+compound_crs	EPSG	8712	NAD83 / AR_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8712	NAD83 / Arkansas North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8712	NAD_1983_Arkansas_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8713	NAD83 / AR_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8713	NAD83 / Arkansas South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8713	NAD_1983_Arkansas_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8714	NAD83 / CA_1 + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8714	NAD83 / California zone 1 (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8714	NAD_1983_California_I_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8715	NAD83 / CA_2 + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8715	NAD83 / California zone 2 (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8715	NAD_1983_California_II_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8716	NAD83 / CA_3 + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8716	NAD83 / California zone 3 (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8716	NAD_1983_California_III_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8717	NAD83 / CA_4 + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8717	NAD83 / California zone 4 (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8717	NAD_1983_California_IV_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8718	NAD83 / CA_5 + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8718	NAD83 / California zone 5 (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8718	NAD_1983_California_V_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8719	NAD83 / CA_6 + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8719	NAD83 / California zone 6 (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8719	NAD_1983_California_VI_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8720	NAD83 / CO_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8720	NAD83 / Colorado North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8720	NAD_1983_Colorado_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8721	NAD83 / CO_C + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8721	NAD83 / Colorado Central (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8721	NAD_1983_Colorado_Central_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8722	NAD83 / CO_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8722	NAD83 / Colorado South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8722	NAD_1983_Colorado_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8723	NAD83 / CT + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8723	NAD83 / Connecticut (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8723	NAD_1983_Connecticut_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8724	NAD83 / DE + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8724	NAD83 / Delaware (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8724	NAD_1983_Delaware_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8725	NAD83 / FL_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8725	NAD83 / Florida North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8725	NAD_1983_Florida_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8726	NAD83 / FL_E + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8726	NAD83 / Florida East (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8726	NAD_1983_Florida_East_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8727	NAD83 / FL_W + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8727	NAD83 / Florida West (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8727	NAD_1983_Florida_West_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8728	NAD83 / GA_E + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8728	NAD83 / Georgia East (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8728	NAD_1983_Georgia_East_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8729	NAD83 / GA_W + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8729	NAD83 / Georgia West (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8729	NAD_1983_Georgia_West_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8730	NAD83 / ID_E + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8730	NAD83 / Idaho East (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8730	NAD_1983_Idaho_East_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8731	NAD83 / ID_C + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8731	NAD83 / Idaho Central (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8731	NAD_1983_Idaho_Central_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8732	NAD83 / ID_W + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8732	NAD83 / Idaho West (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8732	NAD_1983_Idaho_West_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8733	NAD83 / IL_E + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8733	NAD83 / Illinois East (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8733	NAD_1983_Illinois_East_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8734	NAD83 / IL_W + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8734	NAD83 / Illinois West (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8734	NAD_1983_Illinois_West_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8735	NAD83 / IN_E + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8735	NAD83 / Indiana East (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8735	NAD_1983_Indiana_East_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8736	NAD83 / IN_W + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8736	NAD83 / Indiana West (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8736	NAD_1983_Indiana_West_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8737	NAD83 / IA_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8737	NAD83 / Iowa North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8737	NAD_1983_Iowa_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8738	NAD83 / IA_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8738	NAD83 / Iowa South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8738	NAD_1983_Iowa_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8739	NAD83 / KS_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8739	NAD83 / Kansas North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8739	NAD_1983_Kansas_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8740	NAD83 / KS_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8740	NAD83 / Kansas South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8740	NAD_1983_Kansas_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8741	NAD83 / KY_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8741	NAD83 / Kentucky North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8741	NAD_1983_Kentucky_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8742	NAD83 / KY_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8742	NAD83 / Kentucky South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8742	NAD_1983_Kentucky_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8743	NAD83 / LA_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8743	NAD83 / Louisiana North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8743	NAD_1983_Lousiana_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8744	NAD83 / LA_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8744	NAD83 / Louisiana South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8744	NAD_1983_Lousiana_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8745	NAD83 / ME_E + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8745	NAD83 / Maine East (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8745	NAD_1983_Maine_East_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8746	NAD83 / ME_W + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8746	NAD83 / Maine West (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8746	NAD_1983_Maine_West_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8747	NAD83 / MD + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8747	NAD83 / Maryland (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8747	NAD_1983_Maryland_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8748	NAD83 / MA_M + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8748	NAD83 / Massachusetts Mainland (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8748	NAD_1983_Massachusetts_Mainland_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8749	NAD83 / MA_I + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8749	NAD83 / Massachusetts Island (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8749	NAD_1983_Massachusetts_Island_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8750	NAD83 / MN_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8750	NAD83 / Minnesota North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8750	NAD_1983_Minnesota_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8751	NAD83 / MN_C + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8751	NAD83 / Minnesota Central (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8751	NAD_1983_Minnesota_Central_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8752	NAD83 / MN_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8752	NAD83 / Minnesota South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8752	NAD_1983_Minnesota_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8753	NAD83 / MS_E + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8753	NAD83 / Mississippi East (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8753	NAD_1983_Mississippi_East_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8754	NAD83 / MS_W + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8754	NAD83 / Mississippi West (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8754	NAD_1983_Mississippi_West_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8755	NAD83 / NE + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8755	NAD83 / Nebraska (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8755	NAD_1983_Nebraska_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8756	NAD83 / NV_E + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8756	NAD83 / Nevada East (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8756	NAD_1983_Nevada_East_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8757	NAD83 / NV_C + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8757	NAD83 / Nevada Central (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8757	NAD_1983_Nevada_Central_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8758	NAD83 / NV_W + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8758	NAD83 / Nevada West (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8758	NAD_1983_Nevada_West_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8759	NAD83 / NH + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8759	NAD83 / New Hampshire (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8759	NAD_1983_New_Hampshire_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8760	NAD83 / NJ + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8760	NAD83 / New Jersey (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8760	NAD_1983_New_Jersey_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8761	NAD83 / NM_E + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8761	NAD83 / New Mexico East (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8761	NAD_1983_New_Mexico_East_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8762	NAD83 / NM_C + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8762	NAD83 / New Mexico Central (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8762	NAD_1983_New_Mexico_Central_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8763	NAD83 / NM_W + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8763	NAD83 / New Mexico West (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8763	NAD_1983_New_Mexico_West_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8764	NAD83 / NY_E + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8764	NAD83 / New York East (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8764	NAD_1983_New_York_East_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8765	NAD83 / NY_C + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8765	NAD83 / New York Central (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8765	NAD_1983_New_York_Central_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8766	NAD83 / NY_W + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8766	NAD83 / New York West (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8766	NAD_1983_New_York_West_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8767	NAD83 / NY_LI + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8767	NAD83 / New York Long Island (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8767	NAD_1983_New_York_Long_Island_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8768	NAD83 / NC + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8768	NAD83 / North Carolina (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8768	NAD_1983_North_Carolina_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8769	NAD83 / OH_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8769	NAD83 / Ohio North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8769	NAD_1983_Ohio_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8770	NAD83 / OH_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8770	NAD83 / Ohio South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8770	NAD_1983_Ohio_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8771	NAD83 / OK_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8771	NAD83 / Oklahoma North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8771	NAD_1983_Oklahoma_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8772	NAD83 / OK_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8772	NAD83 / Oklahoma South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8772	NAD_1983_Oklahoma_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8773	NAD83 / PA_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8773	NAD83 / Pennsylvania North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8773	NAD_1983_Pennsylvania_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8774	NAD83 / PA_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8774	NAD83 / Pennsylvania South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8774	NAD_1983_Pennsylvania_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8775	NAD83 / RI + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8775	NAD83 / Rhode Island (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8775	NAD_1983_Rhode_Island_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8776	NAD83 / SD_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8776	NAD83 / South Dakota North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8776	NAD_1983_South_Dakota_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8777	NAD83 / SD_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8777	NAD83 / South Dakota South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8777	NAD_1983_South_Dakota_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8778	NAD83 / TN + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8778	NAD83 / Tennessee (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8778	NAD_1983_Tennessee_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8779	NAD83 / TX_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8779	NAD83 / Texas North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8779	NAD_1983_Texas_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8780	NAD83 / TX_NC + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8780	NAD83 / Texas North Central (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8780	NAD_1983_Texas_North_Central_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8781	NAD83 / TX_C + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8781	NAD83 / Texas Central (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8781	NAD_1983_Texas_Central_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8782	NAD83 / TX_SC + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8782	NAD83 / Texas South Central (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8782	NAD_1983_Texas_South_Central_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8783	NAD83 / TX_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8783	NAD83 / Texas South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8783	NAD_1983_Texas_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8784	NAD83 / UT_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8784	NAD83 / Utah North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8784	NAD_1983_Utah_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8785	NAD83 / UT_C + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8785	NAD83 / Utah Central (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8785	NAD_1983_Utah_Central_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8786	NAD83 / UT_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8786	NAD83 / Utah South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8786	NAD_1983_Utah_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8787	NAD83 / VT + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8787	NAD83 / Vermont (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8787	NAD_1983_Vermont_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8788	NAD83 / VA_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8788	NAD83 / Virginia North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8788	NAD_1983_Virginia_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8789	NAD83 / VA_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8789	NAD83 / Virginia South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8789	NAD_1983_Virginia_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8790	NAD83 / WA_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8790	NAD83 / Washington North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8790	NAD_1983_Washington_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8791	NAD83 / WA_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8791	NAD83 / Washington South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8791	NAD_1983_Washington_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8792	NAD83 / WV_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8792	NAD83 / West Virginia North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8792	NAD_1983_West_Virginia_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8793	NAD83 / WV_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8793	NAD83 / West Virginia South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8793	NAD_1983_West_Virginia_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8794	NAD83 / WI_N + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8794	NAD83 / Wisconsin North (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8794	NAD_1983_Wisconsin_North_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8795	NAD83 / WI_C + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8795	NAD83 / Wisconsin Central (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8795	NAD_1983_Wisconsin_Central_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8796	NAD83 / WI_S + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8796	NAD83 / Wisconsin South (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8796	NAD_1983_Wisconsin_South_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8797	NAD83 / WY_E + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8797	NAD83 / Wyoming East (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8797	NAD_1983_Wyoming_East_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8798	NAD83 / WY_EC + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8798	NAD83 / Wyoming East Central (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8798	NAD_1983_Wyoming_East_Central_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8799	NAD83 / WY_WC + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8799	NAD83 / Wyoming West Central (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8799	NAD_1983_Wyoming_West_Central_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8800	NAD83 / WY_W + NAVD88 ht (ftUS)	0	1
+compound_crs	EPSG	8800	NAD83 / Wyoming West (ftUS) + NAVD88 height (ftUS)	0	0
+compound_crs	EPSG	8800	NAD_1983_Wyoming_West_Ft_US_and_NAVD88_height_Ft_US	0	1
+compound_crs	EPSG	8801	NAD83 / AL_E + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8801	NAD83 / Alabama East + NAVD88 height	0	0
+compound_crs	EPSG	8801	NAD_1983_Alabama_East_and_NAVD88_height	0	1
+compound_crs	EPSG	8802	NAD83 / AL_W + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8802	NAD83 / Alabama West + NAVD88 height	0	0
+compound_crs	EPSG	8802	NAD_1983_Alabama_West_and_NAVD88_height	0	1
+compound_crs	EPSG	8803	NAD83 / AK_1 + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8803	NAD83 / Alaska zone 1 + NAVD88 height	0	0
+compound_crs	EPSG	8803	NAD_1983_Alaska_1_and_NAVD88_height	0	1
+compound_crs	EPSG	8804	NAD83 / AK_2 + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8804	NAD83 / Alaska zone 2 + NAVD88 height	0	0
+compound_crs	EPSG	8804	NAD_1983_Alaska_2_and_NAVD88_height	0	1
+compound_crs	EPSG	8805	NAD83 / AK_3 + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8805	NAD83 / Alaska zone 3 + NAVD88 height	0	0
+compound_crs	EPSG	8805	NAD_1983_Alaska_3_and_NAVD88_height	0	1
+compound_crs	EPSG	8806	NAD83 / AK_4 + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8806	NAD83 / Alaska zone 4 + NAVD88 height	0	0
+compound_crs	EPSG	8806	NAD_1983_Alaska_4_and_NAVD88_height	0	1
+compound_crs	EPSG	8807	NAD83 / AK_5 + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8807	NAD83 / Alaska zone 5 + NAVD88 height	0	0
+compound_crs	EPSG	8807	NAD_1983_Alaska_5_and_NAVD88_height	0	1
+compound_crs	EPSG	8808	NAD83 / AK_6 + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8808	NAD83 / Alaska zone 6 + NAVD88 height	0	0
+compound_crs	EPSG	8808	NAD_1983_Alaska_6_and_NAVD88_height	0	1
+compound_crs	EPSG	8809	NAD83 / AK_7 + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8809	NAD83 / Alaska zone 7 + NAVD88 height	0	0
+compound_crs	EPSG	8809	NAD_1983_Alaska_7_and_NAVD88_height	0	1
+compound_crs	EPSG	8810	NAD83 / AK_8 + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8810	NAD83 / Alaska zone 8 + NAVD88 height	0	0
+compound_crs	EPSG	8810	NAD_1983_Alaska_8_and_NAVD88_height	0	1
+compound_crs	EPSG	8811	NAD83 / AK_9 + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8811	NAD83 / Alaska zone 9 + NAVD88 height	0	0
+compound_crs	EPSG	8811	NAD_1983_Alaska_9_and_NAVD88_height	0	1
+compound_crs	EPSG	8812	NAD83 / AK_10 + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8812	NAD83 / Alaska zone 10 + NAVD88 height	0	0
+compound_crs	EPSG	8812	NAD_1983_Alaska_10_and_NAVD88_height	0	1
+compound_crs	EPSG	8813	NAD83 / MO_E + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8813	NAD83 / Missouri East + NAVD88 height	0	0
+compound_crs	EPSG	8813	NAD_1983_Missouri_East_and_NAVD88_height	0	1
+compound_crs	EPSG	8814	NAD83 / MO_C + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8814	NAD83 / Missouri Central + NAVD88 height	0	0
+compound_crs	EPSG	8814	NAD_1983_Missouri_Central_and_NAVD88_height	0	1
+compound_crs	EPSG	8815	NAD83 / MO_W + NAVD88 ht (m)	0	1
+compound_crs	EPSG	8815	NAD83 / Missouri West + NAVD88 height	0	0
+compound_crs	EPSG	8815	NAD_1983_Missouri_West_and_NAVD88_height	0	1
+compound_crs	EPSG	8912	CR-SIRGAS / CRTM05 + DACR52 height	0	1
+compound_crs	EPSG	8912	CR-SIRGAS epoch 2014.59 / CRTM05 + DACR52 height	0	0
+compound_crs	EPSG	8912	CR-SIRGAS_CRTM05_and_DACR52_height	0	1
+compound_crs	EPSG	8912	CR14 / CRTM05 + DACR52 height	0	1
+compound_crs	EPSG	9286	ETRS89 + NAP height	0	0
+compound_crs	EPSG	9286	ETRS_1989_and_NAP_height	0	1
+compound_crs	EPSG	9289	ETRS89 + LAT NL depth	0	0
+compound_crs	EPSG	9289	ETRS_1989_and_LAT_NL_depth	0	1
+compound_crs	EPSG	9290	ETRS89 + MSL NL depth	0	0
+compound_crs	EPSG	9290	ETRS_1989_and_MSL_NL_depth	0	1
+compound_crs	EPSG	9306	ETRS89 / HS2P1+14 Snake + HS2-VRF height	0	1
+compound_crs	EPSG	9306	HS2 Survey Grid + HS2-VRF height	0	0
+compound_crs	EPSG	9306	HS2_Survey_Grid_and_HS2-VRF_height	0	1
+compound_crs	EPSG	9368	ETRS89 / TPEN11 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	9368	TPEN11 Grid + ODN height	0	0
+compound_crs	EPSG	9368	TPEN11_Grid_and_ODN_height	0	1
+compound_crs	EPSG	9374	ETRS89 / MML07 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	9374	MML07 Grid + ODN height	0	0
+compound_crs	EPSG	9374	MML07_Grid_and_ODN_height	0	1
+compound_crs	EPSG	9388	AbInvA96_2020 Grid + ODN height	0	0
+compound_crs	EPSG	9388	AbInvA96_2020_Grid_and_ODN_height	0	1
+compound_crs	EPSG	9388	ETRS89 / AbInvA96_2020 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	9422	ETRS89 + EVRF2019 height	0	0
+compound_crs	EPSG	9422	ETRS_1989_and_EVRF2019_height	0	1
+compound_crs	EPSG	9423	ETRS89 + EVRF2019 mean-tide height	0	0
+compound_crs	EPSG	9423	ETRS_1989_and_EVRF2019_mean-tide_height	0	1
+compound_crs	EPSG	9424	ETRS89 + ODN height	0	0
+compound_crs	EPSG	9424	ETRS_1989_and_ODN_height	0	1
+compound_crs	EPSG	9425	ETRS89 + ODN (Offshore) height	0	0
+compound_crs	EPSG	9425	ETRS_1989_and_ODN_(Offshore)_height	0	1
+compound_crs	EPSG	9426	ETRS89 + ODN Orkney height	0	0
+compound_crs	EPSG	9426	ETRS_1989_and_ODN_Orkney_height	0	1
+compound_crs	EPSG	9427	ETRS89 + Lerwick height	0	0
+compound_crs	EPSG	9427	ETRS_1989_and_Lerwick_height	0	1
+compound_crs	EPSG	9428	ETRS89 + Stornoway height	0	0
+compound_crs	EPSG	9428	ETRS_1989_and_Stornoway_height	0	1
+compound_crs	EPSG	9429	ETRS89 + Douglas height	0	0
+compound_crs	EPSG	9429	ETRS_1989_and_Douglas_height	0	1
+compound_crs	EPSG	9430	ETRS89 + St. Marys height	0	0
+compound_crs	EPSG	9430	ETRS_1989_and_St_Marys_height	0	1
+compound_crs	EPSG	9449	ETRS89 + Malin Head height	0	0
+compound_crs	EPSG	9449	ETRS_1989_and_Malin_Head_height	0	1
+compound_crs	EPSG	9450	ETRS89 + Belfast Lough height	0	1
+compound_crs	EPSG	9450	ETRS89 + Belfast height	0	0
+compound_crs	EPSG	9450	ETRS_1989_and_Belfast_height	0	1
+compound_crs	EPSG	9452	ETRS89 + BI height	0	0
+compound_crs	EPSG	9452	ETRS_1989_and_BI_height	0	1
+compound_crs	EPSG	9457	ETRS89 / GBK19 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	9457	GBK19 Grid + ODN height	0	0
+compound_crs	EPSG	9457	GBK19_Grid_and_ODN_height	0	1
+compound_crs	EPSG	9462	GDA2020 + AVWS height	0	0
+compound_crs	EPSG	9462	GDA2020_+_AVWS_height	0	1
+compound_crs	EPSG	9462	GDA2020_and_AVWS_height	0	1
+compound_crs	EPSG	9463	GDA2020 + AHD height	0	0
+compound_crs	EPSG	9463	GDA2020_+_AHD_height	0	1
+compound_crs	EPSG	9463	GDA2020_and_AHD_height	0	1
+compound_crs	EPSG	9464	GDA94 + AHD height	0	0
+compound_crs	EPSG	9464	GDA94_+_AHD_height	0	1
+compound_crs	EPSG	9464	GDA94_and_AHD_height	0	1
+compound_crs	EPSG	9500	ETRS89 + EVRF2000 Austria height	0	0
+compound_crs	EPSG	9500	ETRS_1989_and_EVRF2000_Austria_height	0	1
+compound_crs	EPSG	9501	MGI + EVRF2000 Austria height	0	0
+compound_crs	EPSG	9501	MGI_and_EVRF2000_Austria_height	0	1
+compound_crs	EPSG	9502	CIGD11 + CBVD61 height	0	1
+compound_crs	EPSG	9502	CIGD11 + CBVD61 height (ft)	0	0
+compound_crs	EPSG	9502	CIGD11_and_CBVD61_height_(ft)	0	1
+compound_crs	EPSG	9503	CIGD11 + GCVD54 height	0	1
+compound_crs	EPSG	9503	CIGD11 + GCVD54 height (ft)	0	0
+compound_crs	EPSG	9503	CIGD11_and_GCVD54_height_(ft)	0	1
+compound_crs	EPSG	9504	CIGD11 + LCVD61 height	0	1
+compound_crs	EPSG	9504	CIGD11 + LCVD61 height (ft)	0	0
+compound_crs	EPSG	9504	CIGD11_and_LCVD61_height_(ft)	0	1
+compound_crs	EPSG	9505	ETRS89 + Alicante height	0	0
+compound_crs	EPSG	9505	ETRS_1989_and_Alicante_height	0	1
+compound_crs	EPSG	9506	ETRS89 + Ceuta 2 height	0	0
+compound_crs	EPSG	9506	ETRS_1989_and_Ceuta_2_height	0	1
+compound_crs	EPSG	9507	ETRS89 + Ibiza height	0	0
+compound_crs	EPSG	9507	ETRS_1989_and_Ibiza_height	0	1
+compound_crs	EPSG	9508	ETRS89 + Mallorca height	0	0
+compound_crs	EPSG	9508	ETRS_1989_and_Mallorca_height	0	1
+compound_crs	EPSG	9509	ETRS89 + Menorca height	0	0
+compound_crs	EPSG	9509	ETRS_1989_and_Menorca_height	0	1
+compound_crs	EPSG	9510	REGCAN95 + El Hierro height	0	0
+compound_crs	EPSG	9510	REGCAN95_and_El_Hierro_height	0	1
+compound_crs	EPSG	9511	REGCAN95 + Fuerteventura height	0	0
+compound_crs	EPSG	9511	REGCAN95_and_Fuerteventura_height	0	1
+compound_crs	EPSG	9512	REGCAN95 + Gran Canaria height	0	0
+compound_crs	EPSG	9512	REGCAN95_and_Gran_Canaria_height	0	1
+compound_crs	EPSG	9513	REGCAN95 + La Gomera height	0	0
+compound_crs	EPSG	9513	REGCAN95_and_La_Gomera_height	0	1
+compound_crs	EPSG	9514	REGCAN95 + La Palma height	0	0
+compound_crs	EPSG	9514	REGCAN95_and_La_Palma_height	0	1
+compound_crs	EPSG	9515	REGCAN95 + Lanzarote height	0	0
+compound_crs	EPSG	9515	REGCAN95_and_Lanzarote_height	0	1
+compound_crs	EPSG	9516	REGCAN95 + Tenerife height	0	0
+compound_crs	EPSG	9516	REGCAN95_and_Tenerife_height	0	1
+compound_crs	EPSG	9517	SHGD2015 + SHVD2015 height	0	0
+compound_crs	EPSG	9517	SHGD2015_and_SHVD2015_height	0	1
+compound_crs	EPSG	9518	WGS 84 + EGM2008 height	0	0
+compound_crs	EPSG	9518	WGS_1984_and_EGM2008_height	0	1
+compound_crs	EPSG	9519	FEH2010 + FCSVR10 height	0	0
+compound_crs	EPSG	9519	FEH2010_and_FCSVR10_height	0	1
+compound_crs	EPSG	9520	KSA-GRF17 + KSA-VRF14 height	0	0
+compound_crs	EPSG	9520	KSA-GRF17_and_KSA-VRF14_height	0	1
+compound_crs	EPSG	9521	POSGAR 2007 + SRVN16 height	0	0
+compound_crs	EPSG	9521	POSGAR_2007_and_SRVN16_height	0	1
+compound_crs	EPSG	9522	NAD83(2011) + PRVD02 height	0	0
+compound_crs	EPSG	9522	NAD_1983_2011_and_PRVD02_height	0	1
+compound_crs	EPSG	9523	NAD83(2011) + VIVD09 height	0	0
+compound_crs	EPSG	9523	NAD_1983_2011_and_VIVD09_height	0	1
+compound_crs	EPSG	9524	NAD83(MA11) + GUVD04 height	0	0
+compound_crs	EPSG	9524	NAD83(MA11)_and_GUVD04_height	0	1
+compound_crs	EPSG	9525	NAD83(MA11) + NMVD03 height	0	0
+compound_crs	EPSG	9525	NAD83(MA11)_and_NMVD03_height	0	1
+compound_crs	EPSG	9526	NAD83(PA11) + ASVD02 height	0	0
+compound_crs	EPSG	9526	NAD83(PA11)_and_ASVD02_height	0	1
+compound_crs	EPSG	9527	NZGD2000 + NZVD2009 height	0	0
+compound_crs	EPSG	9527	NZGD2000_and_NZVD2009_height	0	1
+compound_crs	EPSG	9528	NZGD2000 + NZVD2016 height	0	0
+compound_crs	EPSG	9528	NZGD2000_and_NZVD2016_height	0	1
+compound_crs	EPSG	9529	SRGI2013 + INAGeoid2020 height	0	1
+compound_crs	EPSG	9529	SRGI2013 + INAGeoid2020 v1 height	0	0
+compound_crs	EPSG	9529	SRGI2013_and_INAGeoid2020_v1_height	0	1
+compound_crs	EPSG	9530	RGFG95 + NGG1977 height	0	0
+compound_crs	EPSG	9530	RGFG95_and_NGG1977_height	0	1
+compound_crs	EPSG	9531	RGAF09 + Guadeloupe 1988 height	0	0
+compound_crs	EPSG	9531	RGAF09_and_Guadeloupe_1988_height	0	1
+compound_crs	EPSG	9532	RGAF09 + IGN 1988 LS height	0	0
+compound_crs	EPSG	9532	RGAF09_and_IGN_1988_LS_height	0	1
+compound_crs	EPSG	9533	RGAF09 + IGN 1988 MG height	0	0
+compound_crs	EPSG	9533	RGAF09_and_IGN_1988_MG_height	0	1
+compound_crs	EPSG	9534	RGAF09 + IGN 1988 SB height	0	0
+compound_crs	EPSG	9534	RGAF09_and_IGN_1988_SB_height	0	1
+compound_crs	EPSG	9535	RGAF09 + IGN 1988 SM height	0	0
+compound_crs	EPSG	9535	RGAF09_and_IGN_1988_SM_height	0	1
+compound_crs	EPSG	9536	RGAF09 + IGN 2008 LD height	0	0
+compound_crs	EPSG	9536	RGAF09_and_IGN_2008_LD_height	0	1
+compound_crs	EPSG	9537	RGAF09 + Martinique 1987 height	0	0
+compound_crs	EPSG	9537	RGAF09_and_Martinique_1987_height	0	1
+compound_crs	EPSG	9538	RGF93 + NGF-IGN69 height	0	1
+compound_crs	EPSG	9538	RGF93 v2 + NGF-IGN69 height	0	0
+compound_crs	EPSG	9538	RGF93_v2_and_NGF-IGN69_height	0	1
+compound_crs	EPSG	9539	RGF93 + NGF-IGN78 height	0	1
+compound_crs	EPSG	9539	RGF93 v2 + NGF-IGN78 height	0	0
+compound_crs	EPSG	9539	RGF93_v2_and_NGF-IGN78_height	0	1
+compound_crs	EPSG	9540	RGNC91-93 + NGNC height	0	1
+compound_crs	EPSG	9540	RGNC91-93 + NGNC08 height	0	0
+compound_crs	EPSG	9540	RGNC_1991-93_and_NGNC08_height	0	1
+compound_crs	EPSG	9541	RGSPM06 + Danger 1950 height	0	0
+compound_crs	EPSG	9541	RGSPM06_and_Danger_1950_height	0	1
+compound_crs	EPSG	9542	RRAF 1991 + IGN 2008 LD height	0	0
+compound_crs	EPSG	9542	RRAF_1991_and_IGN_2008_LD_height	0	1
+compound_crs	EPSG	9543	ITRF2005 + SA LLD height	0	0
+compound_crs	EPSG	9543	ITRF2005_and_SA_LLD_height	0	1
+compound_crs	EPSG	9544	NAD83(CSRS)v6 + CGVD2013(CGG2013a) height	0	1
+compound_crs	EPSG	9544	NAD83(CSRS)v6 + CGVD2013a(2010) height	0	0
+compound_crs	EPSG	9544	NAD_1983_CSRS_v6_and_CGVD2013a(2010)_height	0	1
+compound_crs	EPSG	9656	ETRF2000-PL + Baltic 1986 height	0	0
+compound_crs	EPSG	9656	ETRF2000-PL_and_Baltic_1986_height	0	1
+compound_crs	EPSG	9656	PL-ETRF2000 + Kronzstad 86	0	1
+compound_crs	EPSG	9657	ETRF2000-PL + EVRF2007-PL height	0	0
+compound_crs	EPSG	9657	ETRF2000-PL_and_EVRF2007-PL_height	0	1
+compound_crs	EPSG	9657	PL-ETRF2000 + Kronzstad 86	0	1
+compound_crs	EPSG	9705	WGS 84 + MSL height	0	0
+compound_crs	EPSG	9705	WGS_1984_and_MSL_height	0	1
+compound_crs	EPSG	9707	WGS 84 + EGM96 height	0	0
+compound_crs	EPSG	9707	WGS_1984_and_EGM96_height	0	1
+compound_crs	EPSG	9711	NAD83(CSRS) / UTM zone 23N + CGVD2013 height	0	0
+compound_crs	EPSG	9711	NAD_1983_CSRS_UTM_zone_23N_and_CGVD2013_height	0	1
+compound_crs	EPSG	9714	NAD83(CSRS) / UTM zone 24N + CGVD2013 height	0	0
+compound_crs	EPSG	9714	NAD_1983_CSRS_UTM_zone_24N_and_CGVD2013_height	0	1
+compound_crs	EPSG	9715	NAD83(CSRS) / UTM zone 15N + CGVD2013a height	0	1
+compound_crs	EPSG	9715	NAD83(CSRS) / UTM zone 15N + CGVD2013a(2010) height	0	0
+compound_crs	EPSG	9715	NAD_1983_CSRS_UTM_zone_15N_and_CGVD2013a(2010)_height	0	1
+compound_crs	EPSG	9723	ETRS89 + Genoa 1942 height	0	0
+compound_crs	EPSG	9723	ETRS_1989_and_Genoa_1942_height	0	1
+compound_crs	EPSG	9724	ETRS89 + Catania 1965 height	0	0
+compound_crs	EPSG	9724	ETRS_1989_and_Catania_1965_height	0	1
+compound_crs	EPSG	9725	ETRS89 + Cagliari 1956 height	0	0
+compound_crs	EPSG	9725	ETRS_1989_and_Cagliari_1956_height	0	1
+compound_crs	EPSG	9742	EOS21 Grid + ODN height	0	0
+compound_crs	EPSG	9742	EOS21_Grid_and_ODN_height	0	1
+compound_crs	EPSG	9742	ETRS89 / EOS21 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	9762	ECML14_NB Grid + ODN height	0	0
+compound_crs	EPSG	9762	ECML14_NB_Grid_and_ODN_height	0	1
+compound_crs	EPSG	9762	ETRS89 / ECML14_NB SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	9767	ETRS89 / EWR2 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	9767	EWR2 Grid + ODN height	0	0
+compound_crs	EPSG	9767	EWR2_Grid_and_ODN_height	0	1
+compound_crs	EPSG	9785	RGF93 v2b + NGF-IGN69 height	0	0
+compound_crs	EPSG	9785	RGF93_v2b_and_NGF-IGN69_height	0	1
+compound_crs	EPSG	9870	ETRS89 / MRH21 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	9870	MRH21 Grid + ODN height	0	0
+compound_crs	EPSG	9870	MRH21_Grid_and_ODN_height	0	1
+compound_crs	EPSG	9881	ETRS89 / MOLDOR11 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	9881	MOLDOR11 Grid + ODN height	0	0
+compound_crs	EPSG	9881	MOLDOR11_Grid_and_ODN_height	0	1
+compound_crs	EPSG	9883	ETRS89 + CD Norway depth	0	1
+compound_crs	EPSG	9883	ETRS89-NOR [EUREF89] + CD Norway depth	0	0
+compound_crs	EPSG	9883	ETRS_1989_and_CD_Norway_depth	0	1
+compound_crs	EPSG	9897	HVC_LUREF_Luxembourg_TM_and_NG95	0	1
+compound_crs	EPSG	9897	LUREF / Luxembourg TM + NG95 height	0	0
+compound_crs	EPSG	9907	ETRS89 + Oostende height	0	1
+compound_crs	EPSG	9907	ETRS89 + Ostend height	0	0
+compound_crs	EPSG	9907	ETRS_1989_and_Ostend_height	0	1
+compound_crs	EPSG	9920	British National Grid + BI height	0	1
+compound_crs	EPSG	9920	OSGB36 / British National Grid + BI height	0	0
+compound_crs	EPSG	9920	OSGB36_British_National_Grid_and_BI_height	0	1
+compound_crs	EPSG	9922	ETRS89 / ITM + BI height	0	0
+compound_crs	EPSG	9922	ETRS_1989_ITM_and_BI_height	0	1
+compound_crs	EPSG	9922	IRENET95 / ITM + BI height	0	1
+compound_crs	EPSG	9924	ETRS89 + DHHN2016 height	0	0
+compound_crs	EPSG	9924	ETRS89_and_DHHN2016_height	0	1
+compound_crs	EPSG	9928	DB_REF / 3-degree Gauss-Kruger zone 2 (E-N) + GNTRANS2003 height	0	1
+compound_crs	EPSG	9928	DB_REF2003 zone 2	0	0
+compound_crs	EPSG	9928	DB_REF2003_zone_2	0	1
+compound_crs	EPSG	9929	DB_REF / 3-degree Gauss-Kruger zone 3 (E-N) + GNTRANS2003 height	0	1
+compound_crs	EPSG	9929	DB_REF2003 zone 3	0	0
+compound_crs	EPSG	9929	DB_REF2003_zone_3	0	1
+compound_crs	EPSG	9930	DB_REF / 3-degree Gauss-Kruger zone 4 (E-N) + GNTRANS2003 height	0	1
+compound_crs	EPSG	9930	DB_REF2003 zone 4	0	0
+compound_crs	EPSG	9930	DB_REF2003_zone_4	0	1
+compound_crs	EPSG	9931	DB_REF / 3-degree Gauss-Kruger zone 5 (E-N) + GNTRANS2003 height	0	1
+compound_crs	EPSG	9931	DB_REF2003 zone 5	0	0
+compound_crs	EPSG	9931	DB_REF2003_zone_5	0	1
+compound_crs	EPSG	9932	DB_REF / 3-degree Gauss-Kruger zone 2 (E-N) + GNTRANS2016 height	0	1
+compound_crs	EPSG	9932	DB_REF2016 zone 2	0	0
+compound_crs	EPSG	9932	DB_REF2016_zone_2	0	1
+compound_crs	EPSG	9933	DB_REF / 3-degree Gauss-Kruger zone 3 (E-N) + GNTRANS2016 height	0	1
+compound_crs	EPSG	9933	DB_REF2016 zone 3	0	0
+compound_crs	EPSG	9933	DB_REF2016_zone_3	0	1
+compound_crs	EPSG	9934	DB_REF / 3-degree Gauss-Kruger zone 4 (E-N) + GNTRANS2016 height	0	1
+compound_crs	EPSG	9934	DB_REF2016 zone 4	0	0
+compound_crs	EPSG	9934	DB_REF2016_zone_4	0	1
+compound_crs	EPSG	9935	DB_REF / 3-degree Gauss-Kruger zone 5 (E-N) + GNTRANS2016 height	0	1
+compound_crs	EPSG	9935	DB_REF2016 zone 5	0	0
+compound_crs	EPSG	9935	DB_REF2016_zone_5	0	1
+compound_crs	EPSG	9944	EBBWV14 Grid + ODN height	0	0
+compound_crs	EPSG	9944	EBBWV14_Grid_and_ODN_height	0	1
+compound_crs	EPSG	9944	ETRS89 / EBBWV14 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	9948	ISN93 + ISH2004 height	0	0
+compound_crs	EPSG	9948	ISN93_and_ISH2004_height	0	1
+compound_crs	EPSG	9949	ISN2004 + ISH2004 height	0	0
+compound_crs	EPSG	9949	ISN2004_and_ISH2004_height	0	1
+compound_crs	EPSG	9950	ISN2016 + ISH2004 height	0	0
+compound_crs	EPSG	9950	ISN2016_and_ISH2004_height	0	1
+compound_crs	EPSG	9951	ISN93 / Lambert 1993 + ISH2004 height	0	0
+compound_crs	EPSG	9951	ISN93_Lambert_1993_and_ISH2004_height	0	1
+compound_crs	EPSG	9952	ISN2004 / Lambert 2004 + ISH2004 height	0	0
+compound_crs	EPSG	9952	ISN2004_Lambert_2004_and_ISH2004_height	0	1
+compound_crs	EPSG	9953	ISN2016 / Lambert 2016 + ISH2004 height	0	0
+compound_crs	EPSG	9953	ISN2016_Lambert_2016_and_ISH2004_height	0	1
+compound_crs	EPSG	9968	ETRS89 / HULLEE13 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	9968	HULLEE13 Grid + ODN height	0	0
+compound_crs	EPSG	9968	HULLEE13_Grid_and_ODN_height	0	1
+compound_crs	EPSG	9973	ETRS89 / SCM22 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	9973	SCM22 Grid + ODN height	0	0
+compound_crs	EPSG	9973	SCM22_Grid_and_ODN_height	0	1
+compound_crs	EPSG	9978	ETRS89 / FNL22 SnakeGrid + Newlyn height	0	1
+compound_crs	EPSG	9978	FNL22 Grid + ODN height	0	0
+compound_crs	EPSG	9978	FNL22_Grid_and_ODN_height	0	1
+compound_crs	IGNF	ATIGBONNE.BOURD	ATIG Bonne France Etat Major et NGF-BOURDALOUE	0	0
+compound_crs	IGNF	ATIGBONNE.NGF84	ATIG Bonne France Etat Major et NGF-LALLEMAND	0	0
+compound_crs	IGNF	ATIGG.BOURD	ATIG geographiques grades Paris (gr) et NGF-BOURDALOUE	0	0
+compound_crs	IGNF	ATIGG.NGF84	ATIG geographiques grades Paris (gr) et NGF-LALLEMAND	0	0
+compound_crs	IGNF	C67IG95G.GUYA77	CSG67 (IGN 1995) geographiques (dms) et NIVELLEMENT GENERAL DE GUYANE (NGG) 1977	0	0
+compound_crs	IGNF	C67IG95UTM21.GUYA77	CSG67(IGN 1995) UTM Nord fuseau 21 et NIVELLEMENT GENERAL DE GUYANE (NGG) 1977	0	0
+compound_crs	IGNF	C67IG95UTM22.GUYA77	CSG67 (IGN 1995) UTM Nord fuseau 22 et NIVELLEMENT GENERAL DE GUYANE (NGG) 1977	0	0
+compound_crs	IGNF	CAD97G.MAYO53	Cadastre 1997 geographiques (dms) et SHOM 1953 (MAYOTTE)	0	0
+compound_crs	IGNF	CAD97UTM38S.MAYO53	Cadastre 1997 UTM Sud fuseau 38 et SHOM 1953 (MAYOTTE)	0	0
+compound_crs	IGNF	CSG67G.GUYA77	CSG67 geographiques (dms) et NIVELLEMENT GENERAL DE GUYANE (NGG) 1977	0	0
+compound_crs	IGNF	CSG67UTM21.GUYA77	CSG67 UTM Nord fuseau 21 et NIVELLEMENT GENERAL DE GUYANE (NGG) 1977	0	0
+compound_crs	IGNF	CSG67UTM22.GUYA77	CSG67 UTM Nord fuseau 22 et NIVELLEMENT GENERAL DE GUYANE (NGG) 1977	0	0
+compound_crs	IGNF	ED50G.IGN69	ED50 geographiques (dms) et NGF-IGN 1969	0	0
+compound_crs	IGNF	ED50G.IGN78C	ED50 geographiques (dms) et NGF-IGN 1978	0	0
+compound_crs	IGNF	ED50G.NGC48	ED50 geographiques (dms) et NIVELLEMENT GENERAL DE LA CORSE (NGC)	0	0
+compound_crs	IGNF	ED50G.NGF84	ED50 geographiques (dms) et NGF-LALLEMAND	0	0
+compound_crs	IGNF	ED50UTM30.IGN69	ED50 UTM fuseau 30 et NGF-IGN 1969	0	0
+compound_crs	IGNF	ED50UTM30.NGF84	ED50 UTM fuseau 30 et NGF-LALLEMAND	0	0
+compound_crs	IGNF	ED50UTM31.IGN69	ED50 UTM NORD FUSEAU 31 et NGF-IGN 1969	0	0
+compound_crs	IGNF	ED50UTM31.NGF84	ED50 UTM NORD FUSEAU 31 et NGF-LALLEMAND	0	0
+compound_crs	IGNF	ED50UTM32.IGN69	ED50 UTM fuseau 32 et NGF-IGN 1969	0	0
+compound_crs	IGNF	ED50UTM32.IGN78C	ED50 UTM fuseau 32 et NGF-IGN 1978	0	0
+compound_crs	IGNF	ED50UTM32.NGC48	ED50 UTM fuseau 32 et NIVELLEMENT GENERAL DE LA CORSE (NGC)	0	0
+compound_crs	IGNF	ED50UTM32.NGF84	ED50 UTM fuseau 32 et NGF-LALLEMAND	0	0
+compound_crs	IGNF	ETRS89G.EVRF2000	ETRS89 geographiques (dms) et EVRF2000 (UELN-95/98)(EUROPEAN VERTICAL REFERENCE FRAME)	0	0
+compound_crs	IGNF	ETRS89LAEA.EVRF2000	ETRS89 Lambert Azimutal Equal Area et EVRF2000 (UELN-95/98)(EUROPEAN VERTICAL REFERENCE FRAME)	0	0
+compound_crs	IGNF	ETRS89LCC.EVRF2000	ETRS89 Lambert Conformal Conic et EVRF2000 (UELN-95/98)(EUROPEAN VERTICAL REFERENCE FRAME)	0	0
+compound_crs	IGNF	ETRS89UTM29.EVRF2000	ETRS89 UTM Nord fuseau 29 et EVRF2000 (UELN-95/98)(EUROPEAN VERTICAL REFERENCE FRAME)	0	0
+compound_crs	IGNF	ETRS89UTM30.EVRF2000	ETRS89 UTM Nord fuseau 30 et EVRF2000 (UELN-95/98)(EUROPEAN VERTICAL REFERENCE FRAME)	0	0
+compound_crs	IGNF	ETRS89UTM31.EVRF2000	ETRS89 UTM Nord fuseau 31 et EVRF2000 (UELN-95/98)(EUROPEAN VERTICAL REFERENCE FRAME)	0	0
+compound_crs	IGNF	ETRS89UTM32.EVRF2000	ETRS89 UTM Nord fuseau 32 et EVRF2000 (UELN-95/98)(EUROPEAN VERTICAL REFERENCE FRAME)	0	0
+compound_crs	IGNF	ETRS89UTM33.EVRF2000	ETRS89 UTM Nord fuseau 33 et EVRF2000 (UELN-95/98)(EUROPEAN VERTICAL REFERENCE FRAME)	0	0
+compound_crs	IGNF	ETRS89UTM34.EVRF2000	ETRS89 UTM Nord fuseau 34 et EVRF2000 (UELN-95/98)(EUROPEAN VERTICAL REFERENCE FRAME)	0	0
+compound_crs	IGNF	ETRS89UTM35.EVRF2000	ETRS89 UTM Nord fuseau 35 et EVRF2000 (UELN-95/98)(EUROPEAN VERTICAL REFERENCE FRAME)	0	0
+compound_crs	IGNF	ETRS89UTM36.EVRF2000	ETRS89 UTM Nord fuseau 36 et EVRF2000 (UELN-95/98)(EUROPEAN VERTICAL REFERENCE FRAME)	0	0
+compound_crs	IGNF	GLOR77G.GLOR77	Glorieuses geographiques (dms) et SHOM 1977 (ILES GLORIEUSES - CANAL DE MOZAMBIQUE)	0	0
+compound_crs	IGNF	GLOR77MD.GLOR77	Glorieuses Mercator directe et SHOM 1977 (ILES GLORIEUSES - CANAL DE MOZAMBIQUE)	0	0
+compound_crs	IGNF	GLOR77UTM38S.GLOR77	GLORIEUSES MHG 1977 UTM SUD FUSEAU 38 et SHOM 1977 (ILES GLORIEUSES - CANAL DE MOZAMBIQUE)	0	0
+compound_crs	IGNF	GUADANNG.GUAD88	Guadeloupe Sainte-Anne geographiques (dms) et IGN 1988 (GUADELOUPE)	0	0
+compound_crs	IGNF	GUADANNG.GUAD88LS	Guadeloupe Sainte-Anne geographiques (dms) et IGN 1988 LS (GUADELOUPE / LES SAINTES)	0	0
+compound_crs	IGNF	GUADANNG.GUAD88MG	Guadeloupe Sainte-Anne geographiques (dms) et IGN 1988 MG (GUADELOUPE / MARIE-GALANTE)	0	0
+compound_crs	IGNF	GUADANNG.GUAD92LD	Guadeloupe Sainte-Anne geographiques (dms) et IGN 1992 LD (GUADELOUPE / LA DESIRADE)	0	0
+compound_crs	IGNF	GUADANNUTM20.GUAD88	Guadeloupe Ste Anne UTM Nord fuseau 20 et IGN 1988 (GUADELOUPE)	0	0
+compound_crs	IGNF	GUADANNUTM20.GUAD88LS	Guadeloupe Ste Anne UTM Nord fuseau 20 et IGN 1988 LS (GUADELOUPE / LES SAINTES)	0	0
+compound_crs	IGNF	GUADANNUTM20.GUAD88MG	Guadeloupe Ste Anne UTM Nord fuseau 20 et IGN 1988 MG (GUADELOUPE / MARIE-GALANTE)	0	0
+compound_crs	IGNF	GUADANNUTM20.GUAD92LD	Guadeloupe Ste Anne UTM Nord fuseau 20 et IGN 1992 LD (GUADELOUPE / LA DESIRADE)	0	0
+compound_crs	IGNF	GUADFMG.GUAD88SB	Guadeloupe Fort-Marigot geographiques (dms) et IGN 1988 SB (GUADELOUPE / SAINT-BARTHELEMY)	0	0
+compound_crs	IGNF	GUADFMG.GUAD88SM	Guadeloupe Fort-Marigot geographiques (dms) et IGN 1988 SM (GUADELOUPE / SAINT-MARTIN)	0	0
+compound_crs	IGNF	GUADFMUTM20.GUAD88SB	Guadeloupe Fort-Marigot UTM Nord fuseau 20 et IGN 1988 SB (GUADELOUPE / SAINT-BARTHELEMY)	0	0
+compound_crs	IGNF	GUADFMUTM20.GUAD88SM	Guadeloupe Fort-Marigot UTM Nord fuseau 20 et IGN 1988 SM (GUADELOUPE / SAINT-MARTIN)	0	0
+compound_crs	IGNF	IGN72G.NCAL69	IGN72 geographiques (dms) et NIVELLEMENT GENERAL DE NOUVELLE-CALEDONIE (NGNC)	0	0
+compound_crs	IGNF	IGN72UTM58S.NCAL69	IGN72 UTM Sud fuseau 58 et NIVELLEMENT GENERAL DE NOUVELLE-CALEDONIE (NGNC)	0	0
+compound_crs	IGNF	KERG62G.KERG62	Kerguelen geographiques (dms) et IGN 1962 (KERGUELEN)	0	0
+compound_crs	IGNF	KERG62UTM42S.KERG62	KERGUELEN K0 IGN 1962 UTM SUD FUSEAU 42 et IGN 1962 (KERGUELEN)	0	0
+compound_crs	IGNF	LIFOU56G.LIFOU91	Lifou IGN 56 geographiques (dms) et NIVELLEMENT GENERAL DE LIFOU (IGN 1991 LF)	0	0
+compound_crs	IGNF	LIFOU56UT58S.LIFOU91	Lifou IGN 56 UTM Sud fuseau 58 et NIVELLEMENT GENERAL DE LIFOU (IGN 1991 LF)	0	0
+compound_crs	IGNF	LURESGKL.NNLUX	NOUVELLE TRIANGULATION DU DUCHE DU LUXEMBOURG GAUSS KRUGER LUXEMBOURG et NIVELLEMENT GENERAL DU LUXEMBOURG	0	0
+compound_crs	IGNF	MARE53G.MARE91	Mare IGN53 geographiques (dms) et NIVELLEMENT GENERAL DE MARE (IGN 1991 MR)	0	0
+compound_crs	IGNF	MARE53UTM58S.MARE91	Mare IGN53 UTM Sud fuseau 58 et NIVELLEMENT GENERAL DE MARE (IGN 1991 MR)	0	0
+compound_crs	IGNF	MARTFDG.MART87	Martinique Fort-Desaix geographiques (dms) et IGN 1987 (MARTINIQUE)	0	0
+compound_crs	IGNF	MARTFDUTM20.MART87	Martinique Fort-Desaix UTM Nord fuseau 20 et IGN 1987 (MARTINIQUE)	0	0
+compound_crs	IGNF	MAUPITIG.MAUPITI01	Maupiti (MOP 1983) geographiques (dms) et MAUPITI_SAU 2001	0	0
+compound_crs	IGNF	MAUPITIUTM5S.MAUPITI01	Maupiti (MOP 1983) UTM Sud fuseau 5 et MAUPITI_SAU 2001	0	0
+compound_crs	IGNF	MAYO50G.MAYO53	Combani triangulation IGN 1950 geographiques (dms) et SHOM 1953 (MAYOTTE)	0	0
+compound_crs	IGNF	MAYO50UTM38S.MAYO53	Combani UTM Sud fuseau 38 et SHOM 1953 (MAYOTTE)	0	0
+compound_crs	IGNF	MOORE87UTM6S.MOOREA81	Moorea 1987 UTM Sud fuseau 6 et MOOREA 1981 (MOOREA_SAU 2001)	0	0
+compound_crs	IGNF	MOOREA87G.MOOREA81	Moorea 1987 geographiques (dms) et MOOREA 1981 (MOOREA_SAU 2001)	0	0
+compound_crs	IGNF	NEA74G.NCAL69	NEA74 NOUMEA geographiques (dms) et NIVELLEMENT GENERAL DE NOUVELLE-CALEDONIE (NGNC)	0	0
+compound_crs	IGNF	NEA74LBTNM2.NCAL69	NEA74 NOUMEA Lambert Noumea 2 et NIVELLEMENT GENERAL DE NOUVELLE-CALEDONIE (NGNC)	0	0
+compound_crs	IGNF	NTFLAMB1.BOURD	NTF Lambert I et NGF-BOURDALOUE	0	0
+compound_crs	IGNF	NTFLAMB1.IGN69	NTF Lambert I et NGF-IGN 1969	0	0
+compound_crs	IGNF	NTFLAMB1.NGF84	NTF Lambert I et NGF-LALLEMAND	0	0
+compound_crs	IGNF	NTFLAMB1C.IGN69	NTF Lambert I carto et NGF-IGN 1969	0	0
+compound_crs	IGNF	NTFLAMB2.BOURD	NTF Lambert II et NGF-BOURDALOUE	0	0
+compound_crs	IGNF	NTFLAMB2.IGN69	NTF Lambert II et NGF-IGN 1969	0	0
+compound_crs	IGNF	NTFLAMB2.NGF84	NTF Lambert II et NGF-LALLEMAND	0	0
+compound_crs	IGNF	NTFLAMB2C.IGN69	NTF Lambert II carto et NGF-IGN 1969	0	0
+compound_crs	IGNF	NTFLAMB2E.BOURD	NTF Lambert II etendu et NGF-BOURDALOUE	0	0
+compound_crs	IGNF	NTFLAMB2E.IGN69	NTF Lambert II etendu et NGF-IGN 1969	0	0
+compound_crs	IGNF	NTFLAMB2E.IGN78C	NTF Lambert II etendu et NGF-IGN 1978	0	0
+compound_crs	IGNF	NTFLAMB2E.NGC48	NTF Lambert II etendu et NIVELLEMENT GENERAL DE LA CORSE (NGC)	0	0
+compound_crs	IGNF	NTFLAMB2E.NGF84	NTF Lambert II etendu et NGF-LALLEMAND	0	0
+compound_crs	IGNF	NTFLAMB3.BOURD	NTF Lambert III et NGF-BOURDALOUE	0	0
+compound_crs	IGNF	NTFLAMB3.IGN69	NTF Lambert III et NGF-IGN 1969	0	0
+compound_crs	IGNF	NTFLAMB3.NGF84	NTF Lambert III et NGF-LALLEMAND	0	0
+compound_crs	IGNF	NTFLAMB3C.IGN69	NTF Lambert III carto et NGF-IGN 1969	0	0
+compound_crs	IGNF	NTFLAMB4.IGN78C	NTF Lambert IV et NGF-IGN 1978	0	0
+compound_crs	IGNF	NTFLAMB4.NGC48	NTF Lambert IV et NIVELLEMENT GENERAL DE LA CORSE (NGC)	0	0
+compound_crs	IGNF	NTFLAMB4C.IGN78C	NTF Lambert IV carto et NGF-IGN 1978	0	0
+compound_crs	IGNF	NTFPGRAD.BOURD	NTF geographiques Paris (gr) et NGF-BOURDALOUE	0	0
+compound_crs	IGNF	NTFPGRAD.IGN69	NTF geographiques Paris (gr) et NGF-IGN 1969	0	0
+compound_crs	IGNF	NTFPGRAD.IGN78C	NTF geographiques Paris (gr) et NGF-IGN 1978	0	0
+compound_crs	IGNF	NTFPGRAD.NGC48	NTF geographiques Paris (gr) et NIVELLEMENT GENERAL DE LA CORSE (NGC)	0	0
+compound_crs	IGNF	NTFPGRAD.NGF84	NTF geographiques Paris (gr) et NGF-LALLEMAND	0	0
+compound_crs	IGNF	PDN08GAUSSL.REUN89	Piton des Neiges (2008) Gauss Laborde Reunion et IGN 1989 (REUNION)	0	0
+compound_crs	IGNF	PDN92GAUSSL.REUN89	Piton des Neiges (1992) Gauss Laborde Reunion et IGN 1989 (REUNION)	0	0
+compound_crs	IGNF	REUN49G.REUN89	Reunion Piton des Neiges geographiques (dms) et IGN 1989 (REUNION)	0	0
+compound_crs	IGNF	REUN49GAUSSL.REUN89	Reunion Piton des Neiges Gauss Laborde et IGN 1989 (REUNION)	0	0
+compound_crs	IGNF	RGAF09G.GUAD2008LD	RGAF09 geographiques (dms) et IGN 2008 LD (GUADELOUPE / LA DESIRADE)	0	0
+compound_crs	IGNF	RGAF09G.GUAD88	RGAF09 geographiques (dms) et IGN 1988 (GUADELOUPE)	0	0
+compound_crs	IGNF	RGAF09G.GUAD88LS	RGAF09 geographiques (dms) et IGN 1988 LS (GUADELOUPE / LES SAINTES)	0	0
+compound_crs	IGNF	RGAF09G.GUAD88MG	RGAF09 geographiques (dms) et IGN 1988 MG (GUADELOUPE / MARIE-GALANTE)	0	0
+compound_crs	IGNF	RGAF09G.GUAD88SB	RGAF09 geographiques (dms) et IGN 1988 SB (GUADELOUPE / SAINT-BARTHELEMY)	0	0
+compound_crs	IGNF	RGAF09G.GUAD88SM	RGAF09 geographiques (dms) et IGN 1988 SM (GUADELOUPE / SAINT-MARTIN)	0	0
+compound_crs	IGNF	RGAF09G.GUAD92LD	RGAF09 geographiques (dms) et IGN 1992 LD (GUADELOUPE / LA DESIRADE)	0	0
+compound_crs	IGNF	RGAF09G.MART87	RGAF09 geographiques (dms) et IGN 1987 (MARTINIQUE)	0	0
+compound_crs	IGNF	RGAF09GDD.GUAD2008LD	RGAF09 geographiques (dd) et IGN 2008 LD (GUADELOUPE / LA DESIRADE)	0	0
+compound_crs	IGNF	RGAF09GDD.GUAD88	RGAF09 geographiques (dd) et IGN 1988 (GUADELOUPE)	0	0
+compound_crs	IGNF	RGAF09GDD.GUAD88LS	RGAF09 geographiques (dd) et IGN 1988 LS (GUADELOUPE / LES SAINTES)	0	0
+compound_crs	IGNF	RGAF09GDD.GUAD88MG	RGAF09 geographiques (dd) et IGN 1988 MG (GUADELOUPE / MARIE-GALANTE)	0	0
+compound_crs	IGNF	RGAF09GDD.GUAD88SB	RGAF09 geographiques (dd) et IGN 1988 SB (GUADELOUPE / SAINT-BARTHELEMY)	0	0
+compound_crs	IGNF	RGAF09GDD.GUAD88SM	RGAF09 geographiques (dd) et IGN 1988 SM (GUADELOUPE / SAINT-MARTIN)	0	0
+compound_crs	IGNF	RGAF09GDD.GUAD92LD	RGAF09 geographiques (dd) et IGN 1992 LD (GUADELOUPE / LA DESIRADE)	0	0
+compound_crs	IGNF	RGAF09GDD.MART87	RGAF09 geographiques (dd) et IGN 1987 (MARTINIQUE)	0	0
+compound_crs	IGNF	RGAF09UTM20.GUAD2008LD	RGAF09 UTM Nord Fuseau 20 et IGN 2008 LD (GUADELOUPE / LA DESIRADE)	0	0
+compound_crs	IGNF	RGAF09UTM20.GUAD88	RGAF09 UTM Nord Fuseau 20 et IGN 1988 (GUADELOUPE)	0	0
+compound_crs	IGNF	RGAF09UTM20.GUAD88LS	RGAF09 UTM Nord Fuseau 20 et IGN 1988 LS (GUADELOUPE / LES SAINTES)	0	0
+compound_crs	IGNF	RGAF09UTM20.GUAD88MG	RGAF09 UTM Nord Fuseau 20 et IGN 1988 MG (GUADELOUPE / MARIE-GALANTE)	0	0
+compound_crs	IGNF	RGAF09UTM20.GUAD88SB	RGAF09 UTM Nord Fuseau 20 et IGN 1988 SB (GUADELOUPE / SAINT-BARTHELEMY)	0	0
+compound_crs	IGNF	RGAF09UTM20.GUAD88SM	RGAF09 UTM Nord Fuseau 20 et IGN 1988 SM (GUADELOUPE / SAINT-MARTIN)	0	0
+compound_crs	IGNF	RGAF09UTM20.GUAD92LD	RGAF09 UTM Nord Fuseau 20 et IGN 1992 LD (GUADELOUPE / LA DESIRADE)	0	0
+compound_crs	IGNF	RGAF09UTM20.MART87	RGAF09 UTM Nord Fuseau 20 et IGN 1987 (MARTINIQUE)	0	0
+compound_crs	IGNF	RGF93CC42.IGN69	RGF93 CC42 zone 1 et NGF-IGN 1969	0	0
+compound_crs	IGNF	RGF93CC42.IGN78C	RGF93 CC42 zone 1 et NGF-IGN 1978	0	0
+compound_crs	IGNF	RGF93CC43.IGN69	RGF93 CC43 zone 2 et NGF-IGN 1969	0	0
+compound_crs	IGNF	RGF93CC43.IGN78C	RGF93 CC43 zone 2 et NGF-IGN 1978	0	0
+compound_crs	IGNF	RGF93CC44.IGN69	RGF93 CC44 zone 3 et NGF-IGN 1969	0	0
+compound_crs	IGNF	RGF93CC45.IGN69	RGF93 CC45 zone 4 et NGF-IGN 1969	0	0
+compound_crs	IGNF	RGF93CC46.IGN69	RGF93 CC46 zone 5 et NGF-IGN 1969	0	0
+compound_crs	IGNF	RGF93CC47.IGN69	RGF93 CC47 zone 6 et NGF-IGN 1969	0	0
+compound_crs	IGNF	RGF93CC48.IGN69	RGF93 CC48 zone 7 et NGF-IGN 1969	0	0
+compound_crs	IGNF	RGF93CC49.IGN69	RGF93 CC49 zone 8 et NGF-IGN 1969	0	0
+compound_crs	IGNF	RGF93CC50.IGN69	RGF93 CC50 zone 9 et NGF-IGN 1969	0	0
+compound_crs	IGNF	RGF93G.IGN69	RGF93 geographiques (dms) et NGF-IGN 1969	0	0
+compound_crs	IGNF	RGF93G.IGN78C	RGF93 geographiques (dms) et NGF-IGN 1978	0	0
+compound_crs	IGNF	RGF93LAMB93.IGN69	RGF93 Lambert 93 et NGF-IGN 1969	0	0
+compound_crs	IGNF	RGF93LAMB93.IGN78C	RGF93 Lambert 93 et NGF-IGN 1978	0	0
+compound_crs	IGNF	RGF93UTM30.IGN69	RGF93 UTM NORD FUSEAU 30 et NGF-IGN 1969	0	0
+compound_crs	IGNF	RGF93UTM31.IGN69	RGF93 UTM fuseau 31 et NGF-IGN 1969	0	0
+compound_crs	IGNF	RGF93UTM32.IGN69	RGF93 UTM fuseau 32 et NGF-IGN 1969	0	0
+compound_crs	IGNF	RGF93UTM32.IGN78C	RGF93 UTM fuseau 32 et NGF-IGN 1978	0	0
+compound_crs	IGNF	RGFG95G.GUYA77	RGFG95 geographiques (dms) et NIVELLEMENT GENERAL DE GUYANE (NGG) 1977	0	0
+compound_crs	IGNF	RGFG95UTM21.GUYA77	RGFG95 UTM Nord f.21 et NIVELLEMENT GENERAL DE GUYANE (NGG) 1977	0	0
+compound_crs	IGNF	RGFG95UTM22.GUYA77	RGFG95 UTM Nord f.22 et NIVELLEMENT GENERAL DE GUYANE (NGG) 1977	0	0
+compound_crs	IGNF	RGM04G.MAYO53	RGM04 geographiques (dms) et SHOM 1953 (MAYOTTE)	0	0
+compound_crs	IGNF	RGM04GDD.MAYO53	RGM04 geographiques (dd) et SHOM 1953 (MAYOTTE)	0	0
+compound_crs	IGNF	RGM04UTM38S.MAYO53	RGM04 UTM Sud fuseau 38 et SHOM 1953 (MAYOTTE)	0	0
+compound_crs	IGNF	RGNCG.LIFOU91	RGNC geographiques (dms) et NIVELLEMENT GENERAL DE LIFOU (IGN 1991 LF)	0	0
+compound_crs	IGNF	RGNCG.MARE91	RGNC geographiques (dms) et NIVELLEMENT GENERAL DE MARE (IGN 1991 MR)	0	0
+compound_crs	IGNF	RGNCG.NCAL69	RGNC geographiques (dms) et NIVELLEMENT GENERAL DE NOUVELLE-CALEDONIE (NGNC)	0	0
+compound_crs	IGNF	RGNCG.PINS78	RGNC geographiques (dms) et SHOM 1978 (ILE DES PINS)	0	0
+compound_crs	IGNF	RGNCLAMBNC.LIFOU91	RGNC Lambert Nouvelle-Caledonie et NIVELLEMENT GENERAL DE LIFOU (IGN 1991 LF)	0	0
+compound_crs	IGNF	RGNCLAMBNC.MARE91	RGNC Lambert Nouvelle-Caledonie et NIVELLEMENT GENERAL DE MARE (IGN 1991 MR)	0	0
+compound_crs	IGNF	RGNCLAMBNC.NCAL69	RGNC Lambert Nouvelle-Caledonie et NIVELLEMENT GENERAL DE NOUVELLE-CALEDONIE (NGNC)	0	0
+compound_crs	IGNF	RGNCLAMBNC.PINS78	RGNC Lambert Nouvelle-Caledonie et SHOM 1978 (ILE DES PINS)	0	0
+compound_crs	IGNF	RGPFG.BORA01	RGPF geographiques (dms) et BORA_SAU 2001	0	0
+compound_crs	IGNF	RGPFG.HUAH01	RGPF geographiques (dms) et HUAHINE_SAU 2001	0	0
+compound_crs	IGNF	RGPFG.MAUPITI01	RGPF geographiques (dms) et MAUPITI_SAU 2001	0	0
+compound_crs	IGNF	RGPFG.MOOREA81	RGPF geographiques (dms) et MOOREA 1981 (MOOREA_SAU 2001)	0	0
+compound_crs	IGNF	RGPFG.RAIA01	RGPF geographiques (dms) et RAIATEA_SAU 2001	0	0
+compound_crs	IGNF	RGPFG.TAHAA01	RGPF geographiques (dms) et TAHAA_SAU 2001	0	0
+compound_crs	IGNF	RGPFUTM5S.BORA01	RGPF UTM Sud fuseau 5 et BORA_SAU 2001	0	0
+compound_crs	IGNF	RGPFUTM5S.HUAH01	RGPF UTM Sud fuseau 5 et HUAHINE_SAU 2001	0	0
+compound_crs	IGNF	RGPFUTM5S.MAUPITI01	RGPF UTM Sud fuseau 5 et MAUPITI_SAU 2001	0	0
+compound_crs	IGNF	RGPFUTM5S.RAIA01	RGPF UTM Sud fuseau 5 et RAIATEA_SAU 2001	0	0
+compound_crs	IGNF	RGPFUTM5S.TAHAA01	RGPF UTM Sud fuseau 5 et TAHAA_SAU 2001	0	0
+compound_crs	IGNF	RGPFUTM6S.MOOREA81	RGPF UTM Sud fuseau 6 et MOOREA 1981 (MOOREA_SAU 2001)	0	0
+compound_crs	IGNF	RGR92G.REUN89	RGR92 geographiques (dms) et IGN 1989 (REUNION)	0	0
+compound_crs	IGNF	RGR92UTM40S.REUN89	RGR92 UTM 40 Sud et IGN 1989 (REUNION)	0	0
+compound_crs	IGNF	RGSPM06G.STPM50	RGSPM06 geographiques (dms) et DANGER 1950 (SAINT-PIERRE-ET-MIQUELON)	0	0
+compound_crs	IGNF	RGSPM06U21.STPM50	RGSPM06 UTM Nord fuseau 21 et DANGER 1950 (SAINT-PIERRE-ET-MIQUELON)	0	0
+compound_crs	IGNF	RGTAAF07G.KERG62	RGTAAF07 geographiques (dms) et IGN 1962 (KERGUELEN)	0	0
+compound_crs	IGNF	RGTAAF07GDD.KERG62	RGTAAF07 geographiques (dd) et IGN 1962 (KERGUELEN)	0	0
+compound_crs	IGNF	RGTAAFUTM42S.KERG62	RGTAAF07 UTM Sud fuseau 42 et IGN 1962 (KERGUELEN)	0	0
+compound_crs	IGNF	RGWF96GEO.FUTUNA1997	RESEAU GEODESIQUE DE WALLIS ET FUTUNA 1996 GEOGRAPHIQUES (DMS) et NGWF ILES HORN (FUTUNA ET ALOFI)	0	0
+compound_crs	IGNF	RGWF96GEO.WALLIS96	RESEAU GEODESIQUE DE WALLIS ET FUTUNA 1996 GEOGRAPHIQUES (DMS) et NGWF WALLIS (MOP 1996)	0	0
+compound_crs	IGNF	RGWF96UTM1S.FUTUNA1997	RESEAU GEODESIQUE DE WALLIS ET FUTUNA 1996 UTM SUD FUSEAU 1 et NGWF ILES HORN (FUTUNA ET ALOFI)	0	0
+compound_crs	IGNF	RGWF96UTM1S.WALLIS96	RESEAU GEODESIQUE DE WALLIS ET FUTUNA 1996 UTM SUD FUSEAU 1 et NGWF WALLIS (MOP 1996)	0	0
+compound_crs	IGNF	RRAFG.GUAD88	RRAF geographiques (dms) et IGN 1988 (GUADELOUPE)	0	0
+compound_crs	IGNF	RRAFG.GUAD88LS	RRAF geographiques (dms) et IGN 1988 LS (GUADELOUPE / LES SAINTES)	0	0
+compound_crs	IGNF	RRAFG.GUAD88MG	RRAF geographiques (dms) et IGN 1988 MG (GUADELOUPE / MARIE-GALANTE)	0	0
+compound_crs	IGNF	RRAFG.GUAD88SB	RRAF geographiques (dms) et IGN 1988 SB (GUADELOUPE / SAINT-BARTHELEMY)	0	0
+compound_crs	IGNF	RRAFG.GUAD88SM	RRAF geographiques (dms) et IGN 1988 SM (GUADELOUPE / SAINT-MARTIN)	0	0
+compound_crs	IGNF	RRAFG.GUAD92LD	RRAF geographiques (dms) et IGN 1992 LD (GUADELOUPE / LA DESIRADE)	0	0
+compound_crs	IGNF	RRAFG.MART87	RRAF geographiques (dms) et IGN 1987 (MARTINIQUE)	0	0
+compound_crs	IGNF	RRAFUTM20.GUAD88	RRAF UTM Nord fuseau 20 et IGN 1988 (GUADELOUPE)	0	0
+compound_crs	IGNF	RRAFUTM20.GUAD88LS	RRAF UTM Nord fuseau 20 et IGN 1988 LS (GUADELOUPE / LES SAINTES)	0	0
+compound_crs	IGNF	RRAFUTM20.GUAD88MG	RRAF UTM Nord fuseau 20 et IGN 1988 MG (GUADELOUPE / MARIE-GALANTE)	0	0
+compound_crs	IGNF	RRAFUTM20.GUAD88SB	RRAF UTM Nord fuseau 20 et IGN 1988 SB (GUADELOUPE / SAINT-BARTHELEMY)	0	0
+compound_crs	IGNF	RRAFUTM20.GUAD88SM	RRAF UTM Nord fuseau 20 et IGN 1988 SM (GUADELOUPE / SAINT-MARTIN)	0	0
+compound_crs	IGNF	RRAFUTM20.GUAD92LD	RRAF UTM Nord fuseau 20 et IGN 1992 LD (GUADELOUPE / LA DESIRADE)	0	0
+compound_crs	IGNF	RRAFUTM20.MART87	RRAF UTM Nord fuseau 20 et IGN 1987 (MARTINIQUE)	0	0
+compound_crs	IGNF	ST84G.PINS78	ST 84 ILE DES PINS geographiques (dms) et SHOM 1978 (ILE DES PINS)	0	0
+compound_crs	IGNF	ST84UTM58S.PINS78	ST 84 ILE DES PINS UTM Sud fuseau 58 et SHOM 1978 (ILE DES PINS)	0	0
+compound_crs	IGNF	STPM50G.STPM50	St Pierre Miquelon 1950 geographiques (dms) et DANGER 1950 (SAINT-PIERRE-ET-MIQUELON)	0	0
+compound_crs	IGNF	STPM50UTM21.STPM50	St-Pierre-et-Miquelon UTM Nord f.21 et DANGER 1950 (SAINT-PIERRE-ET-MIQUELON)	0	0
+compound_crs	IGNF	TAHAA53G.BORA01	IGN53 Societe geographiques (dms) et BORA_SAU 2001	0	0
+compound_crs	IGNF	TAHAA53G.HUAH01	IGN53 Societe geographiques (dms) et HUAHINE_SAU 2001	0	0
+compound_crs	IGNF	TAHAA53G.RAIA01	IGN53 Societe geographiques (dms) et RAIATEA_SAU 2001	0	0
+compound_crs	IGNF	TAHAA53UTM5S.BORA01	IGN53 Societe UTM Sud fuseau 5 et BORA_SAU 2001	0	0
+compound_crs	IGNF	TAHAA53UTM5S.HUAH01	IGN53 Societe UTM Sud fuseau 5 et HUAHINE_SAU 2001	0	0
+compound_crs	IGNF	TAHAA53UTM5S.RAIA01	IGN53 Societe UTM Sud fuseau 5 et RAIATEA_SAU 2001	0	0
+compound_crs	IGNF	TAHAAG.TAHAA01	Tahaa geographiques (dms) et TAHAA_SAU 2001	0	0
+compound_crs	IGNF	TAHAAUTM5S.TAHAA01	Tahaa UTM Sud fuseau 5 et TAHAA_SAU 2001	0	0
+compound_crs	IGNF	TAHI51UTM6S.TAHITI66	TAHITI TERME NORD UTM SUD FUSEAU 6 et IGN 1966 (TAHITI)	0	0
+compound_crs	IGNF	TAHI79G.TAHITI66	Tahiti (IGN79) geographiques (dms) et IGN 1966 (TAHITI)	0	0
+compound_crs	IGNF	TAHI79UTM6S.TAHITI66	Tahiti (IGN79) UTM Sud fuseau 6 et IGN 1966 (TAHITI)	0	0
+compound_crs	IGNF	WALL76G.WALLIS96	Wallis (MOP 1976) geographiques (dms) et NGWF WALLIS (MOP 1996)	0	0
+compound_crs	IGNF	WALL76UTM1S.WALLIS96	Wallis (MOP 1976) UTM Sud fuseau 1 et NGWF WALLIS (MOP 1996)	0	0
+compound_crs	IGNF	WALL78G.WALLIS96	Wallis (MOP 1978) geographiques (dms) et NGWF WALLIS (MOP 1996)	0	0
+compound_crs	IGNF	WALL78UTM1S.WALLIS96	Wallis (MOP 1978) UTM Sud fuseau 1 et NGWF WALLIS (MOP 1996)	0	0
+compound_crs	IGNF	WGS72G.IGN69	WGS72 geographiques (dms) et NGF-IGN 1969	0	0
+compound_crs	IGNF	WGS72G.IGN78C	WGS72 geographiques (dms) et NGF-IGN 1978	0	0
+compound_crs	IGNF	WGS72G.NGC48	WGS72 geographiques (dms) et NIVELLEMENT GENERAL DE LA CORSE (NGC)	0	0
+compound_crs	IGNF	WGS72UTM30.IGN69	WGS72 UTM fuseau 30 et NGF-IGN 1969	0	0
+compound_crs	IGNF	WGS72UTM31.IGN69	WGS72 UTM fuseau 31 et NGF-IGN 1969	0	0
+compound_crs	IGNF	WGS72UTM32.IGN69	WGS72 UTM fuseau 32 et NGF-IGN 1969	0	0
+compound_crs	IGNF	WGS72UTM32.IGN78C	WGS72 UTM fuseau 32 et NGF-IGN 1978	0	0
+compound_crs	IGNF	WGS72UTM32.NGC48	WGS72 UTM fuseau 32 et NIVELLEMENT GENERAL DE LA CORSE (NGC)	0	0
+compound_crs	IGNF	WGS84G.IGN69	WGS84 geographiques (dms) et NGF-IGN 1969	0	0
+compound_crs	IGNF	WGS84G.IGN78C	WGS84 geographiques (dms) et NGF-IGN 1978	0	0
+compound_crs	IGNF	WGS84GDD.IGN69	WGS84 geographiques (dd) et NGF-IGN 1969	0	0
+compound_crs	IGNF	WGS84GDD.IGN78C	WGS84 geographiques (dd) et NGF-IGN 1978	0	0
+compound_crs	IGNF	WGS84UTM30.IGN69	WGS84 UTM fuseau 30 et NGF-IGN 1969	0	0
+compound_crs	IGNF	WGS84UTM31.IGN69	WGS84 UTM fuseau 31 et NGF-IGN 1969	0	0
+compound_crs	IGNF	WGS84UTM32.IGN69	WGS84 UTM NORD FUSEAU 32 et NGF-IGN 1969	0	0
+compound_crs	IGNF	WGS84UTM32.IGN78C	WGS84 UTM NORD FUSEAU 32 et NGF-IGN 1978	0	0
+compound_crs	PROJ	S_JTSK05_BALTIC_HEIGHT	S-JTSK/05 / Modified Krovak + Baltic 1957 height	0	0
+compound_crs	PROJ	S_JTSK05_E_N_BALTIC_HEIGHT	S-JTSK/05 / Modified Krovak East North + Baltic 1957 height	0	0
+compound_crs	PROJ	S_JTSK_BALTIC_HEIGHT	S-JTSK / Krovak + Baltic 1957 height	0	0
+compound_crs	PROJ	S_JTSK_E_N_BALTIC_HEIGHT	S-JTSK / Krovak East North + Baltic 1957 height	0	0
 vertical_crs	EPSG	10150	MSL UK & Ireland VORF08 depth	0	0
 vertical_crs	EPSG	10150	MSL_UK_Ireland_VORF08_depth	0	1
 vertical_crs	EPSG	10151	CD UK & Ireland VORF08 depth	0	0

@@ -13,18 +13,37 @@ fn identified(line: &str) -> String {
     matches
         .iter()
         .map(|identified| {
-            let identifier = identified
-                .crs
-                .identifiers()
-                .first()
-                .expect("identify answers registry CRSs, which have an EPSG identifier");
             format!(
-                "{}:{} {}",
-                identifier.code_space, identifier.code, identified.confidence
+                "{} {}",
+                projinfo_name(&identified.crs),
+                identified.confidence
             )
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn projinfo_name(crs: &Crs) -> String {
+    if let Some(identifier) = crs.identifiers().first() {
+        return format!("{}:{}", identifier.code_space, identifier.code);
+    }
+    // projinfo --identify names a compound CRS without identifier by the codes of its two components
+    let Crs::Compound(compound) = crs else {
+        panic!("identify answers registry CRSs, or a compound CRS of two of them");
+    };
+    let [horizontal, vertical] = compound
+        .components
+        .iter()
+        .map(|component| &component.identifiers()[0])
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("identify builds a compound CRS of two components");
+    };
+    assert_eq!(horizontal.code_space, vertical.code_space);
+    format!(
+        "{}:{}+{}",
+        horizontal.code_space, horizontal.code, vertical.code
+    )
 }
 
 fn main() -> std::io::Result<()> {

@@ -39,7 +39,8 @@ pub use projicio_epsg_format::records::{
 
 static REGISTRY_BYTES: &[u8] = include_bytes!("../data/epsg.bin");
 static PROVENANCE_JSON: &str = include_str!("../data/epsg.provenance.json");
-static VERTICAL_NAMES_TSV: &str = include_str!("../data/vertical_names.tsv");
+static VERTICAL_AND_COMPOUND_NAMES_TSV: &str =
+    include_str!("../data/vertical_and_compound_names.tsv");
 
 /// What a CRS measures in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -279,6 +280,30 @@ pub fn operations_between(source_crs_code: u32, target_crs_code: u32) -> Vec<Dir
     .collect()
 }
 
+pub fn operations_between_crs_codes(
+    source_crs_code: CrsCode<'_>,
+    target_crs_code: CrsCode<'_>,
+) -> Vec<DirectedOperation> {
+    // the endpoint index leaves out proj.db's PROJ compound CRSs, which few operations reach
+    let registry = registry();
+    registry
+        .operations
+        .iter()
+        .chain(&registry.non_geodetic_operations)
+        .filter_map(|operation| {
+            let ends = (operation.source_crs_code, operation.target_crs_code);
+            let inverse = if ends == (source_crs_code, target_crs_code) {
+                false
+            } else if ends == (target_crs_code, source_crs_code) {
+                true
+            } else {
+                return None;
+            };
+            Some(DirectedOperation { operation, inverse })
+        })
+        .collect()
+}
+
 pub fn operations_from(crs_code: u32) -> Vec<DirectedOperation> {
     let registry = registry();
     equal_range(&registry.operation_endpoints, crs_code, |endpoint| {
@@ -335,14 +360,15 @@ pub fn vertical_crs_with_datum(datum_code: u32) -> Vec<u32> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VerticalNameTable {
-    Crs,
-    Datum,
+pub enum ObjectNameTable {
+    VerticalCrs,
+    VerticalDatum,
+    CompoundCrs,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct VerticalNameRecord {
-    pub table: VerticalNameTable,
+pub struct ObjectNameRecord {
+    pub table: ObjectNameTable,
     pub auth_name: &'static str,
     pub code: &'static str,
     pub name: &'static str,
@@ -350,25 +376,26 @@ pub struct VerticalNameRecord {
     pub is_alias: bool,
 }
 
-fn malformed_vertical_name_line(line: &str) -> ! {
-    panic!("vertical_names.tsv has a malformed line: {line}")
+fn malformed_name_line(line: &str) -> ! {
+    panic!("vertical_and_compound_names.tsv has a malformed line: {line}")
 }
 
-pub fn vertical_names() -> &'static [VerticalNameRecord] {
-    static PARSED: OnceLock<Vec<VerticalNameRecord>> = OnceLock::new();
+pub fn vertical_and_compound_names() -> &'static [ObjectNameRecord] {
+    static PARSED: OnceLock<Vec<ObjectNameRecord>> = OnceLock::new();
     PARSED.get_or_init(|| {
-        VERTICAL_NAMES_TSV
+        VERTICAL_AND_COMPOUND_NAMES_TSV
             .lines()
             .map(|line| {
                 let fields: Vec<&'static str> = line.split('\t').collect();
                 let [table, auth_name, code, name, deprecated, is_alias] = fields.as_slice() else {
-                    malformed_vertical_name_line(line)
+                    malformed_name_line(line)
                 };
-                VerticalNameRecord {
+                ObjectNameRecord {
                     table: match *table {
-                        "vertical_crs" => VerticalNameTable::Crs,
-                        "vertical_datum" => VerticalNameTable::Datum,
-                        _ => malformed_vertical_name_line(line),
+                        "vertical_crs" => ObjectNameTable::VerticalCrs,
+                        "vertical_datum" => ObjectNameTable::VerticalDatum,
+                        "compound_crs" => ObjectNameTable::CompoundCrs,
+                        _ => malformed_name_line(line),
                     },
                     auth_name,
                     code,
@@ -686,7 +713,7 @@ fn index_operation_endpoints(operations: &[OperationRecord<'static>]) -> Vec<Ope
         .iter()
         .enumerate()
         .filter_map(|(operation_index, operation)| {
-            // proj's buildCRSIds reaches a PROJ-authority crs only by identifying a crs as it, which is not ported
+            // operations_between_crs_codes finds the operations with a PROJ-authority crs end
             let source = operation.source_crs_code.epsg()?;
             let target = operation.target_crs_code.epsg()?;
             Some([

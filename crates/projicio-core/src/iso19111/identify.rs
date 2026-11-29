@@ -6,7 +6,9 @@ use std::sync::OnceLock;
 use super::authority_factory::{create_coordinate_reference_system, create_ellipsoid};
 use super::common::UnitOfMeasure;
 use super::coordinate_system::{AxisDirection, AxisOrder, CartesianCs, EllipsoidalCs};
-use super::crs::{Criterion, Crs, GeodeticCrs, GeographicCrs, ProjectedCrs};
+use super::crs::{
+    CompoundCrs, Criterion, Crs, GeodeticCrs, GeographicCrs, ProjectedCrs, VerticalCrs,
+};
 use super::datum::{
     Ellipsoid, GeodeticDatum, GeodeticReferenceFrame, ensemble_name_to_non_ensemble_name,
 };
@@ -22,7 +24,7 @@ use super::wkt::{
     parameter_epsg_code, utm_zone,
 };
 use crate::Error;
-use crate::registry::{self, CrsDefinitionKind, GeodeticCrsType};
+use crate::registry::{self, CrsDefinitionKind, GeodeticCrsType, ObjectNameTable};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct IdentifiedCrs {
@@ -52,9 +54,21 @@ impl Crs {
                     confidence,
                 })
                 .collect()),
+            Self::Vertical(crs) => Ok(identify_vertical(crs)?
+                .into_iter()
+                .map(|(crs, confidence)| IdentifiedCrs {
+                    crs: Crs::Vertical(crs),
+                    confidence,
+                })
+                .collect()),
+            Self::Compound(crs) => Ok(identify_compound(crs)?
+                .into_iter()
+                .map(|(crs, confidence)| IdentifiedCrs {
+                    crs: Crs::Compound(crs),
+                    confidence,
+                })
+                .collect()),
             Self::Bound(_) => unsupported("bound"),
-            Self::Vertical(_) => unsupported("vertical"),
-            Self::Compound(_) => unsupported("compound"),
             Self::Engineering(_) => unsupported("engineering"),
         }
     }
@@ -196,6 +210,22 @@ fn create_projected_crs(code: u32) -> Result<ProjectedCrs, Error> {
     match create_coordinate_reference_system(code)? {
         Crs::Projected(crs) => Ok(crs),
         _ => Err(not_of_kind("projected CRS", code)),
+    }
+}
+
+fn create_vertical_crs(code: u32) -> Result<VerticalCrs, Error> {
+    // AuthorityFactory::createVerticalCRS
+    match create_coordinate_reference_system(code)? {
+        Crs::Vertical(crs) => Ok(crs),
+        _ => Err(not_of_kind("vertical CRS", code)),
+    }
+}
+
+fn create_compound_crs(code: u32) -> Result<CompoundCrs, Error> {
+    // AuthorityFactory::createCompoundCRS
+    match create_coordinate_reference_system(code)? {
+        Crs::Compound(crs) => Ok(crs),
+        _ => Err(not_of_kind("compound CRS", code)),
     }
 }
 
@@ -541,6 +571,8 @@ pub(in crate::iso19111) enum NameTable {
     Geographic2dCrs,
     Geographic3dCrs,
     ProjectedCrs,
+    VerticalCrs,
+    CompoundCrs,
     GeodeticReferenceFrame,
 }
 
@@ -549,6 +581,8 @@ enum ObjectType {
     GeographicCrs,
     GeocentricCrs,
     ProjectedCrs,
+    VerticalCrs,
+    CompoundCrs,
     ReferenceFrame,
     DynamicReferenceFrame,
 }
@@ -628,6 +662,10 @@ fn crs_name_rows(table: NameTable) -> Vec<NameRow> {
             .filter(|(code, _)| object_types.contains_key(code))
             .map(|(code, alias)| (true, row(code, alias))),
     );
+    sorted_name_rows(rows)
+}
+
+fn sorted_name_rows(mut rows: Vec<(bool, NameRow)>) -> Vec<NameRow> {
     // ORDER BY deprecated, is_alias, length(name), name, where length counts characters
     rows.sort_by(|(is_alias, row), (other_is_alias, other_row)| {
         (row.deprecated, *is_alias, row.name.chars().count())
@@ -639,6 +677,34 @@ fn crs_name_rows(table: NameTable) -> Vec<NameRow> {
             .then_with(|| row.name.cmp(other_row.name))
     });
     rows.into_iter().map(|(_, row)| row).collect()
+}
+
+fn vertical_or_compound_name_rows(table: ObjectNameTable, object_type: ObjectType) -> Vec<NameRow> {
+    // the rows createObjectsFromNameEx selects from vertical_crs or compound_crs and its aliases on the EPSG authority
+    let records: Vec<_> = registry::vertical_and_compound_names()
+        .iter()
+        .filter(|record| record.table == table && record.auth_name == EPSG)
+        .collect();
+    let official_names: HashMap<&str, &'static str> = records
+        .iter()
+        .filter(|record| !record.is_alias)
+        .map(|record| (record.code, record.name))
+        .collect();
+    let rows = records
+        .iter()
+        .map(|record| {
+            let row = NameRow {
+                name: record.name,
+                official_name: official_names[record.code],
+                code: record.code.parse().expect("EPSG CRS codes are numbers"),
+                deprecated: record.deprecated,
+                object_type,
+                canonical_name: canonicalize_name(record.name),
+            };
+            (record.is_alias, row)
+        })
+        .collect();
+    sorted_name_rows(rows)
 }
 
 fn epsg_datum_name_rows() -> Vec<NameRow> {
@@ -674,12 +740,20 @@ fn name_rows(table: NameTable) -> &'static [NameRow] {
     static GEOGRAPHIC_2D_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
     static GEOGRAPHIC_3D_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
     static PROJECTED_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
+    static VERTICAL_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
+    static COMPOUND_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
     static GEODETIC_DATUM: OnceLock<Vec<NameRow>> = OnceLock::new();
     match table {
         NameTable::GeodeticCrs => GEODETIC_CRS.get_or_init(|| crs_name_rows(table)),
         NameTable::Geographic2dCrs => GEOGRAPHIC_2D_CRS.get_or_init(|| crs_name_rows(table)),
         NameTable::Geographic3dCrs => GEOGRAPHIC_3D_CRS.get_or_init(|| crs_name_rows(table)),
         NameTable::ProjectedCrs => PROJECTED_CRS.get_or_init(|| crs_name_rows(table)),
+        NameTable::VerticalCrs => VERTICAL_CRS.get_or_init(|| {
+            vertical_or_compound_name_rows(ObjectNameTable::VerticalCrs, ObjectType::VerticalCrs)
+        }),
+        NameTable::CompoundCrs => COMPOUND_CRS.get_or_init(|| {
+            vertical_or_compound_name_rows(ObjectNameTable::CompoundCrs, ObjectType::CompoundCrs)
+        }),
         NameTable::GeodeticReferenceFrame => GEODETIC_DATUM.get_or_init(epsg_datum_name_rows),
     }
 }
@@ -926,7 +1000,7 @@ fn identify_projected(this: &ProjectedCrs) -> Result<Vec<(ProjectedCrs, u8)>, Er
         }
     }
 
-    sort_projected_results(&mut results, this_name);
+    sort_by_confidence_and_name(&mut results, this_name, |crs| &crs.name);
     let best_below_50 = results
         .first()
         .is_none_or(|(_, confidence)| *confidence < 50);
@@ -941,17 +1015,10 @@ fn identify_projected(this: &ProjectedCrs) -> Result<Vec<(ProjectedCrs, u8)>, Er
             }
             add_crs(&mut results, crs, insignificant_name, has_non_matching_id);
         }
-        sort_projected_results(&mut results, this_name);
+        sort_by_confidence_and_name(&mut results, this_name, |crs| &crs.name);
     }
 
-    if results.len() >= 2 {
-        let highest_confidence = results[0].1;
-        let kept = results
-            .iter()
-            .take_while(|(_, confidence)| *confidence == highest_confidence)
-            .count();
-        results.truncate(kept);
-    }
+    keep_highest_confidence(&mut results);
     Ok(results)
 }
 
@@ -1031,14 +1098,30 @@ fn utm_crs(base: GeodeticCrsView<'_>, zone: i32, north: bool) -> Result<Option<U
     Ok(None)
 }
 
-fn sort_projected_results(results: &mut [(ProjectedCrs, u8)], this_name: &str) {
-    // the lambdaSort of ProjectedCRS::identify
+fn sort_by_confidence_and_name<T>(
+    results: &mut [(T, u8)],
+    this_name: &str,
+    name_of: impl Fn(&T) -> &str,
+) {
+    // the lambdaSort of ProjectedCRS::identify, VerticalCRS::identify and CompoundCRS::identify
     results.sort_by(|(crs, confidence), (other_crs, other_confidence)| {
+        let (name, other_name) = (name_of(crs), name_of(other_crs));
         other_confidence
             .cmp(confidence)
-            .then_with(|| (crs.name != this_name).cmp(&(other_crs.name != this_name)))
-            .then_with(|| crs.name.cmp(&other_crs.name))
+            .then_with(|| (name != this_name).cmp(&(other_name != this_name)))
+            .then_with(|| name.cmp(other_name))
     });
+}
+
+fn keep_highest_confidence<T>(results: &mut Vec<(T, u8)>) {
+    if results.len() >= 2 {
+        let highest_confidence = results[0].1;
+        let kept = results
+            .iter()
+            .take_while(|(_, confidence)| *confidence == highest_confidence)
+            .count();
+        results.truncate(kept);
+    }
 }
 
 struct ParameterCondition {
@@ -1208,4 +1291,211 @@ fn projected_crs_from_existing(crs: &ProjectedCrs) -> Result<Vec<ProjectedCrs>, 
         Vec::new()
     };
     codes.into_iter().map(create_projected_crs).collect()
+}
+
+fn identify_vertical(this: &VerticalCrs) -> Result<Vec<(VerticalCrs, u8)>, Error> {
+    // VerticalCRS::identify
+    let this_name = this.name.as_str();
+    let mut results = Vec::new();
+    if has_epsg_identifier(&this.identifiers) {
+        for code in this.identifiers.iter().filter_map(epsg_code_of) {
+            let Some(crs) = skipping_unbuildable(create_vertical_crs(code))? else {
+                continue;
+            };
+            let confidence = if this.is_equivalent_to(&crs) { 100 } else { 25 };
+            return Ok(vec![(crs, confidence)]);
+        }
+    } else if !is_insignificant_name(this_name) {
+        for approximate in [false, true] {
+            for row in objects_named(NameTable::VerticalCrs, this_name, approximate) {
+                let crs = create_vertical_crs(row.code)?;
+                if !this.is_equivalent_to(&crs) {
+                    results.push((crs, 25));
+                    continue;
+                }
+                if crs.name == this_name {
+                    return Ok(vec![(crs, 100)]);
+                }
+                results.push((crs, 90));
+            }
+            if !results.is_empty() {
+                break;
+            }
+        }
+    }
+    sort_by_confidence_and_name(&mut results, this_name, |crs| &crs.name);
+    keep_highest_confidence(&mut results);
+    Ok(results)
+}
+
+fn identify_compound(this: &CompoundCrs) -> Result<Vec<(CompoundCrs, u8)>, Error> {
+    // CompoundCRS::identify
+    let this_name = this.name.as_str();
+    let implicit_coordinate_system = match &this.components[0] {
+        Crs::Geographic(crs) => crs.coordinate_system_is_implicit,
+        Crs::Projected(crs) => {
+            crs.coordinate_system_is_implicit || crs.base_crs.coordinate_system_is_implicit
+        }
+        _ => false,
+    };
+    let crs_criterion = if implicit_coordinate_system {
+        Criterion::EquivalentExceptAxisOrderGeogcrs
+    } else {
+        Criterion::Equivalent
+    };
+    let insignificant_name = is_insignificant_name(this_name);
+    let mut found_equivalent_name = false;
+    let mut results = Vec::new();
+    if has_epsg_identifier(&this.identifiers) {
+        for code in this.identifiers.iter().filter_map(epsg_code_of) {
+            let Some(crs) = skipping_unbuildable(create_compound_crs(code))? else {
+                continue;
+            };
+            let confidence = if this.is_equivalent_to(&crs, crs_criterion) {
+                100
+            } else {
+                25
+            };
+            return Ok(vec![(crs, confidence)]);
+        }
+    } else if !insignificant_name {
+        for approximate in [false, true] {
+            for row in objects_named(NameTable::CompoundCrs, this_name, approximate) {
+                let crs = create_compound_crs(row.code)?;
+                let equivalent_name = is_equivalent_name(this_name, &crs.name);
+                found_equivalent_name |= equivalent_name;
+                if !this.is_equivalent_to(&crs, crs_criterion) {
+                    results.push((crs, 25));
+                    continue;
+                }
+                if crs.name == this_name {
+                    return Ok(vec![(crs, 100)]);
+                }
+                results.push((crs, if equivalent_name { 90 } else { 70 }));
+            }
+            if !results.is_empty() {
+                break;
+            }
+        }
+    }
+    sort_by_confidence_and_name(&mut results, this_name, |crs| &crs.name);
+
+    let best_below_50 = results
+        .first()
+        .is_none_or(|(_, confidence)| *confidence < 50);
+    let components_searched =
+        this.identifiers.is_empty() && !found_equivalent_name && best_below_50;
+    // createCompoundCRSFromExisting and the search by components below need exactly two components
+    let ([horizontal, vertical], true) = (this.components.as_slice(), components_searched) else {
+        keep_highest_confidence(&mut results);
+        return Ok(results);
+    };
+    let horizontal_candidates = horizontal.identify()?;
+    let vertical_candidates = vertical.identify()?;
+    let already_known: HashSet<u32> = results
+        .iter()
+        .filter_map(|(crs, _)| first_epsg_code(&crs.identifiers))
+        .collect();
+    for crs in compound_crs_from_existing(&horizontal_candidates, &vertical_candidates)? {
+        if first_epsg_code(&crs.identifiers).is_some_and(|code| already_known.contains(&code)) {
+            continue;
+        }
+        let confidence = match (
+            this.is_equivalent_to(&crs, crs_criterion),
+            insignificant_name,
+        ) {
+            (true, true) => 90,
+            (true, false) => 70,
+            (false, _) => 25,
+        };
+        results.push((crs, confidence));
+    }
+    sort_by_confidence_and_name(&mut results, this_name, |crs| &crs.name);
+    if let [(crs, confidence)] = results.as_mut_slice() {
+        if *confidence == 90 && crs.name == this_name {
+            *confidence = 100;
+        }
+    }
+
+    // CompoundCRS::identify identifies the components again here, with the same results
+    if results.is_empty() {
+        results.extend(compound_of_identified_components(
+            this_name,
+            &horizontal_candidates,
+            &vertical_candidates,
+        )?);
+    }
+    keep_highest_confidence(&mut results);
+    Ok(results)
+}
+
+fn compound_crs_from_existing(
+    horizontal_candidates: &[IdentifiedCrs],
+    vertical_candidates: &[IdentifiedCrs],
+) -> Result<Vec<CompoundCrs>, Error> {
+    // AuthorityFactory::createCompoundCRSFromExisting on the EPSG authority, which skips deprecated CRSs
+    if horizontal_candidates.is_empty() && vertical_candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let candidate_codes = |candidates: &[IdentifiedCrs]| -> HashSet<u32> {
+        candidates
+            .iter()
+            .filter_map(|candidate| first_epsg_code(candidate.crs.identifiers()))
+            .collect()
+    };
+    let horizontal_codes = candidate_codes(horizontal_candidates);
+    let vertical_codes = candidate_codes(vertical_candidates);
+    registry::crs_definitions()
+        .iter()
+        .filter(|definition| match definition.kind {
+            CrsDefinitionKind::Compound {
+                horizontal_crs_code,
+                vertical_crs_code,
+            } => {
+                (horizontal_candidates.is_empty()
+                    || horizontal_codes.contains(&horizontal_crs_code))
+                    && (vertical_candidates.is_empty()
+                        || vertical_codes.contains(&vertical_crs_code))
+                    && registry::is_current_crs(definition.code)
+            }
+            _ => false,
+        })
+        .map(|definition| create_compound_crs(definition.code))
+        .collect()
+}
+
+fn compound_of_identified_components(
+    this_name: &str,
+    horizontal_candidates: &[IdentifiedCrs],
+    vertical_candidates: &[IdentifiedCrs],
+) -> Result<Option<(CompoundCrs, u8)>, Error> {
+    // the search of CompoundCRS::identify for a horizontal and a vertical part that are each well known
+    let ([horizontal], [vertical]) = (horizontal_candidates, vertical_candidates) else {
+        return Ok(None);
+    };
+    if horizontal.confidence < 70 || vertical.confidence < 70 {
+        return Ok(None);
+    }
+    let name = format!("{} + {}", horizontal.crs.name(), vertical.crs.name());
+    let components = vec![horizontal.crs.clone(), vertical.crs.clone()];
+    // CompoundCRS::create checks the components
+    CompoundCrs::check_components(&components)?;
+    let name_confidence = if name == this_name {
+        100
+    } else if is_equivalent_name(this_name, &name) {
+        90
+    } else {
+        70
+    };
+    let confidence = name_confidence
+        .min(horizontal.confidence)
+        .min(vertical.confidence);
+    let crs = CompoundCrs {
+        name,
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        components,
+    };
+    Ok(Some((crs, confidence)))
 }

@@ -2,13 +2,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use projicio_core::Error;
-use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
+use projicio_core::iso19111::authority_factory::{
+    create_coordinate_reference_system, create_coordinate_reference_system_of,
+};
 use projicio_core::iso19111::{CoordinateOperation, Crs};
 use projicio_core::operation_factory::{
     AreaOfUse, CandidateOperation, CandidateOperations, CrsToCrsOptions, GridAvailabilityUse,
     IntermediateCrsUse, OperationAuthority, OperationContext, SpatialCriterion, create_operations,
 };
-use projicio_core::registry::OperationCode;
+use projicio_core::registry::{CrsCode, OperationCode};
 
 fn data(file: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -176,6 +178,84 @@ fn vertical_crs_whose_name_finds_an_object_outside_the_registry_raises_naming_it
     let error = create_operations(&source, &crs(4979), &context).unwrap_err();
     assert!(
         matches!(&error, Error::UnsupportedCrs(message) if message.contains("its name finds ESRI:105601")),
+        "{error}"
+    );
+}
+
+fn etrs89_3d_to_compound_listed_as_projinfo(
+    target: &Crs,
+    projinfo_file: &str,
+) -> Vec<CandidateOperation> {
+    // PROJ_DATA=<proj.db and proj.ini> projinfo -s EPSG:4937 -t <target> --spatial-test intersects --grid-check known_available --summary
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&crs(4937), target, &context).unwrap();
+    // projinfo --summary separates its fields with ", ", which the ballpark operation's name also holds
+    let names_up_to_a_comma: Vec<String> = names(&operations)
+        .iter()
+        .map(|name| name.split(", ").next().unwrap().to_string())
+        .collect();
+    assert_eq!(names_up_to_a_comma, projinfo_names(projinfo_file));
+    operations
+}
+
+#[test]
+fn etrs89_3d_to_each_proj_compound_crs_lists_its_proj_string_operation_as_projinfo_does() {
+    for code in [
+        "S_JTSK_BALTIC_HEIGHT",
+        "S_JTSK_E_N_BALTIC_HEIGHT",
+        "S_JTSK05_BALTIC_HEIGHT",
+        "S_JTSK05_E_N_BALTIC_HEIGHT",
+    ] {
+        let target = create_coordinate_reference_system_of(CrsCode::Proj(code)).unwrap();
+        let projinfo_file = format!(
+            "projinfo/epsg_4937_to_proj_{}.txt",
+            code.to_ascii_lowercase()
+        );
+        let operations = etrs89_3d_to_compound_listed_as_projinfo(&target, &projinfo_file);
+        let proj_string_operation = format!("ETRS89_3D_TO_{code}");
+        assert!(
+            operations.iter().any(|operation| matches!(
+                operation.operation(),
+                CoordinateOperation::ProjString(found) if found.identifiers.iter().any(|identifier| identifier.code == proj_string_operation)
+            )),
+            "PROJ:{proj_string_operation} is not a candidate"
+        );
+    }
+}
+
+#[test]
+fn compound_crs_without_identifier_named_as_a_proj_compound_crs_resolves_to_it_as_projinfo_does() {
+    // projinfo -o PROJJSON -q EPSG:5513+8357, whose name only PROJ:S_JTSK_BALTIC_HEIGHT holds
+    let target = Crs::from_projjson(&read(
+        "s_jtsk_krovak_plus_baltic_1957_height_without_identifier.json",
+    ))
+    .unwrap();
+    assert!(target.identifiers().is_empty());
+    let operations = etrs89_3d_to_compound_listed_as_projinfo(
+        &target,
+        "projinfo/s_jtsk_krovak_plus_baltic_1957_height_without_identifier_from_epsg_4937.txt",
+    );
+    assert_eq!(
+        operations[0].name(),
+        "ETRS89 to S-JTSK / Krovak + Baltic 1957 height"
+    );
+}
+
+#[test]
+fn compound_crs_whose_name_finds_an_object_outside_the_registry_raises_naming_it() {
+    let mut target = Crs::from_projjson(&read(
+        "s_jtsk_krovak_plus_baltic_1957_height_without_identifier.json",
+    ))
+    .unwrap();
+    let Crs::Compound(compound) = &mut target else {
+        panic!("EPSG:5513+8357 reads as a compound CRS");
+    };
+    // proj.db gives this name to IGNF:ATIGBONNE.BOURD alone
+    compound.name = "ATIG Bonne France Etat Major et NGF-BOURDALOUE".to_string();
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let error = create_operations(&crs(4937), &target, &context).unwrap_err();
+    assert!(
+        matches!(&error, Error::UnsupportedCrs(message) if message.contains("its name finds IGNF:ATIGBONNE.BOURD")),
         "{error}"
     );
 }

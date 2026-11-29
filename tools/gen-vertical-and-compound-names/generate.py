@@ -1,12 +1,12 @@
-# writes every vertical CRS and vertical datum name in proj.db, of every authority, deprecated rows and aliases included, which PROJ's createObjectsFromNameEx searches
-# usage: uv run tools/gen-vertical-names/generate.py <proj.db>
+# writes every vertical CRS, vertical datum and compound CRS name in proj.db, of every authority, deprecated rows and aliases included, which PROJ's createObjectsFromNameEx searches
+# usage: uv run tools/gen-vertical-and-compound-names/generate.py <proj.db>
 import sqlite3
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-TSV_OUT = REPO / "crates/projicio-core/data/vertical_names.tsv"
-TABLES = ["vertical_crs", "vertical_datum"]
+TSV_OUT = REPO / "crates/projicio-core/data/vertical_and_compound_names.tsv"
+TABLES = ["vertical_crs", "vertical_datum", "compound_crs"]
 
 
 def rows(db, table):

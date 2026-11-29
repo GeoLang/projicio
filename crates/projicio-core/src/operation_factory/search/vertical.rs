@@ -39,7 +39,7 @@ use crate::operation_factory::synthesized::{
     datum_name, epsg_method, geodetic_datum, measure_value, transformation,
 };
 use crate::registry::{
-    self, DirectedOperation, GeodeticCrsType, OperationCode, VerticalNameRecord, VerticalNameTable,
+    self, DirectedOperation, GeodeticCrsType, ObjectNameRecord, ObjectNameTable, OperationCode,
 };
 
 const BALLPARK_VERTICAL_TRANSFORMATION: &str = "ballpark vertical transformation";
@@ -871,7 +871,7 @@ fn refuse_geoid_grids_with_another_datum(
     )))
 }
 
-fn official_name(records: &'static [VerticalNameRecord], row: &VerticalNameRecord) -> &'static str {
+fn official_name(records: &'static [ObjectNameRecord], row: &ObjectNameRecord) -> &'static str {
     records
         .iter()
         .find(|record| {
@@ -883,7 +883,93 @@ fn official_name(records: &'static [VerticalNameRecord], row: &VerticalNameRecor
         .name
 }
 
-fn registered_code(found: &VerticalNameRecord) -> Option<u32> {
+pub(super) fn objects_named_up_to_two(
+    table: ObjectNameTable,
+    searched_name: &str,
+    authority: OperationAuthority,
+) -> Vec<&'static ObjectNameRecord> {
+    // proj's createObjectsFromNameEx with approximateMatch false and a limit of two results
+    let (name, deprecated_only) = match searched_name.strip_suffix(" (deprecated)") {
+        Some(name) => (name, true),
+        None => (searched_name, false),
+    };
+    let epsg_only = authority == OperationAuthority::Epsg;
+    let records = registry::vertical_and_compound_names();
+    // proj.db compares names with COLLATE NOCASE, which folds ASCII letters only
+    let mut rows: Vec<&'static ObjectNameRecord> = records
+        .iter()
+        .filter(|record| {
+            record.table == table
+                && record.name.eq_ignore_ascii_case(name)
+                && (record.deprecated || !deprecated_only)
+                && (record.auth_name == "EPSG" || !epsg_only)
+        })
+        .collect();
+    // ORDER BY deprecated, is_alias, length(name), name LIMIT 2
+    rows.sort_by_key(|row| {
+        (
+            row.deprecated,
+            row.is_alias,
+            row.name.chars().count(),
+            row.name,
+        )
+    });
+    rows.truncate(2);
+    let mut found: Vec<&'static ObjectNameRecord> = Vec::new();
+    let mut first_is_deprecated = None;
+    for row in rows {
+        let seen = found
+            .iter()
+            .any(|kept| (kept.auth_name, kept.code) == (row.auth_name, row.code));
+        if seen {
+            continue;
+        }
+        let first_deprecated = *first_is_deprecated.get_or_insert(row.deprecated);
+        // a deprecated row after a current one ends the search
+        if row.deprecated && !found.is_empty() && !first_deprecated {
+            break;
+        }
+        found.push(row);
+    }
+    let exact_matches = found
+        .iter()
+        .filter(|row| {
+            is_equivalent_name_without_bigger_differences(
+                official_name(records, row),
+                searched_name,
+            )
+        })
+        .count();
+    let exact_alias_matches = found
+        .iter()
+        .filter(|row| {
+            !is_equivalent_name_without_bigger_differences(
+                official_name(records, row),
+                searched_name,
+            ) && is_equivalent_name_without_bigger_differences(row.name, searched_name)
+        })
+        .count();
+    if exact_matches + exact_alias_matches == 0 {
+        return found;
+    }
+    // proj keeps the exact matches when every match has the same type, as these do
+    let name_matches = |candidate: &str| {
+        if exact_matches == 0 {
+            is_equivalent_name(candidate, searched_name)
+        } else {
+            is_equivalent_name_without_bigger_differences(candidate, searched_name)
+        }
+    };
+    found
+        .into_iter()
+        .filter(|row| {
+            name_matches(official_name(records, row))
+                || (exact_matches == 0 && name_matches(row.name))
+        })
+        .collect()
+}
+
+fn registered_code(found: &ObjectNameRecord) -> Option<u32> {
     // the registry holds the current EPSG objects only
     if found.auth_name != "EPSG" || found.deprecated {
         return None;
@@ -1309,99 +1395,17 @@ impl Search<'_> {
         Ok(candidates)
     }
 
-    fn vertical_objects_named(
-        &self,
-        table: VerticalNameTable,
-        searched_name: &str,
-    ) -> Vec<&'static VerticalNameRecord> {
-        // proj's createObjectsFromNameEx with approximateMatch false and a limit of two results
-        let (name, deprecated_only) = match searched_name.strip_suffix(" (deprecated)") {
-            Some(name) => (name, true),
-            None => (searched_name, false),
-        };
-        let epsg_only = self.context.authority == OperationAuthority::Epsg;
-        let records = registry::vertical_names();
-        // proj.db compares names with COLLATE NOCASE, which folds ASCII letters only
-        let mut rows: Vec<&'static VerticalNameRecord> = records
-            .iter()
-            .filter(|record| {
-                record.table == table
-                    && record.name.eq_ignore_ascii_case(name)
-                    && (record.deprecated || !deprecated_only)
-                    && (record.auth_name == "EPSG" || !epsg_only)
-            })
-            .collect();
-        // ORDER BY deprecated, is_alias, length(name), name LIMIT 2
-        rows.sort_by_key(|row| {
-            (
-                row.deprecated,
-                row.is_alias,
-                row.name.chars().count(),
-                row.name,
-            )
-        });
-        rows.truncate(2);
-        let mut found: Vec<&'static VerticalNameRecord> = Vec::new();
-        let mut first_is_deprecated = None;
-        for row in rows {
-            let seen = found
-                .iter()
-                .any(|kept| (kept.auth_name, kept.code) == (row.auth_name, row.code));
-            if seen {
-                continue;
-            }
-            let first_deprecated = *first_is_deprecated.get_or_insert(row.deprecated);
-            // a deprecated row after a current one ends the search
-            if row.deprecated && !found.is_empty() && !first_deprecated {
-                break;
-            }
-            found.push(row);
-        }
-        let exact_matches = found
-            .iter()
-            .filter(|row| {
-                is_equivalent_name_without_bigger_differences(
-                    official_name(records, row),
-                    searched_name,
-                )
-            })
-            .count();
-        let exact_alias_matches = found
-            .iter()
-            .filter(|row| {
-                !is_equivalent_name_without_bigger_differences(
-                    official_name(records, row),
-                    searched_name,
-                ) && is_equivalent_name_without_bigger_differences(row.name, searched_name)
-            })
-            .count();
-        if exact_matches + exact_alias_matches == 0 {
-            return found;
-        }
-        // proj keeps the exact matches when every match has the same type, as these do
-        let name_matches = |candidate: &str| {
-            if exact_matches == 0 {
-                is_equivalent_name(candidate, searched_name)
-            } else {
-                is_equivalent_name_without_bigger_differences(candidate, searched_name)
-            }
-        };
-        found
-            .into_iter()
-            .filter(|row| {
-                name_matches(official_name(records, row))
-                    || (exact_matches == 0 && name_matches(row.name))
-            })
-            .collect()
-    }
-
     fn vertical_crs_for_datum_named(
         &mut self,
         datum: &VerticalReferenceFrame,
         vertical_name: &str,
     ) -> Result<Vec<Crs>, Error> {
         // the lookup by name in proj's findCandidateVertCRSForDatum, which goes on only with a single match
-        let matches = self.vertical_objects_named(VerticalNameTable::Datum, &datum.name);
+        let matches = objects_named_up_to_two(
+            ObjectNameTable::VerticalDatum,
+            &datum.name,
+            self.context.authority,
+        );
         let [found] = matches.as_slice() else {
             return Ok(Vec::new());
         };
@@ -1431,7 +1435,11 @@ impl Search<'_> {
         vertical: &VerticalCrs,
     ) -> Result<Option<Crs>, Error> {
         // the lookup by name in proj's createOperationsVertToGeog, which goes on only with a single match
-        let matches = self.vertical_objects_named(VerticalNameTable::Crs, &vertical.name);
+        let matches = objects_named_up_to_two(
+            ObjectNameTable::VerticalCrs,
+            &vertical.name,
+            self.context.authority,
+        );
         let [found] = matches.as_slice() else {
             return Ok(None);
         };

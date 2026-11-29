@@ -300,3 +300,81 @@ fn projjson_bound_crs_with_an_explicit_source_keeps_its_interpolation_crs_code_a
         ))
     );
 }
+
+fn projinfo_identified(name: &str) -> (Vec<String>, Vec<String>) {
+    // projinfo --identify -o PROJJSON -q "$(cat <name>.json)" > <name>.projinfo.txt
+    let read = |extension: &str| {
+        let path = format!(
+            "{}/tests/data/identify/{name}.{extension}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    };
+    let crs = Crs::from_projjson(&read("json")).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let matches = crs
+        .identify()
+        .unwrap_or_else(|e| panic!("{name}: {e}"))
+        .iter()
+        .map(|identified| {
+            let printed = match (identified.crs.identifiers(), &identified.crs) {
+                ([identifier, ..], _) => format!("{}:{}", identifier.code_space, identifier.code),
+                // projinfo --identify prints a compound CRS without identifier by the codes of its two components
+                ([], Crs::Compound(compound)) => {
+                    let horizontal = &compound.components[0].identifiers()[0];
+                    let vertical = &compound.components[1].identifiers()[0];
+                    format!(
+                        "{}:{}+{}",
+                        horizontal.code_space, horizontal.code, vertical.code
+                    )
+                }
+                ([], other) => panic!("{name}: {} has no identifier", other.name()),
+            };
+            format!("{printed} {}", identified.confidence)
+        })
+        .collect();
+    (matches, projinfo_matches(&read("projinfo.txt")))
+}
+
+#[test]
+fn vertical_crs_without_its_identifier_is_identified_as_projinfo_identifies_it() {
+    let (matches, projinfo) = projinfo_identified("navd88_height_without_id");
+    assert_eq!(matches, projinfo);
+    assert_eq!(matches, ["EPSG:5703 100"]);
+}
+
+#[test]
+fn vertical_crs_named_by_part_of_a_name_is_found_by_the_approximate_search_at_90() {
+    // NAVD88 depth and NAVD88 height (ftUS) also hold the name, and are not equivalent
+    let (matches, projinfo) = projinfo_identified("navd88_height_named_navd88");
+    assert_eq!(matches, projinfo);
+    assert_eq!(matches, ["EPSG:5703 90"]);
+}
+
+#[test]
+fn vertical_crs_with_the_identifier_of_another_crs_is_identified_at_25() {
+    let (matches, projinfo) =
+        projinfo_identified("navd88_height_ftus_with_the_id_of_navd88_height");
+    assert_eq!(matches, projinfo);
+    assert_eq!(matches, ["EPSG:5703 25"]);
+}
+
+#[test]
+fn renamed_compound_crs_is_found_through_its_identified_components_at_70() {
+    let (matches, projinfo) = projinfo_identified("etrs89_utm_32n_nn2000_renamed");
+    assert_eq!(matches, projinfo);
+    assert_eq!(matches, ["EPSG:5972 70"]);
+}
+
+#[test]
+fn compound_crs_named_unknown_is_found_through_its_identified_components_at_90() {
+    let (matches, projinfo) = projinfo_identified("etrs89_utm_32n_nn2000_unknown");
+    assert_eq!(matches, projinfo);
+    assert_eq!(matches, ["EPSG:5972 90"]);
+}
+
+#[test]
+fn compound_crs_whose_parts_no_registered_compound_crs_holds_is_built_from_its_identified_parts() {
+    let (matches, projinfo) = projinfo_identified("utm_31n_plus_egm96_height_without_id");
+    assert_eq!(matches, projinfo);
+    assert_eq!(matches, ["EPSG:32631+5773 100"]);
+}

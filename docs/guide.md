@@ -107,9 +107,9 @@ or target CRS is not geodetic (797 EPSG and 41 PROJ: geoid models, vertical offs
 to geographic 3D, transformations between projected CRSs) are looked up by `registry::non_geodetic_operation`,
 listed by `registry::non_geodetic_operations()`, and indexed by
 `registry::non_geodetic_operations_between(source, target)` and
-`non_geodetic_operations_from(crs)`. proj.db's 4 own S-JTSK to S-JTSK/05 operations are not
-held, as their method is a PROJ string, and neither are the 2 concatenated operations that
-take one of them as a step.
+`non_geodetic_operations_from(crs)`. proj.db's operations whose method is a PROJ string are
+held with their pipeline text, 8 PROJ-authority ones and 16 NKG ones between EPSG CRSs, and
+so are the 2 concatenated operations that take one of them as a step.
 
 ```rust
 use projicio_core::registry::{self, OperationCode};
@@ -175,12 +175,12 @@ PROJ 9.8.1 source checkout and its proj.db:
 uv run tools/gen-wkt-tables/generate.py <PROJ 9.8.1 source> /usr/share/proj/proj.db
 ```
 
-The vertical name table (`data/vertical_names.tsv`, embedded), every vertical CRS and vertical
-datum name proj.db holds with its authority, code, deprecated flag and whether it is an alias,
-comes from proj.db alone:
+The vertical and compound name table (`data/vertical_and_compound_names.tsv`, embedded), every
+vertical CRS, vertical datum and compound CRS name proj.db holds with its authority, code,
+deprecated flag and whether it is an alias, comes from proj.db alone:
 
 ```bash
-uv run tools/gen-vertical-names/generate.py /usr/share/proj/proj.db
+uv run tools/gen-vertical-and-compound-names/generate.py /usr/share/proj/proj.db
 ```
 
 The blob and the ESRI table are embedded in every build, the wasm bindings included.
@@ -544,16 +544,20 @@ included, as PROJ does with a database.
 ## Identifying a CRS
 
 `Crs::identify()` finds the registry CRSs a geographic,
-geocentric or projected CRS matches, each an `IdentifiedCrs` with PROJ's confidence: 100 for
+geocentric, projected, vertical or compound CRS matches, each an `IdentifiedCrs` with PROJ's confidence: 100 for
 an equivalent CRS of the same name, 90 for an equivalent CRS of an equivalent name, 70 for an
 equivalent CRS, 60 when the ellipsoid, prime meridian and axes match or a projected CRS's datum
 name differs, 50 for a projected CRS whose ellipsoid and conversion match but not its axes,
 and 25 for a CRS found by name or parameters that matches none of these. A projected CRS
 read from a WKT1 PROJCS without AXIS compares the unit of its first axis in place of its
-axes. It is ported from `GeodeticCRS::identify` and `ProjectedCRS::identify` with an EPSG
-authority factory, which is `projinfo --identify --authority EPSG`. Run on 12852 PROJJSON
-inputs built from 6426 registry CRSs, it returns the codes, order and confidences projinfo
-prints for each. Other CRS kinds raise `Error::UnsupportedCrs`.
+axes. A compound CRS that no name finds is matched through the CRSs its two components
+identify as, and when each component identifies as a single CRS at 70 or more and no
+registered compound CRS holds both, the match is an unregistered compound CRS of the two.
+It is ported from `GeodeticCRS::identify`, `ProjectedCRS::identify`, `VerticalCRS::identify`
+and `CompoundCRS::identify` with an EPSG authority factory, which is
+`projinfo --identify --authority EPSG`. Run on 14368 PROJJSON inputs built from 7184 current
+registry CRSs, it returns the codes, order and confidences projinfo prints for each. Bound
+and engineering CRSs raise `Error::UnsupportedCrs`.
 
 ```rust
 use projicio_core::iso19111::Crs;
@@ -564,7 +568,9 @@ println!("{:?} {}", best.crs.identifiers(), best.confidence);
 ```
 
 `examples/identify_batch.rs` reads one PROJJSON per stdin line and prints its matches as
-`<authority>:<code> <confidence>` separated by spaces, `none`, or `error <message>`.
+`<authority>:<code> <confidence>` separated by spaces, an unregistered compound CRS as
+`<authority>:<horizontal code>+<vertical code> <confidence>` as projinfo does, `none`, or
+`error <message>`.
 
 Deprecated CRSs take part as in PROJ: a name search lists them after the current CRSs and
 stops at the first one when a current CRS matched, so a CRS named only by deprecated EPSG
@@ -690,7 +696,7 @@ its PROJ string.
 A vertical CRS or datum without an identifier is looked up by name as
 `createOperationsVertToGeog` and `findCandidateVertCRSForDatum` do, through
 `createObjectsFromNameEx`'s search of proj.db's vertical CRS and vertical datum names of every
-authority, deprecated rows and aliases included (`data/vertical_names.tsv`, 110 KB, embedded),
+authority, deprecated rows and aliases included (`data/vertical_and_compound_names.tsv`, embedded),
 where a deprecated row after a current one ends the search. A single match that is a current
 EPSG object goes on as in PROJ, no match or two fall through to the database results and the
 ballpark operation, and a single match outside the registry raises naming it. A BoundCRS of
@@ -705,10 +711,17 @@ that hub in 3D, a BoundCRS horizontal component whose hub is the other horizonta
 goes through that component in 3D, and the hub of BoundCRS horizontal components is the
 interpolation CRS of a vertical transform that has none.
 
-Left out: the epoch change between compound CRSs, CRSs identified by name only, and these,
+A compound CRS without an identifier is looked up by name as `CRS::getResolvedCRS` does, in
+the same table. A single match equivalent to it replaces it in the search, so
+`EPSG:5513+8357` resolves to `PROJ:S_JTSK_BALTIC_HEIGHT` and finds its PROJ string operation
+from ETRS89 3D, as a compound CRS carrying the PROJ identifier does.
+
+Left out: the epoch change between compound CRSs, geographic and projected CRSs identified by
+name only, the search through an intermediate CRS from or to a PROJ compound CRS, and these,
 which raise:
-geoid models without an EPSG identifier, vertical CRSs and datums without an identifier whose
-name finds a deprecated or non-EPSG object, which the registry does not hold, a vertical datum
+geoid models without an EPSG identifier, vertical and compound CRSs and vertical datums
+without an identifier whose name finds a deprecated or non-EPSG object, which the registry
+does not hold, a vertical datum
 without an identifier named after a vertical datum ensemble, and a compound CRS with BoundCRS
 horizontal and vertical components to a geographic CRS of another datum, also when it is a
 step to a hub between two compound CRSs. A compound CRS as a target of a BoundCRS finds no

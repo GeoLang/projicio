@@ -1,0 +1,5 @@
+Candidate operations found: 4
+unknown id, ETRS89 to Baltic 1957 height (2) + Inverse of S-JTSK/05 to ETRS89 (1) + Modified Krovak East North (Greenwich), 0.03 m, Czechia., at least one grid missing
+PROJ:ETRS89_3D_TO_S_JTSK05_E_N_BALTIC_HEIGHT, ETRS89 to S-JTSK/05 / Modified Krovak East North + Baltic 1957 height, 0.05 m, Czechia., at least one grid missing
+unknown id, 'ETRS89 to Baltic 1957 height (from ETRS89 to ETRS89 + Baltic 1957 height (1))' + Inverse of S-JTSK/05 to ETRS89 (1) + Modified Krovak East North (Greenwich), 0.03 m, unknown domain of validity, at least one grid missing
+unknown id, Inverse of Transformation from Baltic 1957 height to ETRS89 (ballpark vertical transformation, without ellipsoid height to vertical height correction) + Inverse of S-JTSK/05 to ETRS89 (1) + Modified Krovak East North (Greenwich), unknown accuracy, Czechia., has ballpark transformation

@@ -22,6 +22,7 @@ use super::synthesized::{
 use crate::Error;
 use crate::iso19111::authority_factory::{
     create_coordinate_operation, create_coordinate_reference_system,
+    create_coordinate_reference_system_of,
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure};
 use crate::iso19111::coordinate_system::{AxisOrder, EllipsoidalCs};
@@ -31,21 +32,82 @@ use crate::iso19111::{
     PointMotionOperation, ProjectedCrs,
 };
 use crate::registry::{
-    self, CrsDefinitionKind, DirectedOperation, GeodeticCrsType, OperationCode, OperationKind,
+    self, CrsCode, CrsDefinitionKind, DirectedOperation, GeodeticCrsType, ObjectNameRecord,
+    ObjectNameTable, OperationCode, OperationKind,
 };
 
 // proj's createOperations stops at this recursion depth
 const MAX_RECURSION_DEPTH: usize = 10;
 const UNKNOWN_BASED_ON: &str = "Unknown based on ";
 
+struct ResolvedCrs {
+    crs: Crs,
+    extent: Option<AreaOfUse>,
+}
+
+fn resolved_crs(crs: &Crs, authority: OperationAuthority) -> Result<ResolvedCrs, Error> {
+    // proj's CRS::getResolvedCRS, of which only the search by name of a compound CRS without identifier is ported
+    let unresolved = || ResolvedCrs {
+        crs: crs.clone(),
+        extent: crs_area_of_use(crs),
+    };
+    let Crs::Compound(compound) = crs else {
+        return Ok(unresolved());
+    };
+    if !compound.identifiers.is_empty() || matches!(compound.name.as_str(), "unknown" | "unnamed") {
+        return Ok(unresolved());
+    }
+    let matches =
+        vertical::objects_named_up_to_two(ObjectNameTable::CompoundCrs, &compound.name, authority);
+    let [found] = matches.as_slice() else {
+        return Ok(unresolved());
+    };
+    let code = registered_compound_code(found).ok_or_else(|| {
+        Error::UnsupportedCrs(format!(
+            "{} has no identifier and its name finds {}:{}, which the registry does not hold",
+            compound.name, found.auth_name, found.code
+        ))
+    })?;
+    let registered = create_coordinate_reference_system_of(code)?;
+    // getResolvedCRS keeps a compound CRS whose vertical CRS has a geoid model
+    let has_geoid = matches!(
+        compound.components.as_slice(),
+        [_, Crs::Vertical(vertical)] if !vertical.geoid_models.is_empty()
+    );
+    if has_geoid || !registered.is_equivalent_to(crs, Criterion::Equivalent) {
+        return Ok(unresolved());
+    }
+    // getResolvedCRS takes the extent of the match for a CRS that has none of its own
+    let extent = crs_area_of_use(crs).or_else(|| crs_area_of_use(&registered));
+    Ok(ResolvedCrs {
+        crs: registered,
+        extent,
+    })
+}
+
+fn registered_compound_code(found: &ObjectNameRecord) -> Option<CrsCode<'static>> {
+    match found.auth_name {
+        "EPSG" => {
+            let code = found.code.parse().ok()?;
+            registry::crs_definition(code).map(|_| CrsCode::Epsg(code))
+        }
+        "PROJ" => {
+            registry::proj_compound_crs(found.code).map(|definition| CrsCode::Proj(definition.code))
+        }
+        _ => None,
+    }
+}
+
 pub fn create_operations(
     source: &Crs,
     target: &Crs,
     context: &OperationContext,
 ) -> Result<Vec<CandidateOperation>, Error> {
-    // proj's CoordinateOperationFactory::createOperations, without getResolvedCRS's identification by name
-    let mut search = Search::new(source, target, context, true);
-    let operations = search.operations(source, target)?;
+    // proj's CoordinateOperationFactory::createOperations
+    let source = resolved_crs(source, context.authority)?;
+    let target = resolved_crs(target, context.authority)?;
+    let mut search = Search::new(source.extent, target.extent, context, true);
+    let operations = search.operations(&source.crs, &target.crs)?;
     Ok(filter_and_sort(
         &operations,
         context,
@@ -88,7 +150,7 @@ pub(super) fn accepts_coordinate_epoch(crs: &Crs) -> Result<bool, Error> {
         return Ok(false);
     };
     let context = OperationContext::new(OperationAuthority::Any);
-    let mut search = Search::new(crs, crs, &context, true);
+    let mut search = Search::new(crs_area_of_use(crs), crs_area_of_use(crs), &context, true);
     Ok(!search.point_motion_operations_for(datum)?.is_empty())
 }
 
@@ -98,7 +160,12 @@ fn create_operation_without_database(
 ) -> Result<CandidateOperation, Error> {
     // proj's CoordinateOperationFactory::createOperation, which has no authority factory
     let context = OperationContext::new(OperationAuthority::Any);
-    let mut search = Search::new(source, target, &context, false);
+    let mut search = Search::new(
+        crs_area_of_use(source),
+        crs_area_of_use(target),
+        &context,
+        false,
+    );
     let operations = search.operations(source, target)?;
     filter_and_sort(&operations, &context, &search.extents(), false)
         .into_iter()
@@ -114,13 +181,16 @@ enum RegistryAuthority {
     Proj,
     Epsg,
     Nkg,
+    // proj's empty authority, which searches every authority at once
+    Any,
 }
 
 impl RegistryAuthority {
     fn issued(self, code: OperationCode<'_>) -> bool {
         matches!(
             (self, code),
-            (RegistryAuthority::Proj, OperationCode::Proj(_))
+            (RegistryAuthority::Any, _)
+                | (RegistryAuthority::Proj, OperationCode::Proj(_))
                 | (RegistryAuthority::Epsg, OperationCode::Epsg(_))
                 | (RegistryAuthority::Nkg, OperationCode::Nkg(_))
         )
@@ -480,12 +550,17 @@ fn promoted_to_3d(operation: CandidateOperation) -> Result<CandidateOperation, E
 }
 
 impl<'a> Search<'a> {
-    fn new(source: &Crs, target: &Crs, context: &'a OperationContext, database: bool) -> Self {
+    fn new(
+        source_extent: Option<AreaOfUse>,
+        target_extent: Option<AreaOfUse>,
+        context: &'a OperationContext,
+        database: bool,
+    ) -> Self {
         Self {
             context,
             database,
-            source_extent: crs_area_of_use(source),
-            target_extent: crs_area_of_use(target),
+            source_extent,
+            target_extent,
             in_datum_pivot: false,
             in_geographic_to_vertical_with_intermediate_vertical: false,
             in_vertical_to_vertical_with_intermediate_vertical: false,
@@ -569,6 +644,45 @@ impl<'a> Search<'a> {
             }
         }
         codes
+    }
+
+    fn crs_codes_with_proj_compound(&mut self, crs: &Crs) -> Vec<CrsCode<'static>> {
+        // proj's buildCRSIds for its direct registry search, where a PROJ identifier names one of proj.db's PROJ compound CRSs
+        let mut codes: Vec<CrsCode<'static>> =
+            self.crs_codes(crs).into_iter().map(CrsCode::Epsg).collect();
+        for identifier in crs.identifiers() {
+            if identifier.code_space != "PROJ" {
+                continue;
+            }
+            let Some(definition) = registry::proj_compound_crs(&identifier.code) else {
+                continue;
+            };
+            let code = CrsCode::Proj(definition.code);
+            let consistent = create_coordinate_reference_system_of(code).is_ok_and(|registered| {
+                registered.is_equivalent_to(crs, Criterion::EquivalentExceptAxisOrderGeogcrs)
+            });
+            if consistent {
+                codes.push(code);
+            }
+        }
+        codes
+    }
+
+    fn registry_authorities_between(
+        &self,
+        source_code: CrsCode<'_>,
+        target_code: CrsCode<'_>,
+    ) -> &'static [RegistryAuthority] {
+        // proj's getCandidateAuthorities over proj.db's authority_to_authority_preference, which has no row toward PROJ
+        match (self.context.authority, source_code, target_code) {
+            (OperationAuthority::Epsg, _, _) | (_, CrsCode::Epsg(_), CrsCode::Epsg(_)) => {
+                self.registry_authorities()
+            }
+            (OperationAuthority::Any, CrsCode::Proj(_), CrsCode::Epsg(_)) => {
+                &[RegistryAuthority::Proj, RegistryAuthority::Epsg]
+            }
+            (OperationAuthority::Any, _, CrsCode::Proj(_)) => &[RegistryAuthority::Any],
+        }
     }
 
     fn operations(&mut self, source: &Crs, target: &Crs) -> Result<Vec<CandidateOperation>, Error> {
@@ -990,12 +1104,12 @@ impl<'a> Search<'a> {
         if unknown(source) || unknown(target) {
             return Ok(DirectOperations::default());
         }
-        let source_codes = self.crs_codes(source);
-        let target_codes = self.crs_codes(target);
+        let source_codes = self.crs_codes_with_proj_compound(source);
+        let target_codes = self.crs_codes_with_proj_compound(target);
         for source_code in &source_codes {
             for target_code in &target_codes {
                 let mut found = Vec::new();
-                for authority in self.registry_authorities() {
+                for authority in self.registry_authorities_between(*source_code, *target_code) {
                     found.extend(self.registry_operations_between(
                         *source_code,
                         *target_code,
@@ -1036,11 +1150,20 @@ impl<'a> Search<'a> {
 
     fn registry_operations_between(
         &mut self,
-        source_code: u32,
-        target_code: u32,
+        source_code: CrsCode<'static>,
+        target_code: CrsCode<'static>,
         authority: RegistryAuthority,
     ) -> Result<Vec<CandidateOperation>, Error> {
         // proj's createFromCoordinateReferenceSystemCodes with tryReverseOrder, restricted to one authority
+        let report_only_intersecting = false;
+        let (CrsCode::Epsg(source_code), CrsCode::Epsg(target_code)) = (source_code, target_code)
+        else {
+            return self.registry_rows(
+                registry::operations_between_crs_codes(source_code, target_code),
+                authority,
+                report_only_intersecting,
+            );
+        };
         if let Some(CrsDefinitionKind::Projected { base_crs_code, .. }) =
             registry::crs_definition(target_code).map(|definition| definition.kind)
         {
@@ -1049,7 +1172,6 @@ impl<'a> Search<'a> {
             }
         }
 
-        let report_only_intersecting = false;
         self.registry_rows(
             operations_between_any(source_code, target_code),
             authority,

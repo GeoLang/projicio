@@ -218,6 +218,13 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-11-29: an epoch change inside a datum pivot runs as in PROJ 9.8.1, where it raised.
+  The point motion operation of the source pivot CRS, or else of the target pivot CRS, runs
+  between the two epochs next to the pivot transformation, and the steps after it run at the
+  target epoch, as PROJ's `set +v_4` after the deformation step makes them. `EPSG:8254@2010`
+  to `EPSG:7912@2020` matches `cs2cs`. The inverse of a geographic/geocentric conversion
+  (9602) keeps method 9602, as PROJ's `Conversion::inverse` builds it, so a conversion
+  followed by its inverse cancels when a pivot is concatenated.
 - 2026-11-28: `CandidateOperations::operations()` and `Transform` leave out operations whose
   grid is not registered, as cs2cs with PROJ's shipped proj.ini does. Find the grids to
   register with `missing_grids` or `operations_with_known_grids_available`.

@@ -444,6 +444,7 @@ fn proj_string_steps<'a>(
                 steps.push(ProjStringStep::NeverCancelled);
                 steps.extend(from_radians(&model.target));
             }
+            ExecutableStep::SetEpoch(_) => {}
             ExecutableStep::Affine { .. }
             | ExecutableStep::CartesianGridOffsets { .. }
             | ExecutableStep::Vertical(_)

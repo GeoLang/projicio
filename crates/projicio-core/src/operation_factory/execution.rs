@@ -430,17 +430,19 @@ enum ExecutableStep {
         steps: Vec<ExecutableStep>,
         restores_horizontal: bool,
     },
+    // proj's set +v_4 step after the deformation step of a point motion operation
+    SetEpoch(f64),
 }
 
 fn run_steps(
     steps: &[ExecutableStep],
     point: [f64; 3],
-    epoch: Option<f64>,
+    mut epoch: Option<f64>,
 ) -> Result<[f64; 3], Error> {
     let mut heights = Vec::new();
     let mut native = point;
     for step in steps {
-        native = step.run(native, epoch, &mut heights)?;
+        native = step.run(native, &mut epoch, &mut heights)?;
     }
     Ok(native)
 }
@@ -461,9 +463,10 @@ impl ExecutableStep {
     fn run(
         &self,
         native: [f64; 3],
-        epoch: Option<f64>,
+        epoch: &mut Option<f64>,
         heights: &mut Vec<f64>,
     ) -> Result<[f64; 3], Error> {
+        let current_epoch = *epoch;
         match self {
             ExecutableStep::AxisOrder { source, target } => {
                 Ok(target.encode(source.decode(native)))
@@ -507,9 +510,9 @@ impl ExecutableStep {
             } => {
                 let point = source.decode(native);
                 let mut shifted = if *inverse {
-                    transformation.inverse(point, epoch)?
+                    transformation.inverse(point, current_epoch)?
                 } else {
-                    transformation.forward(point, epoch)?
+                    transformation.forward(point, current_epoch)?
                 };
                 if *keep_input_height {
                     shifted.height = point.height;
@@ -544,9 +547,9 @@ impl ExecutableStep {
             ExecutableStep::Helmert { helmert, inverse } => {
                 let point = geocentric_coord(native);
                 let shifted = if *inverse {
-                    helmert.inverse(point, epoch)?
+                    helmert.inverse(point, current_epoch)?
                 } else {
-                    helmert.forward(point, epoch)?
+                    helmert.forward(point, current_epoch)?
                 };
                 Ok([shifted.x, shifted.y, shifted.z])
             }
@@ -559,9 +562,9 @@ impl ExecutableStep {
             } => {
                 let geocentric = source.native_to_geocentric(native)?;
                 let shifted = if *inverse {
-                    helmert.inverse(geocentric, epoch)?
+                    helmert.inverse(geocentric, current_epoch)?
                 } else {
-                    helmert.forward(geocentric, epoch)?
+                    helmert.forward(geocentric, current_epoch)?
                 };
                 let mut output = target.native_from_geocentric(shifted);
                 if *keep_input_height {
@@ -618,18 +621,22 @@ impl ExecutableStep {
                 Ok(target.encode(shifted))
             }
             ExecutableStep::Vertical(step) => step.run(native),
-            ExecutableStep::GeocentricShifts(shifts) => shifts.run(native, epoch),
-            ExecutableStep::DeformationModel(step) => step.run(native, epoch),
+            ExecutableStep::GeocentricShifts(shifts) => shifts.run(native, current_epoch),
+            ExecutableStep::DeformationModel(step) => step.run(native, current_epoch),
             ExecutableStep::ProjBased {
                 steps,
                 restores_horizontal,
             } => {
-                let mut point = run_steps(steps, native, epoch)?;
+                let mut point = run_steps(steps, native, current_epoch)?;
                 if *restores_horizontal {
                     point[0] = native[0];
                     point[1] = native[1];
                 }
                 Ok(point)
+            }
+            ExecutableStep::SetEpoch(set_epoch) => {
+                *epoch = Some(*set_epoch);
+                Ok(native)
             }
         }
     }
@@ -889,9 +896,7 @@ fn compile_step(
         CoordinateOperation::Transformation(transformation) => {
             compile_transformation(transformation, position)
         }
-        CoordinateOperation::PointMotion(point_motion) => {
-            deformation::point_motion(point_motion).map(|step| vec![step])
-        }
+        CoordinateOperation::PointMotion(point_motion) => deformation::point_motion(point_motion),
         CoordinateOperation::Concatenated(concatenated) => Err(NotExecutable::unported(format!(
             "{} is a concatenated operation inside a step",
             concatenated.name

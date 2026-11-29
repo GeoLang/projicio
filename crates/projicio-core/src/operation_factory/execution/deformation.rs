@@ -457,7 +457,7 @@ fn new_zealand_deformation_model(
 
 pub(super) fn point_motion(
     point_motion: &PointMotionOperation,
-) -> Result<ExecutableStep, NotExecutable> {
+) -> Result<Vec<ExecutableStep>, NotExecutable> {
     // singleoperation.cpp PointMotionOperation::_exportToPROJString
     let method = method_code(&point_motion.method.identifiers, &point_motion.method.name)?;
     let parameter_code = match method.code {
@@ -500,11 +500,12 @@ pub(super) fn point_motion(
                 - rounded_epoch_in_decimal_year(epochs.source),
         ),
     )?;
-    geocentric_shifts(
+    let shifts = geocentric_shifts(
         crs,
         crs,
         vec![GeocentricShift::Velocity(shift)],
         false,
         false,
-    )
+    )?;
+    Ok(vec![shifts, ExecutableStep::SetEpoch(epochs.target)])
 }

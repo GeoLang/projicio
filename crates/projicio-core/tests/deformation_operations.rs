@@ -3,7 +3,6 @@ mod proj_data;
 use std::path::Path;
 
 use proj_data::proj_data_directory;
-use projicio_core::Error;
 use projicio_core::horizontal_shift_grid;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
 use projicio_core::iso19111::{CoordinateEpochs, CoordinateOperation, Crs};
@@ -141,14 +140,29 @@ fn time_dependent_operations_run_at_the_source_epoch_between_epochs() {
 }
 
 #[test]
-fn epoch_change_inside_a_datum_pivot_raises() {
-    // printf '60 -100 100\n' | PROJ_NETWORK=OFF cs2cs -d 9 "EPSG:8254@2010" "EPSG:7912@2020" prints 60.000007786 -100.000021867 99.710637202 through a deformation step inside the pivot
-    let error = CandidateOperations::between_epochs(&crs(8254), 2010.0, &crs(7912), 2020.0)
-        .err()
-        .expect("the pivot epoch change is not ported");
+fn epoch_change_inside_a_datum_pivot_matches_cs2cs() {
+    // printf '60 -100 100\n50 -75 20\n' | PROJ_NETWORK=OFF cs2cs -d 12 "EPSG:8254@2010" "EPSG:7912@2020"
+    let Some(directory) = proj_data_directory(&["ca_nrc_NAD83v70VG.tif"]) else {
+        return;
+    };
+    let operations = between_epochs_with_grids(&directory, (8254, 2010.0), (7912, 2020.0));
     assert!(
-        matches!(&error, Error::OperationNotExecutable { reason, .. } if reason.contains("datum pivot")),
-        "{error}"
+        operations.operations().any(|operation| operation
+            .name()
+            .starts_with("Canada velocity grid v7 from epoch 2010 to epoch 2020 + ")),
+        "{:?}",
+        operations
+            .operations()
+            .map(CandidateOperation::name)
+            .collect::<Vec<_>>()
+    );
+    assert_angular_close(
+        operations.convert([60.0, -100.0, 100.0]).unwrap(),
+        [60.000007786278, -100.000021867465, 99.710637202486],
+    );
+    assert_angular_close(
+        operations.convert([50.0, -75.0, 20.0]).unwrap(),
+        [50.000010768602, -75.000008424465, 19.158598420210],
     );
 }
 

@@ -705,8 +705,7 @@ goes through that component in 3D, and the hub of BoundCRS horizontal components
 interpolation CRS of a vertical transform that has none.
 
 Left out: the epoch change between compound CRSs, CRSs identified by name only, and these,
-which raise: the epoch change PROJ applies by a point motion operation inside a datum pivot,
-such as from `EPSG:8254@2010` to `EPSG:7912@2020`,
+which raise:
 geoid models without an EPSG identifier, vertical CRSs and datums without an identifier whose
 name finds a deprecated or non-EPSG object, which the registry does not hold, a vertical datum
 without an identifier named after a vertical datum ensemble, and a compound CRS with BoundCRS

@@ -8,11 +8,12 @@ use super::method_and_parameter_codes::{
     METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR, METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC,
     METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D,
     METHOD_GEOGRAPHIC_2D_OFFSETS, METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS,
-    METHOD_GEOGRAPHIC_3D_OFFSETS, METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_LONGITUDE_ROTATION,
-    METHOD_VERTICAL_OFFSET, PARAMETER_EASTING_OFFSET, PARAMETER_GEOID_HEIGHT,
-    PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE, PARAMETER_LATITUDE_OFFSET,
-    PARAMETER_LONGITUDE_OFFSET, PARAMETER_NORTHING_OFFSET, PARAMETER_ORDINATE_1_EVAL_POINT,
-    PARAMETER_ORDINATE_2_EVAL_POINT, PARAMETER_UNIT_CONVERSION_SCALAR, PARAMETER_VERTICAL_OFFSET,
+    METHOD_GEOGRAPHIC_3D_OFFSETS, METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_HEIGHT_DEPTH_REVERSAL,
+    METHOD_LONGITUDE_ROTATION, METHOD_VERTICAL_OFFSET, PARAMETER_EASTING_OFFSET,
+    PARAMETER_GEOID_HEIGHT, PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
+    PARAMETER_LATITUDE_OFFSET, PARAMETER_LONGITUDE_OFFSET, PARAMETER_NORTHING_OFFSET,
+    PARAMETER_ORDINATE_1_EVAL_POINT, PARAMETER_ORDINATE_2_EVAL_POINT,
+    PARAMETER_UNIT_CONVERSION_SCALAR, PARAMETER_VERTICAL_OFFSET,
 };
 use super::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
@@ -494,7 +495,7 @@ fn inverted_scale(parameter_values: &[OperationParameterValue]) -> Vec<Operation
 
 impl Conversion {
     pub fn inverse(&self) -> Result<Conversion, Error> {
-        // proj's Conversion::inverse builds the vertical unit and height depth conversions again with the same method
+        // proj's Conversion::inverse builds the vertical unit, height depth and geographic geocentric conversions again with the same method
         let method_code = epsg_code(&self.method.identifiers);
         let zero_factor = self.parameter_values.iter().any(|parameter_value| {
             parameter_value.parameter.epsg_code() == PARAMETER_UNIT_CONVERSION_SCALAR
@@ -515,6 +516,12 @@ impl Conversion {
                 identifiers: modified_identifiers(&self.identifiers, true, false),
                 method: self.method.clone(),
                 parameter_values: inverted_scale(&self.parameter_values),
+            },
+            METHOD_GEOGRAPHIC_GEOCENTRIC => Conversion {
+                name: inverse_conversion_name(&self.name),
+                identifiers: modified_identifiers(&self.identifiers, true, false),
+                method: self.method.clone(),
+                parameter_values: self.parameter_values.clone(),
             },
             // proj's InverseConversion, written as a Conversion with inverted names
             _ => Conversion {

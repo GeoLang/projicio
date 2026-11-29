@@ -144,6 +144,17 @@ struct DatumPivotStep {
     bounding_box: BoundingBox,
 }
 
+#[derive(Clone, Copy)]
+struct PivotCandidates<'c> {
+    source: &'c Crs,
+    target: &'c Crs,
+}
+
+struct PivotEpochChange {
+    at_source: bool,
+    operations: Vec<CandidateOperation>,
+}
+
 struct Search<'a> {
     context: &'a OperationContext,
     database: bool,
@@ -1631,14 +1642,14 @@ impl<'a> Search<'a> {
         source: &Crs,
         target: &Crs,
     ) -> Result<(), Error> {
-        // proj's createOperationsWithDatumPivot, without promotion to 3D, and raising where proj changes the epoch
-        let epochs_differ = self
+        // proj's createOperationsWithDatumPivot, without promotion to 3D
+        let epoch_change = self
             .coordinate_epochs
-            .is_some_and(|epochs| epochs.source != epochs.target);
+            .filter(|epochs| epochs.source != epochs.target);
         // createOperationsWithDatumPivot searches each of its three legs at a single epoch
         let coordinate_epochs = self.coordinate_epochs.take();
         self.in_datum_pivot = true;
-        let result = self.with_datum_pivot_guarded(found, source, target, epochs_differ);
+        let result = self.with_datum_pivot_guarded(found, source, target, epoch_change);
         self.in_datum_pivot = false;
         self.coordinate_epochs = coordinate_epochs;
         result
@@ -1649,7 +1660,7 @@ impl<'a> Search<'a> {
         found: &mut Vec<CandidateOperation>,
         source: &Crs,
         target: &Crs,
-        epochs_differ: bool,
+        epoch_change: Option<CoordinateEpochs>,
     ) -> Result<(), Error> {
         let (Some(source_datum), Some(target_datum)) =
             (geodetic_datum(source), geodetic_datum(target))
@@ -1699,16 +1710,13 @@ impl<'a> Search<'a> {
                     let transformations = self.pivot_transformations(
                         source,
                         target,
-                        source_candidate,
-                        target_candidate,
+                        PivotCandidates {
+                            source: source_candidate,
+                            target: target_candidate,
+                        },
                         first,
                         only_direct,
-                    )?;
-                    self.refuse_epoch_change(
-                        epochs_differ,
-                        &transformations,
-                        source_candidate,
-                        target_candidate,
+                        epoch_change,
                     )?;
                     found.extend(transformations);
                     if !found.is_empty() {
@@ -1733,16 +1741,13 @@ impl<'a> Search<'a> {
                     let transformations = self.pivot_transformations(
                         source,
                         target,
-                        source_candidate,
-                        target_candidate,
+                        PivotCandidates {
+                            source: source_candidate,
+                            target: target_candidate,
+                        },
                         first,
                         only_direct,
-                    )?;
-                    self.refuse_epoch_change(
-                        epochs_differ,
-                        &transformations,
-                        source_candidate,
-                        target_candidate,
+                        epoch_change,
                     )?;
                     found.extend(transformations);
                     if !found.is_empty() && !has_only_proj_authority_steps(found) {
@@ -1754,45 +1759,60 @@ impl<'a> Search<'a> {
         Ok(())
     }
 
-    fn refuse_epoch_change(
+    fn pivot_epoch_change(
         &mut self,
-        epochs_differ: bool,
-        transformations: &[CandidateOperation],
-        source_candidate: &Crs,
-        target_candidate: &Crs,
-    ) -> Result<(), Error> {
-        // TODO: port the opsEpochChangeSrc and opsEpochChangeDst point motion steps of createTransformations
-        let Some(transformation) = transformations.first() else {
-            return Ok(());
+        epoch_change: Option<CoordinateEpochs>,
+        candidates: PivotCandidates,
+    ) -> Result<Option<PivotEpochChange>, Error> {
+        // the opsEpochChangeSrc and opsEpochChangeDst of proj's createTransformations
+        let Some(epochs) = epoch_change else {
+            return Ok(None);
         };
-        let epoch_change = epochs_differ
-            && (self.has_point_motion_operations(source_candidate)?
-                || self.has_point_motion_operations(target_candidate)?);
-        if !epoch_change {
-            return Ok(());
+        let at_source = self.has_point_motion_operations(candidates.source)?;
+        let operations = if at_source {
+            self.operations_between_epochs(candidates.source, epochs)?
+        } else if self.has_point_motion_operations(candidates.target)? {
+            self.operations_between_epochs(candidates.target, epochs)?
+        } else {
+            Vec::new()
+        };
+        if operations.is_empty() {
+            return Ok(None);
         }
-        Err(Error::OperationNotExecutable {
-            operation: transformation.name().to_string(),
-            reason: format!(
-                "proj changes the epoch of {} or {} by its point motion operation inside this datum pivot, which projicio does not port",
-                source_candidate.name(),
-                target_candidate.name()
-            ),
-        })
+        Ok(Some(PivotEpochChange {
+            at_source,
+            operations,
+        }))
+    }
+
+    fn operations_between_epochs(
+        &mut self,
+        crs: &Crs,
+        epochs: CoordinateEpochs,
+    ) -> Result<Vec<CandidateOperation>, Error> {
+        let coordinate_epochs = self.coordinate_epochs.replace(epochs);
+        let operations = self.operations(crs, crs);
+        self.coordinate_epochs = coordinate_epochs;
+        operations
     }
 
     fn pivot_transformations(
         &mut self,
         source: &Crs,
         target: &Crs,
-        source_candidate: &Crs,
-        target_candidate: &Crs,
+        candidates: PivotCandidates,
         first: &CandidateOperation,
         only_direct: bool,
+        epoch_change: Option<CoordinateEpochs>,
     ) -> Result<Vec<CandidateOperation>, Error> {
         // proj's createTransformations lambda in createOperationsWithDatumPivot
         let mut found = Vec::new();
         let three_dimensional = axis_count(source) == 3 && axis_count(target) == 3;
+        let epoch_change = self.pivot_epoch_change(epoch_change, candidates)?;
+        let PivotCandidates {
+            source: source_candidate,
+            target: target_candidate,
+        } = candidates;
         let seconds = if only_direct {
             self.find_ops_in_registry_direct(source_candidate, target_candidate)?
                 .operations
@@ -1810,41 +1830,56 @@ impl<'a> Search<'a> {
         };
         let first_is_null = is_null_transformation(first.name());
         let third_is_null = is_null_transformation(third.name());
-        for second in seconds {
-            if !second.has_identifiers() || is_axis_order_reversal(&second) {
-                continue;
+        let epoch_change_steps: Vec<Option<&CandidateOperation>> = match &epoch_change {
+            Some(epoch_change) => epoch_change.operations.iter().map(Some).collect(),
+            None => vec![None],
+        };
+        let epoch_change_at_source = epoch_change
+            .as_ref()
+            .is_some_and(|epoch_change| epoch_change.at_source);
+        for epoch_change_step in epoch_change_steps {
+            for second in &seconds {
+                if !second.has_identifiers() || is_axis_order_reversal(second) {
+                    continue;
+                }
+                let derived = (first_is_null || third_is_null)
+                    && second.operation.identifiers().len() == 1
+                    && !second.operation.identifiers()[0]
+                        .code_space
+                        .contains("DERIVED_FROM");
+                let second = if derived {
+                    second.clone().with_derived_identifiers()
+                } else {
+                    second.clone()
+                };
+                // Helmert steps in proj's datum pivot run between the 3D CRSs even where EPSG gives them for 2D
+                let second = if three_dimensional {
+                    promoted_to_3d(second)?
+                } else {
+                    second
+                };
+                let mut steps = Vec::new();
+                if !first_is_null {
+                    steps.push(first.clone());
+                }
+                if let Some(step) = epoch_change_step.filter(|_| epoch_change_at_source) {
+                    steps.push(step.clone());
+                }
+                steps.push(second);
+                if let Some(step) = epoch_change_step.filter(|_| !epoch_change_at_source) {
+                    steps.push(step.clone());
+                }
+                if !third_is_null {
+                    steps.push(third.clone());
+                }
+                let head = steps.remove(0);
+                let head_target = head.target_crs().clone();
+                steps.insert(0, head.with_crs(source, &head_target));
+                let tail = steps.pop().expect("a second operation is always present");
+                let tail_source = tail.source_crs().clone();
+                steps.push(tail.with_crs(&tail_source, target));
+                found.extend(concatenate(steps, true)?);
             }
-            let derived = (first_is_null || third_is_null)
-                && second.operation.identifiers().len() == 1
-                && !second.operation.identifiers()[0]
-                    .code_space
-                    .contains("DERIVED_FROM");
-            let second = if derived {
-                second.with_derived_identifiers()
-            } else {
-                second
-            };
-            // Helmert steps in proj's datum pivot run between the 3D CRSs even where EPSG gives them for 2D
-            let second = if three_dimensional {
-                promoted_to_3d(second)?
-            } else {
-                second
-            };
-            let mut steps = Vec::new();
-            if !first_is_null {
-                steps.push(first.clone());
-            }
-            steps.push(second);
-            if !third_is_null {
-                steps.push(third.clone());
-            }
-            let head = steps.remove(0);
-            let head_target = head.target_crs().clone();
-            steps.insert(0, head.with_crs(source, &head_target));
-            let tail = steps.pop().expect("a second operation is always present");
-            let tail_source = tail.source_crs().clone();
-            steps.push(tail.with_crs(&tail_source, target));
-            found.extend(concatenate(steps, true)?);
         }
         Ok(found)
     }

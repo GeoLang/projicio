@@ -20,8 +20,12 @@ fn round_trip(
 }
 
 fn check(trip: &RoundTrip, lon: f64, lat: f64, tolerance: f64) -> Result<(), TestCaseError> {
-    let (x, y) = trip.forward.convert(lon, lat)?;
-    let (back_lon, back_lat) = trip.inverse.convert(x, y)?;
+    let Coord3d { x, y, .. } = trip.forward.convert(Coord3d::new(lon, lat, 0.0))?;
+    let Coord3d {
+        x: back_lon,
+        y: back_lat,
+        ..
+    } = trip.inverse.convert(Coord3d::new(x, y, 0.0))?;
     prop_assert!(
         (back_lon - lon).abs() < tolerance,
         "lon mismatch: {back_lon} vs {lon}"

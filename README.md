@@ -5,9 +5,9 @@
 
 Pure-Rust coordinate reference system and map projection engine.
 
-Transforms coordinates between the 5956 current EPSG geographic 2D and projected 2D CRSs,
-and the 440 deprecated ones, picking the coordinate operation PROJ 9.8.1 would pick,
-without linking C PROJ or GDAL.
+Transforms coordinates, heights included, between the 7199 current EPSG CRSs of every kind
+and the 525 deprecated ones, picking the coordinate operation PROJ 9.8.1 would pick, without
+linking C PROJ or GDAL.
 
 [Documentation](https://geolang.github.io/projicio/) · [GitHub](https://github.com/GeoLang/projicio)
 
@@ -36,16 +36,21 @@ without linking C PROJ or GDAL.
 - **CLI and WebAssembly bindings**, grid registration included
 - **Pure Rust**: no C dependencies and no data files to install
 
-`Transform` converts two coordinates. It raises `Error::UnsupportedCrs` for geocentric CRSs,
-CRSs with three axes, and vertical, compound and engineering CRSs, which all read and write.
+`Transform` converts three coordinates as `proj_trans` does: geographic 2D and 3D, geocentric,
+projected, vertical, compound and engineering CRSs. A 2D CRS passes the height through, as
+`cs2cs` does with a third input column. The exception is a vertical target, where a 2D
+source's z is an ellipsoidal height, as in `cs2cs EPSG:4326 EPSG:5773`.
 
 ## Quick Start
 
 ```bash
-# Transform a coordinate
+# Transform a coordinate, which prints easting, northing and the height
 projicio transform --from EPSG:4326 --to EPSG:27700 -- -0.1275 51.50722
 
-# Supply a datum shift grid, as NAME=PATH, which prints -100.000384072 35.000052786
+# A height in WGS 84 3D to RD New + NAP height, the Dutch compound CRS
+projicio transform --from EPSG:4979 --to EPSG:7415 -- 5.387 52.155 50
+
+# Supply a datum shift grid, as NAME=PATH, which prints -100.000384072 35.000052786 0
 # to nine decimals, as cs2cs does with only that grid
 projicio --grid us_noaa_conus.tif=/usr/share/proj/us_noaa_conus.tif transform --from EPSG:4267 --to EPSG:4269 -- -100 35
 
@@ -54,11 +59,11 @@ cargo add projicio-core --git https://github.com/GeoLang/projicio
 ```
 
 ```rust
-use projicio_core::Transform;
+use projicio_core::{Coord3d, Transform};
 
 let t = Transform::new("EPSG:4326", "EPSG:3857").unwrap();
-let (x, y) = t.convert(-74.006, 40.7128).unwrap();
-println!("NYC in Web Mercator: {x}, {y}");
+let point = t.convert(Coord3d::new(-74.006, 40.7128, 0.0)).unwrap();
+println!("NYC in Web Mercator: {}, {}", point.x, point.y);
 ```
 
 ## Accuracy

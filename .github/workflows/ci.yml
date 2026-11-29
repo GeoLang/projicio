@@ -47,6 +47,9 @@ jobs:
           657363b09b5b77a580a45a66a32dbd121476c70afe5b16d7989becd43770f4d6 us_noaa_nadcon5_nad83_2002_nad83_ma11_guamcnmi.tif
           6310b6f3553da92f051ecf50f1e11c29896a50a15de78d20a295a8827babd4ae us_noaa_nadcon5_nad83_1997_nad83_2002_prvi.tif
           942f9b75f5f77eb1c870be7a1fe1c5427d097929eb4bb853c16c68af4fc2187e us_noaa_nadcon5_nad83_1993_nad83_1997_prvi.tif
+          7653831191b424e715a906468962fc60071cfb71a3186b2a58f098bab8bf41de nl_nsgi_rdtrans2018.tif
+          f8e32c56bf8940fc3fefbc0e413eb4546633ed598b669c63856cddf8328992c0 nl_nsgi_nlgeo2018.tif
+          db493027562c9b004d7220fa881f5603adada4e1c5029b933fa7de4547b0e78d us_nga_egm96_15.tif
           EOF
       - name: GeoTIFF grid, TIN and vertical operation tests
         run: cargo test -p projicio-core --test horizontal_shift_grid_proj_data_geotiff --test vertical_operations --test tin_and_nadcon5_operations

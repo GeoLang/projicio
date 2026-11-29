@@ -1,5 +1,14 @@
-use projicio_core::{Transform, horizontal_shift_grid};
+use projicio_core::iso19111::Crs;
+use projicio_core::{Coord3d, Transform, horizontal_shift_grid};
 use wasm_bindgen::prelude::*;
+
+fn is_geocentric_or_vertical(crs: &Crs) -> bool {
+    match crs {
+        Crs::Geodetic(_) | Crs::Vertical(_) => true,
+        Crs::Bound(bound) => is_geocentric_or_vertical(&bound.source_crs),
+        Crs::Geographic(_) | Crs::Projected(_) | Crs::Compound(_) | Crs::Engineering(_) => false,
+    }
+}
 
 #[wasm_bindgen]
 pub fn transform_coordinates(
@@ -11,13 +20,20 @@ pub fn transform_coordinates(
         return Err(JsError::new("coordinates must be a flat list of x,y pairs"));
     }
     let transform = Transform::new(from, to).map_err(|e| JsError::new(&e.to_string()))?;
+    let target = transform.target_crs();
+    if is_geocentric_or_vertical(target) {
+        return Err(JsError::new(&format!(
+            "transform_coordinates returns x,y pairs, and {} is a geocentric or vertical CRS",
+            target.name()
+        )));
+    }
     let mut result = Vec::with_capacity(coordinates.len());
     for pair in coordinates.chunks_exact(2) {
-        let (x, y) = transform
-            .convert(pair[0], pair[1])
+        let converted = transform
+            .convert(Coord3d::new(pair[0], pair[1], 0.0))
             .map_err(|e| JsError::new(&e.to_string()))?;
-        result.push(x);
-        result.push(y);
+        result.push(converted.x);
+        result.push(converted.y);
     }
     Ok(result)
 }
@@ -47,5 +63,23 @@ mod tests {
             transform_coordinates("EPSG:32618", "EPSG:4326", &[585_000.0, 4_510_000.0]).unwrap();
         assert!((result[0] - (-73.994)).abs() < 0.01, "{}", result[0]);
         assert!((result[1] - 40.729).abs() < 0.01, "{}", result[1]);
+    }
+
+    #[test]
+    fn geocentric_and_vertical_targets_are_refused_and_3d_and_compound_targets_pass() {
+        // wasm-bindgen's JsError::new panics outside wasm targets
+        for (to, refused) in [
+            ("EPSG:4978", true),
+            ("EPSG:5773", true),
+            ("EPSG:4979", false),
+            ("EPSG:7415", false),
+        ] {
+            let transform = Transform::new("EPSG:4979", to).unwrap();
+            assert_eq!(
+                is_geocentric_or_vertical(transform.target_crs()),
+                refused,
+                "{to}"
+            );
+        }
     }
 }

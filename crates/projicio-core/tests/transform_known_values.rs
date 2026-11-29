@@ -3,7 +3,7 @@
 // The projection-only cases use a source CRS on the same datum as the target so
 // no datum shift is involved and the published numbers apply exactly.
 
-use projicio_core::{CrsToCrsOptions, Transform, missing_grids};
+use projicio_core::{Coord3d, CrsToCrsOptions, Transform, missing_grids};
 
 /// Degrees from a degree/minute/second triple, so test inputs can be written the
 /// way the source documents print them.
@@ -24,8 +24,8 @@ fn test_bng_27700_iogp_worked_example() {
     // EPSG:4277 is OSGB 1936 geographic, the same datum as EPSG:27700, so this is
     // the pure projection the guidance note computes.
     let t = Transform::new("EPSG:4277", "EPSG:27700").unwrap();
-    let (e, n) = t
-        .convert(dms(0.0, 30.0, 0.0), dms(50.0, 30.0, 0.0))
+    let Coord3d { x: e, y: n, .. } = t
+        .convert(Coord3d::new(dms(0.0, 30.0, 0.0), dms(50.0, 30.0, 0.0), 0.0))
         .unwrap();
     assert!((e - 577_274.99).abs() < 0.01, "easting {e}");
     assert!((n - 69_740.50).abs() < 0.01, "northing {n}");
@@ -39,7 +39,7 @@ fn test_laea_europe_3035_iogp_worked_example() {
     // https://www.iogp.org/wp-content/uploads/2019/09/373-07-02.pdf
     // EPSG:4258 is ETRS89 geographic, the same datum as EPSG:3035.
     let t = Transform::new("EPSG:4258", "EPSG:3035").unwrap();
-    let (e, n) = t.convert(5.0, 50.0).unwrap();
+    let Coord3d { x: e, y: n, .. } = t.convert(Coord3d::new(5.0, 50.0, 0.0)).unwrap();
     assert!((e - 3_962_799.45).abs() < 0.01, "easting {e}");
     assert!((n - 2_999_718.85).abs() < 0.01, "northing {n}");
 }
@@ -47,7 +47,9 @@ fn test_laea_europe_3035_iogp_worked_example() {
 #[test]
 fn test_laea_europe_3035_iogp_worked_example_inverse() {
     let t = Transform::new("EPSG:3035", "EPSG:4258").unwrap();
-    let (lon, lat) = t.convert(3_962_799.45, 2_999_718.85).unwrap();
+    let Coord3d { x: lon, y: lat, .. } = t
+        .convert(Coord3d::new(3_962_799.45, 2_999_718.85, 0.0))
+        .unwrap();
     assert!((lon - 5.0).abs() < 1e-7, "longitude {lon}");
     assert!((lat - 50.0).abs() < 1e-7, "latitude {lat}");
 }
@@ -93,7 +95,7 @@ fn test_lambert93_2154_matches_ign_published_constants() {
     // Paris, Nantes, Strasbourg, Marseille: spread across the zone so a wrong conic
     // cannot hide near the origin.
     for (lon, lat) in [(2.35, 48.85), (-1.55, 47.22), (7.75, 48.58), (5.37, 43.3)] {
-        let (e, n) = t.convert(lon, lat).unwrap();
+        let Coord3d { x: e, y: n, .. } = t.convert(Coord3d::new(lon, lat, 0.0)).unwrap();
         let (want_e, want_n) = ign_lambert93(lon, lat);
         assert!((e - want_e).abs() < 0.001, "easting {e} vs {want_e}");
         assert!((n - want_n).abs() < 0.001, "northing {n} vs {want_n}");
@@ -106,7 +108,7 @@ fn test_lambert93_2154_false_origin() {
     // and northing 6600000 m, so that pair is exact by definition.
     // https://epsg.io/2154, and IGN as cited on ign_lambert93 above.
     let t = Transform::new("EPSG:4171", "EPSG:2154").unwrap();
-    let (e, n) = t.convert(3.0, 46.5).unwrap();
+    let Coord3d { x: e, y: n, .. } = t.convert(Coord3d::new(3.0, 46.5, 0.0)).unwrap();
     assert!((e - 700_000.0).abs() < 1e-6, "easting {e}");
     assert!((n - 6_600_000.0).abs() < 1e-6, "northing {n}");
 }
@@ -120,8 +122,12 @@ fn test_state_plane_26985_ngs_datasheet() {
     // https://www.ngs.noaa.gov/cgi-bin/ds_mark.prl?PidBox=JV7114
     // EPSG:4269 is NAD83 geographic, the same datum as EPSG:26985.
     let t = Transform::new("EPSG:4269", "EPSG:26985").unwrap();
-    let (e, n) = t
-        .convert(dms(-77.0, 9.0, 15.14805), dms(39.0, 0.0, 38.66215))
+    let Coord3d { x: e, y: n, .. } = t
+        .convert(Coord3d::new(
+            dms(-77.0, 9.0, 15.14805),
+            dms(39.0, 0.0, 38.66215),
+            0.0,
+        ))
         .unwrap();
     assert!((e - 386_644.192).abs() < 0.001, "easting {e}");
     assert!((n - 149_209.682).abs() < 0.001, "northing {n}");
@@ -135,8 +141,12 @@ fn test_state_plane_2248_ngs_datasheet_us_survey_feet() {
     // This is the unit handling check: the grid is identical to EPSG:26985 but the
     // axis unit is the US survey foot, not the metre.
     let t = Transform::new("EPSG:4269", "EPSG:2248").unwrap();
-    let (e, n) = t
-        .convert(dms(-77.0, 9.0, 15.14805), dms(39.0, 0.0, 38.66215))
+    let Coord3d { x: e, y: n, .. } = t
+        .convert(Coord3d::new(
+            dms(-77.0, 9.0, 15.14805),
+            dms(39.0, 0.0, 38.66215),
+            0.0,
+        ))
         .unwrap();
     assert!((e - 1_268_515.15).abs() < 0.01, "easting {e}");
     assert!((n - 489_532.10).abs() < 0.01, "northing {n}");
@@ -155,8 +165,8 @@ fn test_etrs89_utm32n_agrees_with_wgs84_utm32n() {
     let wgs84 = Transform::new("EPSG:4326", "EPSG:32632").unwrap();
 
     for (lon, lat) in [(9.0, 52.0), (6.5, 47.5), (11.9, 58.0), (7.1, 50.7)] {
-        let (fe, fn_) = etrs89.convert(lon, lat).unwrap();
-        let (ne, nn) = wgs84.convert(lon, lat).unwrap();
+        let Coord3d { x: fe, y: fn_, .. } = etrs89.convert(Coord3d::new(lon, lat, 0.0)).unwrap();
+        let Coord3d { x: ne, y: nn, .. } = wgs84.convert(Coord3d::new(lon, lat, 0.0)).unwrap();
         assert!(
             (fe - ne).abs() < 0.001,
             "easting {fe} vs {ne} at {lon},{lat}"
@@ -175,7 +185,7 @@ fn test_etrs89_utm32n_natural_origin() {
     // definition. https://epsg.io/25832
     // Also guards against a units or radians/degrees slip at the engine boundary.
     let t = Transform::new("EPSG:4258", "EPSG:25832").unwrap();
-    let (e, n) = t.convert(9.0, 0.0).unwrap();
+    let Coord3d { x: e, y: n, .. } = t.convert(Coord3d::new(9.0, 0.0, 0.0)).unwrap();
     assert!((e - 500_000.0).abs() < 1e-6, "easting {e}");
     assert!(n.abs() < 1e-6, "northing {n}");
 }
@@ -198,8 +208,12 @@ fn test_roundtrips() {
     for &(geo, grid, lon, lat) in cases {
         let forward = Transform::new(geo, grid).unwrap();
         let inverse = Transform::new(grid, geo).unwrap();
-        let (x, y) = forward.convert(lon, lat).unwrap();
-        let (back_lon, back_lat) = inverse.convert(x, y).unwrap();
+        let Coord3d { x, y, .. } = forward.convert(Coord3d::new(lon, lat, 0.0)).unwrap();
+        let Coord3d {
+            x: back_lon,
+            y: back_lat,
+            ..
+        } = inverse.convert(Coord3d::new(x, y, 0.0)).unwrap();
         assert!((back_lon - lon).abs() < 1e-7, "{grid} lon {back_lon}");
         assert!((back_lat - lat).abs() < 1e-7, "{grid} lat {back_lat}");
     }
@@ -249,7 +263,7 @@ fn test_garbage_code_errors_cleanly() {
 fn test_deprecated_google_mercator_900913_converts_as_cs2cs_does() {
     // echo "40.7128 -74.006" | cs2cs -d 6 EPSG:4326 EPSG:900913 with only proj.db in PROJ_DATA
     let t = Transform::new("EPSG:4326", "EPSG:900913").unwrap();
-    let (x, y) = t.convert(-74.006, 40.7128).unwrap();
+    let Coord3d { x, y, .. } = t.convert(Coord3d::new(-74.006, 40.7128, 0.0)).unwrap();
     assert!((x - (-8_238_310.235_647)).abs() < 1e-5, "{x}");
     assert!((y - 4_970_071.579_142).abs() < 1e-5, "{y}");
 }
@@ -291,7 +305,7 @@ fn test_deprecated_crs_whose_method_proj_finds_by_name_convert_as_cs2cs_does() {
         ),
     ] {
         let t = Transform::new(from, to).unwrap();
-        let (x, y) = t.convert(-74.0, 40.0).unwrap();
+        let Coord3d { x, y, .. } = t.convert(Coord3d::new(-74.0, 40.0, 0.0)).unwrap();
         assert!((x - expected_x).abs() < 1e-5, "{to}: {x}");
         assert!((y - expected_y).abs() < 1e-5, "{to}: {y}");
     }
@@ -319,7 +333,7 @@ fn test_projstring_pair_is_accepted() {
         "+proj=laea +lat_0=52 +lon_0=10 +x_0=4321000 +y_0=3210000 +ellps=GRS80 +units=m",
     )
     .unwrap();
-    let (e, n) = t.convert(5.0, 50.0).unwrap();
+    let Coord3d { x: e, y: n, .. } = t.convert(Coord3d::new(5.0, 50.0, 0.0)).unwrap();
     // Same IOGP worked example as above, reached without an EPSG code.
     assert!((e - 3_962_799.45).abs() < 0.01, "easting {e}");
     assert!((n - 2_999_718.85).abs() < 0.01, "northing {n}");
@@ -329,13 +343,13 @@ fn test_projstring_pair_is_accepted() {
 fn test_aeqd_projstring_keeps_distance_from_center() {
     // geodukt buffers in a local aeqd plane so metric distances hold in any crs
     let t = Transform::new("EPSG:4326", "+proj=aeqd +lat_0=45 +lon_0=7 +datum=WGS84").unwrap();
-    let (x, y) = t.convert(7.0, 45.0).unwrap();
+    let Coord3d { x, y, .. } = t.convert(Coord3d::new(7.0, 45.0, 0.0)).unwrap();
     assert!(
         x.abs() < 1e-6 && y.abs() < 1e-6,
         "center maps to origin, got ({x}, {y})"
     );
     // one degree north of center, the northing is the meridian arc length
-    let (x, y) = t.convert(7.0, 46.0).unwrap();
+    let Coord3d { x, y, .. } = t.convert(Coord3d::new(7.0, 46.0, 0.0)).unwrap();
     assert!(
         x.abs() < 1e-3,
         "meridian point stays on the y axis, got {x}"
@@ -363,7 +377,9 @@ fn test_bad_projstring_errors_cleanly() {
 fn test_a_datum_known_only_by_its_ellipsoid_has_only_a_ballpark_answer() {
     // echo 500000 5000000 | cs2cs -d 12 +proj=utm +zone=32 +ellps=intl +to EPSG:4326 prints 45.152637611567 9.000000000000
     let t = Transform::new("+proj=utm +zone=32 +ellps=intl", "EPSG:4326").unwrap();
-    let (lon, lat) = t.convert(500_000.0, 5_000_000.0).unwrap();
+    let Coord3d { x: lon, y: lat, .. } = t
+        .convert(Coord3d::new(500_000.0, 5_000_000.0, 0.0))
+        .unwrap();
     assert!((lon - 9.0).abs() < 1e-9, "longitude {lon}");
     assert!((lat - 45.152_637_611_567).abs() < 1e-9, "latitude {lat}");
     // cs2cs --no-ballpark with the same CRSs exits 3 with "cannot initialize transformation"
@@ -384,17 +400,17 @@ fn test_a_datum_known_only_by_its_ellipsoid_has_only_a_ballpark_answer() {
 fn test_wgs84_projections_match_cs2cs() {
     // these WGS 84 pairs need no datum shift, the expected values are cs2cs 9.8.1's
     let t = Transform::new("EPSG:4326", "EPSG:3857").unwrap();
-    let (x, y) = t.convert(-74.006, 40.7128).unwrap();
+    let Coord3d { x, y, .. } = t.convert(Coord3d::new(-74.006, 40.7128, 0.0)).unwrap();
     assert!((x - -8_238_310.235_647_004).abs() < 1e-6, "x {x}");
     assert!((y - 4_970_071.579_142_427).abs() < 1e-6, "y {y}");
 
     let t = Transform::new("EPSG:4326", "EPSG:32618").unwrap();
-    let (e, n) = t.convert(-74.006, 40.7128).unwrap();
+    let Coord3d { x: e, y: n, .. } = t.convert(Coord3d::new(-74.006, 40.7128, 0.0)).unwrap();
     assert!((e - 583_959.372_324_085).abs() < 1e-6, "easting {e}");
     assert!((n - 4_507_350.998_243_321).abs() < 1e-6, "northing {n}");
 
     let t = Transform::new("EPSG:4326", "EPSG:32755").unwrap();
-    let (e, n) = t.convert(151.2093, -33.8688).unwrap();
+    let Coord3d { x: e, y: n, .. } = t.convert(Coord3d::new(151.2093, -33.8688, 0.0)).unwrap();
     assert!((e - 889_449.997_062_198).abs() < 1e-6, "easting {e}");
     assert!((n - 6_244_409.977_258_302).abs() < 1e-6, "northing {n}");
 }
@@ -402,7 +418,7 @@ fn test_wgs84_projections_match_cs2cs() {
 #[test]
 fn test_wgs84_to_british_national_grid_shifts_datum() {
     let t = Transform::new("EPSG:4326", "EPSG:27700").unwrap();
-    let (e, n) = t.convert(-0.1275, 51.50722).unwrap();
+    let Coord3d { x: e, y: n, .. } = t.convert(Coord3d::new(-0.1275, 51.50722, 0.0)).unwrap();
     // Central London, roughly 530 km east and 180 km north of the grid origin.
     assert!((e - 530_000.0).abs() < 1_000.0, "easting {e}");
     assert!((n - 180_000.0).abs() < 1_000.0, "northing {n}");

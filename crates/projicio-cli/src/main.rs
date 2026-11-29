@@ -17,7 +17,10 @@ enum Commands {
     /// Transform a coordinate between two CRSs, with PROJ 9.8.1's choice of operation.
     /// Each CRS is an EPSG code, WKT, PROJJSON, or a legacy PROJ string starting with +.
     /// A CRS whose first axis points north takes and prints longitude then latitude, or
-    /// easting then northing. Other CRSs keep their own axis order.
+    /// easting then northing. Other CRSs keep their own axis order. A vertical CRS takes and
+    /// prints x and y in the order of the operation that runs, so a vertical target reached
+    /// from EPSG:4979 prints latitude first. Prints three values, the height last, as cs2cs
+    /// does.
     Transform {
         /// Source CRS
         #[arg(long)]
@@ -29,6 +32,9 @@ enum Commands {
         x: f64,
         /// Y coordinate (or latitude)
         y: f64,
+        /// Z coordinate (or height), 0 when left out, as cs2cs reads a line without a third column
+        #[arg(default_value_t = 0.0)]
+        z: f64,
         /// Leave out every operation that is or contains a ballpark transformation, as cs2cs --no-ballpark
         #[arg(long)]
         no_ballpark: bool,
@@ -60,6 +66,7 @@ fn main() {
         to,
         x,
         y,
+        z,
         no_ballpark,
         only_best,
     } = cli.command;
@@ -68,9 +75,9 @@ fn main() {
         only_best,
     };
     let result = projicio_core::Transform::with_options(&from, &to, options)
-        .and_then(|transform| transform.convert(x, y));
+        .and_then(|transform| transform.convert(projicio_core::Coord3d::new(x, y, z)));
     match result {
-        Ok((rx, ry)) => println!("{rx} {ry}"),
+        Ok(converted) => println!("{} {} {}", converted.x, converted.y, converted.z),
         Err(error) => fail(error),
     }
 }

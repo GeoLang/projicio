@@ -2119,7 +2119,7 @@ impl Crs {
         }
         if step.has("geoidgrids") {
             return Err(unsupported(
-                "+geoidgrids makes a compound CRS with a vertical CRS, which Transform does not run",
+                "+geoidgrids makes a compound CRS with a vertical CRS, which the PROJ string reader does not build",
             ));
         }
         let (crs, ignore_nadgrids) = match step.name.as_str() {

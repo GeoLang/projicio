@@ -194,6 +194,23 @@ All notable changes to this project will be documented in this file.
 - 2026-11-28: `CandidateOperations::operations()` and `Transform` leave out operations whose
   grid is not registered, as cs2cs with PROJ's shipped proj.ini does. Find the grids to
   register with `missing_grids` or `operations_with_known_grids_available`.
+- 2026-11-28: `Transform` converts three coordinates for every CRS kind `CandidateOperations`
+  takes, geocentric, geographic 3D, vertical, compound and engineering included, where
+  `Transform::new` raised `Error::UnsupportedCrs`. That includes the deprecated CRSs of those
+  kinds and EPSG:8449, the deprecated geographic 2D CRS with three axes, which a test
+  compares with `cs2cs`. `convert` takes and returns a `Coord3d { x,
+  y, z }` and `convert_batch` a slice of them, in place of `(f64, f64)`. A 2D CRS passes the
+  height through as `cs2cs` does with a third input column, except to a vertical target, where
+  a 2D source's z is an ellipsoidal height. A vertical CRS keeps the horizontal axis order of
+  the operation that runs, so EPSG:5773 to EPSG:4979 takes latitude first and EPSG:4979 to
+  EPSG:5773 returns latitude first. The CLI reads an optional z after y and prints three
+  values. `transform_batch` converts lines with c3 in place of refusing them. The wasm
+  `transform_coordinates` keeps its flat x,y pairs and sends height 0, and raises for a
+  geocentric or vertical target, whose height it cannot return. Tests compare EPSG:4979 to
+  EPSG:7415 (RD New + NAP height) and back with the Dutch grids, EPSG:4979 to a UTM zone, to
+  EPSG:4978 and to EPSG:5773 (EGM96 height) and back, a geocentric PROJ string to EPSG:4979,
+  a vertical offset between two vertical CRSs, and a 2D to 2D Helmert keeping the height, with
+  `cs2cs`, and EPSG:5800 (an engineering CRS) to EPSG:4326 raises as `cs2cs` fails.
 - 2026-11-28: `convert` on `Transform` and `CandidateOperations` answers as `proj_trans` and
   `cs2cs` do, ballpark answers and points outside every area of use included, where it used
   to raise `Error::NoOperation`. `convert_allowing_ballpark` and the CLI's `--allow-ballpark`

@@ -1,4 +1,5 @@
-use crate::Error;
+// adapted from PROJ src/iso19111/crs.cpp, src/iso19111/operation/singleoperation.cpp, src/iso19111/c_api.cpp (proj_normalize_for_visualization) and src/trans.cpp (proj_trans) (MIT), see LICENSES/PROJ-MIT.txt
+
 use crate::horizontal_shift_grid::{NULL_GRID, accepted_names, grid_list_entries, is_available};
 use crate::iso19111::Crs;
 use crate::iso19111::authority_factory::create_coordinate_reference_system;
@@ -7,6 +8,7 @@ use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystemAxis};
 use crate::operation_factory::{
     CandidateOperations, CrsToCrsOptions, operations_with_known_grids_available,
 };
+use crate::{Coord3d, Error};
 
 pub struct Transform {
     operations: CandidateOperations,
@@ -33,8 +35,8 @@ impl Transform {
         epoch: Option<f64>,
         options: CrsToCrsOptions,
     ) -> Result<Self, Error> {
-        let source = two_dimensional_crs(from)?;
-        let target = two_dimensional_crs(to)?;
+        let source = crs_from_spec(from)?;
+        let target = crs_from_spec(to)?;
         Ok(Self {
             operations: CandidateOperations::build(&source, &target, epoch, options)?,
             swap_source_axes: north_axis_first(&source),
@@ -42,29 +44,29 @@ impl Transform {
         })
     }
 
-    pub fn convert(&self, x: f64, y: f64) -> Result<(f64, f64), Error> {
-        let [first, second, _] = self.operations.convert(self.source_point(x, y))?;
-        Ok(self.target_point(first, second))
-    }
-
-    pub fn convert_batch(&self, coords: &[(f64, f64)]) -> Result<Vec<(f64, f64)>, Error> {
-        coords.iter().map(|&(x, y)| self.convert(x, y)).collect()
-    }
-
-    fn source_point(&self, x: f64, y: f64) -> [f64; 3] {
-        if self.swap_source_axes {
-            [y, x, 0.0]
+    pub fn convert(&self, point: Coord3d) -> Result<Coord3d, Error> {
+        // CoordinateOperation::normalizeForVisualization swaps the first two axes and never the height
+        let Coord3d { x, y, z } = point;
+        let native = if self.swap_source_axes {
+            [y, x, z]
         } else {
-            [x, y, 0.0]
-        }
-    }
-
-    fn target_point(&self, first: f64, second: f64) -> (f64, f64) {
-        if self.swap_target_axes {
+            [x, y, z]
+        };
+        let [first, second, third] = self.operations.convert(native)?;
+        let (x, y) = if self.swap_target_axes {
             (second, first)
         } else {
             (first, second)
-        }
+        };
+        Ok(Coord3d { x, y, z: third })
+    }
+
+    pub fn convert_batch(&self, points: &[Coord3d]) -> Result<Vec<Coord3d>, Error> {
+        points.iter().map(|&point| self.convert(point)).collect()
+    }
+
+    pub fn target_crs(&self) -> &Crs {
+        self.operations.target_crs()
     }
 }
 
@@ -167,30 +169,6 @@ fn crs_from_spec(spec: &str) -> Result<Crs, Error> {
     create_coordinate_reference_system(parse_epsg(trimmed)?)
 }
 
-fn kind_transform_refuses(crs: &Crs) -> Option<&'static str> {
-    match crs {
-        Crs::Geographic(geographic) if geographic.coordinate_system.axes.len() == 2 => None,
-        Crs::Projected(projected) if projected.coordinate_system.axes.len() == 2 => None,
-        Crs::Geographic(_) | Crs::Projected(_) => Some("3D"),
-        Crs::Bound(bound) => kind_transform_refuses(&bound.source_crs),
-        Crs::Geodetic(_) => Some("geocentric"),
-        Crs::Vertical(_) => Some("vertical"),
-        Crs::Compound(_) => Some("compound"),
-        Crs::Engineering(_) => Some("engineering"),
-    }
-}
-
-fn two_dimensional_crs(spec: &str) -> Result<Crs, Error> {
-    let crs = crs_from_spec(spec)?;
-    if let Some(kind) = kind_transform_refuses(&crs) {
-        return Err(Error::UnsupportedCrs(format!(
-            "{} is a {kind} CRS, and Transform converts only 2D geographic and projected CRSs",
-            crs.name()
-        )));
-    }
-    Ok(crs)
-}
-
 const WGS84_GEOGRAPHIC: u32 = 4326;
 
 pub fn missing_grids(spec: &str) -> Result<Vec<String>, Error> {
@@ -221,7 +199,7 @@ mod tests {
     #[test]
     fn web_mercator_takes_longitude_and_latitude_in_that_order() {
         let t = Transform::new("EPSG:4326", "EPSG:3857").unwrap();
-        let (x, y) = t.convert(-74.006, 40.7128).unwrap();
+        let Coord3d { x, y, .. } = t.convert(Coord3d::new(-74.006, 40.7128, 0.0)).unwrap();
         assert!((x - (-8_238_310.24)).abs() < 1.0, "{x}");
         assert!((y - 4_970_071.58).abs() < 1.0, "{y}");
     }
@@ -233,18 +211,23 @@ mod tests {
     fn esri_wkt_without_a_code_matches_its_epsg_code() {
         let from_wkt = Transform::new(UTM_18N_WKT, "EPSG:4269").unwrap();
         let from_code = Transform::new("EPSG:26918", "EPSG:4269").unwrap();
-        let (wkt_lon, wkt_lat) = from_wkt.convert(585_000.0, 4_510_000.0).unwrap();
-        let (code_lon, code_lat) = from_code.convert(585_000.0, 4_510_000.0).unwrap();
-        assert!((wkt_lon - code_lon).abs() < 1e-9, "{wkt_lon} vs {code_lon}");
-        assert!((wkt_lat - code_lat).abs() < 1e-9, "{wkt_lat} vs {code_lat}");
+        let point = Coord3d::new(585_000.0, 4_510_000.0, 0.0);
+        let from_wkt = from_wkt.convert(point).unwrap();
+        let from_code = from_code.convert(point).unwrap();
+        assert!(
+            (from_wkt.x - from_code.x).abs() < 1e-9 && (from_wkt.y - from_code.y).abs() < 1e-9,
+            "{from_wkt:?} vs {from_code:?}"
+        );
     }
 
     #[test]
     fn utm_round_trip_returns_the_start() {
         let forward = Transform::new("EPSG:4326", "EPSG:32618").unwrap();
         let inverse = Transform::new("EPSG:32618", "EPSG:4326").unwrap();
-        let (x, y) = forward.convert(-74.006, 40.7128).unwrap();
-        let (lon, lat) = inverse.convert(x, y).unwrap();
+        let projected = forward
+            .convert(Coord3d::new(-74.006, 40.7128, 0.0))
+            .unwrap();
+        let Coord3d { x: lon, y: lat, .. } = inverse.convert(projected).unwrap();
         assert!((lon - (-74.006)).abs() < 1e-9);
         assert!((lat - 40.7128).abs() < 1e-9);
     }
@@ -253,7 +236,8 @@ mod tests {
     fn osgb_1936_takes_the_helmert_operation_cs2cs_takes_without_grids() {
         // cs2cs -d 9 EPSG:4277 EPSG:4326 with PROJ_DATA holding proj.db and proj.ini, which runs EPSG:1314
         let osgb = Transform::new("EPSG:4277", "EPSG:4326").unwrap();
-        let (lon, lat) = osgb.convert(-0.1275, 51.5072).unwrap();
+        let Coord3d { x: lon, y: lat, .. } =
+            osgb.convert(Coord3d::new(-0.1275, 51.5072, 0.0)).unwrap();
         assert!((lat - 51.507_710_348).abs() < 1e-9, "{lat}");
         assert!((lon - (-0.129_106_327)).abs() < 1e-9, "{lon}");
     }
@@ -262,11 +246,15 @@ mod tests {
     fn osgb_1936_to_etrs89_through_wgs84_matches_cs2cs_both_ways() {
         // cs2cs -d 12 with PROJ_DATA holding proj.db and proj.ini, which runs EPSG:1314 and the zero ETRS89 to WGS 84 (1)
         let to_etrs89 = Transform::new("EPSG:4277", "EPSG:4258").unwrap();
-        let (lon, lat) = to_etrs89.convert(-0.1275, 51.5072).unwrap();
+        let Coord3d { x: lon, y: lat, .. } = to_etrs89
+            .convert(Coord3d::new(-0.1275, 51.5072, 0.0))
+            .unwrap();
         assert!((lat - 51.507_710_349_028).abs() < 1e-10, "{lat}");
         assert!((lon - (-0.129_106_327_436)).abs() < 1e-10, "{lon}");
         let from_etrs89 = Transform::new("EPSG:4258", "EPSG:4277").unwrap();
-        let (lon, lat) = from_etrs89.convert(-0.1275, 51.5072).unwrap();
+        let Coord3d { x: lon, y: lat, .. } = from_etrs89
+            .convert(Coord3d::new(-0.1275, 51.5072, 0.0))
+            .unwrap();
         assert!((lat - 51.506_689_562_556).abs() < 1e-10, "{lat}");
         assert!((lon - (-0.125_893_498_175)).abs() < 1e-10, "{lon}");
     }
@@ -279,7 +267,11 @@ mod tests {
             ((10.0, 50.0), (10.000_000_022_223, 49.999_999_991_995)),
             ((151.2, -33.85), (151.199_999_973_680, -33.849_999_995_629)),
         ] {
-            let (got_lon, got_lat) = t.convert(lon, lat).unwrap();
+            let Coord3d {
+                x: got_lon,
+                y: got_lat,
+                ..
+            } = t.convert(Coord3d::new(lon, lat, 0.0)).unwrap();
             assert!(
                 (got_lon - expected_lon).abs() < 1e-10 && (got_lat - expected_lat).abs() < 1e-10,
                 "{got_lon} {got_lat}"
@@ -291,7 +283,7 @@ mod tests {
     fn wgs72_at_an_epoch_runs_the_static_helmert_cs2cs_runs() {
         // printf '50 10 0 2025.0\n' | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:4322 EPSG:4326
         let t = Transform::at_epoch("EPSG:4322", "EPSG:4326", 2025.0).unwrap();
-        let (lon, lat) = t.convert(10.0, 50.0).unwrap();
+        let Coord3d { x: lon, y: lat, .. } = t.convert(Coord3d::new(10.0, 50.0, 0.0)).unwrap();
         assert!((lat - 50.000_027_786_608).abs() < 1e-10, "{lat}");
         assert!((lon - 10.000_153_888_889).abs() < 1e-10, "{lon}");
     }
@@ -300,7 +292,8 @@ mod tests {
     fn deprecated_geographic_crs_takes_the_operation_of_its_datum_as_cs2cs_does() {
         // echo "45.4215 -75.6972" | cs2cs -d 12 EPSG:4326 EPSG:4140 with only proj.db in PROJ_DATA, which runs the inverse of EPSG:1946 from NAD83(CSRS)
         let t = Transform::new("EPSG:4326", "EPSG:4140").unwrap();
-        let (lon, lat) = t.convert(-75.6972, 45.4215).unwrap();
+        let Coord3d { x: lon, y: lat, .. } =
+            t.convert(Coord3d::new(-75.6972, 45.4215, 0.0)).unwrap();
         assert!((lat - 45.421_490_951_876).abs() < 1e-10, "{lat}");
         assert!((lon - (-75.697_197_823_854)).abs() < 1e-10, "{lon}");
     }
@@ -309,9 +302,22 @@ mod tests {
     fn deprecated_projected_crs_converts_as_cs2cs_does() {
         // echo "21.3069 -157.8583" | cs2cs -d 9 EPSG:4326 EPSG:3349 with only proj.db in PROJ_DATA
         let t = Transform::new("EPSG:4326", "EPSG:3349").unwrap();
-        let (x, y) = t.convert(-157.8583, 21.3069).unwrap();
+        let Coord3d { x, y, .. } = t.convert(Coord3d::new(-157.8583, 21.3069, 0.0)).unwrap();
         assert!((x - (-874_781.954_500_783)).abs() < 1e-6, "{x}");
         assert!((y - 2_412_991.636_293_301).abs() < 1e-6, "{y}");
+    }
+
+    #[test]
+    fn deprecated_geographic_2d_crs_with_three_axes_converts_as_cs2cs_does() {
+        // echo 40 -100 10 | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:4326 EPSG:8449
+        let t = Transform::new("EPSG:4326", "EPSG:8449").unwrap();
+        let converted = t.convert(Coord3d::new(-100.0, 40.0, 10.0)).unwrap();
+        assert!(
+            (converted.x - (-99.999_991_168_992)).abs() < 1e-10
+                && (converted.y - 39.999_993_182_722).abs() < 1e-10
+                && (converted.z - 10.0).abs() < 1e-6,
+            "{converted:?}"
+        );
     }
 
     #[test]
@@ -322,7 +328,7 @@ mod tests {
             "+proj=utm +zone=33 +ellps=GRS80 +towgs84=0,0,0 +units=m +no_defs",
         )
         .unwrap();
-        let (x, y) = t.convert(15.0, 52.0).unwrap();
+        let Coord3d { x, y, .. } = t.convert(Coord3d::new(15.0, 52.0, 0.0)).unwrap();
         assert!((x - 500_000.0).abs() < 1e-6, "{x}");
         assert!((y - 5_761_038.212_466_6).abs() < 1e-6, "{y}");
     }
@@ -336,10 +342,11 @@ mod tests {
             "EPSG:4269",
         )
         .unwrap();
-        let a = from_projjson.convert(585_000.0, 4_510_000.0).unwrap();
-        let b = from_proj_string.convert(585_000.0, 4_510_000.0).unwrap();
+        let point = Coord3d::new(585_000.0, 4_510_000.0, 0.0);
+        let a = from_projjson.convert(point).unwrap();
+        let b = from_proj_string.convert(point).unwrap();
         assert!(
-            (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9,
+            (a.x - b.x).abs() < 1e-9 && (a.y - b.y).abs() < 1e-9,
             "{a:?} {b:?}"
         );
     }
@@ -350,7 +357,7 @@ mod tests {
     fn a_datum_known_by_its_ellipsoid_alone_gets_the_ballpark_answer_as_cs2cs() {
         // echo 10 50 | cs2cs -d 12 +proj=longlat +ellps=intl +no_defs +to EPSG:4326 prints 50.000000000000 10.000000000000, and the same with --only-best
         let t = Transform::new(INTERNATIONAL_ELLIPSOID_ONLY, "EPSG:4326").unwrap();
-        let (lon, lat) = t.convert(10.0, 50.0).unwrap();
+        let Coord3d { x: lon, y: lat, .. } = t.convert(Coord3d::new(10.0, 50.0, 0.0)).unwrap();
         assert!((lon - 10.0).abs() < 1e-12 && (lat - 50.0).abs() < 1e-12);
         let only_best = CrsToCrsOptions {
             only_best: true,
@@ -358,7 +365,7 @@ mod tests {
         };
         let t =
             Transform::with_options(INTERNATIONAL_ELLIPSOID_ONLY, "EPSG:4326", only_best).unwrap();
-        let (lon, lat) = t.convert(10.0, 50.0).unwrap();
+        let Coord3d { x: lon, y: lat, .. } = t.convert(Coord3d::new(10.0, 50.0, 0.0)).unwrap();
         assert!((lon - 10.0).abs() < 1e-12 && (lat - 50.0).abs() < 1e-12);
     }
 
@@ -375,24 +382,95 @@ mod tests {
         assert!(error.to_string().contains("WGS 84"), "{error}");
     }
 
+    fn assert_close_to(point: Coord3d, expected: [f64; 3], horizontal_tolerance: f64) {
+        assert!(
+            (point.x - expected[0]).abs() < horizontal_tolerance
+                && (point.y - expected[1]).abs() < horizontal_tolerance
+                && (point.z - expected[2]).abs() < 1e-6,
+            "{point:?} is not {expected:?}"
+        );
+    }
+
     #[test]
-    fn crs_kinds_other_than_2d_geographic_and_projected_raise_naming_the_crs() {
-        for (spec, name) in [
-            ("EPSG:4978", "WGS 84"),
-            ("EPSG:4979", "WGS 84"),
-            ("EPSG:5703", "NAVD88 height"),
-            ("EPSG:5498", "NAD83 + NAVD88 height"),
-            ("EPSG:5800", "Astra Minas Grid"),
-            ("+proj=geocent +datum=WGS84", "unknown"),
-        ] {
-            for error in [
-                Transform::new(spec, "EPSG:4326").unwrap_err(),
-                Transform::new("EPSG:4326", spec).unwrap_err(),
-            ] {
-                assert!(matches!(error, Error::UnsupportedCrs(_)), "{spec}: {error}");
-                assert!(error.to_string().contains(name), "{spec}: {error}");
-            }
-        }
+    fn a_2d_source_and_target_pass_the_height_through_as_cs2cs() {
+        // echo 51.5072 -0.1275 100 | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:4277 EPSG:4326
+        let t = Transform::new("EPSG:4277", "EPSG:4326").unwrap();
+        assert_close_to(
+            t.convert(Coord3d::new(-0.1275, 51.5072, 100.0)).unwrap(),
+            [-0.129_106_299_460, 51.507_710_339_027, 100.0],
+            1e-10,
+        );
+    }
+
+    #[test]
+    fn las_heights_in_wgs84_3d_reach_a_utm_zone_as_cs2cs() {
+        // echo 51.05 3.72 45.5 | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:4979 EPSG:32631
+        let t = Transform::new("EPSG:4979", "EPSG:32631").unwrap();
+        assert_close_to(
+            t.convert(Coord3d::new(3.72, 51.05, 45.5)).unwrap(),
+            [550_467.514_243_124_9, 5_655_631.711_398_396, 45.5],
+            1e-6,
+        );
+    }
+
+    #[test]
+    fn dutch_compound_without_grids_keeps_the_height_as_cs2cs() {
+        // echo 52.155 5.387 50 | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:4979 EPSG:7415
+        let t = Transform::new("EPSG:4979", "EPSG:7415").unwrap();
+        assert_close_to(
+            t.convert(Coord3d::new(5.387, 52.155, 50.0)).unwrap(),
+            [154_986.073_151_309_42, 462_980.829_371_939_4, 50.0],
+            1e-6,
+        );
+    }
+
+    #[test]
+    fn wgs84_3d_to_geocentric_matches_cs2cs() {
+        // echo 52.155 5.387 50 | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:4979 EPSG:4978
+        let t = Transform::new("EPSG:4979", "EPSG:4978").unwrap();
+        assert_close_to(
+            t.convert(Coord3d::new(5.387, 52.155, 50.0)).unwrap(),
+            [
+                3_904_066.617_404_649,
+                368_149.249_541_406_17,
+                5_013_442.542_134_495,
+            ],
+            1e-6,
+        );
+    }
+
+    #[test]
+    fn a_vertical_offset_between_vertical_crss_changes_only_the_height_as_cs2cs() {
+        // echo 3.0501 -0.6432 10 | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:4440 EPSG:5759 prints 3.0501 -0.6432 10.34 for 174.76 -36.85 in radians
+        let t = Transform::new("EPSG:4440", "EPSG:5759").unwrap();
+        assert_close_to(
+            t.convert(Coord3d::new(174.76, -36.85, 10.0)).unwrap(),
+            [174.76, -36.85, 10.34],
+            1e-12,
+        );
+    }
+
+    #[test]
+    fn a_geocentric_proj_string_reaches_wgs84_3d_as_cs2cs() {
+        // echo 3904066.617404649034 368149.249541406170 5013442.542134495452 | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 12 +proj=geocent +datum=WGS84 +to EPSG:4979
+        let t = Transform::new("+proj=geocent +datum=WGS84", "EPSG:4979").unwrap();
+        assert_close_to(
+            t.convert(Coord3d::new(
+                3_904_066.617_404_649,
+                368_149.249_541_406_17,
+                5_013_442.542_134_495,
+            ))
+            .unwrap(),
+            [5.387, 52.155, 49.999_999_998_137],
+            1e-10,
+        );
+    }
+
+    #[test]
+    fn an_engineering_crs_to_wgs84_raises_as_cs2cs_fails() {
+        // echo 100 200 0 | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs EPSG:5800 EPSG:4326 exits 3 with "cannot initialize transformation"
+        let error = Transform::new("EPSG:5800", "EPSG:4326").unwrap_err();
+        assert!(matches!(error, Error::NoOperation { .. }), "{error}");
     }
 
     #[test]

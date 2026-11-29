@@ -1,6 +1,6 @@
 // Comprehensive integration tests for projicio-core.
 
-use projicio_core::{Ellipsoid, Transform};
+use projicio_core::{Coord3d, Ellipsoid, Transform};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Ellipsoid tests
@@ -44,7 +44,7 @@ fn test_ellipsoid_sphere_has_zero_flattening() {
 #[test]
 fn test_transform_4326_to_3857() {
     let t = Transform::new("EPSG:4326", "EPSG:3857").unwrap();
-    let (x, y) = t.convert(0.0, 0.0).unwrap();
+    let Coord3d { x, y, .. } = t.convert(Coord3d::new(0.0, 0.0, 0.0)).unwrap();
     assert!(x.abs() < 1.0);
     assert!(y.abs() < 1.0);
 }
@@ -53,7 +53,8 @@ fn test_transform_4326_to_3857() {
 fn test_transform_3857_to_4326_london() {
     let t = Transform::new("EPSG:3857", "EPSG:4326").unwrap();
     // Web Mercator coords for London (approx)
-    let (lon, lat) = t.convert(-14226.0, 6_711_568.0).unwrap();
+    let Coord3d { x: lon, y: lat, .. } =
+        t.convert(Coord3d::new(-14226.0, 6_711_568.0, 0.0)).unwrap();
     assert!((lon - (-0.1278)).abs() < 0.1); // approximate
     assert!((lat - 51.5074).abs() < 0.5);
 }
@@ -61,7 +62,7 @@ fn test_transform_3857_to_4326_london() {
 #[test]
 fn test_transform_identity_4326_to_4326() {
     let t = Transform::new("EPSG:4326", "EPSG:4326").unwrap();
-    let (x, y) = t.convert(-3.0, 51.0).unwrap();
+    let Coord3d { x, y, .. } = t.convert(Coord3d::new(-3.0, 51.0, 0.0)).unwrap();
     assert!((x - (-3.0)).abs() < 1e-10);
     assert!((y - 51.0).abs() < 1e-10);
 }
@@ -69,7 +70,11 @@ fn test_transform_identity_4326_to_4326() {
 #[test]
 fn test_transform_utm_zone() {
     let t = Transform::new("EPSG:4326", "EPSG:32630").unwrap(); // UTM zone 30N
-    let (easting, northing) = t.convert(-3.0, 51.0).unwrap();
+    let Coord3d {
+        x: easting,
+        y: northing,
+        ..
+    } = t.convert(Coord3d::new(-3.0, 51.0, 0.0)).unwrap();
     // Central meridian → easting ≈ 500000
     assert!((easting - 500_000.0).abs() < 1.0);
     assert!(northing > 5_000_000.0);
@@ -84,7 +89,11 @@ fn test_transform_unsupported_crs() {
 #[test]
 fn test_transform_batch() {
     let t = Transform::new("EPSG:4326", "EPSG:3857").unwrap();
-    let coords = vec![(0.0, 0.0), (1.0, 1.0), (-1.0, -1.0)];
+    let coords = vec![
+        Coord3d::new(0.0, 0.0, 0.0),
+        Coord3d::new(1.0, 1.0, 0.0),
+        Coord3d::new(-1.0, -1.0, 0.0),
+    ];
     let results = t.convert_batch(&coords).unwrap();
     assert_eq!(results.len(), 3);
 }

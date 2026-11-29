@@ -4,7 +4,9 @@
 // of the process, so every test uses grid names of its own, and the tests that check a
 // refusal before registering do so in sequence within one test.
 
-use projicio_core::{CrsToCrsOptions, Error, Transform, horizontal_shift_grid, missing_grids};
+use projicio_core::{
+    Coord3d, CrsToCrsOptions, Error, Transform, horizontal_shift_grid, missing_grids,
+};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Synthetic NTv2 builder
@@ -107,7 +109,7 @@ fn point_outside_the_grid_errors_naming_it() {
     let t = Transform::new(src, "EPSG:4326").unwrap();
 
     // inside the box, which spans 4W to 0 and 0N to 4N
-    let (lon, lat) = t.convert(-2.0, 2.0).unwrap();
+    let Coord3d { x: lon, y: lat, .. } = t.convert(Coord3d::new(-2.0, 2.0, 0.0)).unwrap();
     assert!(
         (lat - (2.0 + SEC)).abs() < GRID_SHIFT_TOLERANCE_DEGREES,
         "lat {lat}"
@@ -117,7 +119,10 @@ fn point_outside_the_grid_errors_naming_it() {
         "lon {lon}"
     );
 
-    let err = t.convert(50.0, 50.0).unwrap_err().to_string();
+    let err = t
+        .convert(Coord3d::new(50.0, 50.0, 0.0))
+        .unwrap_err()
+        .to_string();
     assert!(
         err.contains("outside") && err.contains("projicio-test-tinybox.gsb"),
         "{err}"
@@ -167,7 +172,7 @@ fn test_ostn15_shaped_grid_drives_the_datum_shift() {
 
     let (lon, lat) = (-0.1275, 51.50722); // central London
     let gridded = Transform::new("EPSG:4258", &bng_via_grid(name)).unwrap();
-    let (e, n) = gridded.convert(lon, lat).unwrap();
+    let Coord3d { x: e, y: n, .. } = gridded.convert(Coord3d::new(lon, lat, 0.0)).unwrap();
 
     // The destination applies the grid in the inverse direction, so an ETRS89 point
     // lands on the OSGB36 geodetic point whose forward shift returns it. For a constant
@@ -175,14 +180,20 @@ fn test_ostn15_shaped_grid_drives_the_datum_shift() {
     // west. Project that directly, with no datum involved, and the two must agree.
     // A millimetre of tolerance, since the inverse grid shift is solved iteratively.
     let plain = Transform::new(OSGB36_GEOGRAPHIC_ONLY, BNG_PROJECTION_ONLY).unwrap();
-    let (want_e, want_n) = plain.convert(lon - 2.0 * SEC, lat - 3.0 * SEC).unwrap();
+    let Coord3d {
+        x: want_e,
+        y: want_n,
+        ..
+    } = plain
+        .convert(Coord3d::new(lon - 2.0 * SEC, lat - 3.0 * SEC, 0.0))
+        .unwrap();
     assert!((e - want_e).abs() < 1e-3, "easting {e} vs {want_e}");
     assert!((n - want_n).abs() < 1e-3, "northing {n} vs {want_n}");
 
     // And the grid genuinely changed the answer: with no OSTN15 registered, EPSG:27700
     // falls back on a Helmert shift, and these two must land tens of metres apart.
     let helmert = Transform::new("EPSG:4258", "EPSG:27700").unwrap();
-    let (he, hn) = helmert.convert(lon, lat).unwrap();
+    let Coord3d { x: he, y: hn, .. } = helmert.convert(Coord3d::new(lon, lat, 0.0)).unwrap();
     let moved = (e - he).hypot(n - hn);
     assert!(
         (10.0..500.0).contains(&moved),
@@ -201,8 +212,12 @@ fn test_gridded_bng_roundtrips() {
     let forward = Transform::new("EPSG:4258", &spec).unwrap();
     let inverse = Transform::new(&spec, "EPSG:4258").unwrap();
     let (lon, lat) = (-2.5, 53.4);
-    let (e, n) = forward.convert(lon, lat).unwrap();
-    let (back_lon, back_lat) = inverse.convert(e, n).unwrap();
+    let Coord3d { x: e, y: n, .. } = forward.convert(Coord3d::new(lon, lat, 0.0)).unwrap();
+    let Coord3d {
+        x: back_lon,
+        y: back_lat,
+        ..
+    } = inverse.convert(Coord3d::new(e, n, 0.0)).unwrap();
     assert!((back_lon - lon).abs() < 1e-9, "lon {back_lon}");
     assert!((back_lat - lat).abs() < 1e-9, "lat {back_lat}");
 }
@@ -230,7 +245,9 @@ fn test_ostn15_real_grid_os_test_point_tp01() {
     horizontal_shift_grid::register_file(name, &path).unwrap();
 
     let t = Transform::new("EPSG:4258", &bng_via_grid(name)).unwrap();
-    let (e, n) = t.convert(-6.299_777_520_14, 49.922_263_937_30).unwrap();
+    let Coord3d { x: e, y: n, .. } = t
+        .convert(Coord3d::new(-6.299_777_520_14, 49.922_263_937_30, 0.0))
+        .unwrap();
 
     // OS publishes the grid to a millimetre, so agree to a millimetre.
     assert!((e - 91_492.146).abs() < 0.001, "easting {e}");
@@ -261,9 +278,9 @@ fn test_nad27_codes_before_and_after_registering_conus() {
         assert!(missing.iter().any(|listed| listed == name), "{missing:?}");
     }
     // cs2cs -d 9 EPSG:4267 EPSG:4269 with PROJ_DATA holding proj.db and proj.ini prints 35.000081672 -100.000388755
-    let (lon, lat) = Transform::new("EPSG:4267", "EPSG:4269")
+    let Coord3d { x: lon, y: lat, .. } = Transform::new("EPSG:4267", "EPSG:4269")
         .unwrap()
-        .convert(-100.0, 35.0)
+        .convert(Coord3d::new(-100.0, 35.0, 0.0))
         .unwrap();
     assert!((lat - 35.000_081_672).abs() < 1e-9, "lat {lat}");
     assert!((lon + 100.000_388_755).abs() < 1e-9, "lon {lon}");
@@ -279,9 +296,9 @@ fn test_nad27_codes_before_and_after_registering_conus() {
     for name in conus_names {
         assert!(!missing.iter().any(|listed| listed == name), "{missing:?}");
     }
-    let (lon, lat) = Transform::new("EPSG:4267", "EPSG:4269")
+    let Coord3d { x: lon, y: lat, .. } = Transform::new("EPSG:4267", "EPSG:4269")
         .unwrap()
-        .convert(-100.0, 35.0)
+        .convert(Coord3d::new(-100.0, 35.0, 0.0))
         .unwrap();
     assert!(
         (lat - (35.0 + 3.0 * SEC)).abs() < GRID_SHIFT_TOLERANCE_DEGREES,
@@ -312,7 +329,7 @@ fn register_from_a_file_on_disk() {
 
     let src = "+proj=longlat +ellps=clrk66 +nadgrids=projicio-test-fromdisk.gsb";
     let t = Transform::new(src, "EPSG:4326").unwrap();
-    let (_, lat) = t.convert(-1.0, 1.0).unwrap();
+    let Coord3d { y: lat, .. } = t.convert(Coord3d::new(-1.0, 1.0, 0.0)).unwrap();
     assert!(
         (lat - (1.0 + 4.0 * SEC)).abs() < GRID_SHIFT_TOLERANCE_DEGREES,
         "lat {lat}"
@@ -324,7 +341,10 @@ fn unregistered_grid_in_a_proj_string_errors_at_convert_naming_it() {
     let name = "projicio-test-never-registered.gsb";
     let src = format!("+proj=longlat +ellps=clrk66 +nadgrids={name}");
     let t = Transform::new(&src, "EPSG:4326").unwrap();
-    let err = t.convert(-100.0, 35.0).unwrap_err().to_string();
+    let err = t
+        .convert(Coord3d::new(-100.0, 35.0, 0.0))
+        .unwrap_err()
+        .to_string();
     assert!(
         err.contains("not registered") && err.contains(name),
         "{err}"
@@ -352,7 +372,7 @@ fn null_grid_in_a_list_permits_no_shift() {
     // grids.cpp's null grid is a zero shift over the world, so an optional missing grid before it changes nothing
     let src = "+proj=longlat +ellps=clrk66 +nadgrids=@projicio-test-absent,@null";
     let t = Transform::new(src, "EPSG:4326").unwrap();
-    let (lon, lat) = t.convert(-100.0, 35.0).unwrap();
+    let Coord3d { x: lon, y: lat, .. } = t.convert(Coord3d::new(-100.0, 35.0, 0.0)).unwrap();
     assert!(
         (lon + 100.0).abs() < 1e-12 && (lat - 35.0).abs() < 1e-12,
         "{lon} {lat}"

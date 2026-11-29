@@ -9,31 +9,37 @@ candidate operations PROJ 9.8.1's `proj_create_crs_to_crs` builds between the tw
 [choosing an operation](#choosing-an-operation-between-two-crss). A side is one of:
 
 - an EPSG code, `"EPSG:27700"` or `"27700"`, built from the embedded registry, which holds
-  every EPSG geodetic and projected CRS, the 6426 current ones and the 513 deprecated ones
+  every EPSG CRS of every kind, the 7199 current ones and the 525 deprecated ones
 - WKT1 (GDAL or ESRI) or WKT2, such as the content of a `.prj` file
 - PROJJSON
 - a PROJ string, legacy input read as PROJ's `PROJStringParser` reads it
 
-`convert(x, y)` swaps a CRS whose first axis points north, such as EPSG:4326, to longitude
-before latitude or easting before northing, as PROJ's `proj_normalize_for_visualization`
-does. Other axis orders are kept, so Krovak (EPSG:5513) stays southing and westing and a
+`convert(Coord3d { x, y, z })` converts three coordinates as `proj_trans` does, and
+`convert_batch` a slice of them. It swaps the first two axes of a CRS whose first axis points
+north, such as EPSG:4326 or EPSG:4979, to longitude before latitude or easting before
+northing, as PROJ's `proj_normalize_for_visualization` does, and never moves the height.
+Other axis orders are kept, so Krovak (EPSG:5513) stays southing and westing and a
 south-oriented Transverse Mercator stays westing and southing. Coordinates are in the CRS's
-own units. `convert` answers where `cs2cs` answers, ballpark answers included, and
+own units. A 2D CRS's z is a height that passes through a datum shift, as `cs2cs` passes its
+third input column. To a vertical target, a 2D source's z is an ellipsoidal height, as in
+`cs2cs EPSG:4326 EPSG:5773`. A geocentric CRS takes and returns X, Y and Z.
+
+`normalizeForVisualization` swaps no axis of a vertical CRS, so x and y of a vertical source
+or target are in the horizontal order of the operation that runs. A grid between two vertical
+CRSs takes longitude and latitude in degrees. EPSG:5773 to EPSG:4979 takes latitude first,
+and EPSG:4979 to EPSG:5773 returns latitude first.
+
+`convert` answers where `cs2cs` answers, ballpark answers included, and
 `Transform::at_epoch(from, to, epoch)` makes time-dependent operations candidates.
 `Transform::with_options(from, to, options)` takes the `CrsToCrsOptions` described under
 operation selection.
 
 ```rust
-use projicio_core::Transform;
+use projicio_core::{Coord3d, Transform};
 
 let t = Transform::new("EPSG:4277", "EPSG:27700").unwrap();
-let (e, n) = t.convert(0.5, 50.5).unwrap();
+let point = t.convert(Coord3d::new(0.5, 50.5, 0.0)).unwrap();
 ```
-
-`Transform` converts two coordinates. `Transform::new` raises `Error::UnsupportedCrs`
-naming the CRS for a geocentric CRS, a CRS with three axes such as EPSG:4979, and vertical,
-compound and engineering CRSs, which all read into the model.
-`operation_factory::CandidateOperations` converts them.
 
 ### PROJ strings
 
@@ -232,7 +238,8 @@ missing_grids(spec); // []
 transform_coordinates(spec, "EPSG:4326", new Float64Array([-100, 35]));
 ```
 
-`registered_grids()` lists what this instance holds.
+`registered_grids()` lists what this instance holds. `transform_coordinates` takes and
+returns flat x,y pairs with height 0, and raises for a geocentric or vertical target.
 
 ### OSTN15 for the British National Grid
 
@@ -342,7 +349,7 @@ projicio-wasm:         WebAssembly bindings, built with wasm-pack build --target
 
 ## Supported CRS
 
-Every EPSG geodetic and projected CRS, deprecated ones included, builds from the registry.
+Every EPSG CRS, deprecated ones included, builds from the registry.
 A projected CRS transforms when `from_epsg_method` implements its conversion method, see
 below, except method 9824 (EPSG:32600 and EPSG:32700), which PROJ 9.8.1 cannot export. A
 conversion whose EPSG method code PROJ has no mapping for runs the method PROJ
@@ -353,7 +360,7 @@ and 32663. The deprecated projected CRSs that still raise are those PROJ cannot 
 PROJ string either: EPSG:2297, 2298, 2300 and 2302 (Lambert Conic Conformal West
 Orientated), 7082 (Polar Stereographic variant C) and 3752 (Mercator variant A with a
 latitude of origin of -41). EPSG:8449 is a geographic 2D CRS with three axes, which
-`Transform` refuses as 3D.
+`Transform` converts as 3D, as `cs2cs` does.
 
 ### Projections by EPSG method
 

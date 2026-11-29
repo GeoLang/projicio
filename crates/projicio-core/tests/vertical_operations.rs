@@ -11,7 +11,7 @@ use projicio_core::operation_factory::{
     crs_to_crs_operations,
 };
 use projicio_core::registry::OperationCode;
-use projicio_core::{Error, GeodeticCoord};
+use projicio_core::{Coord3d, Error, GeodeticCoord, Transform};
 
 // cct and cs2cs -d 9 print nine decimals
 const DEGREE_TOLERANCE: f64 = 1e-8;
@@ -38,9 +38,18 @@ const CS2CS_4269_7968_TO_4269_5703: [f64; 3] = [40.000000000, -110.000000000, 10
 // cct -d 12 on the pipeline projinfo -k operation EPSG:10905 -o PROJ -q prints, forward and with -I, at 52.135 10.65 150
 const CCT_10905_FORWARD: [f64; 3] = [52.136379611196, 10.651315318921, 106.731850771233];
 const CCT_10905_INVERSE: [f64; 3] = [52.133620559542, 10.648684957531, 193.275103597902];
-
-// cs2cs -d 9 EPSG:4979 EPSG:5773 at 48.85 2.35 100
-const CS2CS_4979_5773: [f64; 3] = [48.850000000, 2.350000000, 55.433092041];
+// cs2cs -d 12 EPSG:4979 EPSG:7415 at 52.155 5.387 50, with proj.db, nl_nsgi_rdtrans2018.tif and nl_nsgi_nlgeo2018.tif alone in PROJ_DATA and PROJ_NETWORK=OFF
+const CS2CS_4979_7415: [f64; 3] = [
+    154_986.063_458_612_36,
+    462_980.764_554_942,
+    6.722_542_304_993,
+];
+// cs2cs -d 12 EPSG:7415 EPSG:4979 at CS2CS_4979_7415 with the same PROJ_DATA prints 52.155 5.387 50
+const CS2CS_7415_4979: [f64; 3] = [52.155, 5.387, 50.0];
+// cs2cs -d 12 EPSG:4979 EPSG:5773 at 48.85 2.35 100, with proj.db and us_nga_egm96_15.tif alone in PROJ_DATA and PROJ_NETWORK=OFF
+const CS2CS_4979_5773: [f64; 3] = [48.85, 2.35, 55.433_092_041_016];
+// cs2cs --no-ballpark -d 12 EPSG:5773 EPSG:4979 at CS2CS_4979_5773 with the same PROJ_DATA prints 48.85 2.35 100
+const CS2CS_5773_4979: [f64; 3] = [48.85, 2.35, 100.0];
 // cs2cs -d 9 EPSG:4979 EPSG:6649 at 62.335 -90.87 100, through ITRF2008 to CGVD2013(CGG2013) height (1) and ballpark geographic offsets
 const CS2CS_4979_6649: [f64; 3] = [62.335000000, -90.870000000, 146.527829781];
 // cs2cs -d 9 "$(cat tests/data/identify/egm2008_height_bound_crs.wkt)" EPSG:4979 at 45 10 100
@@ -584,5 +593,70 @@ fn general_shift_grid_applies_the_ellipsoidal_height_band_as_cct() {
     assert_close(
         degrees(transformation.inverse(point, None).unwrap()),
         CCT_FBN_GRIDSHIFT_INVERSE,
+    );
+}
+
+fn register_proj_data_grids(grid_names: &[&str]) -> bool {
+    let Some(directory) = proj_data_directory(grid_names) else {
+        return false;
+    };
+    for grid_name in grid_names {
+        horizontal_shift_grid::register_from_directory(&directory, grid_name).unwrap();
+    }
+    true
+}
+
+fn transform_point(transform: &Transform, [x, y, z]: [f64; 3]) -> [f64; 3] {
+    let converted = transform.convert(Coord3d::new(x, y, z)).unwrap();
+    [converted.x, converted.y, converted.z]
+}
+
+#[test]
+fn transform_runs_wgs84_3d_to_the_dutch_compound_and_back_as_cs2cs() {
+    if !register_proj_data_grids(&["nl_nsgi_rdtrans2018.tif", "nl_nsgi_nlgeo2018.tif"]) {
+        return;
+    }
+    let to_rd_nap = Transform::new("EPSG:4979", "EPSG:7415").unwrap();
+    let rd_nap = transform_point(&to_rd_nap, [5.387, 52.155, 50.0]);
+    assert!(
+        rd_nap
+            .iter()
+            .zip(CS2CS_4979_7415)
+            .all(|(got, want)| (got - want).abs() < METRE_TOLERANCE),
+        "{rd_nap:?} is not {CS2CS_4979_7415:?}"
+    );
+    let to_wgs84 = Transform::new("EPSG:7415", "EPSG:4979").unwrap();
+    let [latitude, longitude, height] = CS2CS_7415_4979;
+    assert_close(
+        transform_point(&to_wgs84, CS2CS_4979_7415),
+        [longitude, latitude, height],
+    );
+}
+
+#[test]
+fn transform_to_egm96_height_keeps_the_operation_axis_order_as_proj_normalizes_it() {
+    if !register_proj_data_grids(&["us_nga_egm96_15.tif"]) {
+        return;
+    }
+    let t = Transform::new("EPSG:4979", "EPSG:5773").unwrap();
+    // CoordinateOperation::normalizeForVisualization swaps the axes of EPSG:4979 and not those of a vertical CRS
+    assert_close(transform_point(&t, [2.35, 48.85, 100.0]), CS2CS_4979_5773);
+}
+
+#[test]
+fn transform_from_egm96_height_takes_the_operation_axis_order_as_proj_normalizes_it() {
+    if !register_proj_data_grids(&["us_nga_egm96_15.tif"]) {
+        return;
+    }
+    let no_ballpark = CrsToCrsOptions {
+        allow_ballpark: false,
+        ..CrsToCrsOptions::default()
+    };
+    let t = Transform::with_options("EPSG:5773", "EPSG:4979", no_ballpark).unwrap();
+    // projinfo -s EPSG:5773 -t EPSG:4979 -o PROJ starts the pipeline with axisswap +order=2,1
+    let [latitude, longitude, height] = CS2CS_5773_4979;
+    assert_close(
+        transform_point(&t, CS2CS_4979_5773),
+        [longitude, latitude, height],
     );
 }

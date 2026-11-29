@@ -9,7 +9,7 @@
 // No expected coordinate is written down anywhere in this file. cs2cs is run live and its
 // output is the expectation, so the corpus is points and tolerances only.
 
-use projicio_core::Transform;
+use projicio_core::{Coord3d, Transform};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -152,12 +152,12 @@ fn compare_both_ways(
     let expected = cs2cs(geographic, other, points);
     for (&point, &want) in points.iter().zip(&expected) {
         let got = forward
-            .convert(point.0, point.1)
+            .convert(Coord3d::new(point.0, point.1, 0.0))
             .unwrap_or_else(|e| panic!("{label} forward: {e}"));
         mismatches.check(
             &format!("{label} forward"),
             point,
-            got,
+            (got.x, got.y),
             want,
             forward_tolerance,
         );
@@ -165,12 +165,12 @@ fn compare_both_ways(
     let recovered = cs2cs(other, geographic, &expected);
     for (&point, &want) in expected.iter().zip(&recovered) {
         let got = inverse
-            .convert(point.0, point.1)
+            .convert(Coord3d::new(point.0, point.1, 0.0))
             .unwrap_or_else(|e| panic!("{label} inverse: {e}"));
         mismatches.check(
             &format!("{label} inverse"),
             point,
-            got,
+            (got.x, got.y),
             want,
             GEOGRAPHIC_DEGREES,
         );

@@ -3,7 +3,8 @@ use std::fmt;
 use std::path::Path;
 
 use projicio_core::{
-    Ellipsoid, Error, GeocentricConversion, GeodeticCoord, Transform, horizontal_shift_grid,
+    Coord3d, Ellipsoid, Error, GeocentricConversion, GeodeticCoord, Transform,
+    horizontal_shift_grid,
 };
 
 pub const SUITES: [(&str, &str); 2] = [("GIGS", "gigs"), ("test/gie", "proj-gie")];
@@ -678,8 +679,9 @@ fn roundtrip_distance(
     start: (f64, f64),
     trips: u32,
 ) -> Result<f64, Error> {
-    let there = |(x, y): (f64, f64)| forward.convert(x, y);
-    let back = |(x, y): (f64, f64)| inverse.convert(x, y);
+    let horizontal = |point: Coord3d| (point.x, point.y);
+    let there = |(x, y): (f64, f64)| forward.convert(Coord3d::new(x, y, 0.0)).map(horizontal);
+    let back = |(x, y): (f64, f64)| inverse.convert(Coord3d::new(x, y, 0.0)).map(horizontal);
     // proj_roundtrip takes half a step forward, trips - 1 full steps, then half a step back
     let mut point = there(start)?;
     for _ in 1..trips {
@@ -719,14 +721,14 @@ pub fn run(case: &Case, axes: &AxisTable) -> Outcome {
     };
     let (x, y) = source.in_projicio_order(&case.accept);
     match &case.check {
-        Check::Coordinate(expected) => match forward.convert(x, y) {
+        Check::Coordinate(expected) => match forward.convert(Coord3d::new(x, y, 0.0)) {
             Ok(output) => within(
-                target.distance(output, target.in_projicio_order(expected)),
+                target.distance((output.x, output.y), target.in_projicio_order(expected)),
                 case.tolerance,
             ),
             Err(error) => Outcome::Failed(Failure::Raised(error)),
         },
-        Check::Failure { .. } => match forward.convert(x, y) {
+        Check::Failure { .. } => match forward.convert(Coord3d::new(x, y, 0.0)) {
             Ok(_) => Outcome::Failed(Failure::DidNotFail),
             Err(_) => Outcome::Passed,
         },

@@ -30,7 +30,9 @@ CRSs takes longitude and latitude in degrees. EPSG:5773 to EPSG:4979 takes latit
 and EPSG:4979 to EPSG:5773 returns latitude first.
 
 `convert` answers where `cs2cs` answers, ballpark answers included, and
-`Transform::at_epoch(from, to, epoch)` makes time-dependent operations candidates.
+`Transform::at_epoch(from, to, epoch)` makes time-dependent operations candidates, and
+`Transform::between_epochs(from, source_epoch, to, target_epoch)` runs between two coordinate
+epochs as `cs2cs "EPSG:a@epoch" "EPSG:b@epoch"` does.
 `Transform::with_options(from, to, options)` takes the `CrsToCrsOptions` described under
 operation selection.
 

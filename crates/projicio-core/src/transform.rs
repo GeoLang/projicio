@@ -25,6 +25,22 @@ impl Transform {
         Self::build(from, to, Some(epoch), CrsToCrsOptions::default())
     }
 
+    pub fn between_epochs(
+        from: &str,
+        source_epoch: f64,
+        to: &str,
+        target_epoch: f64,
+    ) -> Result<Self, Error> {
+        let source = crs_from_spec(from)?;
+        let target = crs_from_spec(to)?;
+        Ok(Self::from_operations(CandidateOperations::between_epochs(
+            &source,
+            source_epoch,
+            &target,
+            target_epoch,
+        )?))
+    }
+
     pub fn with_options(from: &str, to: &str, options: CrsToCrsOptions) -> Result<Self, Error> {
         Self::build(from, to, None, options)
     }
@@ -37,11 +53,17 @@ impl Transform {
     ) -> Result<Self, Error> {
         let source = crs_from_spec(from)?;
         let target = crs_from_spec(to)?;
-        Ok(Self {
-            operations: CandidateOperations::build(&source, &target, epoch, None, options)?,
-            swap_source_axes: visualization_order_swaps_axes(&source),
-            swap_target_axes: visualization_order_swaps_axes(&target),
-        })
+        Ok(Self::from_operations(CandidateOperations::build(
+            &source, &target, epoch, None, options,
+        )?))
+    }
+
+    fn from_operations(operations: CandidateOperations) -> Self {
+        Self {
+            swap_source_axes: visualization_order_swaps_axes(operations.source_crs()),
+            swap_target_axes: visualization_order_swaps_axes(operations.target_crs()),
+            operations,
+        }
     }
 
     pub fn convert(&self, point: Coord3d) -> Result<Coord3d, Error> {

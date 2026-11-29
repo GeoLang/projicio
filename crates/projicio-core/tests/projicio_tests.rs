@@ -103,3 +103,22 @@ fn test_transform_invalid_epsg_format() {
     let result = Transform::new("not_a_crs", "EPSG:4326");
     assert!(result.is_err());
 }
+
+#[test]
+fn transform_between_epochs_runs_the_time_dependent_helmert_at_the_source_epoch_as_cs2cs() {
+    // printf '50 10 0\n' | PROJ_NETWORK=OFF cs2cs -d 12 "EPSG:9000@2020" "EPSG:8999@2025" prints 49.999999994913 10.000000022223 0.004079741426
+    let t = Transform::between_epochs("EPSG:9000", 2020.0, "EPSG:8999", 2025.0).unwrap();
+    let Coord3d { x: lon, y: lat, z } = t.convert(Coord3d::new(10.0, 50.0, 0.0)).unwrap();
+    assert!((lon - 10.000000022223).abs() < 1e-11, "longitude {lon}");
+    assert!((lat - 49.999999994913).abs() < 1e-11, "latitude {lat}");
+    assert!((z - 0.004079741426).abs() < 1e-6, "height {z}");
+}
+
+#[test]
+fn transform_between_epochs_refuses_a_static_crs_as_cs2cs() {
+    // printf -- '-41.3 174.8 100\n' | cs2cs "EPSG:7907@2020" "EPSG:4959@2020" prints "Coordinate epoch should not be provided for a static CRS"
+    let Err(error) = Transform::between_epochs("EPSG:7907", 2020.0, "EPSG:4959", 2020.0) else {
+        panic!("NZGD2000 is static");
+    };
+    assert!(error.to_string().contains("static CRS"), "{error}");
+}

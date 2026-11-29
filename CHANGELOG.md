@@ -510,7 +510,7 @@ All notable changes to this project will be documented in this file.
   direct operation found has "Replaced by" in its remarks, the search also goes through an
   intermediate CRS, as PROJ's `useOnlyReplacedOperations` does, so RT90 to SWEREF99 (1) +
   SWEREF99 to ETRS89 (1) ranks first. Both agreement scores reach 9977 of 9977 with the full
-  grids.
+  grids, and 9981 of 9981 with only proj.db and proj.ini on both sides.
 - 2026-11-29: `compare.py` converts degrees for cs2cs with proj.db's degree factor, so a
   degree CRS gets the same input as projicio, where `math.radians(1.0)` shifted it in the
   last digits. Points on the edge of an operation's area of use made cs2cs pick another

@@ -28,8 +28,9 @@ linking C PROJ or GDAL.
 - **Coordinate epochs**: `Transform::at_epoch(from, to, 2025.0)` runs the time-dependent
   Helmert operations between dynamic CRSs such as ITRF2014 and ITRF2008 at that epoch, as
   `cs2cs` does with an epoch column, and `Transform::between_epochs` and
-  `CandidateOperations::between_epochs` run point motion between two epochs of one CRS, as `cs2cs "EPSG:8254@2010" "EPSG:8254@2020"` does,
-  and other time-dependent operations at the source epoch
+  `CandidateOperations::between_epochs` run point motion between two epochs of one CRS, as
+  `cs2cs "EPSG:8254@2010" "EPSG:8254@2020"` does, and other time-dependent operations at the
+  source epoch
 - **Velocity grids and deformation models**: PROJ's GeoTIFF velocity grids and the New
   Zealand Deformation Model's JSON master files, for every velocity grid, point motion and
   deformation model method PROJ 9.8.1 writes a pipeline for, except models defined in a

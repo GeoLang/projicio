@@ -6,6 +6,15 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-29: point motion between two epochs of one compound CRS runs in its geographic 3D
+  CRS, as createOperationsCompoundToCompound does, so EPSG:8255+9245 from 2010 to 2020 lists
+  the one candidate projinfo lists and converts as cs2cs does. NAD83(CSRS)v7 with a
+  CGVD2013a(1997) or CGVD2013a(2002) height at that epoch goes to NAD83(CSRS)v7 3D through
+  NAD83(CSRS)v3 or v4, as createOperationsCompoundToGeog does. CI downloads
+  `ca_nrc_CGG2013an83.tif` for the new tests.
+- 2026-11-29: `Transform::between_epochs`, which runs `CandidateOperations::between_epochs`
+  with the axis order and units the other `Transform` constructors take, as
+  `cs2cs "EPSG:9000@2020" "EPSG:8999@2025"` does. A static CRS is refused.
 - 2026-11-29: proj.db's two NKG geodetic CRSs (NKG:ETRF00 and NKG:ETRF14) with their datums,
   the two NKG areas of use, and the 51 NKG operations that run through them: 3 PROJ string
   operations, 14 Helmerts and 34 concatenated operations. Registry format v9 types operation

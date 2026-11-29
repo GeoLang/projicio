@@ -67,7 +67,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y cmake sqlite3
       - name: Build proj.db from the PROJ ${{ env.PROJ_VERSION }} release
         run: |
-          curl -sSfL "https://download.osgeo.org/proj/proj-${PROJ_VERSION}.tar.gz" -o proj.tar.gz
+          curl -sSfL "https://github.com/OSGeo/PROJ/releases/download/${PROJ_VERSION}/proj-${PROJ_VERSION}.tar.gz" -o proj.tar.gz
           echo "${PROJ_SHA256}  proj.tar.gz" | sha256sum -c -
           tar xzf proj.tar.gz
           mkdir proj-db

@@ -47,7 +47,7 @@ jobs:
       - name: Build PROJ ${{ env.PROJ_VERSION }}
         if: steps.proj-cache.outputs.cache-hit != 'true'
         run: |
-          curl -sSfL "https://download.osgeo.org/proj/proj-${PROJ_VERSION}.tar.gz" -o proj.tar.gz
+          curl -sSfL "https://github.com/OSGeo/PROJ/releases/download/${PROJ_VERSION}/proj-${PROJ_VERSION}.tar.gz" -o proj.tar.gz
           tar xzf proj.tar.gz
           cmake -S "proj-${PROJ_VERSION}" -B proj-build \
             -DCMAKE_BUILD_TYPE=Release \

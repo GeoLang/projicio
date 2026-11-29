@@ -9,7 +9,7 @@ use projicio_core::operation_factory::CandidateOperations;
 #[path = "support/candidate_grids.rs"]
 mod candidate_grids;
 
-use candidate_grids::{candidate_operations, register_candidate_grids};
+use candidate_grids::{epsg_crs, register_candidate_grids};
 
 fn axes(crs: &Crs) -> &[CoordinateSystemAxis] {
     match crs {
@@ -74,13 +74,15 @@ fn operations_between(
     epoch: Option<f64>,
     grid_directory: Option<&Path>,
 ) -> Result<CandidateOperations, String> {
-    let operations = candidate_operations(from, to, epoch)?;
-    let Some(directory) = grid_directory else {
-        return Ok(operations);
+    if let Some(directory) = grid_directory {
+        register_candidate_grids(directory, from, to, epoch)?;
+    }
+    let (source, target) = (epsg_crs(from)?, epsg_crs(to)?);
+    let operations = match epoch {
+        Some(epoch) => CandidateOperations::at_epoch(&source, &target, epoch),
+        None => CandidateOperations::new(&source, &target),
     };
-    register_candidate_grids(directory, &operations).map_err(|e| e.to_string())?;
-    // CandidateOperations reads the grids of its candidates when it is built
-    candidate_operations(from, to, epoch)
+    operations.map_err(|e| e.to_string())
 }
 
 fn main() -> std::io::Result<()> {

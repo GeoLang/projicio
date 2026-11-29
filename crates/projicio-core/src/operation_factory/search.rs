@@ -109,6 +109,8 @@ struct Search<'a> {
     in_geographic_to_vertical_with_intermediate_vertical: bool,
     in_vertical_to_vertical_with_intermediate_vertical: bool,
     in_geographic_to_vertical_with_alternative_geographic: bool,
+    // proj's skipHorizontalTransformation, set while createOperationsCompoundToGeog looks for vertical transforms
+    skip_horizontal_transformation: bool,
     // proj's geogCRSOfVertCRSStack
     geographic_crs_of_vertical_crs: Vec<GeographicCrs>,
     depth: usize,
@@ -429,6 +431,7 @@ impl<'a> Search<'a> {
             in_geographic_to_vertical_with_intermediate_vertical: false,
             in_vertical_to_vertical_with_intermediate_vertical: false,
             in_geographic_to_vertical_with_alternative_geographic: false,
+            skip_horizontal_transformation: false,
             geographic_crs_of_vertical_crs: Vec::new(),
             depth: 0,
             crs_by_code: HashMap::new(),
@@ -543,8 +546,8 @@ impl<'a> Search<'a> {
             return inverses(self.operations(target, source)?);
         }
         match (source, target) {
-            (Crs::Bound(bound), Crs::Geographic(_)) => {
-                self.bound_to_geographic(source, bound, target, &mut found)?;
+            (Crs::Bound(bound), Crs::Geographic(target_geographic)) => {
+                self.bound_to_geographic(source, bound, target, target_geographic, &mut found)?;
             }
             (Crs::Bound(_), Crs::Geodetic(_)) => {
                 self.create_operations_to_geocentric(source, target, &mut found)?;
@@ -567,7 +570,7 @@ impl<'a> Search<'a> {
                 )?);
             }
             (Crs::Vertical(vertical), Crs::Geographic(geographic)) => {
-                found.push(self.vertical_to_geographic(source, vertical, target, geographic)?);
+                found.extend(self.vertical_to_geographic(source, vertical, target, geographic)?);
             }
             (Crs::Geographic(_), Crs::Vertical(_)) => {
                 return inverses(self.operations(target, source)?);
@@ -1734,23 +1737,25 @@ impl<'a> Search<'a> {
         source: &Crs,
         bound: &BoundCrs,
         target: &Crs,
+        target_geographic: &GeographicCrs,
         found: &mut Vec<CandidateOperation>,
     ) -> Result<(), Error> {
         // proj's createOperationsBoundToGeog, without its Clarke 1866 grid case
         let hub = &*bound.target_crs;
         let hub_is_geographic = matches!(hub, Crs::Geographic(_));
         let base = &*bound.source_crs;
-        if matches!(base, Crs::Vertical(_)) && hub_is_geographic {
-            return Err(Error::UnsupportedCrs(format!(
-                "{} is a BoundCRS of the vertical CRS {}, and createOperationsBoundToGeog's operations through its geographic hub {} are not ported",
-                source.name(),
-                base.name(),
-                hub.name()
-            )));
+        if let (Crs::Vertical(_), Crs::Geographic(hub_geographic)) = (base, hub) {
+            return self.vertical_bound_to_geographic(
+                source,
+                bound,
+                hub_geographic,
+                target,
+                target_geographic,
+                found,
+            );
         }
         let base_geographic = base.extract_geographic_crs().cloned().map(Crs::Geographic);
-        let target_datum =
-            geodetic_datum(target).expect("bound_to_geographic takes a geographic target");
+        let target_datum = &target_geographic.datum;
         let transformation = CandidateOperation::new(CoordinateOperation::Transformation(
             bound.transformation.clone(),
         ));

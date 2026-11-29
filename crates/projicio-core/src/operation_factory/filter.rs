@@ -3,7 +3,8 @@
 use std::collections::HashSet;
 
 use super::candidate::{
-    BALLPARK_GEOGRAPHIC_OFFSET, CandidateOperation, candidates_equivalent, is_null_transformation,
+    BALLPARK_GEOGRAPHIC_OFFSET, CandidateOperation, is_null_transformation,
+    operations_strictly_equivalent,
 };
 use super::context::{GridAvailabilityUse, OperationContext};
 use super::execution::{pipeline_key, proj_string_export};
@@ -611,7 +612,8 @@ fn remove_uninteresting_operations(sorted: Vec<CandidateOperation>) -> Vec<Candi
             1
         };
         if let Some(last) = kept.last() {
-            if candidates_equivalent(last, &operation) {
+            // proj's removeUninterestingOps compares with _isEquivalentTo's default criterion, STRICT
+            if operations_strictly_equivalent(last.operation(), operation.operation()) {
                 continue;
             }
             let worse_or_equal = (accuracy >= last_accuracy && last_accuracy >= 0.0)
@@ -639,7 +641,7 @@ fn remove_duplicate_operations(operations: Vec<CandidateOperation>) -> Vec<Candi
     let mut seen = HashSet::new();
     let mut kept = Vec::new();
     for operation in operations {
-        let Some(mut key) = pipeline_key(&operation) else {
+        let Some(mut key) = pipeline_key(operation.operation()) else {
             kept.push(operation);
             continue;
         };

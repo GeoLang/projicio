@@ -1,0 +1,3 @@
+Candidate operations found: 2
+INVERSE(EPSG):10697, Inverse of EUREF-FIN to N2000 height (2), 0.014 m, Finland - onshore., at least one grid missing
+unknown id, Transformation from renamed height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction), unknown accuracy, World, has ballpark transformation

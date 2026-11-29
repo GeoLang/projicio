@@ -169,6 +169,28 @@ impl Default for CrsToCrsOptions {
     }
 }
 
+pub fn crs_to_crs_operations(
+    source: &Crs,
+    target: &Crs,
+    epoch: Option<f64>,
+    options: CrsToCrsOptions,
+    grid_availability: GridAvailabilityUse,
+) -> Result<Vec<CandidateOperation>, Error> {
+    // the proj_create_operations list CandidateOperations starts from, without the operations that need an epoch when none is given
+    let context = OperationContext {
+        allow_ballpark: options.allow_ballpark,
+        ..OperationContext::crs_to_crs(grid_availability)
+    };
+    Ok(create_operations(source, target, &context)?
+        .into_iter()
+        .filter(|operation| epoch.is_some() || !operation.requires_coordinate_epoch())
+        .map(|operation| match epoch {
+            Some(epoch) => operation.at_epoch(epoch),
+            None => operation,
+        })
+        .collect())
+}
+
 pub struct CandidateOperations {
     source: Crs,
     target: Crs,
@@ -274,19 +296,12 @@ impl CandidateOperations {
     ) -> Result<Self, Error> {
         // proj_create_crs_to_crs_from_pj without proj.ini: known grids count as available, and with no runnable non-ballpark operation proj retries discarding missing grids
         let candidates_with = |grid_availability| -> Result<Vec<PreparedCandidate>, Error> {
-            let context = OperationContext {
-                allow_ballpark: options.allow_ballpark,
-                ..OperationContext::crs_to_crs(grid_availability)
-            };
-            Ok(create_operations(source, target, &context)?
-                .into_iter()
-                .filter(|operation| epoch.is_some() || !operation.requires_coordinate_epoch())
-                .map(|operation| match epoch {
-                    Some(epoch) => operation.at_epoch(epoch),
-                    None => operation,
-                })
-                .map(PreparedCandidate::new)
-                .collect())
+            Ok(
+                crs_to_crs_operations(source, target, epoch, options, grid_availability)?
+                    .into_iter()
+                    .map(PreparedCandidate::new)
+                    .collect(),
+            )
         };
         let candidate_operations =
             |candidates: Vec<PreparedCandidate>, prepared_areas: Option<PreparedAreas>| Self {

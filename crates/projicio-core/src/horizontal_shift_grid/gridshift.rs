@@ -1,6 +1,7 @@
 // adapted from PROJ src/transformations/gridshift.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::f64::consts::PI;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::geotiff::{GenericShiftGrid, GenericShiftGridSet};
 use super::grid::{
@@ -120,6 +121,9 @@ pub(super) struct HorizontalOffsetGrids {
     main_grid_type: &'static str,
     // gridshift.cpp m_auxGridType, the grids of a second pass that shifts the height alone
     auxiliary_grid_type: Option<&'static str>,
+    has_horizontal_offset: bool,
+    // gridshift.cpp's apply overwrites m_mainGridType with HORIZONTAL_OFFSET through a reference
+    searches_horizontal_offset_only: AtomicBool,
     // one per grid of grids, by index
     offset_bands: Vec<OffsetBands>,
 }
@@ -131,10 +135,17 @@ fn quadratic(position: f64, at_0: f64, at_1: f64, at_2: f64) -> f64 {
     at_0 + position * first_difference + 0.5 * position * (position - 1.0) * second_difference
 }
 
+struct FoundGrid {
+    index: usize,
+    // gridshift.cpp's bFoundGeog3DOffset, set when the main search under GEOGRAPHIC_3D_OFFSET finds a grid without the fallback
+    skips_auxiliary_pass: bool,
+}
+
 struct FirstShift {
     index: usize,
     normalized: LambdaPhi,
     shift: Shift,
+    skips_auxiliary_pass: bool,
 }
 
 const ZERO_SHIFT: Shift = Shift {
@@ -183,12 +194,6 @@ impl HorizontalOffsetGrids {
             }
             typed_subtrees.push((grid_type, subtree));
         }
-        if has_horizontal_offset && main_grid_type_is_geographic_3d_offset {
-            return Err(format!(
-                "grid {} mixes HORIZONTAL_OFFSET and GEOGRAPHIC_3D_OFFSET grids, and gridshift.cpp's fallback from the main grid type to HORIZONTAL_OFFSET is not ported",
-                grids.name
-            ));
-        }
         if !has_horizontal_offset && !main_grid_type_is_geographic_3d_offset {
             return Err(format!(
                 "grid {} holds no HORIZONTAL_OFFSET or GEOGRAPHIC_3D_OFFSET grid, and gridshift.cpp's height only main grid type is not ported",
@@ -215,7 +220,37 @@ impl HorizontalOffsetGrids {
             },
             auxiliary_grid_type: (has_horizontal_offset && has_ellipsoidal_height_offset)
                 .then_some(ELLIPSOIDAL_HEIGHT_OFFSET),
+            has_horizontal_offset,
+            searches_horizontal_offset_only: AtomicBool::new(false),
             offset_bands,
+        })
+    }
+
+    fn searched_grid_type(&self) -> &'static str {
+        if self.searches_horizontal_offset_only.load(Ordering::Relaxed) {
+            return HORIZONTAL_OFFSET;
+        }
+        self.main_grid_type
+    }
+
+    fn grid_for(&self, point: LambdaPhi) -> Option<FoundGrid> {
+        // gridshift.cpp gridshiftData::apply, which falls back to the HORIZONTAL_OFFSET grids of a file mixing them with GEOGRAPHIC_3D_OFFSET grids
+        let main_is_geographic_3d_offset = self.main_grid_type == GEOGRAPHIC_3D_OFFSET;
+        if let Some(index) = self.grids.grid_at(Some(self.searched_grid_type()), point) {
+            return Some(FoundGrid {
+                index,
+                skips_auxiliary_pass: main_is_geographic_3d_offset,
+            });
+        }
+        if !main_is_geographic_3d_offset || !self.has_horizontal_offset {
+            return None;
+        }
+        self.searches_horizontal_offset_only
+            .store(true, Ordering::Relaxed);
+        let index = self.grids.grid_at(Some(HORIZONTAL_OFFSET), point)?;
+        Some(FoundGrid {
+            index,
+            skips_auxiliary_pass: false,
         })
     }
 
@@ -356,22 +391,27 @@ impl HorizontalOffsetGrids {
 
     fn first_shift(&self, point: LambdaPhi) -> Result<FirstShift, Error> {
         let outside = || outside_grid(&self.grids.name, point);
-        let index = self
-            .grids
-            .grid_at(Some(self.main_grid_type), point)
-            .ok_or_else(outside)?;
+        let FoundGrid {
+            index,
+            skips_auxiliary_pass,
+        } = self.grid_for(point).ok_or_else(outside)?;
         let normalized = self.normalized(index, point);
         let shift = self.interpolate(index, normalized)?.ok_or_else(outside)?;
         Ok(FirstShift {
             index,
             normalized,
             shift,
+            skips_auxiliary_pass,
         })
     }
 
     pub fn apply_forward(&self, point: LambdaPhi, height: f64) -> Result<(LambdaPhi, f64), Error> {
         // gridshift.cpp gridshiftData::apply and grid_apply_internal for PJ_FWD
-        let FirstShift { shift, .. } = self.first_shift(point)?;
+        let FirstShift {
+            shift,
+            skips_auxiliary_pass,
+            ..
+        } = self.first_shift(point)?;
         let shifted = LambdaPhi {
             lambda: point.lambda + shift.lambda,
             phi: point.phi + shift.phi,
@@ -380,6 +420,9 @@ impl HorizontalOffsetGrids {
             return Err(outside_grid(&self.grids.name, point));
         }
         let shifted_height = height + shift.height;
+        if skips_auxiliary_pass {
+            return Ok((shifted, shifted_height));
+        }
         let Some(auxiliary) = self.auxiliary_shift(shifted)? else {
             return Ok((shifted, shifted_height));
         };
@@ -415,6 +458,7 @@ impl HorizontalOffsetGrids {
             mut index,
             mut normalized,
             mut shift,
+            skips_auxiliary_pass,
         } = self.first_shift(point)?;
         let mut guess = LambdaPhi {
             lambda: normalized.lambda - shift.lambda,
@@ -446,7 +490,7 @@ impl HorizontalOffsetGrids {
                     None => {
                         // grid_interpolate returns no height shift outside the grid
                         shift.height = 0.0;
-                        let next = self.grids.grid_at(Some(self.main_grid_type), guess);
+                        let next = self.grids.grid_at(Some(self.searched_grid_type()), guess);
                         let Some(next) = next.filter(|&next| next != index) else {
                             break;
                         };
@@ -478,6 +522,9 @@ impl HorizontalOffsetGrids {
             phi: guess.phi,
         };
         let unshifted_height = height - shift.height;
+        if skips_auxiliary_pass {
+            return Ok((unshifted, unshifted_height));
+        }
         let Some(auxiliary) = self.auxiliary_shift(unshifted)? else {
             return Ok((unshifted, unshifted_height));
         };

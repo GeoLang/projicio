@@ -7,7 +7,7 @@ use projicio_core::Transform;
 #[path = "support/candidate_grids.rs"]
 mod candidate_grids;
 
-use candidate_grids::{candidate_operations, register_candidate_grids};
+use candidate_grids::register_candidate_grids;
 
 fn transform_between(
     from: &str,
@@ -16,8 +16,7 @@ fn transform_between(
     grid_directory: Option<&Path>,
 ) -> Result<Transform, String> {
     if let Some(directory) = grid_directory {
-        let operations = candidate_operations(from, to, epoch)?;
-        register_candidate_grids(directory, &operations).map_err(|e| e.to_string())?;
+        register_candidate_grids(directory, from, to, epoch)?;
     }
     let transform = match epoch {
         Some(epoch) => Transform::at_epoch(from, to, epoch),

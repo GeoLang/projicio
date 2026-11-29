@@ -3,8 +3,7 @@ use std::path::{Path, PathBuf};
 
 use projicio_core::Error;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
-use projicio_core::iso19111::datum::{VerticalDatum, VerticalReferenceFrame};
-use projicio_core::iso19111::{CompoundCrs, CoordinateOperation, Crs, VerticalCrs};
+use projicio_core::iso19111::{CoordinateOperation, Crs};
 use projicio_core::operation_factory::{
     AreaOfUse, CandidateOperation, CandidateOperations, CrsToCrsOptions, GridAvailabilityUse,
     IntermediateCrsUse, OperationAuthority, OperationContext, SpatialCriterion, create_operations,
@@ -72,6 +71,61 @@ fn ntf_paris_to_wgs84_candidates_match_projinfo() {
 #[test]
 fn lambert_93_to_utm_31n_candidates_match_projinfo() {
     assert_candidates_match_projinfo(2154, 32631);
+}
+
+fn assert_vertical_wkt_to_wgs84_3d_lists_as_projinfo(wkt_file: &str) {
+    // projinfo -s "$(cat <wkt_file>)" -t EPSG:4979 --spatial-test intersects --grid-check known_available --summary with PROJ_DATA holding only proj.db
+    let source = Crs::from_wkt(read(wkt_file).trim_end()).unwrap();
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&source, &crs(4979), &context).unwrap();
+    // projinfo --summary separates its fields with ", ", which the ballpark operation's name also holds
+    let names_up_to_a_comma: Vec<String> = names(&operations)
+        .iter()
+        .map(|name| name.split(", ").next().unwrap().to_string())
+        .collect();
+    let stem = wkt_file.trim_end_matches(".wkt");
+    assert_eq!(
+        names_up_to_a_comma,
+        projinfo_names(&format!("projinfo/{stem}_to_epsg_4979.txt"))
+    );
+}
+
+#[test]
+fn vertical_crs_and_datum_without_identifier_are_looked_up_by_name_as_projinfo_does() {
+    assert_vertical_wkt_to_wgs84_3d_lists_as_projinfo("egm96_height_without_identifier.wkt");
+}
+
+#[test]
+fn vertical_datum_named_like_a_deprecated_esri_datum_finds_the_current_one_as_projinfo_does() {
+    // proj.db names EPSG:1030 and the deprecated ESRI:105293 N2000, and a deprecated row after a current one ends the search
+    assert_vertical_wkt_to_wgs84_3d_lists_as_projinfo("renamed_height_on_n2000.wkt");
+}
+
+#[test]
+fn vertical_crs_whose_name_finds_nothing_keeps_its_datum_operations_and_the_ballpark_as_projinfo_does()
+ {
+    assert_vertical_wkt_to_wgs84_3d_lists_as_projinfo("navd88_height_renamed.wkt");
+}
+
+#[test]
+fn vertical_crs_whose_name_finds_an_object_outside_the_registry_raises_naming_it() {
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    // HVD_height names ESRI:105601 alone in proj.db, and the registry holds EPSG objects only
+    let source = Crs::from_wkt(
+        r#"VERTCRS["HVD_height",VDATUM["unknown"],CS[vertical,1],AXIS["gravity-related height (H)",up,LENGTHUNIT["metre",1]]]"#,
+    )
+    .unwrap();
+    let error = create_operations(&source, &crs(4979), &context).unwrap_err();
+    assert!(
+        matches!(&error, Error::UnsupportedCrs(message) if message.contains("its name finds ESRI:105601")),
+        "{error}"
+    );
+}
+
+#[test]
+fn tokyo_to_wgs84_keeps_helmerts_that_differ_by_name_only_as_projinfo_does() {
+    // EPSG:1230 and EPSG:1231 have the same method and parameters, and sort next to each other
+    assert_candidates_match_projinfo(4301, 4326);
 }
 
 #[derive(Debug, Default)]
@@ -819,65 +873,29 @@ fn geographic_3d_to_compound_through_coordinate_frame_rotation_matches_projinfo(
 }
 
 #[test]
-fn bound_crs_of_a_vertical_crs_and_bound_compound_components_raise_naming_them() {
+fn bound_crs_of_a_vertical_crs_alone_and_in_a_compound_crs_lists_as_projinfo() {
     let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
     // projinfo -q -o PROJJSON of the WKT2 2019 projinfo writes for a VERT_CS whose VERT_DATUM has a PROJ4_GRIDS extension
     let vertical_bound = Crs::from_projjson(include_str!(
         "data/wkt/projjson/navd88_height_geoid_grid.json"
     ))
     .expect("BoundCRS of NAVD88 height");
-    let error = create_operations(&vertical_bound, &crs(4979), &context).unwrap_err();
-    assert!(
-        matches!(&error, Error::UnsupportedCrs(message) if message.contains("BoundCRS of the vertical CRS NAVD88 height")),
-        "{error}"
+    let operations = create_operations(&vertical_bound, &crs(4979), &context).unwrap();
+    assert_eq!(
+        names(&operations),
+        projinfo_names("projinfo/navd88_height_geoid_grid_to_epsg_4979.txt")
     );
-    let compound = Crs::Compound(CompoundCrs {
-        name: "NAD83 + NAVD88 height with its geoid grid".to_string(),
-        identifiers: Vec::new(),
-        remarks: String::new(),
-        domains: Vec::new(),
-        components: vec![crs(4269), vertical_bound],
-    });
-    for target in [crs(4979), crs(5498)] {
-        let error = create_operations(&compound, &target, &context).unwrap_err();
-        assert!(
-            matches!(&error, Error::UnsupportedCrs(message) if message.contains("has the BoundCRS component NAVD88 height")),
-            "{} to {}: {error}",
-            compound.name(),
-            target.name()
-        );
-    }
-}
-
-#[test]
-fn vertical_crs_or_datum_without_identifier_raises_where_proj_looks_it_up_by_name() {
-    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
-    let Crs::Vertical(navd88) = crs(5703) else {
-        panic!("EPSG:5703 is a vertical CRS");
-    };
-    let without_identifier = Crs::Vertical(VerticalCrs {
-        identifiers: Vec::new(),
-        ..navd88.clone()
-    });
-    let error = create_operations(&without_identifier, &crs(4979), &context).unwrap_err();
-    assert!(
-        matches!(&error, Error::UnsupportedCrs(message) if message.contains("NAVD88 height has no identifier")),
-        "{error}"
+    let compound = Crs::from_projjson(&read("nad83_navd88_height_geoid_grid.json"))
+        .expect("NAD83 + NAVD88 height with its geoid grid");
+    let operations = create_operations(&compound, &crs(4979), &context).unwrap();
+    assert_eq!(
+        names(&operations),
+        projinfo_names("projinfo/nad83_navd88_height_geoid_grid_to_epsg_4979.txt")
     );
-    let VerticalDatum::ReferenceFrame(frame) = &navd88.datum else {
-        panic!("EPSG:5703 has a vertical reference frame");
-    };
-    let datum_without_identifier = Crs::Vertical(VerticalCrs {
-        datum: VerticalDatum::ReferenceFrame(VerticalReferenceFrame {
-            identifiers: Vec::new(),
-            ..frame.clone()
-        }),
-        ..navd88.clone()
-    });
-    let error = create_operations(&datum_without_identifier, &crs(4979), &context).unwrap_err();
-    assert!(
-        matches!(&error, Error::UnsupportedCrs(message) if message.contains(&format!("vertical datum {} of NAVD88 height has no identifier", frame.name))),
-        "{error}"
+    let operations = create_operations(&compound, &crs(5498), &context).unwrap();
+    assert_eq!(
+        names(&operations),
+        projinfo_names("projinfo/nad83_navd88_height_geoid_grid_to_epsg_5498.txt")
     );
 }
 

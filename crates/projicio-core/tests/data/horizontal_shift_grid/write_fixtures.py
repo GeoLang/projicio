@@ -465,6 +465,23 @@ def separate_height_grid():
     return geotiff([horizontal, height])
 
 
+def child_shift_with_height(longitude, latitude):
+    return (*child_shift(longitude, latitude), 30.0 + 2.0 * longitude - 0.5 * (latitude - 46.0) ** 2)
+
+
+def mixed_types():
+    # grid_name with no parent_grid_name puts each grid at the top level, whatever its extent
+    geographic_3d_metadata = (
+        [("TYPE", None, None, "GEOGRAPHIC_3D_OFFSET")] + shift_description("arc-second") + height_description(2)
+    )
+    return geotiff(
+        [
+            shift_raster(CHILD_AREA, child_shift_with_height, named(geographic_3d_metadata, "GEOGRAPHIC_3D")),
+            shift_raster(PARENT_AREA, parent_shift, named(horizontal_offset_metadata(None), "HORIZONTAL")),
+        ]
+    )
+
+
 def geocentric_translation(longitude, latitude):
     # metres, varying by tens of metres from one node to the next
     return (
@@ -504,6 +521,7 @@ def main():
         "geotiff_nan_in_strips.tif": nan_in_strips(),
         "gridshift_nodata.tif": gridshift_nodata(),
         "gridshift_nan_in_256_tile.tif": nan_in_256_tile(),
+        "gridshift_mixed_types.tif": mixed_types(),
         "geocentric_translation_varying.tif": varying_geocentric_translation(),
         "gridshift_horizontal_offset_with_height.tif": horizontal_offset_with_height(),
         "gridshift_separate_height.tif": separate_height_grid(),

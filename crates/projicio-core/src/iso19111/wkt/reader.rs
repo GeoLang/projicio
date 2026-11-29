@@ -57,9 +57,9 @@ use crate::iso19111::metadata::{
     is_equivalent_name,
 };
 use crate::iso19111::method_and_parameter_codes::{
-    METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D,
-    METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D, METHOD_NTV2,
-    PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
+    HEIGHT_TO_GEOGRAPHIC_3D, METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC,
+    METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D,
+    METHOD_NTV2, PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
 };
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue,
@@ -3619,7 +3619,7 @@ pub(in crate::iso19111) fn transformation_for_bound_crs(
     };
     Ok(Transformation {
         method: OperationMethod {
-            name: "GravityRelatedHeight to Geographic3D".to_string(),
+            name: HEIGHT_TO_GEOGRAPHIC_3D.to_string(),
             identifiers: Vec::new(),
         },
         parameter_values: vec![epsg_parameter(

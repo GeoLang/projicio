@@ -1,0 +1,3 @@
+Candidate operations found: 2
+INVERSE(DERIVED_FROM(EPSG)):10084, Inverse of WGS 84 to EGM96 height (1), 1.0 m, World., at least one grid missing
+unknown id, Transformation from EGM96 height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction), unknown accuracy, World., has ballpark transformation

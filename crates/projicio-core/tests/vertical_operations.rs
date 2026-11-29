@@ -3,12 +3,15 @@ mod proj_data;
 use std::path::Path;
 
 use proj_data::{PROJ_DATA, proj_data_directory};
-use projicio_core::GeodeticCoord;
 use projicio_core::horizontal_shift_grid;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
 use projicio_core::iso19111::{CompoundCrs, Crs};
-use projicio_core::operation_factory::{CandidateOperation, CandidateOperations, CrsToCrsOptions};
+use projicio_core::operation_factory::{
+    CandidateOperation, CandidateOperations, CrsToCrsOptions, GridAvailabilityUse,
+    crs_to_crs_operations,
+};
 use projicio_core::registry::OperationCode;
+use projicio_core::{Error, GeodeticCoord};
 
 // cct and cs2cs -d 9 print nine decimals
 const DEGREE_TOLERANCE: f64 = 1e-8;
@@ -35,6 +38,27 @@ const CS2CS_4269_7968_TO_4269_5703: [f64; 3] = [40.000000000, -110.000000000, 10
 // cct -d 12 on the pipeline projinfo -k operation EPSG:10905 -o PROJ -q prints, forward and with -I, at 52.135 10.65 150
 const CCT_10905_FORWARD: [f64; 3] = [52.136379611196, 10.651315318921, 106.731850771233];
 const CCT_10905_INVERSE: [f64; 3] = [52.133620559542, 10.648684957531, 193.275103597902];
+
+// cs2cs -d 9 EPSG:4979 EPSG:5773 at 48.85 2.35 100
+const CS2CS_4979_5773: [f64; 3] = [48.850000000, 2.350000000, 55.433092041];
+// cs2cs -d 9 EPSG:4979 EPSG:6649 at 62.335 -90.87 100, through ITRF2008 to CGVD2013(CGG2013) height (1) and ballpark geographic offsets
+const CS2CS_4979_6649: [f64; 3] = [62.335000000, -90.870000000, 146.527829781];
+// cs2cs -d 9 "$(cat tests/data/identify/egm2008_height_bound_crs.wkt)" EPSG:4979 at 45 10 100
+const CS2CS_EGM2008_HEIGHT_BOUND_CRS_4979: [f64; 3] = [45.000000000, 10.000000000, 139.375400543];
+// cs2cs -d 9 "$(cat tests/data/wkt/projjson/navd88_height_geoid_grid.json)" EPSG:4979 at 40 -100 100
+const CS2CS_NAVD88_HEIGHT_BOUND_CRS_4979: [f64; 3] = [40.000000000, -100.000000000, 75.444599152];
+// cs2cs -d 9 "$(cat tests/data/candidate_operations/nad83_navd88_height_geoid_grid.json)" EPSG:4979 at 40 -100 100
+const CS2CS_NAD83_NAVD88_HEIGHT_BOUND_COMPOUND_4979: [f64; 3] =
+    [39.999998598, -99.999999177, 75.444598755];
+// cs2cs -d 9 "$(cat tests/data/vertical_operations/nad83_csrs_cgvd28_compd_cs.json)" EPSG:4955 at -100 50 100
+const CS2CS_NAD83_CSRS_CGVD28_COMPD_CS_4955: [f64; 3] =
+    [50.000000000, -100.000000000, 76.565000057];
+// cs2cs -d 9 "$(cat tests/data/vertical_operations/nad83_csrs_utm_14n_cgvd28_compd_cs.json)" EPSG:4955 at 428333.552 5539109.82 100
+const CS2CS_NAD83_CSRS_UTM_14N_CGVD28_COMPD_CS_4955: [f64; 3] =
+    [50.000000043, -100.000000008, 76.564999982];
+// cs2cs refuses EPSG:4979 to EPSG:7651 with "Mismatched units between step 4 and 5", so this is cct -d 9 at -6.5 143.5 100 on projinfo's pipeline with its geogoffset step moved before the steps back to degrees:
+// +proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=vgridshift +grids=us_nga_egm96_15.tif +multiplier=1 +step +proj=geogoffset +dh=-0.87 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1
+const CCT_4979_7651: [f64; 3] = [-6.500000000, 143.500000000, 19.570025330];
 
 fn installed_proj_data(grid_names: &[&str]) -> Option<&'static Path> {
     // CI fetches none of the grids these tests read
@@ -77,6 +101,36 @@ fn candidates_with_grids(
     let first = CandidateOperations::from_epsg(source_code, target_code).unwrap();
     register_grids_of(directory, &first.operations().collect::<Vec<_>>());
     CandidateOperations::from_epsg(source_code, target_code).unwrap()
+}
+
+fn candidates_with_listed_grids(
+    directory: &Path,
+    source: &Crs,
+    target: &Crs,
+) -> CandidateOperations {
+    // the grids of every operation the factory lists with known grids counted as available go in before the candidates are built
+    let listed = crs_to_crs_operations(
+        source,
+        target,
+        None,
+        CrsToCrsOptions::default(),
+        GridAvailabilityUse::KnownAvailable,
+    )
+    .unwrap();
+    register_grids_of(directory, &listed.iter().collect::<Vec<_>>());
+    CandidateOperations::new(source, target).unwrap()
+}
+
+fn epsg_candidates_with_listed_grids(
+    directory: &Path,
+    source_code: u32,
+    target_code: u32,
+) -> CandidateOperations {
+    candidates_with_listed_grids(
+        directory,
+        &create_coordinate_reference_system(source_code).unwrap(),
+        &create_coordinate_reference_system(target_code).unwrap(),
+    )
 }
 
 fn cct_rows(file_name: &str) -> Vec<[f64; 3]> {
@@ -314,6 +368,148 @@ fn coordinate_frame_rotation_from_geographic_3d_to_compound_runs_as_cct() {
 fn geographic_3d_to_vertical_only_crs_is_refused_as_cs2cs_refuses_it() {
     // cs2cs stops with "CRS has no geodetic CRS"
     assert!(CandidateOperations::from_epsg(4979, 5703).is_err());
+}
+
+#[test]
+fn geographic_3d_to_a_vertical_crs_with_a_single_operation_runs_once_its_grid_is_registered() {
+    let Some(directory) = installed_proj_data(&["us_nga_egm96_15.tif"]) else {
+        return;
+    };
+    let operations = epsg_candidates_with_listed_grids(directory, 4979, 5773);
+    assert_close(
+        operations.convert([48.85, 2.35, 100.0]).unwrap(),
+        CS2CS_4979_5773,
+    );
+}
+
+#[test]
+fn ballpark_candidates_keep_their_geoid_chains_when_the_grids_are_registered_first() {
+    let Some(directory) = installed_proj_data(&["ca_nrc_CGG2013i08.tif", "ca_nrc_CGG2013n83.tif"])
+    else {
+        return;
+    };
+    let operations = epsg_candidates_with_listed_grids(directory, 4979, 6649);
+    assert_close(
+        operations.convert([62.335, -90.87, 100.0]).unwrap(),
+        CS2CS_4979_6649,
+    );
+}
+
+#[test]
+fn bound_crs_of_a_vertical_crs_to_its_geographic_hub_adds_the_geoid_height_as_cs2cs() {
+    let Some(directory) = installed_proj_data(&["us_nga_egm08_25.tif"]) else {
+        return;
+    };
+    let source =
+        Crs::from_wkt(include_str!("data/identify/egm2008_height_bound_crs.wkt").trim_end())
+            .unwrap();
+    let target = create_coordinate_reference_system(4979).unwrap();
+    let operations = candidates_with_listed_grids(directory, &source, &target);
+    assert_close(
+        operations.convert([45.0, 10.0, 100.0]).unwrap(),
+        CS2CS_EGM2008_HEIGHT_BOUND_CRS_4979,
+    );
+}
+
+#[test]
+fn bound_crs_of_a_vertical_crs_runs_its_gravity_related_height_to_geographic_3d_grid_as_cs2cs() {
+    let Some(directory) = installed_proj_data(&["us_noaa_g2018u0.tif"]) else {
+        return;
+    };
+    let source = Crs::from_projjson(include_str!(
+        "data/wkt/projjson/navd88_height_geoid_grid.json"
+    ))
+    .unwrap();
+    let target = create_coordinate_reference_system(4979).unwrap();
+    assert_close(
+        candidates_with_listed_grids(directory, &source, &target)
+            .convert([40.0, -100.0, 100.0])
+            .unwrap(),
+        CS2CS_NAVD88_HEIGHT_BOUND_CRS_4979,
+    );
+    let compound = Crs::from_projjson(include_str!(
+        "data/candidate_operations/nad83_navd88_height_geoid_grid.json"
+    ))
+    .unwrap();
+    assert_close(
+        candidates_with_listed_grids(directory, &compound, &target)
+            .convert([40.0, -100.0, 100.0])
+            .unwrap(),
+        CS2CS_NAD83_NAVD88_HEIGHT_BOUND_COMPOUND_4979,
+    );
+}
+
+#[test]
+fn compound_crs_with_bound_crs_components_to_their_own_datum_runs_as_cs2cs() {
+    let Some(directory) = installed_proj_data(&["ca_nrc_HT2_1997.tif"]) else {
+        return;
+    };
+    let target = create_coordinate_reference_system(4955).unwrap();
+    // projinfo -q -o PROJJSON --single-line of the COMPD_CS beside it, whose GEOGCS has a TOWGS84 and VERT_CS a PROJ4_GRIDS extension
+    let geographic = Crs::from_projjson(include_str!(
+        "data/vertical_operations/nad83_csrs_cgvd28_compd_cs.json"
+    ))
+    .unwrap();
+    assert_close(
+        candidates_with_listed_grids(directory, &geographic, &target)
+            .convert([-100.0, 50.0, 100.0])
+            .unwrap(),
+        CS2CS_NAD83_CSRS_CGVD28_COMPD_CS_4955,
+    );
+    let projected = Crs::from_projjson(include_str!(
+        "data/vertical_operations/nad83_csrs_utm_14n_cgvd28_compd_cs.json"
+    ))
+    .unwrap();
+    assert_close(
+        candidates_with_listed_grids(directory, &projected, &target)
+            .convert([428333.552, 5539109.82, 100.0])
+            .unwrap(),
+        CS2CS_NAD83_CSRS_UTM_14N_CGVD28_COMPD_CS_4955,
+    );
+}
+
+#[test]
+fn compound_crs_with_bound_crs_components_to_another_datum_raises() {
+    let source = Crs::from_projjson(include_str!(
+        "data/vertical_operations/nad83_csrs_cgvd28_compd_cs.json"
+    ))
+    .unwrap();
+    let target = create_coordinate_reference_system(4979).unwrap();
+    let error = CandidateOperations::new(&source, &target).err().unwrap();
+    assert!(
+        matches!(&error, Error::UnsupportedCrs(message) if message.contains("has BoundCRS horizontal and vertical components to a geographic CRS of another datum")),
+        "{error}"
+    );
+}
+
+#[test]
+fn compound_crs_pair_with_bound_crs_components_on_other_geoid_grids_goes_through_the_wgs84_hub() {
+    let source = Crs::from_projjson(include_str!(
+        "data/vertical_operations/nad83_csrs_cgvd28_compd_cs.json"
+    ))
+    .unwrap();
+    let target = Crs::from_projjson(include_str!(
+        "data/vertical_operations/nad83_csrs_cgvd28_ht2_2002_compd_cs.json"
+    ))
+    .unwrap();
+    // the source to the WGS 84 hub in 3D is the pair the test above refuses
+    let error = CandidateOperations::new(&source, &target).err().unwrap();
+    assert!(
+        matches!(&error, Error::UnsupportedCrs(message) if message.contains("has BoundCRS horizontal and vertical components to a geographic CRS of another datum")),
+        "{error}"
+    );
+}
+
+#[test]
+fn geographic_3d_to_kumul_34_height_answers_where_proj_stops_on_mismatched_units() {
+    let Some(directory) = installed_proj_data(&["us_nga_egm96_15.tif"]) else {
+        return;
+    };
+    let operations = epsg_candidates_with_listed_grids(directory, 4979, 7651);
+    assert_close(
+        operations.convert([-6.5, 143.5, 100.0]).unwrap(),
+        CCT_4979_7651,
+    );
 }
 
 #[test]

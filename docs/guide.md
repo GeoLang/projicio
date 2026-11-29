@@ -168,6 +168,14 @@ PROJ 9.8.1 source checkout and its proj.db:
 uv run tools/gen-wkt-tables/generate.py <PROJ 9.8.1 source> /usr/share/proj/proj.db
 ```
 
+The vertical name table (`data/vertical_names.tsv`, embedded), every vertical CRS and vertical
+datum name proj.db holds with its authority, code, deprecated flag and whether it is an alias,
+comes from proj.db alone:
+
+```bash
+uv run tools/gen-vertical-names/generate.py /usr/share/proj/proj.db
+```
+
 The blob and the ESRI table are embedded in every build, the wasm bindings included.
 
 Contains data from the EPSG Dataset, © IOGP, at the version recorded in the provenance
@@ -424,6 +432,9 @@ source and target CRSs and whether its interpolation CRS is the source or the ta
 returns a transformation with the same `forward` and `inverse` as above. It covers NTv2
 (9615), NTv1 (9614) and NADCON (9613) on either the original file or the GeoTIFF, NADCON5 2D
 (1074), with the biquadratic interpolation and single-step inverse of PROJ's `gridshift`,
+including a file that mixes GEOGRAPHIC_3D_OFFSET and HORIZONTAL_OFFSET grids, where the first
+point outside every GEOGRAPHIC_3D_OFFSET grid switches the transformation to the
+HORIZONTAL_OFFSET grids for every later point, as `gridshift` does,
 and the IGN geocentric translations (1087), which alone read the ellipsoids and the
 interpolation CRS. `epsg_grid_operation(code)` gathers these from the registry for an EPSG
 operation, and its `grid_file()` names the file to register. A grid counts as present when it is registered
@@ -486,7 +497,8 @@ ellipsoidal height band applied or skipped (`no_z_transform`). A file holding a
 HORIZONTAL_OFFSET grid and a separate ELLIPSOIDAL_HEIGHT_OFFSET grid, as the NADCON5 3D files
 for Alaska, Hawaii, Guam and Puerto Rico do, runs `gridshift`'s second pass: the height grid
 is read at the point the horizontal pass returns, and a point outside it raises even when
-the height is skipped.
+the height is skipped. In a file that also holds GEOGRAPHIC_3D_OFFSET grids, only the point
+that falls back to the HORIZONTAL_OFFSET grids gets the second pass.
 
 ## WKT in the ISO 19111 model
 
@@ -602,13 +614,20 @@ naming the grid.
 `examples/candidate_operations_batch.rs` reads `from to x y [z [epoch]]` lines as
 `examples/transform_batch.rs` does, builds with `at_epoch` for a line with an epoch, and
 converts with `convert`, so `tools/proj-agreement/compare.py --projicio-bin` scores it. Both
-examples take an optional grid directory as their first
-argument and register each candidate operation's grids found there before converting, which
+examples take an optional grid directory as their first argument and, before building,
+register the grids found there of every operation `crs_to_crs_operations` lists for the line
+with known grids counted as available, the list `CandidateOperations` starts from, which
 `compare.py --proj-data` passes. `CandidateOperations` reads the grids of its candidates when it
-is built.
+is built, so one built before its grids are registered refuses a pair with a vertical CRS alone,
+and drops the candidates that need a grid when every candidate is a ballpark one. The
+examples answer as `cs2cs` does only when the directory holds every grid proj.db knows: with
+no runnable non-ballpark candidate PROJ lists again discarding missing grids, and that list
+can reach operations through pivots the first one stops short of, whose grids nobody
+registers.
 
 A pair with a vertical CRS alone, such as EPSG:4979 to EPSG:5703, raises unless exactly one
-operation exists, as `proj_create_crs_to_crs` finds no geodetic CRS to place the others.
+operation exists and runs on the registered grids, as `proj_create_crs_to_crs` finds no
+geodetic CRS to place the others.
 `CandidateOperation::from_registry(OperationCode)` builds one registry operation, whose
 `convert(point)` runs it on the registered grids, `at_epoch(epoch)` gives it the coordinate
 epoch a time-dependent operation needs, and `OperationCode::parse` reads
@@ -620,11 +639,32 @@ registering the operation's grids from the directory, and prints `x y z` or `err
 `CoordinateOperation::to_projjson` raises for a PROJ-based operation, which PROJ writes with
 its PROJ string.
 
+A vertical CRS or datum without an identifier is looked up by name as
+`createOperationsVertToGeog` and `findCandidateVertCRSForDatum` do, through
+`createObjectsFromNameEx`'s search of proj.db's vertical CRS and vertical datum names of every
+authority, deprecated rows and aliases included (`data/vertical_names.tsv`, 110 KB, embedded),
+where a deprecated row after a current one ends the search. A single match that is a current
+EPSG object goes on as in PROJ, no match or two fall through to the database results and the
+ballpark operation, and a single match outside the registry raises naming it. A BoundCRS of
+a vertical CRS to a geographic CRS runs through its hub as `createOperationsBoundToGeog` does,
+and its GravityRelatedHeight to Geographic3D transformation runs as a forward `vgridshift`.
+A compound CRS whose horizontal component is a BoundCRS of a projected CRS goes through its
+geographic base, and a BoundCRS horizontal component whose base is the target's and hub the
+interpolation CRS goes back to the target through the inverse of the same operations. Between
+two compound CRSs, BoundCRS components follow `createOperationsCompoundToCompound`: two pairs
+of BoundCRS components with the same horizontal hub and other vertical components go through
+that hub in 3D, a BoundCRS horizontal component whose hub is the other horizontal component
+goes through that component in 3D, and the hub of BoundCRS horizontal components is the
+interpolation CRS of a vertical transform that has none.
+
 Left out: point motion between epochs, CRSs identified by name only, and these, which raise:
-geoid models without an EPSG identifier, vertical CRSs and datums without an identifier unless
-named `unknown` or `unnamed`, a BoundCRS of a vertical CRS with a geographic hub, and BoundCRS
-components of a compound CRS. Also left out: the NAD83(CSRS)v7 epoch cases, NKG operations
-and datum publication dates in the pivot searches. The sort counts the steps of an
+geoid models without an EPSG identifier, vertical CRSs and datums without an identifier whose
+name finds a deprecated or non-EPSG object, which the registry does not hold, a vertical datum
+without an identifier named after a vertical datum ensemble, and a compound CRS with BoundCRS
+horizontal and vertical components to a geographic CRS of another datum, also when it is a
+step to a hub between two compound CRSs. A compound CRS as a target of a BoundCRS finds no
+operation. Also left out: the NAD83(CSRS)v7 epoch cases, NKG
+operations and datum publication dates in the pivot searches. The sort counts the steps of an
 operation's PROJ string as PROJ does, except for operations with a vertical, PROJ-based,
 affine or Cartesian grid offset step or an xyzgridshift step, which count as none, so their
 ties fall back to the name order. PROJ counts all but the xyzgridshift ones.

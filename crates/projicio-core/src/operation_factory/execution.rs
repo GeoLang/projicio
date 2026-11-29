@@ -26,7 +26,7 @@ use crate::iso19111::coordinate_operation::{
 };
 use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystem, CoordinateSystemAxis};
 use crate::iso19111::method_and_parameter_codes::{
-    CTABLE2, GENERAL_SHIFT_GTIFF, HORIZONTAL_SHIFT_GTIFF,
+    CTABLE2, GENERAL_SHIFT_GTIFF, HEIGHT_TO_GEOGRAPHIC_3D, HORIZONTAL_SHIFT_GTIFF,
     LATITUDE_LONGITUDE_ELLIPSOIDAL_HEIGHT_DIFFERENCE_FILE, METHOD_AXIS_ORDER_REVERSAL_2D,
     METHOD_AXIS_ORDER_REVERSAL_3D, METHOD_CARTESIAN_GRID_OFFSETS,
     METHOD_CARTESIAN_GRID_OFFSETS_BY_TIN_INTERPOLATION_JSON, METHOD_CHANGE_VERTICAL_UNIT,
@@ -781,6 +781,7 @@ fn method_code(
 
 // proj_constants.h names of the methods authority_factory substitutes for a grid file proj.db lists
 const PROJ_HORIZONTAL_SHIFT_METHOD_NAMES: [&str; 2] = [HORIZONTAL_SHIFT_GTIFF, CTABLE2];
+const METHOD_GEOGRAPHIC3D_TO_GRAVITY_RELATED_HEIGHT_GTX: i32 = 9665;
 
 fn transformation_method_code(method: &OperationMethod) -> Result<MethodCode, NotExecutable> {
     if method.identifiers.is_empty() {
@@ -793,6 +794,13 @@ fn transformation_method_code(method: &OperationMethod) -> Result<MethodCode, No
             return Ok(MethodCode {
                 code: METHOD_NTV2,
                 inverse,
+            });
+        }
+        // singleoperation.cpp writes it as a forward vgridshift, which EPSG's geoid model methods run in reverse
+        if forward_name.eq_ignore_ascii_case(HEIGHT_TO_GEOGRAPHIC_3D) {
+            return Ok(MethodCode {
+                code: METHOD_GEOGRAPHIC3D_TO_GRAVITY_RELATED_HEIGHT_GTX,
+                inverse: !inverse,
             });
         }
     }
@@ -1076,7 +1084,12 @@ fn compile_conversion(
         _ => {
             let (geographic_crs, projected_crs) = method.forward(source, target);
             let geographic = geographic_axes(geographic_crs)?;
-            let Crs::Projected(projected) = horizontal_component(projected_crs) else {
+            // conversion.cpp takes the base of a BoundCRS horizontal component, as WKT1 TOWGS84 makes
+            let horizontal = match horizontal_component(projected_crs) {
+                Crs::Bound(bound) => &*bound.source_crs,
+                other => other,
+            };
+            let Crs::Projected(projected) = horizontal else {
                 return Err(NotExecutable::unported(format!(
                     "{} is not a projected CRS",
                     projected_crs.name()
@@ -1502,10 +1515,10 @@ fn compile_geodetic_transformation(
     }])
 }
 
-pub(crate) fn pipeline_key(candidate: &CandidateOperation) -> Option<String> {
+pub(crate) fn pipeline_key(operation: &CoordinateOperation) -> Option<String> {
     // stands in for proj's exportToPROJString when removeDuplicateOps compares operations
     let mut key = String::new();
-    for step in flattened_steps(&candidate.operation) {
+    for step in flattened_steps(operation) {
         key.push_str(&step_key(step)?);
     }
     Some(key)

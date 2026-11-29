@@ -30,6 +30,45 @@ All notable changes to this project will be documented in this file.
   grid with its own ellipsoidal height band now applies that band, as `gridshift.cpp`
   `grid_interpolate` does, where only GEOGRAPHIC_3D_OFFSET grids applied one. The proj-data-grids CI
   job fetches the eight files and runs `tests/tin_and_nadcon5_operations.rs`.
+- 2026-11-28: operation selection looks a vertical CRS or vertical datum without an
+  identifier up by name, as `createOperationsVertToGeog` and `findCandidateVertCRSForDatum`
+  do through `createObjectsFromNameEx`, where it raised. `data/vertical_names.tsv` (2237 rows,
+  110 KB), written by `tools/gen-vertical-names/generate.py`, holds proj.db's vertical CRS and
+  vertical datum names of every authority, deprecated rows and aliases other than EPSG_OLD
+  included, and `registry::vertical_names` reads it. A name that finds nothing falls through to
+  the database results and the ballpark operation, as in PROJ, and one whose single match is a
+  deprecated or non-EPSG object raises naming it, as the registry does not hold it.
+- 2026-11-28: `operation_factory::crs_to_crs_operations` lists the operations
+  `CandidateOperations` starts from, with its options and without the operations that need an
+  epoch when none is given.
+- 2026-11-28: `tools/proj-agreement/known_divergences.tsv` lists cases where PROJ 9.8.1 refuses
+  through a defect and projicio answers. `compare.py` leaves such a case out of each share,
+  lists it on its own line of `summary.txt` with its reason and marks it `known divergence` in
+  `crs.tsv` and `operations.tsv`, while it fails the way the defect makes it fail. The four
+  listed are EPSG:4979 to Kumul 34, Kiunga, POM96 and POM08 height, where PROJ's pipeline check
+  stops on the Vertical Offset it writes after the steps back to degrees.
+- 2026-11-28: a BoundCRS of a vertical CRS with a geographic hub converts to a geographic CRS
+  through `createOperationsBoundToGeog`'s branches, including the change of vertical unit it
+  adds while `createOperationsCompoundToGeog` looks for vertical transforms, where it raised.
+  Its GravityRelatedHeight to Geographic3D transformation runs as a forward `vgridshift`,
+  where the plan reported its grid missing.
+- 2026-11-28: a compound CRS with a BoundCRS horizontal component converts to a geographic
+  CRS: a BoundCRS of a projected CRS goes through its geographic base, and one whose base is
+  the target's and hub the interpolation CRS comes back through the inverse of the same
+  operations, as `createOperationsCompoundToGeog` does. Between two compound CRSs, BoundCRS
+  components go through `createOperationsCompoundToCompound`'s branches for them, where they
+  raised: through the shared horizontal hub in 3D, through the other horizontal component in
+  3D when it is the hub, and with the hub as interpolation CRS. NAD83(CSRS) / UTM zone 14N
+  with a TOWGS84 + CGVD28 height with a geoid grid now reaches EPSG:4955 as `cs2cs` does, its
+  inverse UTM step running on the base of the BoundCRS horizontal component as
+  `conversion.cpp` does, where execution raised that it was not a projected CRS. A
+  BoundCRS horizontal and vertical pair to a geographic CRS of another datum still raises,
+  also as the step to the hub between two compound CRSs.
+- 2026-11-28: a `gridshift` grid file mixing GEOGRAPHIC_3D_OFFSET and HORIZONTAL_OFFSET grids
+  runs as `gridshift.cpp` does, where it was refused: after the first point outside every
+  GEOGRAPHIC_3D_OFFSET grid, every later point uses the HORIZONTAL_OFFSET grids. Of the points
+  of such a file, only the one that falls back gets the ELLIPSOIDAL_HEIGHT_OFFSET second pass,
+  as `gridshift.cpp`'s `bFoundGeog3DOffset` decides.
 - 2026-11-28: the registry holds proj.db's 24 PROJ-authority grid operations between EPSG
   CRSs (methods 1113, 1126, 9665, 1060 and 1025) and its 17 PROJ-authority Vertical Offsets
   (9616), in the non-geodetic operation section, which grows from 797 to 838 records, and
@@ -372,6 +411,22 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-28: operation selection drops a candidate equal to the one before it only under
+  PROJ's STRICT comparison, which `filterAndSort`'s `removeUninterestingOps` uses: same names,
+  methods and parameter values in order, and for a PROJ-based operation its name and the key
+  `removeDuplicateOps` stands in for its PROJ string with. EPSG:4301 to EPSG:4326 keeps Tokyo to WGS 84 (2)
+  after Tokyo to WGS 84 (1), whose parameters are the same, and lists projinfo's 5
+  candidates, where it listed 4.
+- 2026-11-28: `examples/candidate_operations_batch.rs` and `examples/transform_batch.rs`
+  register the grids of every operation `crs_to_crs_operations` lists for the line with known
+  grids counted as available, before building, where they first built `CandidateOperations`
+  with no grid registered. The list leaves out the operations that need an epoch, as
+  `CandidateOperations` does, so EPSG:4326 to EPSG:8996 to 9000 register no New Zealand
+  deformation model file, which the grid store cannot read. That first build raised for a pair with a vertical CRS alone and a single
+  operation, the 73 EPSG:4979 to vertical CRS cases and 20 operation cases of the full
+  agreement run at d4e15f9 refused for want of an area of use, and dropped the grid
+  candidates when every candidate was a ballpark one, the 20 EPSG:4979 to NAD83(CSRS) +
+  CGVD2013 cases off by up to 47 m in height.
 - 2026-11-28: operation selection drops a candidate whose steps differ from an earlier
   candidate's only where PROJ writes the same PROJ string: a zero geographic offset or a
   zero geocentric translation between GRS80 and WGS84 (or one ellipsoid), and a change of

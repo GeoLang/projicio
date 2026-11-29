@@ -1,0 +1,2237 @@
+vertical_crs	EPSG	10150	MSL UK & Ireland VORF08 depth	0	0
+vertical_crs	EPSG	10150	MSL_UK_Ireland_VORF08_depth	0	1
+vertical_crs	EPSG	10151	CD UK & Ireland VORF08 depth	0	0
+vertical_crs	EPSG	10151	CD_UK_Ireland_VORF08_depth	0	1
+vertical_crs	EPSG	10190	NGA 2022 height	0	0
+vertical_crs	EPSG	10190	NGA_2022_height	0	1
+vertical_crs	EPSG	10349	CD Portugal depth	0	1
+vertical_crs	EPSG	10349	ZH Portugal depth	0	0
+vertical_crs	EPSG	10349	ZH_Portugal_depth	0	1
+vertical_crs	EPSG	10352	Formentera height	0	0
+vertical_crs	EPSG	10352	Formentera_height	0	1
+vertical_crs	EPSG	10352	REDNAP height	0	1
+vertical_crs	EPSG	10353	Alboran height	0	0
+vertical_crs	EPSG	10353	Alboran_height	0	1
+vertical_crs	EPSG	10353	REDNAP height	0	1
+vertical_crs	EPSG	10354	Melilla height	0	0
+vertical_crs	EPSG	10354	Melilla_height	0	1
+vertical_crs	EPSG	10354	REDNAP height	0	1
+vertical_crs	EPSG	10364	Cascais depth	0	0
+vertical_crs	EPSG	10370	Cais da Pontinha depth	0	0
+vertical_crs	EPSG	10371	Cais da Vila depth	0	0
+vertical_crs	EPSG	10372	Santa Cruz das Flores depth	0	0
+vertical_crs	EPSG	10373	Horta depth	0	0
+vertical_crs	EPSG	10374	Cais da Madalena depth	0	0
+vertical_crs	EPSG	10375	Cais das Velas depth	0	0
+vertical_crs	EPSG	10376	Santa Cruz da Graciosa depth	0	0
+vertical_crs	EPSG	10377	Cais da Figueirinha depth	0	0
+vertical_crs	EPSG	10378	Ponta Delgada depth	0	0
+vertical_crs	EPSG	10379	Cais da Vila do Porto depth	0	0
+vertical_crs	EPSG	10482	DVR90(2000) height	0	0
+vertical_crs	EPSG	10482	DVR90(2000)_height	0	1
+vertical_crs	EPSG	10483	DVR90(2002) height	0	0
+vertical_crs	EPSG	10483	DVR90(2002)_height	0	1
+vertical_crs	EPSG	10484	DVR90(2013) height	0	0
+vertical_crs	EPSG	10484	DVR90(2013)_height	0	1
+vertical_crs	EPSG	10485	DVR90(2023) height	0	0
+vertical_crs	EPSG	10485	DVR90(2023)_height	0	1
+vertical_crs	EPSG	10547	DKMSL(2022) depth	0	0
+vertical_crs	EPSG	10547	DKMSL(2022)_depth	0	1
+vertical_crs	EPSG	10548	DKLAT(2022) depth	0	0
+vertical_crs	EPSG	10548	DKLAT(2022)_depth	0	1
+vertical_crs	EPSG	10549	DKMSL(2023) depth	0	0
+vertical_crs	EPSG	10549	DKMSL(2023)_depth	0	1
+vertical_crs	EPSG	10550	DKLAT(2023) depth	0	0
+vertical_crs	EPSG	10550	DKLAT(2023)_depth	0	1
+vertical_crs	EPSG	10551	DKMSL depth 	0	0
+vertical_crs	EPSG	10551	DKMSL ensemble depth	0	1
+vertical_crs	EPSG	10551	DKMSL_depth	0	1
+vertical_crs	EPSG	10552	DKLAT depth	0	0
+vertical_crs	EPSG	10552	DKLAT ensemble depth	0	1
+vertical_crs	EPSG	10552	DKLAT_depth	0	1
+vertical_crs	EPSG	10565	GLLMSL(2022) height	0	0
+vertical_crs	EPSG	10565	GLLMSL(2022)_height	0	1
+vertical_crs	EPSG	10588	1265	0	1
+vertical_crs	EPSG	10588	CGVD28(HT2)	0	1
+vertical_crs	EPSG	10588	CGVD28(HTv2.0) - OHt	0	1
+vertical_crs	EPSG	10588	CGVD28(HTv2.0) height	0	0
+vertical_crs	EPSG	10588	CGVD28(HTv2_0)_height	0	1
+vertical_crs	EPSG	10642	Saba height	0	0
+vertical_crs	EPSG	10642	Saba_height	0	1
+vertical_crs	EPSG	10649	GLMSL(2023) depth	0	0
+vertical_crs	EPSG	10649	GLMSL(2023)_depth	0	1
+vertical_crs	EPSG	10650	GLLAT(2023) depth	0	0
+vertical_crs	EPSG	10650	GLLAT(2023)_depth	0	1
+vertical_crs	EPSG	10678	BSCD2000 depth	0	0
+vertical_crs	EPSG	10678	BSCD2000_depth	0	1
+vertical_crs	EPSG	10740	Sint Eustatius height	0	0
+vertical_crs	EPSG	10740	Sint_Eustatius_height	0	1
+vertical_crs	EPSG	10763	Bonaire KADpeil	0	1
+vertical_crs	EPSG	10763	Bonaire height	0	0
+vertical_crs	EPSG	10763	Bonaire_height	0	1
+vertical_crs	EPSG	10900	Asse 2025 height	0	0
+vertical_crs	EPSG	10900	Asse_2025_height	0	1
+vertical_crs	EPSG	10918	COH88 2025 (NAVD88) height	0	0
+vertical_crs	EPSG	10918	COH88_2025_(NAVD88)_height	0	1
+vertical_crs	EPSG	10919	COH88 2025 (NAVD88) height (ftUS)	0	0
+vertical_crs	EPSG	10999	SVD2024 height	0	0
+vertical_crs	EPSG	11157	IGN 2023 Mayotte height	0	0
+vertical_crs	EPSG	20000	SVD2006 height	0	0
+vertical_crs	EPSG	20000	SVD2006Height	0	1
+vertical_crs	EPSG	20000	SVD2006_height	0	1
+vertical_crs	EPSG	20034	966	0	1
+vertical_crs	EPSG	20034	CGVD2013(CGG2013a) epoch 2002	0	1
+vertical_crs	EPSG	20034	CGVD2013(CGG2013a) epoch 2002 - OHt	0	1
+vertical_crs	EPSG	20034	CGVD2013a(2002) height	0	0
+vertical_crs	EPSG	20034	CGVD2013a(2002)_height	0	1
+vertical_crs	EPSG	20035	965	0	1
+vertical_crs	EPSG	20035	CGVD2013(CGG2013a) epoch 1997	0	1
+vertical_crs	EPSG	20035	CGVD2013(CGG2013a) epoch 1997 - OHt	0	1
+vertical_crs	EPSG	20035	CGVD2013a(1997) height	0	0
+vertical_crs	EPSG	20035	CGVD2013a(1997)_height	0	1
+vertical_crs	EPSG	20036	INAGeoid2020 v2 height	0	0
+vertical_crs	EPSG	20036	INAGeoid2020_v2_height	0	1
+vertical_crs	EPSG	3855	436	0	1
+vertical_crs	EPSG	3855	EGM2008 height	0	0
+vertical_crs	EPSG	3855	EGM2008_Geoid	0	1
+vertical_crs	EPSG	3855	EGM2008_height	0	1
+vertical_crs	EPSG	3855	WGS 84 EGM2008 - OHt	0	1
+vertical_crs	EPSG	3886	Fao 1979 height	0	0
+vertical_crs	EPSG	3886	Fao_1979	0	1
+vertical_crs	EPSG	3886	National Elevation Network height	0	1
+vertical_crs	EPSG	3900	N2000	0	1
+vertical_crs	EPSG	3900	N2000 height	0	0
+vertical_crs	EPSG	3900	N2000_height	0	1
+vertical_crs	EPSG	4440	438	0	1
+vertical_crs	EPSG	4440	NZVD2009 - NOHt	0	1
+vertical_crs	EPSG	4440	NZVD2009 height	0	0
+vertical_crs	EPSG	4440	NZVD2009_height	0	1
+vertical_crs	EPSG	4458	Dunedin-Bluff 1960 height	0	0
+vertical_crs	EPSG	4458	Dunedin-Bluff height	0	1
+vertical_crs	EPSG	4458	Dunedin_Bluff_1960_height	0	1
+vertical_crs	EPSG	5193	1010	0	1
+vertical_crs	EPSG	5193	Incheon height	0	1
+vertical_crs	EPSG	5193	Incheon_Height	0	1
+vertical_crs	EPSG	5193	Incheon_height	0	1
+vertical_crs	EPSG	5193	KVD1964 - NOHt	0	1
+vertical_crs	EPSG	5193	KVD1964 height	0	0
+vertical_crs	EPSG	5193	KVD1964_Height	0	1
+vertical_crs	EPSG	5195	HR_TRIE / NOH	0	1
+vertical_crs	EPSG	5195	MK_TRIE / NOH	0	1
+vertical_crs	EPSG	5195	SI_TRIE / NOH	0	1
+vertical_crs	EPSG	5195	Trieste height	0	0
+vertical_crs	EPSG	5195	Trieste_height	0	1
+vertical_crs	EPSG	5214	Genoa 1942 height	0	0
+vertical_crs	EPSG	5214	Genoa height	0	1
+vertical_crs	EPSG	5214	Genoa_height	0	1
+vertical_crs	EPSG	5214	IT_GENO / OH	0	1
+vertical_crs	EPSG	5237	SLVD height	0	0
+vertical_crs	EPSG	5237	SLVD_height	0	1
+vertical_crs	EPSG	5317	FVR09 height	0	0
+vertical_crs	EPSG	5317	FVR09_height	0	1
+vertical_crs	EPSG	5336	Black Sea depth	0	0
+vertical_crs	EPSG	5336	Black_Sea_Depth	0	1
+vertical_crs	EPSG	5597	FCSVR10 height	0	0
+vertical_crs	EPSG	5597	FCSVR10_Height	0	1
+vertical_crs	EPSG	5600	NGPF	0	1
+vertical_crs	EPSG	5600	NGPF height	0	0
+vertical_crs	EPSG	5601	IGN 1966 height	0	0
+vertical_crs	EPSG	5601	IGN_1966	0	1
+vertical_crs	EPSG	5602	Moorea SAU 1981 height	0	0
+vertical_crs	EPSG	5602	Moorea_SAU_1981	0	1
+vertical_crs	EPSG	5603	Raiatea SAU 2001 height	0	0
+vertical_crs	EPSG	5603	Raiatea_SAU_2001	0	1
+vertical_crs	EPSG	5604	Maupiti SAU 2001 height	0	0
+vertical_crs	EPSG	5604	Maupiti_SAU_2001	0	1
+vertical_crs	EPSG	5605	Huahine SAU 2001 height	0	0
+vertical_crs	EPSG	5605	Huahine_SAU_2001	0	1
+vertical_crs	EPSG	5606	Tahaa SAU 2001 height	0	0
+vertical_crs	EPSG	5606	Tahaa_SAU_2001	0	1
+vertical_crs	EPSG	5607	Bora Bora 2001 height	0	1
+vertical_crs	EPSG	5607	Bora Bora SAU 2001 height	0	0
+vertical_crs	EPSG	5607	Bora_Bora_SAU_2001	0	1
+vertical_crs	EPSG	5608	770	0	1
+vertical_crs	EPSG	5608	IGLD (1955) - DHt	0	1
+vertical_crs	EPSG	5608	IGLD 1955 height	0	0
+vertical_crs	EPSG	5608	IGLD_1955	0	1
+vertical_crs	EPSG	5609	771	0	1
+vertical_crs	EPSG	5609	IGLD (1985) - DHt	0	1
+vertical_crs	EPSG	5609	IGLD 1985 height	0	0
+vertical_crs	EPSG	5609	IGLD_1985	0	1
+vertical_crs	EPSG	5610	HR_HRVD71 / NOH	0	1
+vertical_crs	EPSG	5610	HVRS71 height	0	0
+vertical_crs	EPSG	5610	HVRS_1971	0	1
+vertical_crs	EPSG	5611	Caspian height	0	0
+vertical_crs	EPSG	5611	Caspian_height	0	1
+vertical_crs	EPSG	5612	Baltic 1977 depth	0	0
+vertical_crs	EPSG	5612	Baltic depth	0	1
+vertical_crs	EPSG	5612	Baltic_depth	0	1
+vertical_crs	EPSG	5612	Kronstadt 1977 depth	0	1
+vertical_crs	EPSG	5613	RH2000	0	1
+vertical_crs	EPSG	5613	RH2000 height	0	0
+vertical_crs	EPSG	5613	SE_AMST2000 / NH	0	1
+vertical_crs	EPSG	5614	KOC WD depth (ft)	0	0
+vertical_crs	EPSG	5614	KOC_WD_depth_ft	0	1
+vertical_crs	EPSG	5615	RH00 height	0	0
+vertical_crs	EPSG	5615	RH1900	0	1
+vertical_crs	EPSG	5616	IGN 1988 LS height	0	0
+vertical_crs	EPSG	5616	IGN_1988_LS	0	1
+vertical_crs	EPSG	5617	IGN 1988 MG height	0	0
+vertical_crs	EPSG	5617	IGN_1988_MG	0	1
+vertical_crs	EPSG	5618	IGN 1992 LD height	0	0
+vertical_crs	EPSG	5618	IGN_1992_LD	0	1
+vertical_crs	EPSG	5619	IGN 1988 SB height	0	0
+vertical_crs	EPSG	5619	IGN_1988_SB	0	1
+vertical_crs	EPSG	5620	IGN 1988 SM height	0	0
+vertical_crs	EPSG	5620	IGN_1988_SM	0	1
+vertical_crs	EPSG	5621	409	0	1
+vertical_crs	EPSG	5621	EVRF2007 - NHt	0	1
+vertical_crs	EPSG	5621	EVRF2007 height	0	0
+vertical_crs	EPSG	5621	EVRF2007_AMST / NH	0	1
+vertical_crs	EPSG	5621	EVRF_2007	0	1
+vertical_crs	EPSG	5701	GB_NEWL / OH	0	1
+vertical_crs	EPSG	5701	Newlyn	0	1
+vertical_crs	EPSG	5701	Newlyn height	0	1
+vertical_crs	EPSG	5701	ODN height	0	0
+vertical_crs	EPSG	5702	214	0	1
+vertical_crs	EPSG	5702	NGVD29 - NOHt	0	1
+vertical_crs	EPSG	5702	NGVD29 height	0	1
+vertical_crs	EPSG	5702	NGVD29 height (ftUS)	0	0
+vertical_crs	EPSG	5702	NGVD_1929	0	1
+vertical_crs	EPSG	5702	National Geodetic Vertical Datum of 1929 height (ftUS)	0	1
+vertical_crs	EPSG	5703	256	0	1
+vertical_crs	EPSG	5703	NAVD88 - OHt	0	1
+vertical_crs	EPSG	5703	NAVD88 height	0	0
+vertical_crs	EPSG	5703	NAVD_1988	0	1
+vertical_crs	EPSG	5703	North American Vertical Datum of 1988 height (m)	0	1
+vertical_crs	EPSG	5704	Yellow Sea	1	0
+vertical_crs	EPSG	5704	Yellow_Sea_1956	1	1
+vertical_crs	EPSG	5705	Baltic	0	1
+vertical_crs	EPSG	5705	Baltic 1977 height	0	0
+vertical_crs	EPSG	5705	Baltic height	0	1
+vertical_crs	EPSG	5705	EE_KRON / NH	0	1
+vertical_crs	EPSG	5705	Kronstadt 1977 height	0	1
+vertical_crs	EPSG	5705	LT_KRON / NH	0	1
+vertical_crs	EPSG	5705	LV_KRON / NH	0	1
+vertical_crs	EPSG	5705	QazVRF	0	1
+vertical_crs	EPSG	5705	UA_KRON / NH	0	1
+vertical_crs	EPSG	5706	Caspian	0	1
+vertical_crs	EPSG	5706	Caspian depth	0	0
+vertical_crs	EPSG	5709	Hoogte boven Normaal Amsterdams Peil	0	1
+vertical_crs	EPSG	5709	NAP	0	1
+vertical_crs	EPSG	5709	NAP height	0	0
+vertical_crs	EPSG	5709	NL_AMST / OH	0	1
+vertical_crs	EPSG	5709	Normaal Amsterdams Peil height	0	1
+vertical_crs	EPSG	5710	BE_OOST / UNCOR	0	1
+vertical_crs	EPSG	5710	Oostende	0	1
+vertical_crs	EPSG	5710	Oostende height	0	1
+vertical_crs	EPSG	5710	Ostend height	0	0
+vertical_crs	EPSG	5711	339	0	1
+vertical_crs	EPSG	5711	AHD	0	1
+vertical_crs	EPSG	5711	AHD - NOHt	0	1
+vertical_crs	EPSG	5711	AHD height	0	0
+vertical_crs	EPSG	5711	AHD-TAS83 height	0	1
+vertical_crs	EPSG	5711	AHD71 height	0	1
+vertical_crs	EPSG	5711	Australian Height Datum height	0	1
+vertical_crs	EPSG	5712	AHD (Tasmania) height	0	0
+vertical_crs	EPSG	5712	AHD_Tasmania	0	1
+vertical_crs	EPSG	5712	Australian Height Datum (Tasmania) height	0	1
+vertical_crs	EPSG	5713	323	0	1
+vertical_crs	EPSG	5713	CGVD28 - NOHt	0	1
+vertical_crs	EPSG	5713	CGVD28 height	0	0
+vertical_crs	EPSG	5713	CGVD_1928	0	1
+vertical_crs	EPSG	5713	CVD28 height	0	1
+vertical_crs	EPSG	5713	Canadian Geodetic Vertical Datum of 1928 height	0	1
+vertical_crs	EPSG	5713	Canadian Vertical Datum of 1928 height	0	1
+vertical_crs	EPSG	5714	Approximate MSL height	0	1
+vertical_crs	EPSG	5714	MSL height	0	0
+vertical_crs	EPSG	5714	MSL_Height	0	1
+vertical_crs	EPSG	5714	Mean Sea Level height	0	1
+vertical_crs	EPSG	5715	Approximate MSL depth	0	1
+vertical_crs	EPSG	5715	MSL depth	0	0
+vertical_crs	EPSG	5715	MSL_Depth	0	1
+vertical_crs	EPSG	5715	Mean Sea Level depth	0	1
+vertical_crs	EPSG	5716	Piraeus	0	1
+vertical_crs	EPSG	5716	Piraeus height	0	0
+vertical_crs	EPSG	5717	FI_HELS / OH	0	1
+vertical_crs	EPSG	5717	N60	0	1
+vertical_crs	EPSG	5717	N60 height	0	0
+vertical_crs	EPSG	5718	RH70	0	1
+vertical_crs	EPSG	5718	RH70 height	0	0
+vertical_crs	EPSG	5718	SE_AMST / NH	0	1
+vertical_crs	EPSG	5719	NGF Lallemand height	0	0
+vertical_crs	EPSG	5719	NGF_Lallemand	0	1
+vertical_crs	EPSG	5720	FR_MARS / NH	0	1
+vertical_crs	EPSG	5720	NGF-IGN69 height	0	0
+vertical_crs	EPSG	5720	NGF_IGN69	0	1
+vertical_crs	EPSG	5721	IGN78C	0	1
+vertical_crs	EPSG	5721	NGF-IGN78 height	0	0
+vertical_crs	EPSG	5721	NGF_IGN78	0	1
+vertical_crs	EPSG	5722	Maputo	0	1
+vertical_crs	EPSG	5722	Maputo height	0	0
+vertical_crs	EPSG	5723	JSLD height	0	1
+vertical_crs	EPSG	5723	JSLD69 height	0	0
+vertical_crs	EPSG	5723	Japan Levelling Datum height	0	1
+vertical_crs	EPSG	5723	Japanese Standard Levelling Datum height	0	1
+vertical_crs	EPSG	5723	Japanese_Standard_Levelling_Datum_1949	0	1
+vertical_crs	EPSG	5723	Japanese_Standard_Levelling_Datum_1969	0	1
+vertical_crs	EPSG	5724	PDO Height Datum 1993 height	0	1
+vertical_crs	EPSG	5724	PDO_Height_Datum_1993	0	1
+vertical_crs	EPSG	5724	PHD93 height	0	0
+vertical_crs	EPSG	5725	Fahud HD height	0	0
+vertical_crs	EPSG	5725	Fahud Height Datum height	0	1
+vertical_crs	EPSG	5725	Fahud_Height_Datum_1993	0	1
+vertical_crs	EPSG	5726	Ha Tien 1960 height	0	0
+vertical_crs	EPSG	5726	Ha_Tien_1960	0	1
+vertical_crs	EPSG	5727	Hon Dau 1992 height	0	0
+vertical_crs	EPSG	5727	Hon_Dau_1992	0	1
+vertical_crs	EPSG	5728	CH_MARS / UNCOR	0	1
+vertical_crs	EPSG	5728	LN02 height	0	0
+vertical_crs	EPSG	5728	LN_1902	0	1
+vertical_crs	EPSG	5728	Landesnivellement 1902 height	0	1
+vertical_crs	EPSG	5729	CH_MARS / OH	0	1
+vertical_crs	EPSG	5729	LHN95	0	1
+vertical_crs	EPSG	5729	LHN95 height	0	0
+vertical_crs	EPSG	5729	Landeshohennetz 1995 height	0	1
+vertical_crs	EPSG	5730	238	0	1
+vertical_crs	EPSG	5730	EVRF2000 - NHt	0	1
+vertical_crs	EPSG	5730	EVRF2000 height	0	0
+vertical_crs	EPSG	5730	EVRF_AMST / NH	0	1
+vertical_crs	EPSG	5730	EVRS_2000	0	1
+vertical_crs	EPSG	5731	IE_MALH / OH	0	1
+vertical_crs	EPSG	5731	Malin Head height	0	0
+vertical_crs	EPSG	5731	Malin_Head	0	1
+vertical_crs	EPSG	5732	Belfast	0	1
+vertical_crs	EPSG	5732	Belfast Lough height	0	1
+vertical_crs	EPSG	5732	Belfast height	0	0
+vertical_crs	EPSG	5733	DK_DK10 / OH	0	1
+vertical_crs	EPSG	5733	DNN height	0	0
+vertical_crs	EPSG	5733	Dansk Normal Nul height	0	1
+vertical_crs	EPSG	5733	Dansk_Normal_Nul	0	1
+vertical_crs	EPSG	5734	AIOC95 depth	0	0
+vertical_crs	EPSG	5734	AIOC95_Depth	0	1
+vertical_crs	EPSG	5735	Black Sea height	0	0
+vertical_crs	EPSG	5735	Black_Sea	0	1
+vertical_crs	EPSG	5736	Huang Hai 1956 height	0	1
+vertical_crs	EPSG	5736	YS56 height	0	1
+vertical_crs	EPSG	5736	Yellow Sea 1956 height	0	0
+vertical_crs	EPSG	5736	Yellow_Sea_1956	0	1
+vertical_crs	EPSG	5737	735	0	1
+vertical_crs	EPSG	5737	Huang Hai 1985 height	0	1
+vertical_crs	EPSG	5737	National Height Datum 1985 - NHt	0	1
+vertical_crs	EPSG	5737	YS85 height	0	1
+vertical_crs	EPSG	5737	Yellow Sea 1985 height	0	0
+vertical_crs	EPSG	5737	Yellow_Sea_1985	0	1
+vertical_crs	EPSG	5738	HKPD height	0	0
+vertical_crs	EPSG	5738	Hong Kong Principal Datum height	0	1
+vertical_crs	EPSG	5738	Hong_Kong_Principal_Datum	0	1
+vertical_crs	EPSG	5739	HKCD depth	0	0
+vertical_crs	EPSG	5739	Hong Kong Chart Datum depth	0	1
+vertical_crs	EPSG	5739	Hong_Kong_Chart_Datum	0	1
+vertical_crs	EPSG	5740	Newlyn (Orkney Isles) height	0	1
+vertical_crs	EPSG	5740	Newlyn_Orkney_Isles	0	1
+vertical_crs	EPSG	5740	ODN Orkney height	0	0
+vertical_crs	EPSG	5741	Fair Isle height	0	0
+vertical_crs	EPSG	5741	Fair_Isle	0	1
+vertical_crs	EPSG	5742	Lerwick	0	1
+vertical_crs	EPSG	5742	Lerwick height	0	0
+vertical_crs	EPSG	5743	Foula	0	1
+vertical_crs	EPSG	5743	Foula height	0	0
+vertical_crs	EPSG	5744	Sule Skerry height	0	0
+vertical_crs	EPSG	5744	Sule_Skerry	0	1
+vertical_crs	EPSG	5745	North Rona height	0	0
+vertical_crs	EPSG	5745	North_Rona	0	1
+vertical_crs	EPSG	5746	Stornoway	0	1
+vertical_crs	EPSG	5746	Stornoway height	0	0
+vertical_crs	EPSG	5747	St. Kilda height	0	0
+vertical_crs	EPSG	5747	St_Kilda	0	1
+vertical_crs	EPSG	5748	Flannan Isles height	0	0
+vertical_crs	EPSG	5748	Flannan_Isles	0	1
+vertical_crs	EPSG	5749	St. Marys height	0	0
+vertical_crs	EPSG	5749	St_Marys	0	1
+vertical_crs	EPSG	5750	Douglas	0	1
+vertical_crs	EPSG	5750	Douglas height	0	0
+vertical_crs	EPSG	5751	Fao	0	1
+vertical_crs	EPSG	5751	Fao height	0	0
+vertical_crs	EPSG	5752	Bandar Abbas height	0	0
+vertical_crs	EPSG	5752	Bandar_Abbas	0	1
+vertical_crs	EPSG	5753	NGNC	0	1
+vertical_crs	EPSG	5753	NGNC height	0	1
+vertical_crs	EPSG	5753	NGNC69 height	0	0
+vertical_crs	EPSG	5753	Nivellement General de Nouvelle Caledonie	0	1
+vertical_crs	EPSG	5754	Poolbeg	0	1
+vertical_crs	EPSG	5754	Poolbeg height	0	1
+vertical_crs	EPSG	5754	Poolbeg height (ft(Br36))	0	0
+vertical_crs	EPSG	5755	NGG1977 height	0	0
+vertical_crs	EPSG	5755	NGG_1977	0	1
+vertical_crs	EPSG	5755	Nivellement General Guyanais 1977	0	1
+vertical_crs	EPSG	5756	IGN 1987	0	1
+vertical_crs	EPSG	5756	IGN_1987	0	1
+vertical_crs	EPSG	5756	Martinique 1987 height	0	0
+vertical_crs	EPSG	5757	Guadeloupe 1988 height	0	0
+vertical_crs	EPSG	5757	IGN 1988 height	0	1
+vertical_crs	EPSG	5757	IGN_1988	0	1
+vertical_crs	EPSG	5758	IGN 1989 height	0	1
+vertical_crs	EPSG	5758	IGN89 height	0	1
+vertical_crs	EPSG	5758	IGN_1989	0	1
+vertical_crs	EPSG	5758	Reunion 1989 height	0	0
+vertical_crs	EPSG	5759	Auckland	0	1
+vertical_crs	EPSG	5759	Auckland 1946 height	0	0
+vertical_crs	EPSG	5759	Auckland height	0	1
+vertical_crs	EPSG	5760	Bluff	0	1
+vertical_crs	EPSG	5760	Bluff 1955 height	0	0
+vertical_crs	EPSG	5760	Bluff height	0	1
+vertical_crs	EPSG	5761	Dunedin	0	1
+vertical_crs	EPSG	5761	Dunedin 1958 height	0	0
+vertical_crs	EPSG	5761	Dunedin height	0	1
+vertical_crs	EPSG	5762	Gisborne	0	1
+vertical_crs	EPSG	5762	Gisborne 1926 height	0	0
+vertical_crs	EPSG	5762	Gisborne height	0	1
+vertical_crs	EPSG	5763	Lyttelton	0	1
+vertical_crs	EPSG	5763	Lyttelton 1937 height	0	0
+vertical_crs	EPSG	5763	Lyttelton height	0	1
+vertical_crs	EPSG	5763	Lyttleton	0	1
+vertical_crs	EPSG	5764	Moturiki	0	1
+vertical_crs	EPSG	5764	Moturiki 1953 height	0	0
+vertical_crs	EPSG	5764	Moturiki height	0	1
+vertical_crs	EPSG	5765	Napier	0	1
+vertical_crs	EPSG	5765	Napier 1962 height	0	0
+vertical_crs	EPSG	5765	Napier height	0	1
+vertical_crs	EPSG	5766	Nelson	0	1
+vertical_crs	EPSG	5766	Nelson 1955 height	0	0
+vertical_crs	EPSG	5766	Nelson height	0	1
+vertical_crs	EPSG	5767	One Tree Point 1964 height	0	0
+vertical_crs	EPSG	5767	One Tree Point height	0	1
+vertical_crs	EPSG	5767	One_Tree_Point	0	1
+vertical_crs	EPSG	5768	Tararu	0	1
+vertical_crs	EPSG	5768	Tararu 1952 height	0	0
+vertical_crs	EPSG	5768	Tararu height	0	1
+vertical_crs	EPSG	5769	Taranaki	0	1
+vertical_crs	EPSG	5769	Taranaki 1970 height	0	0
+vertical_crs	EPSG	5769	Taranaki height	0	1
+vertical_crs	EPSG	5770	Wellington	0	1
+vertical_crs	EPSG	5770	Wellington 1953 height	0	0
+vertical_crs	EPSG	5770	Wellington height	0	1
+vertical_crs	EPSG	5771	Chatham Island 1959 height	0	0
+vertical_crs	EPSG	5771	Chatham Island height	0	1
+vertical_crs	EPSG	5771	Chatham_Island	0	1
+vertical_crs	EPSG	5772	Stewart Island 1977 height	0	0
+vertical_crs	EPSG	5772	Stewart Island height	0	1
+vertical_crs	EPSG	5772	Stewart_Island	0	1
+vertical_crs	EPSG	5773	444	0	1
+vertical_crs	EPSG	5773	EGM96 height	0	0
+vertical_crs	EPSG	5773	EGM96_Geoid	0	1
+vertical_crs	EPSG	5773	EGM96_height	0	1
+vertical_crs	EPSG	5773	WGS 84 EGM96 - OHt	0	1
+vertical_crs	EPSG	5774	LU_AMST / OH	0	1
+vertical_crs	EPSG	5774	NG-L height	0	1
+vertical_crs	EPSG	5774	NG95 height	0	0
+vertical_crs	EPSG	5774	NG95_height	0	1
+vertical_crs	EPSG	5774	NG_L	0	1
+vertical_crs	EPSG	5775	Antalya	0	1
+vertical_crs	EPSG	5775	Antalya height	0	0
+vertical_crs	EPSG	5775	TR_ANT / OH	0	1
+vertical_crs	EPSG	5776	NN54	0	1
+vertical_crs	EPSG	5776	NN54 height	0	0
+vertical_crs	EPSG	5776	NO_TREG / NOH	0	1
+vertical_crs	EPSG	5777	AL_DUR / NOH	0	1
+vertical_crs	EPSG	5777	Durres	0	1
+vertical_crs	EPSG	5777	Durres height	0	0
+vertical_crs	EPSG	5778	AT_TRIE / NOH	0	1
+vertical_crs	EPSG	5778	GHA	0	1
+vertical_crs	EPSG	5778	GHA height	0	0
+vertical_crs	EPSG	5779	NVN99	0	1
+vertical_crs	EPSG	5779	NVN99 height	0	1
+vertical_crs	EPSG	5779	SI_TRIE / NOH	0	1
+vertical_crs	EPSG	5779	SVS2000	0	1
+vertical_crs	EPSG	5779	SVS2000 height	0	0
+vertical_crs	EPSG	5779	SVS2000/Trst 	0	1
+vertical_crs	EPSG	5780	Cascais	0	1
+vertical_crs	EPSG	5780	Cascais height	0	0
+vertical_crs	EPSG	5780	PT_CASC / OH	0	1
+vertical_crs	EPSG	5781	Constanta	0	1
+vertical_crs	EPSG	5781	Constanta height	0	0
+vertical_crs	EPSG	5781	RO_CONST / NH	0	1
+vertical_crs	EPSG	5782	Alicante	0	1
+vertical_crs	EPSG	5782	Alicante height	0	0
+vertical_crs	EPSG	5782	ES_ALIC / OH	0	1
+vertical_crs	EPSG	5782	REDNAP height	0	1
+vertical_crs	EPSG	5783	DE_AMST / NH	0	1
+vertical_crs	EPSG	5783	DHHN92	0	1
+vertical_crs	EPSG	5783	DHHN92 height	0	0
+vertical_crs	EPSG	5784	DE_AMST / NOH	0	1
+vertical_crs	EPSG	5784	DHHN85	0	1
+vertical_crs	EPSG	5784	DHHN85 height	0	0
+vertical_crs	EPSG	5785	DE_KRON / NH	0	1
+vertical_crs	EPSG	5785	SNN76	0	1
+vertical_crs	EPSG	5785	SNN76 height	0	0
+vertical_crs	EPSG	5786	BG_KRON / NH	0	1
+vertical_crs	EPSG	5786	Baltic 1982 height	0	0
+vertical_crs	EPSG	5786	Baltic_1982	0	1
+vertical_crs	EPSG	5787	Baltic 1980 height	0	1
+vertical_crs	EPSG	5787	EOMA 1980 height	0	0
+vertical_crs	EPSG	5787	EOMA_1980	0	1
+vertical_crs	EPSG	5787	HU_KRON / NH	0	1
+vertical_crs	EPSG	5788	Kuwait PWD height	0	0
+vertical_crs	EPSG	5788	Kuwait_PWD	0	1
+vertical_crs	EPSG	5788	PWD height	0	1
+vertical_crs	EPSG	5789	KOC WD depth	0	0
+vertical_crs	EPSG	5789	KOC_Well_Datum	0	1
+vertical_crs	EPSG	5790	KOC CD height	0	0
+vertical_crs	EPSG	5790	KOC_Construction_Datum	0	1
+vertical_crs	EPSG	5791	NGC 1948 height	0	0
+vertical_crs	EPSG	5791	NGC_1948	0	1
+vertical_crs	EPSG	5792	Danger 1950 height	0	0
+vertical_crs	EPSG	5792	Danger_1950	0	1
+vertical_crs	EPSG	5793	IGN 1950 height	0	1
+vertical_crs	EPSG	5793	Mayotte 1950 height	0	0
+vertical_crs	EPSG	5793	Mayotte_1950	0	1
+vertical_crs	EPSG	5793	SHOM 1953 height	0	1
+vertical_crs	EPSG	5794	IGN 1955 height	0	1
+vertical_crs	EPSG	5794	Martinique 1955 height	0	0
+vertical_crs	EPSG	5794	Martinique_1955	0	1
+vertical_crs	EPSG	5795	Guadeloupe 1951 height	0	0
+vertical_crs	EPSG	5795	Guadeloupe_1951	0	1
+vertical_crs	EPSG	5795	IGN 1951 height	0	1
+vertical_crs	EPSG	5796	Lagos 1955 height	0	0
+vertical_crs	EPSG	5796	Lagos_1955	0	1
+vertical_crs	EPSG	5797	AIOC95 height	0	0
+vertical_crs	EPSG	5797	AIOC95_Height	0	1
+vertical_crs	EPSG	5798	383	0	1
+vertical_crs	EPSG	5798	EGM84 height	0	0
+vertical_crs	EPSG	5798	EGM84_Geoid	0	1
+vertical_crs	EPSG	5798	EGM84_height	0	1
+vertical_crs	EPSG	5798	WGS 84 EGM84 - OHt	0	1
+vertical_crs	EPSG	5799	DVR90	0	1
+vertical_crs	EPSG	5799	DVR90 ensemble height	0	1
+vertical_crs	EPSG	5799	DVR90 height	0	0
+vertical_crs	EPSG	5829	Instantaneous Water Level height	0	0
+vertical_crs	EPSG	5829	Instantaneous_Water_Level_Height	0	1
+vertical_crs	EPSG	5829	sea level height	0	1
+vertical_crs	EPSG	5831	Instantaneous Water Level depth	0	0
+vertical_crs	EPSG	5831	Instantaneous_Water_Level_Depth	0	1
+vertical_crs	EPSG	5831	sea level depth	0	1
+vertical_crs	EPSG	5843	Abu Dhabi height	0	1
+vertical_crs	EPSG	5843	Ras Ghumays height	0	0
+vertical_crs	EPSG	5843	Ras_Ghumays_height	0	1
+vertical_crs	EPSG	5861	Approximate LAT depth	0	1
+vertical_crs	EPSG	5861	LAT depth	0	0
+vertical_crs	EPSG	5861	LAT_Depth	0	1
+vertical_crs	EPSG	5861	Lowest Astronomical Tide depth	0	1
+vertical_crs	EPSG	5862	Approximate LLWLT depth	0	1
+vertical_crs	EPSG	5862	LLWLT depth	0	0
+vertical_crs	EPSG	5862	LLWLT_Depth	0	1
+vertical_crs	EPSG	5862	Lower Low Water Large Tide depth	0	1
+vertical_crs	EPSG	5863	Approximate ISLW depth	0	1
+vertical_crs	EPSG	5863	ISLW depth	0	0
+vertical_crs	EPSG	5863	ISLW_Depth	0	1
+vertical_crs	EPSG	5863	Indian Spring Low Water depth	0	1
+vertical_crs	EPSG	5863	Indian Tidal Plane depth	0	1
+vertical_crs	EPSG	5864	Approximate MLLWS depth	0	1
+vertical_crs	EPSG	5864	MLLWS depth	0	0
+vertical_crs	EPSG	5864	MLLWS_Depth	0	1
+vertical_crs	EPSG	5864	Mean Lower Low Water Spring Tides depth	0	1
+vertical_crs	EPSG	5865	Approximate MLWS depth	0	1
+vertical_crs	EPSG	5865	MLWS depth	0	0
+vertical_crs	EPSG	5865	MLWS_Depth	0	1
+vertical_crs	EPSG	5865	Mean Low Water Spring Tides depth	0	1
+vertical_crs	EPSG	5866	Approximate MLLW depth	0	1
+vertical_crs	EPSG	5866	MLLW depth	0	0
+vertical_crs	EPSG	5866	MLLW_Depth	0	1
+vertical_crs	EPSG	5866	Mean Lower Low Water depth	0	1
+vertical_crs	EPSG	5867	Approximate MLW depth	0	1
+vertical_crs	EPSG	5867	MLW depth	0	0
+vertical_crs	EPSG	5867	MLW_Depth	0	1
+vertical_crs	EPSG	5867	Mean Low Water depth	0	1
+vertical_crs	EPSG	5868	Approximate MHW height	0	1
+vertical_crs	EPSG	5868	MHW height	0	0
+vertical_crs	EPSG	5868	MHW_Height	0	1
+vertical_crs	EPSG	5868	Mean High Water height	0	1
+vertical_crs	EPSG	5869	Approximate MHHW height	0	1
+vertical_crs	EPSG	5869	MHHW height	0	0
+vertical_crs	EPSG	5869	MHHW_Height	0	1
+vertical_crs	EPSG	5869	Mean Higher High Water height	0	1
+vertical_crs	EPSG	5870	Approximate MHWS height	0	1
+vertical_crs	EPSG	5870	MHWS height	0	0
+vertical_crs	EPSG	5870	MHWS_Height	0	1
+vertical_crs	EPSG	5870	Mean High Water Spring Tides height	0	1
+vertical_crs	EPSG	5871	Approximate HHWLT height	0	1
+vertical_crs	EPSG	5871	HHWLT height	0	0
+vertical_crs	EPSG	5871	HHWLT_Height	0	1
+vertical_crs	EPSG	5871	Higher High Water Large Tide height	0	1
+vertical_crs	EPSG	5872	Approximate HAT height	0	1
+vertical_crs	EPSG	5872	HAT height	0	0
+vertical_crs	EPSG	5872	HAT_Height	0	1
+vertical_crs	EPSG	5872	Highest Astronomical Tide height	0	1
+vertical_crs	EPSG	5873	Approximate Low Water depth	0	1
+vertical_crs	EPSG	5873	Low Tide depth	0	1
+vertical_crs	EPSG	5873	Low Water depth	0	0
+vertical_crs	EPSG	5873	Low_Water_Depth	0	1
+vertical_crs	EPSG	5874	Approximate High Water height	0	1
+vertical_crs	EPSG	5874	High Tide height	0	1
+vertical_crs	EPSG	5874	High Water height	0	0
+vertical_crs	EPSG	5874	High_Water_Height	0	1
+vertical_crs	EPSG	5941	NN2000 height	0	0
+vertical_crs	EPSG	5941	NN2000_height	0	1
+vertical_crs	EPSG	6130	GCVD54 height	0	1
+vertical_crs	EPSG	6130	GCVD54 height (ft)	0	0
+vertical_crs	EPSG	6130	GCVD54_height	0	1
+vertical_crs	EPSG	6131	LCVD61 height	0	1
+vertical_crs	EPSG	6131	LCVD61 height (ft)	0	0
+vertical_crs	EPSG	6131	LCVD61_height	0	1
+vertical_crs	EPSG	6132	CBVD61 height	0	1
+vertical_crs	EPSG	6132	CBVD61 height (ft)	0	0
+vertical_crs	EPSG	6132	CBVD61_height	0	1
+vertical_crs	EPSG	6178	Cais da Pontinha - Funchal height	0	1
+vertical_crs	EPSG	6178	Cais da Pontinha height	0	0
+vertical_crs	EPSG	6178	Cais_da_Pontinha-Funchal_height	0	1
+vertical_crs	EPSG	6179	Cais da Vila - Porto Santo height	0	1
+vertical_crs	EPSG	6179	Cais da Vila height	0	0
+vertical_crs	EPSG	6179	Cais_da_Vila-Porto_Santo_height	0	1
+vertical_crs	EPSG	6180	Cais das Velas height	0	0
+vertical_crs	EPSG	6180	Cais_das_Velas_height	0	1
+vertical_crs	EPSG	6181	Horta height	0	0
+vertical_crs	EPSG	6181	Horta_height	0	1
+vertical_crs	EPSG	6182	Cais da Madalena height	0	0
+vertical_crs	EPSG	6182	Cais_da_Madalena_height	0	1
+vertical_crs	EPSG	6183	Santa Cruz da Graciosa height	0	0
+vertical_crs	EPSG	6183	Santa_Cruz_da_Graciosa_height	0	1
+vertical_crs	EPSG	6184	Cais da Figueirinha - Angra do Heroísmo height	0	1
+vertical_crs	EPSG	6184	Cais da Figueirinha height	0	0
+vertical_crs	EPSG	6184	Cais_da_Figueirinha-Angra_do_Heroismo_height	0	1
+vertical_crs	EPSG	6185	Santa Cruz das Flores height	0	0
+vertical_crs	EPSG	6185	Santa_Cruz_das_Flores_height	0	1
+vertical_crs	EPSG	6186	Cais da Vila do Porto height	0	0
+vertical_crs	EPSG	6186	Cais_da_Vila_do_Porto_height	0	1
+vertical_crs	EPSG	6187	Ponta Delgada height	0	0
+vertical_crs	EPSG	6187	Ponta_Delgada_height	0	1
+vertical_crs	EPSG	6357	NAVD88 depth	0	0
+vertical_crs	EPSG	6357	NAVD88_depth	0	1
+vertical_crs	EPSG	6357	North American Vertical Datum of 1988 depth (m)	0	1
+vertical_crs	EPSG	6358	NAVD88 depth (ftUS)	0	0
+vertical_crs	EPSG	6358	NAVD88_depth_(ftUS)	0	1
+vertical_crs	EPSG	6358	North American Vertical Datum of 1988 depth (ftUS)	0	1
+vertical_crs	EPSG	6359	NGVD29 depth	0	1
+vertical_crs	EPSG	6359	NGVD29 depth (ftUS)	0	0
+vertical_crs	EPSG	6359	NGVD29_depth	0	1
+vertical_crs	EPSG	6359	National Geodetic Vertical Datum of 1929 depth (ftUS)	0	1
+vertical_crs	EPSG	6360	NAVD88 height (ftUS)	0	0
+vertical_crs	EPSG	6360	NAVD88_height_(ftUS)	0	1
+vertical_crs	EPSG	6360	North American Vertical Datum of 1988 height (ftUS)	0	1
+vertical_crs	EPSG	6638	Tutuila 1962 height	0	0
+vertical_crs	EPSG	6638	Tutuila Vertical Datum of 1962 height (m)	0	1
+vertical_crs	EPSG	6638	Tutuila_1962_height	0	1
+vertical_crs	EPSG	6639	Guam 1963 height	0	0
+vertical_crs	EPSG	6639	Guam Vertical Datum of 1963 height (m)	0	1
+vertical_crs	EPSG	6639	Guam_1963_height	0	1
+vertical_crs	EPSG	6640	391	0	1
+vertical_crs	EPSG	6640	NMVD03 - NOHt	0	1
+vertical_crs	EPSG	6640	NMVD03 height	0	0
+vertical_crs	EPSG	6640	NMVD03_height	0	1
+vertical_crs	EPSG	6640	Northern Marianas Vertical Datum of 2003 height (m)	0	1
+vertical_crs	EPSG	6641	360	0	1
+vertical_crs	EPSG	6641	PRVD02 - NOHt	0	1
+vertical_crs	EPSG	6641	PRVD02 height	0	0
+vertical_crs	EPSG	6641	PRVD02_height	0	1
+vertical_crs	EPSG	6641	Puerto Rico Vertical Datum of 2002 height (m)	0	1
+vertical_crs	EPSG	6642	219	0	1
+vertical_crs	EPSG	6642	VIVD09 - NOHt	0	1
+vertical_crs	EPSG	6642	VIVD09 height	0	0
+vertical_crs	EPSG	6642	VIVD09_height	0	1
+vertical_crs	EPSG	6642	Virgin Islands Vertical Datum of 2009 height (m)	0	1
+vertical_crs	EPSG	6643	452	0	1
+vertical_crs	EPSG	6643	ASVD02 - NOHt	0	1
+vertical_crs	EPSG	6643	ASVD02 height	0	0
+vertical_crs	EPSG	6643	ASVD02_height	0	1
+vertical_crs	EPSG	6643	American Samoa Vertical Datum of 2002 height (m)	0	1
+vertical_crs	EPSG	6644	253	0	1
+vertical_crs	EPSG	6644	GUVD04 - NOHt	0	1
+vertical_crs	EPSG	6644	GUVD04 height	0	0
+vertical_crs	EPSG	6644	GUVD04_height	0	1
+vertical_crs	EPSG	6644	Guam Vertical Datum of 2004 height (m)	0	1
+vertical_crs	EPSG	6647	423	0	1
+vertical_crs	EPSG	6647	CGVD2013 height	0	1
+vertical_crs	EPSG	6647	CGVD2013(CGG2013) - OHt	0	1
+vertical_crs	EPSG	6647	CGVD2013(CGG2013) height	0	0
+vertical_crs	EPSG	6647	CGVD2013_height	0	1
+vertical_crs	EPSG	6693	JSLD height	0	1
+vertical_crs	EPSG	6693	JSLD72 height	0	0
+vertical_crs	EPSG	6693	JSLD72_height	0	1
+vertical_crs	EPSG	6693	Japan Levelling Datum height	0	1
+vertical_crs	EPSG	6693	Japanese Standard Levelling Datum height	0	1
+vertical_crs	EPSG	6694	390	0	1
+vertical_crs	EPSG	6694	JGD2000 (vertical) - OHt	0	1
+vertical_crs	EPSG	6694	JGD2000 (vertical) height	0	0
+vertical_crs	EPSG	6694	JGD2000_vertical_height	0	1
+vertical_crs	EPSG	6695	428	0	1
+vertical_crs	EPSG	6695	JGD2011 (vertical) - OHt	0	1
+vertical_crs	EPSG	6695	JGD2011 (vertical) height	0	0
+vertical_crs	EPSG	6695	JGD2011_vertical_height	0	1
+vertical_crs	EPSG	6916	SHD height	0	0
+vertical_crs	EPSG	6916	SHD_height	0	1
+vertical_crs	EPSG	7446	Cyprus vertical system	0	1
+vertical_crs	EPSG	7446	Famagusta 1960 height	0	0
+vertical_crs	EPSG	7446	Famagusta_1960_(height)	0	1
+vertical_crs	EPSG	7447	PNG08 height	0	0
+vertical_crs	EPSG	7447	PNG08_(height)	0	1
+vertical_crs	EPSG	7651	Kumul 34 height	0	0
+vertical_crs	EPSG	7651	Kumul_34_(height)	0	1
+vertical_crs	EPSG	7652	Kiunga height	0	0
+vertical_crs	EPSG	7652	Kiunga_(height)	0	1
+vertical_crs	EPSG	7699	DHHN12 height	0	0
+vertical_crs	EPSG	7699	DHHN12_(height)	0	1
+vertical_crs	EPSG	7700	LAS-2000 height	0	1
+vertical_crs	EPSG	7700	Latvia 2000 height	0	0
+vertical_crs	EPSG	7700	Latvia_2000_(height)	0	1
+vertical_crs	EPSG	7707	Newlyn (Offshore) height	0	1
+vertical_crs	EPSG	7707	ODN (Offshore) height	0	0
+vertical_crs	EPSG	7707	ODN_(Offshore)_(height)	0	1
+vertical_crs	EPSG	7832	POM96 height	0	0
+vertical_crs	EPSG	7832	POM96_height	0	1
+vertical_crs	EPSG	7837	DE_AMST_2016 / NH	0	1
+vertical_crs	EPSG	7837	DHHN2016 height	0	0
+vertical_crs	EPSG	7837	DHHN2016_(height)	0	1
+vertical_crs	EPSG	7839	328	0	1
+vertical_crs	EPSG	7839	NZVD2016 - NOHt	0	1
+vertical_crs	EPSG	7839	NZVD2016 height	0	0
+vertical_crs	EPSG	7839	NZVD2016_height	0	1
+vertical_crs	EPSG	7841	POM08 height	0	0
+vertical_crs	EPSG	7841	POM08_height	0	1
+vertical_crs	EPSG	7888	Jamestown 1971 height	0	0
+vertical_crs	EPSG	7888	Jamestown_1971_height	0	1
+vertical_crs	EPSG	7888	MSL 1971 height	0	1
+vertical_crs	EPSG	7889	MSL Tritan height	0	1
+vertical_crs	EPSG	7889	St. Helena Tritan 2011 height	0	0
+vertical_crs	EPSG	7889	St_Helena_Tritan_2011_height	0	1
+vertical_crs	EPSG	7890	SHVD2015 height	0	0
+vertical_crs	EPSG	7890	SHVD2015_height	0	1
+vertical_crs	EPSG	7962	Poolbeg height (m)	0	0
+vertical_crs	EPSG	7962	Poolbeg_height_(m)	0	1
+vertical_crs	EPSG	7968	NGVD29 height (m)	0	0
+vertical_crs	EPSG	7968	NGVD_1929_height_(m)	0	1
+vertical_crs	EPSG	7976	HKPD depth	0	0
+vertical_crs	EPSG	7976	HKPD_depth	0	1
+vertical_crs	EPSG	7976	Hong Kong Principal Datum depth	0	1
+vertical_crs	EPSG	7979	KOC WD height	0	0
+vertical_crs	EPSG	7979	KOC_WD_height	0	1
+vertical_crs	EPSG	8050	Approximate MSL height (ft)	0	1
+vertical_crs	EPSG	8050	MSL height (ft)	0	0
+vertical_crs	EPSG	8050	MSL_height_(ftIntl)	0	1
+vertical_crs	EPSG	8050	Mean Sea Level height (ft)	0	1
+vertical_crs	EPSG	8051	Approximate MSL depth (ft)	0	1
+vertical_crs	EPSG	8051	MSL depth (ft)	0	0
+vertical_crs	EPSG	8051	MSL_depth_(ftIntl)	0	1
+vertical_crs	EPSG	8051	Mean Sea Level depth (ft)	0	1
+vertical_crs	EPSG	8052	Approximate MSL height (ftUS)	0	1
+vertical_crs	EPSG	8052	MSL height (ftUS)	0	0
+vertical_crs	EPSG	8052	MSL_height_(ftUS)	0	1
+vertical_crs	EPSG	8052	Mean Sea Level height (ftUS)	0	1
+vertical_crs	EPSG	8053	Approximate MSL depth (ftUS)	0	1
+vertical_crs	EPSG	8053	MSL depth (ftUS)	0	0
+vertical_crs	EPSG	8053	MSL_depth_(ftUS)	0	1
+vertical_crs	EPSG	8053	Mean Sea Level depth (ftUS)	0	1
+vertical_crs	EPSG	8089	ISH2004 height	0	0
+vertical_crs	EPSG	8089	ISH2004_height	0	1
+vertical_crs	EPSG	8228	NAVD88 height (ft)	0	0
+vertical_crs	EPSG	8228	NAVD88_height_(ftIntl)	0	1
+vertical_crs	EPSG	8228	North American Vertical Datum of 1988 height (ft)	0	1
+vertical_crs	EPSG	8266	GVR2000 height	0	0
+vertical_crs	EPSG	8266	GVR2000_height	0	1
+vertical_crs	EPSG	8267	GVR2016 height	0	0
+vertical_crs	EPSG	8267	GVR2016_height	0	1
+vertical_crs	EPSG	8357	Baltic 1957 height	0	0
+vertical_crs	EPSG	8357	Baltic_1957_height	0	1
+vertical_crs	EPSG	8357	Bpv	0	1
+vertical_crs	EPSG	8357	CZ_KRON / NH	0	1
+vertical_crs	EPSG	8357	SK_KRON / NH	0	1
+vertical_crs	EPSG	8358	Baltic 1957 depth	0	0
+vertical_crs	EPSG	8358	Baltic_1957_depth	0	1
+vertical_crs	EPSG	8358	Bpv depth	0	1
+vertical_crs	EPSG	8378	EPSG example wellbore local vertical CRS	0	0
+vertical_crs	EPSG	8378	TVD	0	1
+vertical_crs	EPSG	8434	Macao height	0	0
+vertical_crs	EPSG	8434	Macao_height	0	1
+vertical_crs	EPSG	8675	N43	0	1
+vertical_crs	EPSG	8675	N43 height	0	0
+vertical_crs	EPSG	8675	N43_height	0	1
+vertical_crs	EPSG	8690	SI_KOP / NH	0	1
+vertical_crs	EPSG	8690	SVS2010	0	1
+vertical_crs	EPSG	8690	SVS2010 height	0	0
+vertical_crs	EPSG	8690	SVS2010/Koper	0	1
+vertical_crs	EPSG	8691	SRB_VRS12 height	0	0
+vertical_crs	EPSG	8691	SRB_VRS12_height	0	1
+vertical_crs	EPSG	8841	MVGC height	0	0
+vertical_crs	EPSG	8841	MVGC_height	0	1
+vertical_crs	EPSG	8881	Vienna height	0	0
+vertical_crs	EPSG	8881	Vienna_height	0	1
+vertical_crs	EPSG	8881	Wiener Null	0	1
+vertical_crs	EPSG	8897	EPSG example wellbore local vertical CRS (ft)	0	0
+vertical_crs	EPSG	8897	TVD	0	1
+vertical_crs	EPSG	8904	TWVD 2001 height	0	0
+vertical_crs	EPSG	8904	TWVD_2001_height	0	1
+vertical_crs	EPSG	8911	DACR52 height	0	0
+vertical_crs	EPSG	8911	DACR52_height	0	1
+vertical_crs	EPSG	9130	IGN 2008 LD height	0	0
+vertical_crs	EPSG	9130	IGN_2008_LD_height	0	1
+vertical_crs	EPSG	9245	335	0	1
+vertical_crs	EPSG	9245	CGVD2013(CGG2013a) Epoch 2010 - OHt	0	1
+vertical_crs	EPSG	9245	CGVD2013(CGG2013a) epoch 2010	0	1
+vertical_crs	EPSG	9245	CGVD2013(CGG2013a) height	0	1
+vertical_crs	EPSG	9245	CGVD2013_CGG2013a_height	0	1
+vertical_crs	EPSG	9245	CGVD2013a height	0	1
+vertical_crs	EPSG	9245	CGVD2013a(2010) height	0	0
+vertical_crs	EPSG	9255	SRVN16 height	0	0
+vertical_crs	EPSG	9255	SRVN16_height	0	1
+vertical_crs	EPSG	9274	EVRF2000 Austria height	0	0
+vertical_crs	EPSG	9274	EVRF2000_Austria_height	0	1
+vertical_crs	EPSG	9279	SA LLD height	0	0
+vertical_crs	EPSG	9279	SA_LLD_height	0	1
+vertical_crs	EPSG	9287	LAT NL depth	0	0
+vertical_crs	EPSG	9287	LAT_NL_depth	0	1
+vertical_crs	EPSG	9288	MSL NL depth	0	0
+vertical_crs	EPSG	9288	MSL_NL_depth	0	1
+vertical_crs	EPSG	9303	HS2-VRF height	0	0
+vertical_crs	EPSG	9303	HS2-VRF_height	0	1
+vertical_crs	EPSG	9335	780	0	1
+vertical_crs	EPSG	9335	KSA-VRF14 - OHt	0	1
+vertical_crs	EPSG	9335	KSA-VRF14 height	0	0
+vertical_crs	EPSG	9335	KSA-VRF14_height	0	1
+vertical_crs	EPSG	9351	NGNC height	0	1
+vertical_crs	EPSG	9351	NGNC08 height	0	0
+vertical_crs	EPSG	9351	NGNC08_height	0	1
+vertical_crs	EPSG	9389	765	0	1
+vertical_crs	EPSG	9389	EVRF2019 - NHt	0	1
+vertical_crs	EPSG	9389	EVRF2019 height	0	0
+vertical_crs	EPSG	9389	EVRF2019_AMST / NH	0	1
+vertical_crs	EPSG	9389	EVRF_2019	0	1
+vertical_crs	EPSG	9390	766	0	1
+vertical_crs	EPSG	9390	EVRF2019 mean-tide height	0	0
+vertical_crs	EPSG	9390	EVRF2019mean - NHt	0	1
+vertical_crs	EPSG	9390	EVRF2019mean_AMST / NH	0	1
+vertical_crs	EPSG	9390	EVRF_2019_mean-tide	0	1
+vertical_crs	EPSG	9392	Mallorca height	0	0
+vertical_crs	EPSG	9392	Mallorca_height	0	1
+vertical_crs	EPSG	9392	REDNAP height	0	1
+vertical_crs	EPSG	9393	Menorca height	0	0
+vertical_crs	EPSG	9393	Menorca_height	0	1
+vertical_crs	EPSG	9393	REDNAP height	0	1
+vertical_crs	EPSG	9394	Ibiza height	0	0
+vertical_crs	EPSG	9394	Ibiza_height	0	1
+vertical_crs	EPSG	9394	REDNAP height	0	1
+vertical_crs	EPSG	9395	Lanzarote height	0	0
+vertical_crs	EPSG	9395	Lanzarote_height	0	1
+vertical_crs	EPSG	9395	REDNAP height	0	1
+vertical_crs	EPSG	9396	Fuerteventura height	0	0
+vertical_crs	EPSG	9396	Fuerteventura_height	0	1
+vertical_crs	EPSG	9396	REDNAP height	0	1
+vertical_crs	EPSG	9397	Gran Canaria height	0	0
+vertical_crs	EPSG	9397	Gran_Canaria_height	0	1
+vertical_crs	EPSG	9397	REDNAP height	0	1
+vertical_crs	EPSG	9398	REDNAP height	0	1
+vertical_crs	EPSG	9398	Tenerife height	0	0
+vertical_crs	EPSG	9398	Tenerife_height	0	1
+vertical_crs	EPSG	9399	La Gomera height	0	0
+vertical_crs	EPSG	9399	La_Gomera_height	0	1
+vertical_crs	EPSG	9399	REDNAP height	0	1
+vertical_crs	EPSG	9400	La Palma height	0	0
+vertical_crs	EPSG	9400	La_Palma_height	0	1
+vertical_crs	EPSG	9400	REDNAP height	0	1
+vertical_crs	EPSG	9401	El Hierro height	0	0
+vertical_crs	EPSG	9401	El_Hierro_height	0	1
+vertical_crs	EPSG	9401	REDNAP height	0	1
+vertical_crs	EPSG	9402	Ceuta 2 height	0	0
+vertical_crs	EPSG	9402	Ceuta_2_height	0	1
+vertical_crs	EPSG	9402	REDNAP height	0	1
+vertical_crs	EPSG	9451	BI height	0	0
+vertical_crs	EPSG	9451	BI_height	0	1
+vertical_crs	EPSG	9458	788	0	1
+vertical_crs	EPSG	9458	AVWS - NHt	0	1
+vertical_crs	EPSG	9458	AVWS height	0	0
+vertical_crs	EPSG	9458	AVWS_height	0	1
+vertical_crs	EPSG	9471	INAGeoid2020 height	0	1
+vertical_crs	EPSG	9471	INAGeoid2020 v1 height	0	0
+vertical_crs	EPSG	9471	INAGeoid2020_height	0	1
+vertical_crs	EPSG	9650	Baltic 1986 height	0	0
+vertical_crs	EPSG	9650	Baltic_1986_height	0	1
+vertical_crs	EPSG	9650	Kronstadt 1986 height	0	1
+vertical_crs	EPSG	9650	Kronzstad 86	0	1
+vertical_crs	EPSG	9650	PL_KRON / NH	0	1
+vertical_crs	EPSG	9651	EVRF2007-PL height	0	0
+vertical_crs	EPSG	9651	EVRF_2007_PL_height	0	1
+vertical_crs	EPSG	9651	PL-EVRF2007-NH	0	1
+vertical_crs	EPSG	9651	PL_AMST / NH	0	1
+vertical_crs	EPSG	9663	EH2000 height	0	0
+vertical_crs	EPSG	9663	EH2000_height	0	1
+vertical_crs	EPSG	9666	LAS07 height	0	0
+vertical_crs	EPSG	9666	LAS07_height	0	1
+vertical_crs	EPSG	9669	BGS2005 height	0	0
+vertical_crs	EPSG	9669	BGS2005_height	0	1
+vertical_crs	EPSG	9672	CD Norway	0	1
+vertical_crs	EPSG	9672	CD Norway depth	0	0
+vertical_crs	EPSG	9672	CD_Norway_depth	0	1
+vertical_crs	EPSG	9675	741	0	1
+vertical_crs	EPSG	9675	LT at Pago Pago - NOHt	0	1
+vertical_crs	EPSG	9675	Pago Pago 2020 height	0	0
+vertical_crs	EPSG	9675	Pago_Pago_2020_height	0	1
+vertical_crs	EPSG	9681	NVD 1992 height	0	0
+vertical_crs	EPSG	9681	NVD_1992_height	0	1
+vertical_crs	EPSG	9721	Catania 1965 height	0	0
+vertical_crs	EPSG	9721	Catania_1965_height	0	1
+vertical_crs	EPSG	9722	Cagliari 1956 height	0	0
+vertical_crs	EPSG	9722	Cagliari_1956_height	0	1
+vertical_crs	EPSG	9923	GNTRANS height	0	0
+vertical_crs	EPSG	9923	GNTRANS2003 height	0	1
+vertical_crs	EPSG	9923	GNTRANS_height	0	1
+vertical_crs	EPSG	9927	GNTRANS2016 height	0	0
+vertical_crs	EPSG	9927	GNTRANS2016_height	0	1
+vertical_crs	ESRI	105601	HVD_height	0	0
+vertical_crs	ESRI	105602	BBT2000	0	0
+vertical_crs	ESRI	105603	REDNAP_height	0	0
+vertical_crs	ESRI	105604	JGD2024_vertical_height	0	0
+vertical_crs	ESRI	105700	WGS_1984_Geoid	0	0
+vertical_crs	ESRI	105701	DVR90	1	0
+vertical_crs	ESRI	105702	RH2000	1	0
+vertical_crs	ESRI	105703	NAVD88_height_(ftUS)	1	0
+vertical_crs	ESRI	105704	LAS07_height	1	0
+vertical_crs	ESRI	105790	EGM2008_height	1	0
+vertical_crs	ESRI	105791	Fao_1979	1	0
+vertical_crs	ESRI	105792	NZVD2009_height	1	0
+vertical_crs	ESRI	105793	N2000_height	1	0
+vertical_crs	ESRI	105794	Dunedin_Bluff_1960_height	1	0
+vertical_crs	ESRI	105795	MSL_Hawaii_height_(m)	0	0
+vertical_crs	ESRI	105796	MSL_Hawaii_height_(ftUS)	0	0
+vertical_crs	ESRI	105797	EGM96_height_(ftIntl)	0	0
+vertical_crs	ESRI	105798	EGM96_height_(ftUS)	0	0
+vertical_crs	ESRI	105799	QVD_height	0	0
+vertical_crs	ESRI	115700	WGS_1984	0	0
+vertical_crs	ESRI	115701	ETRS_1989	0	0
+vertical_crs	ESRI	115702	NAD_1983	0	0
+vertical_crs	ESRI	115703	Australian_Antarctic_1998	0	0
+vertical_crs	ESRI	115704	Cadastre_1997	0	0
+vertical_crs	ESRI	115705	China_Geodetic_Coordinate_System_2000	0	0
+vertical_crs	ESRI	115706	Swiss_TRF_1995	0	0
+vertical_crs	ESRI	115707	CIGD11	0	0
+vertical_crs	ESRI	115708	CR05	0	0
+vertical_crs	ESRI	115709	DB_REF	0	0
+vertical_crs	ESRI	115710	DGN_1995	0	0
+vertical_crs	ESRI	115711	DRUKREF_03	0	0
+vertical_crs	ESRI	115712	Estonia_1997	0	0
+vertical_crs	ESRI	115713	EUREF_FIN	0	0
+vertical_crs	ESRI	115714	FEH2010	0	0
+vertical_crs	ESRI	115715	GDA_1994	0	0
+vertical_crs	ESRI	115716	GDBD2009	0	0
+vertical_crs	ESRI	115717	GDM_2000	0	0
+vertical_crs	ESRI	115718	Greenland_1996	0	0
+vertical_crs	ESRI	115719	Hartebeesthoek_1994	0	0
+vertical_crs	ESRI	115720	IGD05	0	0
+vertical_crs	ESRI	115721	IG05_Intermediate_CRS	0	0
+vertical_crs	ESRI	115722	IGD05(2012)	0	0
+vertical_crs	ESRI	115723	IG05(2012)_Intermediate_CRS	0	0
+vertical_crs	ESRI	115724	IGM_1995	0	0
+vertical_crs	ESRI	115725	IGRS	0	0
+vertical_crs	ESRI	115726	IRENET95	0	0
+vertical_crs	ESRI	115727	ISN_1993	0	0
+vertical_crs	ESRI	115728	ISN_2004	0	0
+vertical_crs	ESRI	115729	ITRF_1988	0	0
+vertical_crs	ESRI	115730	ITRF_1989	0	0
+vertical_crs	ESRI	115731	ITRF_1990	0	0
+vertical_crs	ESRI	115732	ITRF_1991	0	0
+vertical_crs	ESRI	115733	ITRF_1992	0	0
+vertical_crs	ESRI	115734	ITRF_1993	0	0
+vertical_crs	ESRI	115735	ITRF_1996	0	0
+vertical_crs	ESRI	115736	ITRF_1997	0	0
+vertical_crs	ESRI	115737	ITRF_2000	0	0
+vertical_crs	ESRI	115738	ITRF_2005	0	0
+vertical_crs	ESRI	115739	JAD_2001	0	0
+vertical_crs	ESRI	115740	JGD_2000	0	0
+vertical_crs	ESRI	115741	JGD_2011	0	0
+vertical_crs	ESRI	115742	KGD2002	0	0
+vertical_crs	ESRI	115742	Korea_2000	0	1
+vertical_crs	ESRI	115743	Lao_1997	0	0
+vertical_crs	ESRI	115744	LGD2006	0	0
+vertical_crs	ESRI	115745	LKS_1992	0	0
+vertical_crs	ESRI	115746	LKS_1994	0	0
+vertical_crs	ESRI	115747	Macao_2008	0	0
+vertical_crs	ESRI	115748	MAGNA	0	0
+vertical_crs	ESRI	115749	MARCARIO_SOLIS	0	0
+vertical_crs	ESRI	115750	MARGEN	0	0
+vertical_crs	ESRI	115751	Mexico_ITRF2008	0	0
+vertical_crs	ESRI	115752	MOLDREF99	0	0
+vertical_crs	ESRI	115753	MONREF_1997	0	0
+vertical_crs	ESRI	115754	Moznet	0	0
+vertical_crs	ESRI	115755	NAD_1983_2011	0	0
+vertical_crs	ESRI	115756	NAD_1983_CORS96	0	0
+vertical_crs	ESRI	115757	North_American_1983_CSRS	0	0
+vertical_crs	ESRI	115758	North_American_1983_HARN	0	0
+vertical_crs	ESRI	115759	NAD_1983_MA11	0	0
+vertical_crs	ESRI	115760	NAD_1983_MARP00	0	0
+vertical_crs	ESRI	115761	NAD_1983_NSRS2007	0	0
+vertical_crs	ESRI	115762	NAD_1983_PA11	0	0
+vertical_crs	ESRI	115763	NAD_1983_PACP00	0	0
+vertical_crs	ESRI	115764	Nepal_Nagarkot	0	0
+vertical_crs	ESRI	115765	NZGD_2000	0	0
+vertical_crs	ESRI	115766	Peru96	0	0
+vertical_crs	ESRI	115767	PNG94	0	0
+vertical_crs	ESRI	115768	POSGAR	1	0
+vertical_crs	ESRI	115769	POSGAR_1994	0	0
+vertical_crs	ESRI	115770	POSGAR_1998	0	0
+vertical_crs	ESRI	115771	PRS_1992	0	0
+vertical_crs	ESRI	115772	PTRA08	0	0
+vertical_crs	ESRI	115773	PZ_1990	0	0
+vertical_crs	ESRI	115774	RDN2008	0	0
+vertical_crs	ESRI	115775	REGCAN95	0	0
+vertical_crs	ESRI	115776	REGVEN	0	0
+vertical_crs	ESRI	115777	RGAF09	0	0
+vertical_crs	ESRI	115778	RGF_1993	0	0
+vertical_crs	ESRI	115779	RGFG_1995	0	0
+vertical_crs	ESRI	115780	RGM_2004	0	0
+vertical_crs	ESRI	115781	RGNC_1991	0	0
+vertical_crs	ESRI	115782	RGNC_1991-93	0	0
+vertical_crs	ESRI	115783	RGPF	0	0
+vertical_crs	ESRI	115784	RGR_1992	0	0
+vertical_crs	ESRI	115785	RGRDC_2005	0	0
+vertical_crs	ESRI	115786	RGSPM_2006	0	0
+vertical_crs	ESRI	115787	RRAF_1991	0	0
+vertical_crs	ESRI	115788	RSRGD2000	0	0
+vertical_crs	ESRI	115789	SIRGAS_2000	0	0
+vertical_crs	ESRI	115790	SIRGAS-Chile	0	1
+vertical_crs	ESRI	115790	SIRGAS-Chile_2002	0	0
+vertical_crs	ESRI	115791	SIRGAS_ES2007.8	0	0
+vertical_crs	ESRI	115792	SIRGAS-ROU98	0	0
+vertical_crs	ESRI	115793	SLD99	0	0
+vertical_crs	ESRI	115794	Slovenia_1996	0	0
+vertical_crs	ESRI	115795	SREF98	0	0
+vertical_crs	ESRI	115796	S_JTSK/05	0	0
+vertical_crs	ESRI	115797	S_JTSK/05_Ferro	0	0
+vertical_crs	ESRI	115798	SWEREF99	0	0
+vertical_crs	ESRI	115799	TGD2005	0	0
+vertical_crs	ESRI	115800	TWD_1997	0	0
+vertical_crs	ESRI	115801	Ukraine_2000	0	0
+vertical_crs	ESRI	115802	Yemen_NGN_1996	0	0
+vertical_crs	ESRI	115803	ITRF_2008	0	0
+vertical_crs	ESRI	115804	TUREF	0	0
+vertical_crs	ESRI	115805	GDA2020	0	0
+vertical_crs	ESRI	115806	BGS2005	0	0
+vertical_crs	ESRI	115807	Unknown_height_system_(meters)	0	0
+vertical_crs	ESRI	115808	Unknown_height_system_(US_survey_feet)	0	0
+vertical_crs	ESRI	115809	Unknown_height_system_(Intl_Feet)	0	0
+vertical_crs	ESRI	115810	ITRF2014	0	0
+vertical_crs	ESRI	115811	SHGD2015	0	0
+vertical_crs	ESRI	115812	St_Helena_Tritan	0	0
+vertical_crs	ESRI	115813	GSK-2011	0	0
+vertical_crs	ESRI	115814	PZ-90.11	0	0
+vertical_crs	ESRI	115815	PZ-90.02	0	0
+vertical_crs	ESRI	115816	WGS_1984_(Transit)	0	0
+vertical_crs	ESRI	115817	WGS_1984_(G1762)	0	0
+vertical_crs	ESRI	115818	WGS_1984_(G1674)	0	0
+vertical_crs	ESRI	115819	WGS_1984_(G1150)	0	0
+vertical_crs	ESRI	115820	WGS_1984_(G873)	0	0
+vertical_crs	ESRI	115821	WGS_1984_(G730)	0	0
+vertical_crs	ESRI	115822	ETRF90	0	0
+vertical_crs	ESRI	115823	ETRF91	0	0
+vertical_crs	ESRI	115824	ETRF92	0	0
+vertical_crs	ESRI	115825	ETRF93	0	0
+vertical_crs	ESRI	115826	ETRF94	0	0
+vertical_crs	ESRI	115827	ETRF96	0	0
+vertical_crs	ESRI	115828	ETRF97	0	0
+vertical_crs	ESRI	115829	ETRF2000	0	0
+vertical_crs	ESRI	115830	NAD83(CSRS96)	0	0
+vertical_crs	ESRI	115831	NAD83(CSRS)v2	0	0
+vertical_crs	ESRI	115832	NAD83(CSRS)v3	0	0
+vertical_crs	ESRI	115833	NAD83(CSRS)v4	0	0
+vertical_crs	ESRI	115834	NAD83(CSRS)v5	0	0
+vertical_crs	ESRI	115835	NAD83(CSRS)v6	0	0
+vertical_crs	ESRI	115836	NAD83(CSRS)v7	0	0
+vertical_crs	ESRI	115837	IGS14	0	0
+vertical_crs	ESRI	115838	ISN2016	0	0
+vertical_crs	ESRI	115839	Hong_Kong_Geodetic_CS	0	0
+vertical_crs	ESRI	115840	NAD_1983_(FBN)	0	0
+vertical_crs	ESRI	115841	NAD_1983_(HARN_Corrected)	0	0
+vertical_crs	ESRI	115842	SRB_ETRS89	0	0
+vertical_crs	ESRI	115843	MTRF-2000	0	0
+vertical_crs	ESRI	115844	California_SRS_Epoch_2017.50_(NAD83)	0	0
+vertical_crs	ESRI	115845	GGD	0	0
+vertical_crs	ESRI	115846	ONGD14	0	0
+vertical_crs	ESRI	115847	ONGD17	0	0
+vertical_crs	ESRI	115848	S-JTSK_[JTSK03]	0	0
+vertical_crs	ESRI	115849	CR-SIRGAS	0	0
+vertical_crs	ESRI	115850	RGWF96	0	0
+vertical_crs	ESRI	115851	SIRGAS-CON_DGF00P01	0	0
+vertical_crs	ESRI	115852	SIRGAS-CON_DGF01P01	0	0
+vertical_crs	ESRI	115853	SIRGAS-CON_DGF01P02	0	0
+vertical_crs	ESRI	115854	SIRGAS-CON_DGF02P01	0	0
+vertical_crs	ESRI	115855	SIRGAS-CON_DGF04P01	0	0
+vertical_crs	ESRI	115856	SIRGAS-CON_DGF05P01	0	0
+vertical_crs	ESRI	115857	SIRGAS-CON_DGF06P01	0	0
+vertical_crs	ESRI	115858	SIRGAS-CON_DGF07P01	0	0
+vertical_crs	ESRI	115859	SIRGAS-CON_DGF08P01	0	0
+vertical_crs	ESRI	115860	SIRGAS-CON_SIR09P01	0	0
+vertical_crs	ESRI	115861	SIRGAS-CON_SIR10P01	0	0
+vertical_crs	ESRI	115862	SIRGAS-CON_SIR11P01	0	0
+vertical_crs	ESRI	115863	SIRGAS-CON_SIR13P01	0	0
+vertical_crs	ESRI	115864	SIRGAS-CON_SIR14P01	0	0
+vertical_crs	ESRI	115865	SIRGAS-CON_SIR15P01	0	0
+vertical_crs	ESRI	115866	SIRGAS-CON_SIR17P01	0	0
+vertical_crs	ESRI	115867	IGS97	0	0
+vertical_crs	ESRI	115868	IGS00	0	0
+vertical_crs	ESRI	115869	IGb00	0	0
+vertical_crs	ESRI	115870	IGS05	0	0
+vertical_crs	ESRI	115871	IGb08	0	0
+vertical_crs	ESRI	115872	KOSOVAREF01	0	0
+vertical_crs	ESRI	115873	ETRF2005	0	0
+vertical_crs	ESRI	115874	ETRF2014	0	0
+vertical_crs	ESRI	115875	CH1903+	0	0
+vertical_crs	ESRI	115876	ATRF2014	0	0
+vertical_crs	ESRI	115877	Australian_1984	0	0
+vertical_crs	ESRI	115878	Australian_1966	0	0
+vertical_crs	ESRI	115879	ITRF_1994	0	0
+vertical_crs	ESRI	115880	POSGAR_2007	0	0
+vertical_crs	ESRI	115881	RGF93_v2	0	0
+vertical_crs	ESRI	115882	RGF93_v2b	0	0
+vertical_crs	ESRI	115883	ITRF2020	0	0
+vertical_crs	ESRI	115884	SIRGAS_Chile_2021_height	0	0
+vertical_crs	ESRI	115885	WGS_1984_(G2139)_height	0	0
+vertical_crs	ESRI	115886	LUREF	0	0
+vertical_crs	ESRI	115887	Bermuda_2000	0	0
+vertical_crs	ESRI	115888	CGRS_1993	0	0
+vertical_crs	ESRI	115889	ETRF_1989	0	0
+vertical_crs	ESRI	115890	ETRF2000-PL	0	0
+vertical_crs	ESRI	115891	HTRS96	0	0
+vertical_crs	ESRI	115892	IGb14	0	0
+vertical_crs	ESRI	115893	IGS08	0	0
+vertical_crs	ESRI	115894	KSA-GRF17	0	0
+vertical_crs	ESRI	115895	Kyrg-06	0	0
+vertical_crs	ESRI	115896	Lao_1993	0	0
+vertical_crs	ESRI	115897	LTF2004(G)	0	0
+vertical_crs	ESRI	115898	Mauritania_1999	0	0
+vertical_crs	ESRI	115899	REDGEOMIN	0	0
+vertical_crs	ESRI	115900	RGTAAF07	0	0
+vertical_crs	ESRI	115901	RGTAAF07_(lon-lat)	0	0
+vertical_crs	ESRI	115902	RSAO13	0	0
+vertical_crs	ESRI	115903	SIRGAS-Chile_2010	0	0
+vertical_crs	ESRI	115904	SIRGAS-Chile_2013	0	0
+vertical_crs	ESRI	115905	SIRGAS-Chile_2016	0	0
+vertical_crs	ESRI	115906	SRGI2013	0	0
+vertical_crs	ESRI	115907	WGS_1966	0	0
+vertical_crs	ESRI	115908	WGS_1972	0	0
+vertical_crs	ESRI	115909	WGS_1972_BE	0	0
+vertical_crs	ESRI	115910	Mexican_Datum_of_1993	0	0
+vertical_crs	ESRI	115911	RGSPM06_(lon-lat)	0	0
+vertical_crs	ESRI	115912	RGR92_(lon-lat)	0	0
+vertical_crs	ESRI	115913	RGM04_(lon-lat)	0	0
+vertical_crs	ESRI	115914	RGFG95_(lon-lat)	0	0
+vertical_crs	ESRI	115915	RGF93_(lon-lat)	0	0
+vertical_crs	ESRI	115916	RGAF09_(lon-lat)	0	0
+vertical_crs	ESRI	115917	RGWF96_(lon-lat)	0	0
+vertical_crs	ESRI	115918	RGF93_v2_(lon-lat)	0	0
+vertical_crs	ESRI	115919	RGF93_v2b_(lon-lat)	0	0
+vertical_crs	ESRI	115920	SIRGAS	0	0
+vertical_crs	ESRI	115921	MGI	0	0
+vertical_crs	ESRI	115922	IGS20	0	0
+vertical_crs	ESRI	115923	ETRS89_DREF91_2016	0	0
+vertical_crs	ESRI	115924	RGSH2020	0	0
+vertical_crs	ESRI	115925	LKS-2020	0	0
+vertical_crs	ESRI	115926	RGNC_1991-93_(lon-lat)	0	0
+vertical_crs	ESRI	115927	RGNC15	0	0
+vertical_crs	ESRI	115928	RGNC15_(lon-lat)	0	0
+vertical_crs	ESRI	115929	BH_ETRS89	0	0
+vertical_crs	ESRI	115930	MAGNA-SIRGAS_2018	0	0
+vertical_crs	ESRI	115931	NAD83(CSRS)v8	0	0
+vertical_crs	ESRI	115932	ETRF2020	0	0
+vertical_crs	ESRI	115933	WGS_1984_(G2296)	0	0
+vertical_crs	ESRI	115934	Saba	0	0
+vertical_crs	ESRI	115935	BES2020_Saba	0	0
+vertical_crs	ESRI	115936	Sint_Eustatius	0	0
+vertical_crs	ESRI	115937	BES2020_Sint_Eustatius	0	0
+vertical_crs	ESRI	115938	Bonaire_2004	0	0
+vertical_crs	ESRI	115939	RGM23	0	0
+vertical_crs	ESRI	115940	RGM23_(lon-lat)	0	0
+vertical_crs	ESRI	115941	UZGD2024	0	0
+vertical_crs	ESRI	115942	IGb20	0	0
+vertical_crs	ESRI	115943	ITRF2020-u2023	0	0
+vertical_crs	ESRI	115944	HTRS07	0	0
+vertical_crs	ESRI	115945	UGRF	0	0
+vertical_crs	ESRI	115946	CSRN_epoch_2025.0_(NAD83_2011)	0	0
+vertical_crs	ESRI	115947	QazTRF-23	0	0
+vertical_crs	ESRI	115948	CSRN_epoch_2025.0_(ITRF2020)	0	0
+vertical_crs	ESRI	115949	GR96(1996)	0	0
+vertical_crs	ESRI	115950	GR96(2021)	0	0
+vertical_crs	ESRI	115952	JGD_2024	0	0
+vertical_crs	ESRI	115953	PAL-GRF2023	0	0
+vertical_crs	IGNF	BORA01	BORA_SAU 2001	0	0
+vertical_crs	IGNF	BOURD	NGF-BOURDALOUE	0	0
+vertical_crs	IGNF	EVRF2000	EVRF2000 (UELN-95/98)(EUROPEAN VERTICAL REFERENCE FRAME)	0	0
+vertical_crs	IGNF	EVRF2007	EVRF2007 (EUROPEAN VERTICAL REFERENCE FRAME 2007)	0	0
+vertical_crs	IGNF	FUTUNA1997	NGWF ILES HORN (FUTUNA ET ALOFI)	0	0
+vertical_crs	IGNF	GLOR77	SHOM 1977 (ILES GLORIEUSES - CANAL DE MOZAMBIQUE)	0	0
+vertical_crs	IGNF	GUAD2008LD	IGN 2008 LD (GUADELOUPE / LA DESIRADE)	0	0
+vertical_crs	IGNF	GUAD88	IGN 1988 (GUADELOUPE)	0	0
+vertical_crs	IGNF	GUAD88LS	IGN 1988 LS (GUADELOUPE / LES SAINTES)	0	0
+vertical_crs	IGNF	GUAD88MG	IGN 1988 MG (GUADELOUPE / MARIE-GALANTE)	0	0
+vertical_crs	IGNF	GUAD88SB	IGN 1988 SB (GUADELOUPE / SAINT-BARTHELEMY)	0	0
+vertical_crs	IGNF	GUAD88SM	IGN 1988 SM (GUADELOUPE / SAINT-MARTIN)	0	0
+vertical_crs	IGNF	GUAD92LD	IGN 1992 LD (GUADELOUPE / LA DESIRADE)	0	0
+vertical_crs	IGNF	GUYA77	NIVELLEMENT GENERAL DE GUYANE (NGG) 1977	0	0
+vertical_crs	IGNF	HUAH01	HUAHINE_SAU 2001	0	0
+vertical_crs	IGNF	IGN69	NGF-IGN 1969	0	0
+vertical_crs	IGNF	IGN78C	NGF-IGN 1978	0	0
+vertical_crs	IGNF	KERG62	IGN 1962 (KERGUELEN)	0	0
+vertical_crs	IGNF	LIFOU91	NIVELLEMENT GENERAL DE LIFOU (IGN 1991 LF)	0	0
+vertical_crs	IGNF	MARE91	NIVELLEMENT GENERAL DE MARE (IGN 1991 MR)	0	0
+vertical_crs	IGNF	MART87	IGN 1987 (MARTINIQUE)	0	0
+vertical_crs	IGNF	MAUPITI01	MAUPITI_SAU 2001	0	0
+vertical_crs	IGNF	MAYO53	SHOM 1953 (MAYOTTE)	0	0
+vertical_crs	IGNF	MOOREA81	MOOREA 1981 (MOOREA_SAU 2001)	0	0
+vertical_crs	IGNF	NCAL69	NIVELLEMENT GENERAL DE NOUVELLE-CALEDONIE (NGNC)	0	0
+vertical_crs	IGNF	NGC48	NIVELLEMENT GENERAL DE LA CORSE (NGC)	0	0
+vertical_crs	IGNF	NGF84	NGF-LALLEMAND	0	0
+vertical_crs	IGNF	NNLUX	NIVELLEMENT GENERAL DU LUXEMBOURG	0	0
+vertical_crs	IGNF	PETRELS52	EPF 1952 (ILE DES PETRELS)	0	0
+vertical_crs	IGNF	PINS78	SHOM 1978 (ILE DES PINS)	0	0
+vertical_crs	IGNF	RAIA01	RAIATEA_SAU 2001	0	0
+vertical_crs	IGNF	REUN89	IGN 1989 (REUNION)	0	0
+vertical_crs	IGNF	SHOM1984WF	SHOM 1984 (WALLIS ET FUTUNA)	0	0
+vertical_crs	IGNF	STPM50_V	DANGER 1950 (SAINT-PIERRE-ET-MIQUELON)	0	0
+vertical_crs	IGNF	TAHAA01	TAHAA_SAU 2001	0	0
+vertical_crs	IGNF	TAHITI66	IGN 1966 (TAHITI)	0	0
+vertical_crs	IGNF	UVEA84	IGN 1984 (ILE UVEA)	0	0
+vertical_crs	IGNF	WALLIS96	NGWF WALLIS (MOP 1996)	0	0
+vertical_datum	EPSG	1027	EGM2008	0	1
+vertical_datum	EPSG	1027	EGM2008 geoid	0	0
+vertical_datum	EPSG	1027	EGM2008_Geoid	0	1
+vertical_datum	EPSG	1028	Fao 1979	0	0
+vertical_datum	EPSG	1028	Fao_1979	0	1
+vertical_datum	EPSG	1030	N2000	0	0
+vertical_datum	EPSG	1039	NZVD2009	0	1
+vertical_datum	EPSG	1039	New Zealand Vertical Datum 2009	0	0
+vertical_datum	EPSG	1039	New_Zealand_Vertical_Datum_2009	0	1
+vertical_datum	EPSG	1040	Dunedin-Bluff 1960	0	0
+vertical_datum	EPSG	1040	Dunedin_Bluff_1960	0	1
+vertical_datum	EPSG	1049	Incheon	0	1
+vertical_datum	EPSG	1049	KVD1964	0	1
+vertical_datum	EPSG	1049	Korean Vertical Datum 1964	0	0
+vertical_datum	EPSG	1049	Korean_Vertical_Datum_1964	0	1
+vertical_datum	EPSG	1050	Trieste	0	0
+vertical_datum	EPSG	1051	Genoa	0	1
+vertical_datum	EPSG	1051	Genoa 1942	0	0
+vertical_datum	EPSG	1054	SLVD	0	1
+vertical_datum	EPSG	1054	Sri Lanka Vertical Datum	0	0
+vertical_datum	EPSG	1054	Sri_Lanka_Vertical_Datum	0	1
+vertical_datum	EPSG	1059	FVR09	0	1
+vertical_datum	EPSG	1059	Faroe Islands Vertical Reference 2009	0	0
+vertical_datum	EPSG	1059	Faroe_Islands_Vertical_Reference_2009	0	1
+vertical_datum	EPSG	1079	FCSVR10	0	1
+vertical_datum	EPSG	1079	Fehmarnbelt Vertical Reference 2010	0	0
+vertical_datum	EPSG	1079	Fehmarnbelt_Vertical_Reference_2010	0	1
+vertical_datum	EPSG	1080	Approximate Lowest Astronomical Tide	0	1
+vertical_datum	EPSG	1080	LAT	0	1
+vertical_datum	EPSG	1080	Lowest Astronomic Tide	0	1
+vertical_datum	EPSG	1080	Lowest Astronomical Tide	0	0
+vertical_datum	EPSG	1080	Lowest_Astronomic_Tide	0	1
+vertical_datum	EPSG	1082	Approximate Highest Astronomical Tide	0	1
+vertical_datum	EPSG	1082	HAT	0	1
+vertical_datum	EPSG	1082	Highest Astronomic Tide	0	1
+vertical_datum	EPSG	1082	Highest Astronomical Tide	0	0
+vertical_datum	EPSG	1082	Highest_Astronomic_Tide	0	1
+vertical_datum	EPSG	1083	Approximate Lower Low Water Large Tide	0	1
+vertical_datum	EPSG	1083	LLWLT	0	1
+vertical_datum	EPSG	1083	Lower Low Water Large Tide	0	0
+vertical_datum	EPSG	1083	Lower_Low_Water_Large_Tide	0	1
+vertical_datum	EPSG	1084	Approximate Higher High Water Large Tide	0	1
+vertical_datum	EPSG	1084	HHWLT	0	1
+vertical_datum	EPSG	1084	Higher High Water Large Tide	0	0
+vertical_datum	EPSG	1084	Higher_High_Water_Large_Tide	0	1
+vertical_datum	EPSG	1085	Approximate Indian Spring Low Water	0	1
+vertical_datum	EPSG	1085	ISLW	0	1
+vertical_datum	EPSG	1085	Indian Spring Low Water	0	0
+vertical_datum	EPSG	1085	Indian Tidal Plane	0	1
+vertical_datum	EPSG	1085	Indian_Spring_Low_Water	0	1
+vertical_datum	EPSG	1086	Approximate Mean Lower Low Water Spring Tides	0	1
+vertical_datum	EPSG	1086	MLLWS	0	1
+vertical_datum	EPSG	1086	Mean Lower Low Water Spring Tides	0	0
+vertical_datum	EPSG	1086	Mean_Lower_Low_Water_Spring_Tides	0	1
+vertical_datum	EPSG	1087	Approximate Mean Low Water Spring Tides	0	1
+vertical_datum	EPSG	1087	MLWS	0	1
+vertical_datum	EPSG	1087	Mean Low Water Spring Tides	0	0
+vertical_datum	EPSG	1087	Mean_Low_Water_Spring_Tides	0	1
+vertical_datum	EPSG	1087	Spring Low Water	0	1
+vertical_datum	EPSG	1088	Approximate Mean High Water Spring Tides	0	1
+vertical_datum	EPSG	1088	MHWS	0	1
+vertical_datum	EPSG	1088	Mean High Water Spring Tides	0	0
+vertical_datum	EPSG	1088	Mean_High_Water_Spring_Tides	0	1
+vertical_datum	EPSG	1088	Spring High Water	0	1
+vertical_datum	EPSG	1089	Approximate Mean Lower Low Water	0	1
+vertical_datum	EPSG	1089	MLLW	0	1
+vertical_datum	EPSG	1089	Mean Lower Low Water	0	0
+vertical_datum	EPSG	1089	Mean_Lower_Low_Water	0	1
+vertical_datum	EPSG	1090	Approximate Mean Higher High Water	0	1
+vertical_datum	EPSG	1090	MHHW	0	1
+vertical_datum	EPSG	1090	Mean Higher High Water	0	0
+vertical_datum	EPSG	1090	Mean_Higher_High_Water	0	1
+vertical_datum	EPSG	1091	Approximate Mean Low Water	0	1
+vertical_datum	EPSG	1091	MLW	0	1
+vertical_datum	EPSG	1091	Mean Low Water	0	0
+vertical_datum	EPSG	1091	Mean_Low_Water	0	1
+vertical_datum	EPSG	1092	Approximate Mean High Water	0	1
+vertical_datum	EPSG	1092	MHW	0	1
+vertical_datum	EPSG	1092	Mean High Water	0	0
+vertical_datum	EPSG	1092	Mean_High_Water	0	1
+vertical_datum	EPSG	1093	Approximate Low Water	0	1
+vertical_datum	EPSG	1093	Low Water	0	0
+vertical_datum	EPSG	1093	Low tide	0	1
+vertical_datum	EPSG	1093	Low_Water	0	1
+vertical_datum	EPSG	1094	Approximate High Water	0	1
+vertical_datum	EPSG	1094	High Tide	0	1
+vertical_datum	EPSG	1094	High Water	0	0
+vertical_datum	EPSG	1094	High_Water	0	1
+vertical_datum	EPSG	1096	NN2000	0	1
+vertical_datum	EPSG	1096	Norway Normal Null 2000	0	0
+vertical_datum	EPSG	1096	Norway_Normal_Null_2000	0	1
+vertical_datum	EPSG	1097	GCVD54	0	1
+vertical_datum	EPSG	1097	Grand Cayman Vertical Datum 1954	0	0
+vertical_datum	EPSG	1097	Grand_Cayman_Vertical_Datum_1954	0	1
+vertical_datum	EPSG	1098	LCVD61	0	1
+vertical_datum	EPSG	1098	Little Cayman Vertical Datum 1961	0	0
+vertical_datum	EPSG	1098	Little_Cayman_Vertical_Datum_1961	0	1
+vertical_datum	EPSG	1099	CBVD61	0	1
+vertical_datum	EPSG	1099	Cayman Brac Vertical Datum 1961	0	0
+vertical_datum	EPSG	1099	Cayman_Brac_Vertical_Datum_1961	0	1
+vertical_datum	EPSG	1101	Cais da Pontinha	0	0
+vertical_datum	EPSG	1101	Cais da Pontinha - Funchal	0	1
+vertical_datum	EPSG	1101	Cais_da_Pontinha-Funchal	0	1
+vertical_datum	EPSG	1102	Cais da Vila	0	0
+vertical_datum	EPSG	1102	Cais da Vila - Porto Santo	0	1
+vertical_datum	EPSG	1102	Cais_da_Vila-Porto_Santo	0	1
+vertical_datum	EPSG	1103	Cais das Velas	0	0
+vertical_datum	EPSG	1103	Cais_das_Velas	0	1
+vertical_datum	EPSG	1104	Horta	0	0
+vertical_datum	EPSG	1105	Cais da Madalena	0	0
+vertical_datum	EPSG	1105	Cais_da_Madalena	0	1
+vertical_datum	EPSG	1106	Santa Cruz da Graciosa	0	0
+vertical_datum	EPSG	1106	Santa_Cruz_da_Graciosa	0	1
+vertical_datum	EPSG	1107	Cais da Figueirinha	0	0
+vertical_datum	EPSG	1107	Cais da Figueirinha - Angra do Heroísmo	0	1
+vertical_datum	EPSG	1107	Cais_da_Figueirinha-Angra_do_Heroismo	0	1
+vertical_datum	EPSG	1108	Santa Cruz das Flores	0	0
+vertical_datum	EPSG	1108	Santa_Cruz_das_Flores	0	1
+vertical_datum	EPSG	1109	Cais da Vila do Porto	0	0
+vertical_datum	EPSG	1109	Cais_da_Vila_do_Porto	0	1
+vertical_datum	EPSG	1110	Ponta Delgada	0	0
+vertical_datum	EPSG	1110	Ponta_Delgada	0	1
+vertical_datum	EPSG	1119	NMVD03	0	1
+vertical_datum	EPSG	1119	Northern Marianas Vertical Datum of 2003	0	0
+vertical_datum	EPSG	1119	Northern_Marianas_Vertical_Datum_of_2003	0	1
+vertical_datum	EPSG	1121	Tutuila Vertical Datum of 1962	0	0
+vertical_datum	EPSG	1121	Tutuila62	0	1
+vertical_datum	EPSG	1121	Tutuila_Vertical_Datum_of_1962	0	1
+vertical_datum	EPSG	1122	GUVD63	0	1
+vertical_datum	EPSG	1122	Guam Vertical Datum of 1963	0	0
+vertical_datum	EPSG	1122	Guam_Vertical_Datum_of_1963	0	1
+vertical_datum	EPSG	1123	PRVD02	0	1
+vertical_datum	EPSG	1123	Puerto Rico Vertical Datum of 2002	0	0
+vertical_datum	EPSG	1123	Puerto_Rico_Vertical_Datum_of_2002	0	1
+vertical_datum	EPSG	1124	VIVD09	0	1
+vertical_datum	EPSG	1124	Virgin Islands Vertical Datum of 2009	0	0
+vertical_datum	EPSG	1124	Virgin_Islands_Vertical_Datum_of_2009	0	1
+vertical_datum	EPSG	1125	ASVD02	0	1
+vertical_datum	EPSG	1125	American Samoa Vertical Datum of 2002	0	0
+vertical_datum	EPSG	1125	American_Samoa_Vertical_Datum_of_2002	0	1
+vertical_datum	EPSG	1126	GUVD04	0	1
+vertical_datum	EPSG	1126	Guam Vertical Datum of 2004	0	0
+vertical_datum	EPSG	1126	Guam_Vertical_Datum_of_2004	0	1
+vertical_datum	EPSG	1127	CGVD2013(CGG2013)	0	1
+vertical_datum	EPSG	1127	Canadian Geodetic Vertical Datum of 2013 (CGG2013)	0	0
+vertical_datum	EPSG	1127	Canadian_Geodetic_Vertical_Datum_of_2013	0	1
+vertical_datum	EPSG	1129	JSLD72	0	1
+vertical_datum	EPSG	1129	Japanese Standard Levelling Datum 1972	0	0
+vertical_datum	EPSG	1129	Japanese_Standard_Levelling_Datum_1972	0	1
+vertical_datum	EPSG	1130	JGD2000 (vertical)	0	1
+vertical_datum	EPSG	1130	Japanese Geodetic Datum 2000 (vertical)	0	0
+vertical_datum	EPSG	1130	Japanese_Geodetic_Datum_2000_vertical	0	1
+vertical_datum	EPSG	1131	JGD2011 (vertical)	0	1
+vertical_datum	EPSG	1131	Japanese Geodetic Datum 2011 (vertical)	0	0
+vertical_datum	EPSG	1131	Japanese_Geodetic_Datum_2011_vertical	0	1
+vertical_datum	EPSG	1140	SHD	0	1
+vertical_datum	EPSG	1140	Singapore Height Datum	0	0
+vertical_datum	EPSG	1140	Singapore_Height_Datum	0	1
+vertical_datum	EPSG	1146	Abu Dhabi Vertical Datum	0	1
+vertical_datum	EPSG	1146	Ras Ghumays	0	0
+vertical_datum	EPSG	1146	Ras_Ghumays	0	1
+vertical_datum	EPSG	1148	Famagusta 1960	0	0
+vertical_datum	EPSG	1148	Famagusta_1960	0	1
+vertical_datum	EPSG	1149	PNG08	0	0
+vertical_datum	EPSG	1149	Papua_New_Guinea_2008	0	1
+vertical_datum	EPSG	1150	Kumul 34	0	0
+vertical_datum	EPSG	1150	Kumul_34	0	1
+vertical_datum	EPSG	1151	Kiunga	0	0
+vertical_datum	EPSG	1161	DHHN12	0	1
+vertical_datum	EPSG	1161	Deutsches Haupthoehennetz 1912	0	0
+vertical_datum	EPSG	1161	Deutsches Haupthöhennetz 1912	0	1
+vertical_datum	EPSG	1161	Deutsches_Haupthoehennetz_1912	0	1
+vertical_datum	EPSG	1162	LAS-2000	0	1
+vertical_datum	EPSG	1162	Latvian Height System 2000	0	0
+vertical_datum	EPSG	1162	Latvian_Height_System_2000	0	1
+vertical_datum	EPSG	1164	ODN (Offshore)	0	1
+vertical_datum	EPSG	1164	Ordnance Datum Newlyn (Offshore)	0	0
+vertical_datum	EPSG	1164	Ordnance_Datum_Newlyn_(Offshore)	0	1
+vertical_datum	EPSG	1169	NZVD2016	0	1
+vertical_datum	EPSG	1169	New Zealand Vertical Datum 2016	0	0
+vertical_datum	EPSG	1169	New_Zealand_Vertical_Datum_2016	0	1
+vertical_datum	EPSG	1170	DHHN2016	0	1
+vertical_datum	EPSG	1170	Deutsches Haupthoehennetz 2016	0	0
+vertical_datum	EPSG	1170	Deutsches Haupthöhennetz 2016	0	1
+vertical_datum	EPSG	1170	Deutsches_Haupthoehennetz_2016	0	1
+vertical_datum	EPSG	1171	POM96	0	1
+vertical_datum	EPSG	1171	Port Moresby 1996	0	0
+vertical_datum	EPSG	1171	Port_Moresby_1996	0	1
+vertical_datum	EPSG	1172	POM08	0	1
+vertical_datum	EPSG	1172	Port Moresby 2008	0	0
+vertical_datum	EPSG	1172	Port_Moresby_2008	0	1
+vertical_datum	EPSG	1175	Jamestown 1971	0	0
+vertical_datum	EPSG	1175	Jamestown_1971	0	1
+vertical_datum	EPSG	1175	MSL 1971	0	1
+vertical_datum	EPSG	1176	MSL Tritan	0	1
+vertical_datum	EPSG	1176	St. Helena Tritan 2011	0	1
+vertical_datum	EPSG	1176	St. Helena Tritan Vertical Datum 2011	0	0
+vertical_datum	EPSG	1176	St_Helena_Tritan_Vertical_Datum_2011	0	1
+vertical_datum	EPSG	1177	SHVD2015	0	1
+vertical_datum	EPSG	1177	St. Helena Vertical Datum 2015	0	0
+vertical_datum	EPSG	1177	St_Helena_Vertical_Datum_2015	0	1
+vertical_datum	EPSG	1190	ISH2004	0	1
+vertical_datum	EPSG	1190	Landshaedarkerfi Islands 2004	0	0
+vertical_datum	EPSG	1190	Landshaedarkerfi_Islands_2004	0	1
+vertical_datum	EPSG	1190	Landshæðarkerfi Islands 2004	0	1
+vertical_datum	EPSG	1199	GVR2000	0	1
+vertical_datum	EPSG	1199	Greenland Vertical Reference 2000	0	0
+vertical_datum	EPSG	1199	Greenland_Vertical_Reference_2000	0	1
+vertical_datum	EPSG	1200	GVR2016	0	1
+vertical_datum	EPSG	1200	Greenland Vertical Reference 2016	0	0
+vertical_datum	EPSG	1200	Greenland_Vertical_Reference_2016	0	1
+vertical_datum	EPSG	1202	Baltic 1957	0	0
+vertical_datum	EPSG	1202	Baltic_1957	0	1
+vertical_datum	EPSG	1205	EPSG example wellbore vertical datum	0	0
+vertical_datum	EPSG	1205	EPSG_example_wellbore_vertical_datum	0	1
+vertical_datum	EPSG	1205	Zero Depth Point (ZDP)	0	1
+vertical_datum	EPSG	1210	Macao Height Datum	0	0
+vertical_datum	EPSG	1210	Macao_Height_Datum	0	1
+vertical_datum	EPSG	1213	Helsinki 1943	0	0
+vertical_datum	EPSG	1213	Helsinki_1943	0	1
+vertical_datum	EPSG	1213	N43	0	1
+vertical_datum	EPSG	1215	SVS2010	0	1
+vertical_datum	EPSG	1215	Slovenian Vertical System 2010	0	0
+vertical_datum	EPSG	1215	Slovenian_Vertical_System_2010	0	1
+vertical_datum	EPSG	1216	SRB_VRS12	0	1
+vertical_datum	EPSG	1216	Serbian Vertical Reference System 2012	0	0
+vertical_datum	EPSG	1216	Serbian_Vertical_Reference_System_2012	0	1
+vertical_datum	EPSG	1219	MOMRA Vertical Geodetic Control	0	0
+vertical_datum	EPSG	1219	MOMRA_Vertical_Geodetic_Control	0	1
+vertical_datum	EPSG	1219	MVGC	0	1
+vertical_datum	EPSG	1224	TWVD 2001	0	1
+vertical_datum	EPSG	1224	Taiwan Vertical Datum 2001	0	0
+vertical_datum	EPSG	1224	Taiwan_Vertical_Datum_2001	0	1
+vertical_datum	EPSG	1226	DACR52	0	1
+vertical_datum	EPSG	1226	Datum Altimetrico de Costa Rica 1952	0	0
+vertical_datum	EPSG	1226	Datum_Altimetrico_de_Costa_Rica_1952	0	1
+vertical_datum	EPSG	1250	IGN 2008 LD	0	0
+vertical_datum	EPSG	1250	IGN_2008_LD	0	1
+vertical_datum	EPSG	1255	NGNC08	0	1
+vertical_datum	EPSG	1255	Nivellement General de Nouvelle Caledonie 2008	0	0
+vertical_datum	EPSG	1255	Nivellement_General_de_Nouvelle_Caledonie_2008	0	1
+vertical_datum	EPSG	1256	CGVD2013(CGG2013a) epoch 2010	0	1
+vertical_datum	EPSG	1256	CGVD2013a(2010)	0	1
+vertical_datum	EPSG	1256	Canadian Geodetic Vertical Datum of 2013 (CGG2013a)	0	1
+vertical_datum	EPSG	1256	Canadian Geodetic Vertical Datum of 2013 (CGG2013a) epoch 2010	0	0
+vertical_datum	EPSG	1256	Canadian_Geodetic_Vertical_Datum_of_2013_CGG2013a	0	1
+vertical_datum	EPSG	1260	SRVN16	0	1
+vertical_datum	EPSG	1260	Sistema de Referencia Vertical Nacional 2016	0	0
+vertical_datum	EPSG	1260	Sistema_de_Referencia_Vertical_Nacional_2016	0	1
+vertical_datum	EPSG	1261	EVRF2000 Austria	0	1
+vertical_datum	EPSG	1261	European Vertical Reference Frame 2000 Austria	0	0
+vertical_datum	EPSG	1261	European_Vertical_Reference_Frame_2000_Austria	0	1
+vertical_datum	EPSG	1262	SA LLD	0	1
+vertical_datum	EPSG	1262	South Africa Land Levelling Datum	0	0
+vertical_datum	EPSG	1262	South_Africa_Land_Levelling_Datum	0	1
+vertical_datum	EPSG	1265	HS2 Vertical Reference Frame	0	0
+vertical_datum	EPSG	1265	HS2-VRF	0	1
+vertical_datum	EPSG	1265	HS2_Vertical_Reference_Frame	0	1
+vertical_datum	EPSG	1267	Wiener Null	0	0
+vertical_datum	EPSG	1267	Wiener_Null	0	1
+vertical_datum	EPSG	1269	KSA-VRF14	0	1
+vertical_datum	EPSG	1269	Kingdom of Saudi Arabia Vertical Reference Frame Jeddah 2014	0	0
+vertical_datum	EPSG	1269	Kingdom_of_Saudi_Arabia_Vertical_Reference_Frame_Jeddah_2014	0	1
+vertical_datum	EPSG	1270	MSL NL	0	1
+vertical_datum	EPSG	1270	Mean Sea Level Netherlands	0	0
+vertical_datum	EPSG	1270	Mean_Sea_Level_Netherlands	0	1
+vertical_datum	EPSG	1274	EVRF2019	0	1
+vertical_datum	EPSG	1274	European Vertical Reference Frame 2019	0	0
+vertical_datum	EPSG	1274	European_Vertical_Reference_Frame_2019	0	1
+vertical_datum	EPSG	1275	Mallorca	0	0
+vertical_datum	EPSG	1275	REDNAP	0	1
+vertical_datum	EPSG	1276	Menorca	0	0
+vertical_datum	EPSG	1276	REDNAP	0	1
+vertical_datum	EPSG	1277	Ibiza	0	0
+vertical_datum	EPSG	1277	REDNAP	0	1
+vertical_datum	EPSG	1278	Lanzarote	0	0
+vertical_datum	EPSG	1278	REDNAP	0	1
+vertical_datum	EPSG	1279	Fuerteventura	0	0
+vertical_datum	EPSG	1279	REDNAP	0	1
+vertical_datum	EPSG	1280	Gran Canaria	0	0
+vertical_datum	EPSG	1280	Gran_Canaria	0	1
+vertical_datum	EPSG	1280	REDNAP	0	1
+vertical_datum	EPSG	1281	REDNAP	0	1
+vertical_datum	EPSG	1281	Tenerife	0	0
+vertical_datum	EPSG	1282	La Gomera	0	0
+vertical_datum	EPSG	1282	La_Gomera	0	1
+vertical_datum	EPSG	1282	REDNAP	0	1
+vertical_datum	EPSG	1283	La Palma	0	0
+vertical_datum	EPSG	1283	La_Palma	0	1
+vertical_datum	EPSG	1283	REDNAP	0	1
+vertical_datum	EPSG	1284	El Hierro	0	0
+vertical_datum	EPSG	1284	El_Hierro	0	1
+vertical_datum	EPSG	1284	REDNAP	0	1
+vertical_datum	EPSG	1285	Ceuta 2	0	0
+vertical_datum	EPSG	1285	Ceuta_2	0	1
+vertical_datum	EPSG	1285	REDNAP	0	1
+vertical_datum	EPSG	1287	EVRF2019mean	0	1
+vertical_datum	EPSG	1287	European Vertical Reference Frame 2019 mean tide	0	0
+vertical_datum	EPSG	1287	European_Vertical_Reference_Frame_2019_mean_tide	0	1
+vertical_datum	EPSG	1288	BI	0	1
+vertical_datum	EPSG	1288	British Isles height ensemble	0	0
+vertical_datum	EPSG	1288	British_Isles_height_ensemble	0	1
+vertical_datum	EPSG	1290	LAT NL	0	1
+vertical_datum	EPSG	1290	Lowest Astronomical Tide Netherlands	0	0
+vertical_datum	EPSG	1290	Lowest_Astronomical_Tide_Netherlands	0	1
+vertical_datum	EPSG	1292	AVWS	0	1
+vertical_datum	EPSG	1292	Australian Vertical Working Surface	0	0
+vertical_datum	EPSG	1292	Australian_Vertical_Working_Surface	0	1
+vertical_datum	EPSG	1294	INAGeoid2020 v1	0	1
+vertical_datum	EPSG	1294	Indonesian Geoid 2020 version 1	0	0
+vertical_datum	EPSG	1294	Indonesian_Geoid_2020	0	1
+vertical_datum	EPSG	1296	Baltic 1986	0	0
+vertical_datum	EPSG	1296	Baltic_1986	0	1
+vertical_datum	EPSG	1297	EVRF2007-PL	0	1
+vertical_datum	EPSG	1297	European Vertical Reference Frame 2007 Poland	0	0
+vertical_datum	EPSG	1297	European_Vertical_Reference_Frame_2007_Poland	0	1
+vertical_datum	EPSG	1298	EH2000	0	1
+vertical_datum	EPSG	1298	Estonian Height System 2000	0	0
+vertical_datum	EPSG	1298	Estonian_Height_System_2000	0	1
+vertical_datum	EPSG	1299	LAS07	0	1
+vertical_datum	EPSG	1299	Lithuanian Height System 2007	0	0
+vertical_datum	EPSG	1299	Lithuanian_Height_System_2007	0	1
+vertical_datum	EPSG	1300	BGS2005	0	1
+vertical_datum	EPSG	1300	Bulgarian Height System 2005	0	0
+vertical_datum	EPSG	1300	Bulgarian_Height_System_2005	0	1
+vertical_datum	EPSG	1301	CD Norway	0	1
+vertical_datum	EPSG	1301	Norwegian Chart Datum	0	0
+vertical_datum	EPSG	1301	Norwegian_Chart_Datum	0	1
+vertical_datum	EPSG	1302	Local Tidal Datum at Pago Pago 2020	0	0
+vertical_datum	EPSG	1302	Local_Tidal_Datum_at_Pago_Pago_2020	0	1
+vertical_datum	EPSG	1302	Pago Pago 2020	0	1
+vertical_datum	EPSG	1303	NVD 1992	0	1
+vertical_datum	EPSG	1303	National Vertical Datum 1992	0	0
+vertical_datum	EPSG	1303	National_Vertical_Datum_1992	0	1
+vertical_datum	EPSG	1306	Catania 1965	0	0
+vertical_datum	EPSG	1306	Catania_1965	0	1
+vertical_datum	EPSG	1307	Cagliari 1956	0	0
+vertical_datum	EPSG	1307	Cagliari_1956	0	1
+vertical_datum	EPSG	1316	GNTRANS	0	0
+vertical_datum	EPSG	1316	GNTRANS2003	0	1
+vertical_datum	EPSG	1318	GNTRANS2016	0	0
+vertical_datum	EPSG	1323	SVD2006	0	1
+vertical_datum	EPSG	1323	Svalbard vertical datum 2006	0	0
+vertical_datum	EPSG	1323	Svalbard_vertical_datum_2006	0	1
+vertical_datum	EPSG	1325	CGVD2013(CGG2013a) epoch 2002	0	1
+vertical_datum	EPSG	1325	CGVD2013a(2002)	0	1
+vertical_datum	EPSG	1325	Canadian Geodetic Vertical Datum of 2013 (CGG2013a) epoch 2002	0	0
+vertical_datum	EPSG	1325	Canadian_Geodetic_Vertical_Datum_of_2013_(CGG2013a)_epoch_2002	0	1
+vertical_datum	EPSG	1326	CGVD2013(CGG2013a) epoch 1997	0	1
+vertical_datum	EPSG	1326	CGVD2013a(1997)	0	1
+vertical_datum	EPSG	1326	Canadian Geodetic Vertical Datum of 2013 (CGG2013a) epoch 1997	0	0
+vertical_datum	EPSG	1326	Canadian_Geodetic_Vertical_Datum_of_2013_(CGG2013a)_epoch_1997	0	1
+vertical_datum	EPSG	1328	INAGEOID2020 v2	0	1
+vertical_datum	EPSG	1328	Indonesian Geoid 2020 version 2	0	0
+vertical_datum	EPSG	1328	Indonesian_Geoid_2020_version_2	0	1
+vertical_datum	EPSG	1330	MSL UK & Ireland VORF08	0	1
+vertical_datum	EPSG	1330	Mean Sea Level UK & Ireland VORF08	0	0
+vertical_datum	EPSG	1330	Mean_Sea_Level_UK_Ireland_VORF08	0	1
+vertical_datum	EPSG	1331	CD UK & Ireland VORF08	0	1
+vertical_datum	EPSG	1331	Chart Datum UK & Ireland VORF08	0	0
+vertical_datum	EPSG	1331	Chart_Datum_UK_Ireland_VORF08	0	1
+vertical_datum	EPSG	1354	NGA 2022	0	1
+vertical_datum	EPSG	1354	Nivellement General de l'Algerie 2022	0	0
+vertical_datum	EPSG	1354	Nivellement_General_de_l_Algerie_2022	0	1
+vertical_datum	EPSG	1361	Chart Datum Portugal 	0	0
+vertical_datum	EPSG	1361	Chart_Datum_Portugal	0	1
+vertical_datum	EPSG	1361	ZH Portugal	0	1
+vertical_datum	EPSG	1361	Zero Hidrográfico Portugal	0	1
+vertical_datum	EPSG	1362	Formentera	0	0
+vertical_datum	EPSG	1362	REDNAP	0	1
+vertical_datum	EPSG	1363	Alboran	0	0
+vertical_datum	EPSG	1363	REDNAP	0	1
+vertical_datum	EPSG	1364	Melilla	0	0
+vertical_datum	EPSG	1364	REDNAP	0	1
+vertical_datum	EPSG	1368	DVR90(2002)	0	1
+vertical_datum	EPSG	1368	Dansk Vertikal Reference 1990 (2002)	0	0
+vertical_datum	EPSG	1368	Dansk_Vertikal_Reference_1990_(2002)	0	1
+vertical_datum	EPSG	1369	DVR90(2013)	0	1
+vertical_datum	EPSG	1369	Dansk Vertikal Reference 1990 (2013)	0	0
+vertical_datum	EPSG	1369	Dansk_Vertikal_Reference_1990_(2013)	0	1
+vertical_datum	EPSG	1370	DVR90(2023)	0	1
+vertical_datum	EPSG	1370	Dansk Vertikal Reference 1990 (2023)	0	0
+vertical_datum	EPSG	1370	Dansk_Vertikal_Reference_1990_(2023)	0	1
+vertical_datum	EPSG	1371	DVR90 ensemble	0	1
+vertical_datum	EPSG	1371	Dansk Vertikal Reference 1990 ensemble	0	0
+vertical_datum	EPSG	1371	Dansk_Vertikal_Reference_1990_ensemble	0	1
+vertical_datum	EPSG	1372	DKMSL(2022)	0	1
+vertical_datum	EPSG	1372	Denmark Mean Sea Level (2022)	0	0
+vertical_datum	EPSG	1372	Denmark_Mean_Sea_Level_(2022)	0	1
+vertical_datum	EPSG	1373	DKLAT(2022)	0	1
+vertical_datum	EPSG	1373	Denmark Lowest Astronomical Tide (2022)	0	0
+vertical_datum	EPSG	1373	Denmark_Lowest_Astronomical_Tide_(2022)	0	1
+vertical_datum	EPSG	1374	DKMSL(2023)	0	1
+vertical_datum	EPSG	1374	Denmark Mean Sea Level (2023)	0	0
+vertical_datum	EPSG	1374	Denmark_Mean_Sea_Level_(2023)	0	1
+vertical_datum	EPSG	1375	DKLAT(2023)	0	1
+vertical_datum	EPSG	1375	Denmark Lowest Astronomic Tide (2023)	0	0
+vertical_datum	EPSG	1375	Denmark_Lowest_Astronomical_Tide_(2023)	0	1
+vertical_datum	EPSG	1376	DKMSL	0	1
+vertical_datum	EPSG	1376	Denmark Mean Sea Level 	0	0
+vertical_datum	EPSG	1376	Denmark_Mean_Sea_Level	0	1
+vertical_datum	EPSG	1377	DKLAT	0	1
+vertical_datum	EPSG	1377	Denmark Lowest Astronomical Tide 	0	0
+vertical_datum	EPSG	1377	Denmark_Lowest_Astronomical_Tide	0	1
+vertical_datum	EPSG	1378	GLLMSL(2022)	0	1
+vertical_datum	EPSG	1378	Greenland Local Mean Sea Level (2022)	0	0
+vertical_datum	EPSG	1378	Greenland_Local_Mean_Sea_Level_(2022)	0	1
+vertical_datum	EPSG	1381	Saba	0	1
+vertical_datum	EPSG	1381	Saba Vertical Datum	0	0
+vertical_datum	EPSG	1381	Saba_Vertical_Datum	0	1
+vertical_datum	EPSG	1384	CGVD28(HTv2.0)	0	1
+vertical_datum	EPSG	1384	Canadian Geodetic Vertical Datum of 1928 (Height Transformation version 2.0)	0	0
+vertical_datum	EPSG	1384	Canadian_Geodetic_Vertical_Datum_of_1928_(Height_Transformation_version_2_0)	0	1
+vertical_datum	EPSG	1387	GLMSL(2023)	0	1
+vertical_datum	EPSG	1387	Greenland Mean Sea Level (2023)	0	0
+vertical_datum	EPSG	1387	Greenland_Mean_Sea_Level_(2023)	0	1
+vertical_datum	EPSG	1388	GLLAT(2023)	0	1
+vertical_datum	EPSG	1388	Greenland Lowest Astronomic Tide (2023)	0	0
+vertical_datum	EPSG	1388	Greenland_Lowest_Astronomic_Tide_(2023)	0	1
+vertical_datum	EPSG	1390	BSCD2000	0	1
+vertical_datum	EPSG	1390	Baltic Sea Chart Datum 2000	0	0
+vertical_datum	EPSG	1390	Baltic_Sea_Chart_Datum_2000	0	1
+vertical_datum	EPSG	1395	Sint Eustatius	0	1
+vertical_datum	EPSG	1395	Sint Eustatius Vertical Datum	0	0
+vertical_datum	EPSG	1395	Sint_Eustatius_Vertical_Datum	0	1
+vertical_datum	EPSG	1398	Bonaire	0	1
+vertical_datum	EPSG	1398	Bonaire Vertical Datum	0	0
+vertical_datum	EPSG	1398	Bonaire_Vertical_Datum	0	1
+vertical_datum	EPSG	1415	Asse 2025	0	1
+vertical_datum	EPSG	1415	Asse vertical datum 2025	0	0
+vertical_datum	EPSG	1415	Asse_vertical_datum_2025	0	1
+vertical_datum	EPSG	1416	COH88 2025 (NAVD88)	0	1
+vertical_datum	EPSG	1416	Derived California Orthometric Heights of 1988 epoch 2025	0	0
+vertical_datum	EPSG	1416	Derived_California_Orthometric_Heights_of_1988_epoch_2025	0	1
+vertical_datum	EPSG	1424	SVD2024	0	1
+vertical_datum	EPSG	1424	Svalbard vertical datum 2024	0	0
+vertical_datum	EPSG	1443	IGN 2023 Mayotte	0	0
+vertical_datum	EPSG	5100	Approximate Mean Sea Level	0	1
+vertical_datum	EPSG	5100	MSL	0	1
+vertical_datum	EPSG	5100	Mean Sea Level	0	0
+vertical_datum	EPSG	5100	Mean_Sea_Level	0	1
+vertical_datum	EPSG	5101	Newlyn	0	1
+vertical_datum	EPSG	5101	ODN	0	1
+vertical_datum	EPSG	5101	Ordnance Datum Newlyn	0	0
+vertical_datum	EPSG	5101	Ordnance_Datum_Newlyn	0	1
+vertical_datum	EPSG	5102	NGVD29	0	1
+vertical_datum	EPSG	5102	National Geodetic Vertical Datum 1929	0	0
+vertical_datum	EPSG	5102	National_Geodetic_Vertical_Datum_1929	0	1
+vertical_datum	EPSG	5103	NAVD88	0	1
+vertical_datum	EPSG	5103	North American Vertical Datum 1988	0	0
+vertical_datum	EPSG	5103	North_American_Vertical_Datum_1988	0	1
+vertical_datum	EPSG	5104	Huang Hai 1956	0	1
+vertical_datum	EPSG	5104	Yellow Sea	0	1
+vertical_datum	EPSG	5104	Yellow Sea 1956	0	0
+vertical_datum	EPSG	5104	Yellow_Sea_1956	0	1
+vertical_datum	EPSG	5105	Baltic	0	1
+vertical_datum	EPSG	5105	Baltic 1977	0	0
+vertical_datum	EPSG	5105	Baltic Sea	0	1
+vertical_datum	EPSG	5105	Baltic_Sea	0	1
+vertical_datum	EPSG	5106	Caspian	0	1
+vertical_datum	EPSG	5106	Caspian Sea	0	0
+vertical_datum	EPSG	5106	Caspian_Sea	0	1
+vertical_datum	EPSG	5107	NGF	1	1
+vertical_datum	EPSG	5107	Nivellement general de la France	1	0
+vertical_datum	EPSG	5109	NAP	0	1
+vertical_datum	EPSG	5109	Normaal Amsterdams Peil	0	0
+vertical_datum	EPSG	5109	Normaal_Amsterdams_Peil	0	1
+vertical_datum	EPSG	5110	Oostende	0	1
+vertical_datum	EPSG	5110	Ostend	0	0
+vertical_datum	EPSG	5111	AHD	0	1
+vertical_datum	EPSG	5111	AHD-TAS83	0	1
+vertical_datum	EPSG	5111	AHD71	0	1
+vertical_datum	EPSG	5111	Australian Height Datum	0	0
+vertical_datum	EPSG	5111	Australian_Height_Datum	0	1
+vertical_datum	EPSG	5112	AHD (Tasmania)	0	1
+vertical_datum	EPSG	5112	Australian Height Datum (Tasmania)	0	0
+vertical_datum	EPSG	5112	Australian_Height_Datum_Tasmania	0	1
+vertical_datum	EPSG	5113	Instantaneous Water Level	0	0
+vertical_datum	EPSG	5113	Sea Level	0	1
+vertical_datum	EPSG	5113	Sea_Level	0	1
+vertical_datum	EPSG	5114	CGVD28	0	1
+vertical_datum	EPSG	5114	CVD28	0	1
+vertical_datum	EPSG	5114	Canadian Geodetic Vertical Datum of 1928	0	0
+vertical_datum	EPSG	5114	Canadian Vertical Datum of 1928	0	1
+vertical_datum	EPSG	5114	Canadian_Geodetic_Vertical_Datum_of_1928	0	1
+vertical_datum	EPSG	5115	Piraeus Harbour 1986	0	0
+vertical_datum	EPSG	5115	Piraeus86	0	1
+vertical_datum	EPSG	5115	Piraeus_Harbour_1986	0	1
+vertical_datum	EPSG	5116	Helsinki 1960	0	0
+vertical_datum	EPSG	5116	Helsinki_1960	0	1
+vertical_datum	EPSG	5116	N60	0	1
+vertical_datum	EPSG	5117	RH70	0	1
+vertical_datum	EPSG	5117	Rikets hojdsystem 1970	0	0
+vertical_datum	EPSG	5117	Rikets_Hojdsystem_1970	0	1
+vertical_datum	EPSG	5118	NGF	0	1
+vertical_datum	EPSG	5118	NGF - Lallemand	0	1
+vertical_datum	EPSG	5118	Nivellement General de la France - Lallemand	0	0
+vertical_datum	EPSG	5118	Nivellement general de la France	0	1
+vertical_datum	EPSG	5118	Nivellement_General_de_la_France_Lallemand	0	1
+vertical_datum	EPSG	5119	NGF	0	1
+vertical_datum	EPSG	5119	NGF-IGN69	0	1
+vertical_datum	EPSG	5119	Nivellement General de la France - IGN69	0	0
+vertical_datum	EPSG	5119	Nivellement general de la France	0	1
+vertical_datum	EPSG	5119	Nivellement_General_de_la_France_IGN69	0	1
+vertical_datum	EPSG	5120	IGN78	0	1
+vertical_datum	EPSG	5120	NGF-IGN78	0	1
+vertical_datum	EPSG	5120	Nivellement General de la France - IGN78	0	0
+vertical_datum	EPSG	5120	Nivellement general de la France	0	1
+vertical_datum	EPSG	5120	Nivellement_General_de_la_France_IGN78	0	1
+vertical_datum	EPSG	5121	Maputo	0	0
+vertical_datum	EPSG	5122	JSLD69	0	1
+vertical_datum	EPSG	5122	Japanese Standard Levelling Datum 1969	0	0
+vertical_datum	EPSG	5122	Japanese_Standard_Levelling_Datum_1949	0	1
+vertical_datum	EPSG	5122	Japanese_Standard_Levelling_Datum_1969	0	1
+vertical_datum	EPSG	5123	PDO Height Datum 1993	0	0
+vertical_datum	EPSG	5123	PDO_Height_Datum_1993	0	1
+vertical_datum	EPSG	5123	PHD93	0	1
+vertical_datum	EPSG	5124	Fahud HD	0	1
+vertical_datum	EPSG	5124	Fahud Height Datum	0	0
+vertical_datum	EPSG	5124	Fahud_Height_Datum	0	1
+vertical_datum	EPSG	5125	Ha Tien 1960	0	0
+vertical_datum	EPSG	5125	Ha_Tien_1960	0	1
+vertical_datum	EPSG	5126	Hon Dau 1992	0	0
+vertical_datum	EPSG	5126	Hon_Dau_1992	0	1
+vertical_datum	EPSG	5127	LN02	0	1
+vertical_datum	EPSG	5127	Landesnivellement 1902	0	0
+vertical_datum	EPSG	5127	Landesnivellement_1902	0	1
+vertical_datum	EPSG	5128	LHN95	0	1
+vertical_datum	EPSG	5128	Landeshohennetz 1995	0	0
+vertical_datum	EPSG	5128	Landeshohennetz_1995	0	1
+vertical_datum	EPSG	5129	EVRF2000	0	1
+vertical_datum	EPSG	5129	European Vertical Reference Frame 2000	0	0
+vertical_datum	EPSG	5129	European_Vertical_Reference_Frame_2000	0	1
+vertical_datum	EPSG	5130	Malin Head	0	0
+vertical_datum	EPSG	5130	Malin_Head	0	1
+vertical_datum	EPSG	5131	Belfast	0	1
+vertical_datum	EPSG	5131	Belfast Lough	0	0
+vertical_datum	EPSG	5132	DNN	0	1
+vertical_datum	EPSG	5132	Dansk Normal Nul	0	0
+vertical_datum	EPSG	5132	Dansk_Normal_Nul	0	1
+vertical_datum	EPSG	5133	AIOC 1995	0	0
+vertical_datum	EPSG	5133	AIOC95	0	1
+vertical_datum	EPSG	5133	AIOC_1995	0	1
+vertical_datum	EPSG	5134	Black Sea	0	0
+vertical_datum	EPSG	5134	Black_Sea	0	1
+vertical_datum	EPSG	5135	HKPD	0	1
+vertical_datum	EPSG	5135	Hong Kong Principal Datum	0	0
+vertical_datum	EPSG	5135	Hong_Kong_Principal_Datum	0	1
+vertical_datum	EPSG	5135	Ordnance Datum	0	1
+vertical_datum	EPSG	5136	Admiralty Chart Datum	0	1
+vertical_datum	EPSG	5136	Hong Kong Chart Datum	0	0
+vertical_datum	EPSG	5136	Hong_Kong_Chart_Datum	0	1
+vertical_datum	EPSG	5137	Huang Hai 1985	0	1
+vertical_datum	EPSG	5137	Yellow Sea 1985	0	0
+vertical_datum	EPSG	5137	Yellow_Sea_1985	0	1
+vertical_datum	EPSG	5138	ODN Orkney	0	1
+vertical_datum	EPSG	5138	Ordnance Datum Newlyn (Orkney Isles)	0	0
+vertical_datum	EPSG	5138	Ordnance_Datum_Newlyn_Orkney_Isles	0	1
+vertical_datum	EPSG	5139	Fair Isle	0	0
+vertical_datum	EPSG	5139	Fair_Isle	0	1
+vertical_datum	EPSG	5140	Lerwick	0	0
+vertical_datum	EPSG	5141	Foula	0	0
+vertical_datum	EPSG	5142	Sule Skerry	0	0
+vertical_datum	EPSG	5142	Sule_Skerry	0	1
+vertical_datum	EPSG	5143	North Rona	0	0
+vertical_datum	EPSG	5143	North_Rona	0	1
+vertical_datum	EPSG	5144	Stornoway	0	0
+vertical_datum	EPSG	5145	St. Kilda	0	0
+vertical_datum	EPSG	5145	St_Kilda	0	1
+vertical_datum	EPSG	5146	Flannan Isles	0	0
+vertical_datum	EPSG	5146	Flannan_Isles	0	1
+vertical_datum	EPSG	5147	St. Marys	0	0
+vertical_datum	EPSG	5147	St_Marys	0	1
+vertical_datum	EPSG	5148	Douglas	0	0
+vertical_datum	EPSG	5149	British Vertical Datum	0	1
+vertical_datum	EPSG	5149	Fao	0	0
+vertical_datum	EPSG	5150	Bandar Abbas	0	0
+vertical_datum	EPSG	5150	Bandar_Abbas	0	1
+vertical_datum	EPSG	5151	NGNC69	0	1
+vertical_datum	EPSG	5151	Nivellement General de Nouvelle Caledonie	0	0
+vertical_datum	EPSG	5151	Nivellement_General_de_Nouvelle_Caledonie	0	1
+vertical_datum	EPSG	5152	Poolbeg	0	0
+vertical_datum	EPSG	5153	NGG1977	0	1
+vertical_datum	EPSG	5153	Nivellement General Guyanais 1977	0	0
+vertical_datum	EPSG	5153	Nivellement_General_Guyanais_1977	0	1
+vertical_datum	EPSG	5154	IGN87	0	1
+vertical_datum	EPSG	5154	IGN_1987	0	1
+vertical_datum	EPSG	5154	Martinique 1987	0	0
+vertical_datum	EPSG	5155	Guadeloupe 1988	0	0
+vertical_datum	EPSG	5155	IGN 1988	0	1
+vertical_datum	EPSG	5155	IGN_1988	0	1
+vertical_datum	EPSG	5156	IGN89	0	1
+vertical_datum	EPSG	5156	IGN_1989	0	1
+vertical_datum	EPSG	5156	Reunion 1989	0	0
+vertical_datum	EPSG	5157	Auckland	0	1
+vertical_datum	EPSG	5157	Auckland 1946	0	0
+vertical_datum	EPSG	5158	Bluff	0	1
+vertical_datum	EPSG	5158	Bluff 1955	0	0
+vertical_datum	EPSG	5159	Dunedin	0	1
+vertical_datum	EPSG	5159	Dunedin 1958	0	0
+vertical_datum	EPSG	5160	Gisborne	0	1
+vertical_datum	EPSG	5160	Gisborne 1926	0	0
+vertical_datum	EPSG	5161	Lyttelton	0	1
+vertical_datum	EPSG	5161	Lyttelton 1937	0	0
+vertical_datum	EPSG	5161	Lyttleton	0	1
+vertical_datum	EPSG	5162	Moturiki	0	1
+vertical_datum	EPSG	5162	Moturiki 1953	0	0
+vertical_datum	EPSG	5163	Napier	0	1
+vertical_datum	EPSG	5163	Napier 1962	0	0
+vertical_datum	EPSG	5164	Nelson	0	1
+vertical_datum	EPSG	5164	Nelson 1955	0	0
+vertical_datum	EPSG	5165	One Tree Point	0	1
+vertical_datum	EPSG	5165	One Tree Point 1964	0	0
+vertical_datum	EPSG	5165	One_Tree_Point	0	1
+vertical_datum	EPSG	5166	Tararu	0	1
+vertical_datum	EPSG	5166	Tararu 1952	0	0
+vertical_datum	EPSG	5167	Taranaki	0	1
+vertical_datum	EPSG	5167	Taranaki 1970	0	0
+vertical_datum	EPSG	5168	Wellington	0	1
+vertical_datum	EPSG	5168	Wellington 1953	0	0
+vertical_datum	EPSG	5169	Chatham Island 1959	0	1
+vertical_datum	EPSG	5169	Chatham_Island	0	1
+vertical_datum	EPSG	5169	Waitangi (Chatham Island) 1959	0	0
+vertical_datum	EPSG	5170	Stewart Island	0	1
+vertical_datum	EPSG	5170	Stewart Island 1977	0	0
+vertical_datum	EPSG	5170	Stewart_Island	0	1
+vertical_datum	EPSG	5171	EGM96	0	1
+vertical_datum	EPSG	5171	EGM96 geoid	0	0
+vertical_datum	EPSG	5171	EGM96_Geoid	0	1
+vertical_datum	EPSG	5172	NG-L	0	1
+vertical_datum	EPSG	5172	NG95	0	1
+vertical_datum	EPSG	5172	Nivellement General du Luxembourg	0	1
+vertical_datum	EPSG	5172	Nivellement General du Luxembourg 1995	0	0
+vertical_datum	EPSG	5172	Nivellement_General_du_Luxembourg	0	1
+vertical_datum	EPSG	5173	Antalya	0	0
+vertical_datum	EPSG	5173	TNVCN99	0	1
+vertical_datum	EPSG	5174	NN1954	0	1
+vertical_datum	EPSG	5174	Norway Normal Null 1954	0	0
+vertical_datum	EPSG	5174	Norway_Normal_Null_1954	0	1
+vertical_datum	EPSG	5175	Durres	0	0
+vertical_datum	EPSG	5176	GHA	0	1
+vertical_datum	EPSG	5176	Gebrauchshohen ADRIA	0	0
+vertical_datum	EPSG	5176	Gebrauchshohen_Adria	0	1
+vertical_datum	EPSG	5177	NVN99	0	1
+vertical_datum	EPSG	5177	National Vertical Network 1999	0	1
+vertical_datum	EPSG	5177	National_Vertical_Network_1999	0	1
+vertical_datum	EPSG	5177	Slovenian Vertical System 2000	0	0
+vertical_datum	EPSG	5177	Slovenian_Vertical_System_2000	0	1
+vertical_datum	EPSG	5178	Cascais	0	0
+vertical_datum	EPSG	5178	RNGAP	0	1
+vertical_datum	EPSG	5179	Constanta	0	0
+vertical_datum	EPSG	5180	Alicante	0	0
+vertical_datum	EPSG	5180	REDNAP	0	1
+vertical_datum	EPSG	5181	DHHN92	0	1
+vertical_datum	EPSG	5181	Deutches_Haupthoehennetz_1992	0	1
+vertical_datum	EPSG	5181	Deutsches Haupthoehennetz 1992	0	0
+vertical_datum	EPSG	5181	Deutsches Haupthöhennetz 1992	0	1
+vertical_datum	EPSG	5181	Deutsches_Haupthoehennetz_1992	0	1
+vertical_datum	EPSG	5182	DHHN85	0	1
+vertical_datum	EPSG	5182	Deutches_Haupthoehennetz_1985	0	1
+vertical_datum	EPSG	5182	Deutsches Haupthoehennetz 1985	0	0
+vertical_datum	EPSG	5182	Deutsches Haupthöhennetz 1985	0	1
+vertical_datum	EPSG	5182	Deutsches_Haupthoehennetz_1985	0	1
+vertical_datum	EPSG	5183	SNN76	0	1
+vertical_datum	EPSG	5183	Staatlichen Nivellementnetzes 1976	0	0
+vertical_datum	EPSG	5184	Baltic 1982	0	0
+vertical_datum	EPSG	5184	Baltic_1982	0	1
+vertical_datum	EPSG	5185	Baltic 1980	0	0
+vertical_datum	EPSG	5185	Baltic_1980	0	1
+vertical_datum	EPSG	5185	EOMA 1980	0	1
+vertical_datum	EPSG	5186	Kuwait PWD	0	0
+vertical_datum	EPSG	5186	Kuwait_PWD	0	1
+vertical_datum	EPSG	5186	PWD	0	1
+vertical_datum	EPSG	5187	KOC Well Datum	0	0
+vertical_datum	EPSG	5187	KOC_Well_Datum	0	1
+vertical_datum	EPSG	5187	WD	0	1
+vertical_datum	EPSG	5188	CD	0	1
+vertical_datum	EPSG	5188	KOC Construction Datum	0	0
+vertical_datum	EPSG	5188	KOC_Construction_Datum	0	1
+vertical_datum	EPSG	5189	NGC	0	1
+vertical_datum	EPSG	5189	Nivellement General de la Corse 1948	0	0
+vertical_datum	EPSG	5189	Nivellement_General_de_la_Corse_1948	0	1
+vertical_datum	EPSG	5190	Danger 1950	0	0
+vertical_datum	EPSG	5190	Danger_1950	0	1
+vertical_datum	EPSG	5191	IGN 1950	0	1
+vertical_datum	EPSG	5191	Mayotte 1950	0	0
+vertical_datum	EPSG	5191	Mayotte_1950	0	1
+vertical_datum	EPSG	5191	SHOM 1953	0	1
+vertical_datum	EPSG	5192	IGN 1955	0	1
+vertical_datum	EPSG	5192	Martinique 1955	0	0
+vertical_datum	EPSG	5192	Martinique_1955	0	1
+vertical_datum	EPSG	5193	Guadeloupe 1951	0	0
+vertical_datum	EPSG	5193	Guadeloupe_1951	0	1
+vertical_datum	EPSG	5194	Lagos 1955	0	0
+vertical_datum	EPSG	5194	Lagos_1955	0	1
+vertical_datum	EPSG	5195	NGPF	0	1
+vertical_datum	EPSG	5195	Nivellement General de Polynesie Francaise	0	0
+vertical_datum	EPSG	5195	Nivellement_General_de_Polynesie_Francaise	0	1
+vertical_datum	EPSG	5196	IGN 1966	0	0
+vertical_datum	EPSG	5196	IGN_1966	0	1
+vertical_datum	EPSG	5197	Moorea SAU 1981	0	0
+vertical_datum	EPSG	5197	Moorea_SAU_1981	0	1
+vertical_datum	EPSG	5198	Raiatea SAU 2001	0	0
+vertical_datum	EPSG	5198	Raiatea_SAU_2001	0	1
+vertical_datum	EPSG	5199	Maupiti SAU 2001	0	0
+vertical_datum	EPSG	5199	Maupiti_SAU_2001	0	1
+vertical_datum	EPSG	5200	Huahine SAU 2001	0	0
+vertical_datum	EPSG	5200	Huahine_SAU_2001	0	1
+vertical_datum	EPSG	5201	Tahaa SAU 2001	0	0
+vertical_datum	EPSG	5201	Tahaa_SAU_2001	0	1
+vertical_datum	EPSG	5202	Bora Bora 2001	0	1
+vertical_datum	EPSG	5202	Bora Bora SAU 2001	0	0
+vertical_datum	EPSG	5202	Bora_Bora_SAU_2001	0	1
+vertical_datum	EPSG	5203	EGM84	0	1
+vertical_datum	EPSG	5203	EGM84 geoid	0	0
+vertical_datum	EPSG	5203	EGM84_Geoid	0	1
+vertical_datum	EPSG	5204	IGLD 1955	0	1
+vertical_datum	EPSG	5204	International Great Lakes Datum 1955	0	0
+vertical_datum	EPSG	5204	International_Great_Lakes_Datum_1955	0	1
+vertical_datum	EPSG	5205	IGLD 1985	0	1
+vertical_datum	EPSG	5205	International Great Lakes Datum 1985	0	0
+vertical_datum	EPSG	5205	International_Great_Lakes_Datum_1985	0	1
+vertical_datum	EPSG	5206	DVR90(2000)	0	1
+vertical_datum	EPSG	5206	Dansk Vertikal Reference 1990	0	1
+vertical_datum	EPSG	5206	Dansk Vertikal Reference 1990 (2000)	0	0
+vertical_datum	EPSG	5206	Dansk_Vertikal_Reference_1990	0	1
+vertical_datum	EPSG	5207	Croatian Vertical Reference Datum 1971	0	0
+vertical_datum	EPSG	5207	Croatian Vertical Reference System 1971	0	1
+vertical_datum	EPSG	5207	Croatian_Vertical_Reference_System_1971	0	1
+vertical_datum	EPSG	5207	HVRD71	0	1
+vertical_datum	EPSG	5207	HVRS71	0	1
+vertical_datum	EPSG	5208	RH2000	0	1
+vertical_datum	EPSG	5208	Rikets hojdsystem 2000	0	0
+vertical_datum	EPSG	5208	Rikets_Hojdsystem_2000	0	1
+vertical_datum	EPSG	5209	RH00	0	1
+vertical_datum	EPSG	5209	Rikets hojdsystem 1900	0	0
+vertical_datum	EPSG	5209	Rikets_Hojdsystem_1900	0	1
+vertical_datum	EPSG	5210	IGN 1988 LS	0	0
+vertical_datum	EPSG	5210	IGN_1988_LS	0	1
+vertical_datum	EPSG	5211	IGN 1988 MG	0	0
+vertical_datum	EPSG	5211	IGN_1988_MG	0	1
+vertical_datum	EPSG	5212	IGN 1992 LD	0	0
+vertical_datum	EPSG	5212	IGN_1992_LD	0	1
+vertical_datum	EPSG	5213	IGN 1988 SB	0	0
+vertical_datum	EPSG	5213	IGN_1988_SB	0	1
+vertical_datum	EPSG	5214	IGN 1988 SM	0	0
+vertical_datum	EPSG	5214	IGN_1988_SM	0	1
+vertical_datum	EPSG	5215	EVRF2007	0	1
+vertical_datum	EPSG	5215	European Vertical Reference Frame 2007	0	0
+vertical_datum	EPSG	5215	European_Vertical_Reference_Frame_2007	0	1
+vertical_datum	ESRI	105100	WGS_1984_Geoid	0	0
+vertical_datum	ESRI	105102	Rikets_Hojdsystem_2000	1	0
+vertical_datum	ESRI	105103	Red_Espanola_de_Nivelacion_de_Alta_Precision	0	0
+vertical_datum	ESRI	105104	Lithuanian_Height_System_2007	1	0
+vertical_datum	ESRI	105105	Mean_Sea_Level_Hawaii	0	0
+vertical_datum	ESRI	105106	Qatari_Vertical_Datum	0	0
+vertical_datum	ESRI	105107	Hellenic_Vertical_Datum	0	0
+vertical_datum	ESRI	105108	Japanese_Geodetic_Datum_2024_vertical	0	0
+vertical_datum	ESRI	105110	Unknown_height_system_(meters)	0	0
+vertical_datum	ESRI	105111	Unknown_height_system_(US_survey_feet)	0	0
+vertical_datum	ESRI	105112	Unknown_height_system_(Intl_feet)	0	0
+vertical_datum	ESRI	105290	EGM2008_Geoid	1	0
+vertical_datum	ESRI	105291	Fao_1979	1	0
+vertical_datum	ESRI	105292	New_Zealand_Vertical_Datum_2009	1	0
+vertical_datum	ESRI	105293	N2000	1	0
+vertical_datum	ESRI	105294	Dunedin_Bluff_1960	1	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1047	D_RRAF_1991	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1052	D_S_JTSK_05	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1053	D_Sri_Lanka_Datum_1999	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1057	D_Turkish_National_Reference_Frame	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1058	D_Bhutan_National_Geodetic_Datum	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1061	D_ITRF_2008	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1062	D_POSGAR_2007	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1063	D_Marco_Geodesico_Nacional	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1064	SIRGAS-Chile_realization_1_epoch_2002	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1066	D_SGNP_MARCARIO_SOLIS	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1067	D_Peru96	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1068	D_SIRGAS-ROU98	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1069	D_SIRGAS_ES2007.8	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1073	Reseau_Geodesique_des_Antilles_Francaises_2009	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1076	D_Papua_New_Guinea_Geodetic_Datum_1994	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1077	D_Ukraine_2000	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1078	D_Fehmarnbelt_Datum_2010	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1081	D_Deutsche_Bahn_Reference_System	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1095	D_Tonga_Geodetic_Datum_2005	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1100	D_Cayman_Islands_Geodetic_Datum_2011	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1113	D_Reseau_Geodesique_des_Terres_Australes_et_Antarctiques_Francaises_2007	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1114	Israel_Geodetic_Datum_2005	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1115	Israeli_Geodetic_Datum_2005(2012)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1120	D_Mexico_ITRF2008	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1132	D_Rete_Dinamica_Nazionale_2008	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1141	IGS08	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1142	IG05_Intermediate_Datum	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1144	IG05(2012)_Intermediate_Datum	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1147	Oman_National_Geodetic_Datum_2014	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1152	World_Geodetic_System_1984_(G730)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1153	World_Geodetic_System_1984_(G873)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1154	World_Geodetic_System_1984_(G1150)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1155	World_Geodetic_System_1984_(G1674)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1156	World_Geodetic_System_1984_(G1762)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1157	Parametry_Zemli_1990.02	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1158	Parametry_Zemli_1990.11	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1159	Geodezicheskaya_Sistema_Koordinat_2011	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1165	International_Terrestrial_Reference_Frame_2014	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1166	World_Geodetic_System_1984_(Transit)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1167	Bulgaria_Geodetic_System_2005	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1168	GDA2020	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1173	St_Helena_Tritan	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1174	St_Helena_Geodetic_Datum_2015	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1179	European_Terrestrial_Reference_Frame_1990	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1180	European_Terrestrial_Reference_Frame_1991	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1181	European_Terrestrial_Reference_Frame_1992	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1182	European_Terrestrial_Reference_Frame_1993	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1183	European_Terrestrial_Reference_Frame_1994	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1184	European_Terrestrial_Reference_Frame_1996	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1185	European_Terrestrial_Reference_Frame_1997	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1186	European_Terrestrial_Reference_Frame_2000	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1187	Islands_Net_2016	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1191	IGS14	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1192	North_American_Datum_of_1983_(CSRS96)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1193	North_American_Datum_of_1983_(CSRS)_version_2	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1194	North_American_Datum_of_1983_(CSRS)_version_3	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1195	North_American_Datum_of_1983_(CSRS)_version_4	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1196	North_American_Datum_of_1983_(CSRS)_version_5	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1197	North_American_Datum_of_1983_(CSRS)_version_6	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1198	North_American_Datum_of_1983_(CSRS)_version_7	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1201	S-JTSK_[JTSK03]	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1204	European_Terrestrial_Reference_Frame_2005	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1206	European_Terrestrial_Reference_Frame_2014	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1209	Hong_Kong_Geodetic	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1211	NAD_1983_(Federal_Base_Network)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1212	NAD_1983_(High_Accuracy_Reference_Network-Corrected)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1214	Serbian_Spatial_Reference_System_2000	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1218	MOMRA_Terrestrial_Reference_Frame_2000	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1220	Reference_System_de_Angola_2013	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1223	Reseau_Geodesique_de_Wallis_et_Futuna_1996	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1225	CR-SIRGAS	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1227	SIRGAS_Continuously_Operating_Network_DGF00P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1228	SIRGAS_Continuously_Operating_Network_DGF01P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1229	SIRGAS_Continuously_Operating_Network_DGF01P02	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1230	SIRGAS_Continuously_Operating_Network_DGF02P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1231	SIRGAS_Continuously_Operating_Network_DGF04P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1232	SIRGAS_Continuously_Operating_Network_DGF05P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1233	SIRGAS_Continuously_Operating_Network_DGF06P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1234	SIRGAS_Continuously_Operating_Network_DGF07P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1235	SIRGAS_Continuously_Operating_Network_DGF08P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1236	SIRGAS_Continuously_Operating_Network_SIR09P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1237	SIRGAS_Continuously_Operating_Network_SIR10P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1238	SIRGAS_Continuously_Operating_Network_SIR11P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1239	SIRGAS_Continuously_Operating_Network_SIR13P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1240	SIRGAS_Continuously_Operating_Network_SIR14P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1241	SIRGAS_Continuously_Operating_Network_SIR15P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1242	SIRGAS_Continuously_Operating_Network_SIR17P01	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1243	SIRGAS-Chile_realization_2_epoch_2010	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1244	IGS97	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1245	IGS00	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1246	IGb00	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1247	IGS05	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1248	IGb08	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1251	Kosovo_Reference_System_2001	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1252	SIRGAS-Chile_realization_3_epoch_2013	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1253	SIRGAS-Chile_realization_4_epoch_2016	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1268	Kingdom_of_Saudi_Arabia_Geodetic_Reference_Frame_2017	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1272	IGb14	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1291	Australian_Terrestrial_Reference_Frame_2014	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1293	Sistem_Referensi_Geospasial_Indonesia_2013	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1295	Lyon_Turin_Ferroviaire_2004	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1304	Red_Geodesica_Para_Mineria_en_Chile	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1305	ETRF2000_Poland	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1309	WGS_1984_(G2139)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1312	Reseau_Geodesique_Francais_1993_v2	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1313	Reseau_Geodesique_Francais_1993_v2b	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1322	International_Terrestrial_Reference_Frame_2020	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1327	SIRGAS-Chile_realization_5_epoch_2021	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1329	Marco_Geocentrico_Nacional_de_Referencia_2018	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1333	IGS20	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1353	ETRS89_DREF91_Realization_2016	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1355	Sonatrach_Reference_Frame_2020	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1356	Latvian_coordinate_system_2020	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1357	Reseau_Geodesique_de_Nouvelle_Caledonie_2015	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1358	BH_ETRS89	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1365	North_American_Datum_of_1983_(CSRS)_version_8	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1367	Brenner_Base_Tunnel_2000	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1379	Saba	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1380	BES2020_Saba	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1382	European_Terrestrial_Reference_Frame_2020	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1383	World_Geodetic_System_1984_(G2296)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1389	Mayotte_Geodetic_Reference_Frame_2023	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1391	EUREF-FIN	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1392	Uzbekistan_Geodetic_Datum_2024	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1393	Sint_Eustatius	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1394	BES2020_Sint_Eustatius	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1397	Bonaire_2004	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1399	International_Terrestrial_Reference_Frame_2020-u2023	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1400	IGb20	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1401	Uganda_Geodetic_Reference_Frame	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1414	California_Spatial_Reference_Network_epoch_2025.0_(NAD83_2011)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1417	Kazakhstan_Terrestrial_Reference_Frame_2023	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1418	California_Spatial_Reference_Network_epoch_2025.0_(ITRF2020)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1419	Greenland_Reference_1996_(2021)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1420	Greenland_Reference_1996_(1996)	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_1421	Greenland_Reference_1996_ensemble	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6126	D_Lithuania_1994	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6130	D_Moznet	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6140	D_North_American_1983_CSRS	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6148	D_Hartebeesthoek_1994	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6150	D_CH1903+	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6151	D_Swiss_TRF_1995	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6152	D_North_American_1983_HARN	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6163	D_Yemen_NGN_1996	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6170	D_SIRGAS	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6172	D_POSGAR	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6173	D_IRENET95	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6176	D_Australian_Antarctic_1998	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6180	D_Estonia_1997	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6181	D_Luxembourg_Reference_Frame	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6190	D_POSGAR_1998	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6202	D_Australian_1966	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6203	D_Australian_1984	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6258	D_ETRS_1989	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6269	D_North_American_1983	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6283	D_GDA_1994	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6312	D_MGI	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6322	D_WGS_1972	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6324	D_WGS_1972_BE	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6326	D_WGS_1984	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6619	D_SWEREF99	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6624	D_RGFG_1995	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6627	D_RGR_1992	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6645	D_RGNC_1991	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6647	D_ITRF_1988	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6648	D_ITRF_1989	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6649	D_ITRF_1990	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6650	D_ITRF_1991	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6651	D_ITRF_1992	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6652	D_ITRF_1993	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6653	D_ITRF_1994	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6654	D_ITRF_1996	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6655	D_ITRF_1997	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6656	D_ITRF_2000	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6659	D_Islands_Network_1993	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6661	D_Latvia_1992	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6670	D_IGM_1995	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6674	D_SIRGAS_2000	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6677	D_Lao_1993	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6678	D_Lao_National_Datum_1997	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6683	D_Philippine_Reference_System_1992	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6686	D_MAGNA	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6687	D_Reseau_Geodesique_de_la_Polynesie_Francaise	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6694	D_POSGAR_1994	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6702	D_Mauritania_1999	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6737	D_Korea_Geodetic_Datum_2002	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6740	D_Parametrop_Zemp_1990	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6742	D_GDM_2000	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6749	D_Reseau_Geodesique_de_Nouvelle_Caledonie_1991-93	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6754	D_Libyan_Geodetic_Datum_2006	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6755	D_Datum_Geodesi_Nasional_1995	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6759	D_NAD_1983_NSRS2007	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6761	D_Croatian_Terrestrial_Reference_System	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6764	D_Ross_Sea_Region_Geodetic_Datum_2000	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6765	D_Slovenia_Geodetic_Datum_1996	0	0
+vertical_datum	ESRI	from_geogdatum_EPSG_6896	D_ITRF_2005	0	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106001	D_WGS_1966	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106009	D_Kyrgyz_Republic_2006	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106010	Georgia_Geodetic_Datum	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106012	California_SRS_Epoch_2017.50_(NAD83)	0	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106020	D_JGD_2011	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106021	Japanese_Geodetic_Datum_2024	0	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106022	PAL-GRF2023	0	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106027	Oman_National_Geodetic_Datum_2017	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106048	Hellenic_Terrestrial_Reference_System_2007	0	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106100	D_GDBD2009	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106144	D_Islands_Network_2004	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106209	D_NAD_1983_PACP00	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106210	D_NAD_1983_MARP00	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106223	D_NAD_1983_CORS96	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106225	D_Cyprus_Geodetic_Reference_System_1993	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106236	D_PTRA08	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106244	D_Costa_Rica_2005	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106248	D_MACAO_2008	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106256	D_Nepal_Nagarkot	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106258	D_ETRF_1989	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106264	D_RGF_1993	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106265	D_NZGD_2000	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106267	D_REGVEN	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106268	D_JGD_2000	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106271	D_Bermuda_2000	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106280	D_Jamaica_2001	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106282	D_TWD_1997	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106285	D_NAD_1983_2011	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106286	D_NAD_1983_MA11	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106287	D_NAD_1983_PA11	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106980	D_China_2000	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106984	D_Mexican_Datum_of_1993	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106991	D_Iraqi_Geospatial_Reference_System	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106993	D_MOLDREF99	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106994	D_Reseau_Geodesique_de_la_RDC_2005	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106995	D_Serbian_Reference_Network_1998	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106996	D_Red_Geodesica_de_Canarias_1995	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106997	D_Reseau_Geodesique_de_St_Pierre_et_Miquelon_2006	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106998	D_Reseau_Geodesique_de_Mayotte_2004	1	0
+vertical_datum	ESRI	from_geogdatum_ESRI_106999	D_Cadastre_1997	1	0
+vertical_datum	IGNF	REA001	NGF-BOURDALOUE	0	0
+vertical_datum	IGNF	REA002	NGF-LALLEMAND	0	0
+vertical_datum	IGNF	REA003	NGF-IGN 1969	0	0
+vertical_datum	IGNF	REA006	IGN 1988 (GUADELOUPE)	0	0
+vertical_datum	IGNF	REA007	IGN 1988 MG (GUADELOUPE / MARIE-GALANTE)	0	0
+vertical_datum	IGNF	REA008	IGN 1988 LS (GUADELOUPE / LES SAINTES)	0	0
+vertical_datum	IGNF	REA009	IGN 1988 SM (GUADELOUPE / SAINT-MARTIN)	0	0
+vertical_datum	IGNF	REA010	NIVELLEMENT GENERAL DE LA CORSE (NGC)	0	0
+vertical_datum	IGNF	REA011	NGF-IGN 1978	0	0
+vertical_datum	IGNF	REA012	IGN 1988 SB (GUADELOUPE / SAINT-BARTHELEMY)	0	0
+vertical_datum	IGNF	REA014	IGN 1987 (MARTINIQUE)	0	0
+vertical_datum	IGNF	REA016	NIVELLEMENT GENERAL DE GUYANE (NGG) 1977	0	0
+vertical_datum	IGNF	REA018	DANGER 1950 (SAINT-PIERRE-ET-MIQUELON)	0	0
+vertical_datum	IGNF	REA019	NIVELLEMENT GENERAL DE NOUVELLE-CALEDONIE (NGNC)	0	0
+vertical_datum	IGNF	REA020	SHOM 1978 (ILE DES PINS)	0	0
+vertical_datum	IGNF	REA026	IGN 1962 (KERGUELEN)	0	0
+vertical_datum	IGNF	REA027	IGN 1984 (ILE UVEA OU WALLIS)	0	0
+vertical_datum	IGNF	REA028	IGN 1966 (TAHITI)	0	0
+vertical_datum	IGNF	REA029	MOOREA 1981 (MOOREA_SAU 2001)	0	0
+vertical_datum	IGNF	REA033	IGN 1989 (REUNION)	0	0
+vertical_datum	IGNF	REA034	EPF 1952 (ILE DES PETRELS)	0	0
+vertical_datum	IGNF	REA035	NIVELLEMENT GENERAL DE MARE (IGN 1991 MR)	0	0
+vertical_datum	IGNF	REA036	NIVELLEMENT GENERAL DE LIFOU (IGN 1991 LF)	0	0
+vertical_datum	IGNF	REA037	IGN 1992 LD (GUADELOUPE / LA DESIRADE)	0	0
+vertical_datum	IGNF	REA038	SHOM 1953 (MAYOTTE)	0	0
+vertical_datum	IGNF	REA041	NGWF WALLIS (MOP 1996)	0	0
+vertical_datum	IGNF	REA042	SHOM 1977 (ILES GLORIEUSES - CANAL DE MOZAMBIQUE)	0	0
+vertical_datum	IGNF	REA047	MAUPITI_SAU 2001	0	0
+vertical_datum	IGNF	REA049	RAIATEA_SAU 2001	0	0
+vertical_datum	IGNF	REA050	TAHAA_SAU 2001	0	0
+vertical_datum	IGNF	REA051	HUAHINE_SAU 2001	0	0
+vertical_datum	IGNF	REA052	BORA_SAU 2001	0	0
+vertical_datum	IGNF	REA053	IGN 2008 LD (GUADELOUPE / LA DESIRADE)	0	0
+vertical_datum	IGNF	REA054	NGWF FUTUNA	0	0
+vertical_datum	IGNF	REA109	NORMAL NULL (NIVELLEMENT GENERAL DU LUXEMBOURG NG-L)	0	0
+vertical_datum	IGNF	REA122	EVRF2000 (UELN-95/98)(EUROPEAN VERTICAL REFERENCE FRAME)	0	0
+vertical_datum	IGNF	REA125	EVRF2007 (EUROPEAN VERTICAL REFERENCE FRAME 2007)	0	0

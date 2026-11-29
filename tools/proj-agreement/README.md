@@ -48,3 +48,9 @@ The answer is `error <reason>` or as many values as coordinates came in. `from` 
 PROJ refuses a point when cs2cs exits non-zero, which happens when PROJ builds no operation for the pair, or prints `*` or `inf` for it. projicio refuses a point with an `error` line.
 
 cs2cs 9.8.1 refuses a vertical source or target CRS outright when PROJ has more than one candidate operation for the pair, so many cases touching a vertical CRS pass only when projicio refuses too. An operation case measures the operation cs2cs picks between the two CRSs, which is not always the operation under test. A point motion operation has the same source and target CRS, and with one epoch cs2cs answers the input unchanged.
+
+## Known divergences
+
+`known_divergences.tsv` lists cases where PROJ 9.8.1 refuses because of a defect and projicio answers, each with the error cs2cs prints and the defect behind it. Such a case counts neither as passing nor as failing: `summary.txt` leaves it out of each share and lists it on its own line with its reason, and `crs.tsv` and `operations.tsv` mark it `known divergence`. A listed case that fails any other way, or passes, counts as usual.
+
+The four listed today are EPSG:4979 to Kumul 34, Kiunga, POM96 and POM08 height. PROJ 9.8.1 writes their Vertical Offset as `geogoffset` after the steps back to degrees, and its pipeline check stops with "Mismatched units between step 4 and 5".

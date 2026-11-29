@@ -44,6 +44,8 @@ pub const PARAMETER_UNIT_CONVERSION_SCALAR: i32 = 1051;
 pub const HORIZONTAL_SHIFT_GTIFF: &str = "HORIZONTAL_SHIFT_GTIFF";
 pub const GENERAL_SHIFT_GTIFF: &str = "GENERAL_SHIFT_GTIFF";
 pub const CTABLE2: &str = "CTABLE2";
+// proj_constants.h PROJ_WKT2_NAME_METHOD_HEIGHT_TO_GEOG3D, the method of a BoundCRS from a vertical CRS
+pub const HEIGHT_TO_GEOGRAPHIC_3D: &str = "GravityRelatedHeight to Geographic3D";
 // proj_constants.h PROJ_WKT2_PARAMETER_LATITUDE_LONGITUDE_ELLIPOISDAL_HEIGHT_DIFFERENCE_FILE
 pub const LATITUDE_LONGITUDE_ELLIPSOIDAL_HEIGHT_DIFFERENCE_FILE: &str =
     "Latitude, longitude and ellipsoidal height difference file";

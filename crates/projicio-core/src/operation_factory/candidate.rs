@@ -1,13 +1,13 @@
-// adapted from PROJ src/iso19111/operation/concatenatedoperation.cpp, oputils.cpp, coordinateoperation.cpp and coordinateoperationfactory.cpp (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/iso19111/operation/concatenatedoperation.cpp, singleoperation.cpp, oputils.cpp, coordinateoperation.cpp and coordinateoperationfactory.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
-use super::execution::ExecutionPlan;
+use super::execution::{ExecutionPlan, pipeline_key};
 use super::extent::AreaOfUse;
 use crate::Error;
 use crate::iso19111::authority_factory::create_coordinate_operation;
 use crate::iso19111::coordinate_operation::{build_operation_name, modified_identifiers};
 use crate::iso19111::datum::Ellipsoid;
 use crate::iso19111::metadata::Identifier;
-use crate::iso19111::operation::Conversion;
+use crate::iso19111::operation::{Conversion, operations_are_strictly_equivalent};
 use crate::iso19111::{
     ConcatenatedOperation, CoordinateOperation, Criterion, Crs, ProjBasedOperation,
 };
@@ -584,6 +584,51 @@ pub(crate) fn candidates_equivalent(a: &CandidateOperation, b: &CandidateOperati
             .iter()
             .zip(b_steps)
             .all(|(step, other)| steps_equivalent(step, other))
+}
+
+pub(crate) fn operations_strictly_equivalent(
+    operation: &CoordinateOperation,
+    other: &CoordinateOperation,
+) -> bool {
+    // proj's _isEquivalentTo under STRICT compares names, methods and parameter values in order, and no CRS
+    match (operation, other) {
+        (CoordinateOperation::Transformation(a), CoordinateOperation::Transformation(b)) => {
+            a.is_strictly_equivalent_to(b)
+        }
+        (
+            CoordinateOperation::Conversion { conversion: a, .. },
+            CoordinateOperation::Conversion { conversion: b, .. },
+        ) => a.is_strictly_equivalent_to(b),
+        (CoordinateOperation::PointMotion(a), CoordinateOperation::PointMotion(b)) => {
+            a.name.eq_ignore_ascii_case(&b.name)
+                && operations_are_strictly_equivalent(
+                    &a.method,
+                    &a.parameter_values,
+                    &b.method,
+                    &b.parameter_values,
+                )
+        }
+        (CoordinateOperation::Concatenated(a), CoordinateOperation::Concatenated(b)) => {
+            a.name.eq_ignore_ascii_case(&b.name) && steps_strictly_equivalent(&a.steps, &b.steps)
+        }
+        // proj compares a PROJBasedOperation's method name, which holds its PROJ string
+        (CoordinateOperation::ProjBased(a), CoordinateOperation::ProjBased(b)) => {
+            a.name.eq_ignore_ascii_case(&b.name)
+                && pipeline_key(operation).is_some_and(|key| Some(key) == pipeline_key(other))
+        }
+        _ => false,
+    }
+}
+
+fn steps_strictly_equivalent(
+    steps: &[CoordinateOperation],
+    others: &[CoordinateOperation],
+) -> bool {
+    steps.len() == others.len()
+        && steps
+            .iter()
+            .zip(others)
+            .all(|(step, other)| operations_strictly_equivalent(step, other))
 }
 
 pub(crate) fn concatenate(

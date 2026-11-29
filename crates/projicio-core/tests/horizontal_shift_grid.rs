@@ -277,6 +277,46 @@ fn gridshift_nan_node_in_a_256_tile_gives_nan_as_cct_does() {
     });
 }
 
+#[test]
+fn gridshift_mixing_grid_types_sticks_to_horizontal_offset_grids_as_cct_does() {
+    // the third point lies in the GEOGRAPHIC_3D_OFFSET grid, and cct shifts it through the HORIZONTAL_OFFSET grid with no height offset
+    let fixture = "gridshift_mixed_types";
+    let grid_file = "gridshift_mixed_types.tif";
+    horizontal_shift_grid::register_file(grid_file, data_path(grid_file)).unwrap();
+    let input = rows(fixture, "input");
+    for (kind, inverse) in [("cct_forward", false), ("cct_inverse", true)] {
+        let transformation =
+            grid_shift(NADCON5_2D, &[(LATITUDE_DIFFERENCE_FILE, grid_file)]).unwrap();
+        let expected = rows(fixture, kind);
+        assert_eq!(input.len(), expected.len());
+        for (row, (given, cct)) in input.iter().zip(&expected).enumerate() {
+            let given = given.unwrap();
+            let start = GeodeticCoord {
+                height: given[2],
+                ..point(given[1], given[0])
+            };
+            let got = if inverse {
+                transformation.inverse(start, None)
+            } else {
+                transformation.forward(start, None)
+            };
+            let context = format!("{fixture} {kind} row {row}");
+            let Some(cct) = cct else {
+                assert!(got.is_err(), "{context}: cct fails, got {got:?}");
+                continue;
+            };
+            let got = got.unwrap();
+            assert_degrees(&context, got, cct[1], cct[0], DEGREE_TOLERANCE);
+            assert!(
+                (got.height - cct[2]).abs() < 1e-9,
+                "{context}: got height {}, want {}",
+                got.height,
+                cct[2]
+            );
+        }
+    }
+}
+
 const ARC_SECONDS_PER_DEGREE: f64 = 3600.0;
 
 struct GeneratedGrid {

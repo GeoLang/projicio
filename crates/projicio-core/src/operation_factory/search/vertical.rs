@@ -1,9 +1,10 @@
-// adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp (createOperationsVertToVert, createOperationsVertToGeogSynthetized, createOperationsBoundToVert, createOperationsGeogToVertFromGeoid, createOperationsGeogToVertWithIntermediateVert, createOperationsVertToVertWithIntermediateVert, createOperationsGeogToVertWithAlternativeGeog, createOperationsFromDatabaseWithVertCRS, findOpsInRegistryDirectTo, findCandidateVertCRSForDatum, createOperationsCompoundToGeog, createOperationsCompoundToCompound, getInterpolationGeogCRS, useCompatibleTransformationsForSameSourceTarget, createHorizVerticalPROJBased, createHorizVerticalHorizPROJBased, createHorizNullVerticalPROJBased) and src/iso19111/crs.cpp (promoteTo3D, demoteTo2D, is2DPartOf3D) (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp (createOperationsVertToVert, createOperationsVertToGeog, createOperationsVertToGeogSynthetized, createOperationsBoundToVert, createOperationsBoundToGeog, createOperationsGeogToVertFromGeoid, createOperationsGeogToVertWithIntermediateVert, createOperationsVertToVertWithIntermediateVert, createOperationsGeogToVertWithAlternativeGeog, createOperationsFromDatabaseWithVertCRS, findOpsInRegistryDirectTo, findCandidateVertCRSForDatum, createOperationsCompoundToGeog, createOperationsCompoundToCompound, getInterpolationGeogCRS, useCompatibleTransformationsForSameSourceTarget, createHorizVerticalPROJBased, createHorizVerticalHorizPROJBased, createHorizNullVerticalPROJBased) and src/iso19111/crs.cpp (promoteTo3D, demoteTo2D, is2DPartOf3D) (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::{Search, geographic_to_geographic, inverses, operations_from_any};
 use crate::Error;
+use crate::iso19111::authority_factory::create_vertical_datum;
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure};
 use crate::iso19111::coordinate_operation::{
     PARAMETER_X_AXIS_TRANSLATION, PARAMETER_Z_AXIS_TRANSLATION,
@@ -11,7 +12,10 @@ use crate::iso19111::coordinate_operation::{
 use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, VerticalCs,
 };
-use crate::iso19111::metadata::Identifier;
+use crate::iso19111::datum::VerticalReferenceFrame;
+use crate::iso19111::metadata::{
+    Identifier, is_equivalent_name, is_equivalent_name_without_bigger_differences,
+};
 use crate::iso19111::method_and_parameter_codes::{
     HORIZONTAL_SHIFT_GTIFF, METHOD_CARTESIAN_GRID_OFFSETS, METHOD_CHANGE_VERTICAL_UNIT,
     METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D,
@@ -28,13 +32,15 @@ use crate::operation_factory::candidate::{
     candidates_equivalent, concatenate, concatenated_name, crs_equivalent, extent_of,
     extent_of_steps,
 };
-use crate::operation_factory::context::GridAvailabilityUse;
+use crate::operation_factory::context::{GridAvailabilityUse, OperationAuthority};
 use crate::operation_factory::extent::{AreaOfUse, crs_area_of_use};
 use crate::operation_factory::filter::grid_info;
 use crate::operation_factory::synthesized::{
     datum_name, epsg_method, geodetic_datum, measure_value, transformation,
 };
-use crate::registry::{self, DirectedOperation, GeodeticCrsType, OperationCode};
+use crate::registry::{
+    self, DirectedOperation, GeodeticCrsType, OperationCode, VerticalNameRecord, VerticalNameTable,
+};
 
 const BALLPARK_VERTICAL_TRANSFORMATION: &str = "ballpark vertical transformation";
 const BALLPARK_VERTICAL_TRANSFORMATION_WITHOUT_ELLIPSOIDAL_HEIGHT: &str =
@@ -835,19 +841,53 @@ fn concatenated_or_error(
     })
 }
 
-fn refuse_bound_component(compound: &CompoundCrs, proj_function: &str) -> Result<(), Error> {
-    let Some(bound) = compound
-        .components
-        .iter()
-        .find(|component| matches!(component, Crs::Bound(_)))
-    else {
+fn refuse_geoid_grids_with_another_datum(
+    source: &Crs,
+    components: &[Crs],
+    target_geographic: &GeographicCrs,
+) -> Result<(), Error> {
+    // proj's createOperationsCompoundToGeog branch for "+proj=something +geoidgrids +nadgrids/+towgs84" to another datum
+    let (Crs::Bound(_), Crs::Bound(vertical_bound)) = (&components[0], &components[1]) else {
         return Ok(());
     };
+    let Some(horizontal_geographic) = components[0].extract_geographic_crs() else {
+        return Ok(());
+    };
+    let hub_is_horizontal = crs_equivalent(
+        &demote_to_2d(&vertical_bound.target_crs),
+        &Crs::Geographic(horizontal_geographic.clone()),
+    );
+    if !hub_is_horizontal
+        || horizontal_geographic
+            .datum
+            .is_equivalent_to(&target_geographic.datum)
+    {
+        return Ok(());
+    }
     Err(Error::UnsupportedCrs(format!(
-        "{} has the BoundCRS component {}, and {proj_function}'s branches for BoundCRS components are not ported",
-        compound.name,
-        bound.name()
+        "{} has BoundCRS horizontal and vertical components to a geographic CRS of another datum, and createOperationsCompoundToGeog's branch for them, which needs BoundCRS::promoteTo3D, is not ported",
+        source.name()
     )))
+}
+
+fn official_name(records: &'static [VerticalNameRecord], row: &VerticalNameRecord) -> &'static str {
+    records
+        .iter()
+        .find(|record| {
+            record.table == row.table
+                && (record.auth_name, record.code) == (row.auth_name, row.code)
+                && !record.is_alias
+        })
+        .expect("proj.db joins every alias to its object")
+        .name
+}
+
+fn registered_code(found: &VerticalNameRecord) -> Option<u32> {
+    // the registry holds the current EPSG objects only
+    if found.auth_name != "EPSG" || found.deprecated {
+        return None;
+    }
+    found.code.parse().ok()
 }
 
 fn identified_by_name_only(identifiers: &[Identifier], name: &str) -> bool {
@@ -876,23 +916,123 @@ impl Search<'_> {
         Ok(())
     }
 
+    pub(super) fn vertical_bound_to_geographic(
+        &mut self,
+        source: &Crs,
+        bound: &BoundCrs,
+        hub_geographic: &GeographicCrs,
+        target: &Crs,
+        target_geographic: &GeographicCrs,
+        found: &mut Vec<CandidateOperation>,
+    ) -> Result<(), Error> {
+        // proj's createOperationsBoundToGeog branches for a BoundCRS of a vertical CRS with a geographic hub
+        let (base, hub) = (&*bound.source_crs, &*bound.target_crs);
+        let transformation = CandidateOperation::new(CoordinateOperation::Transformation(
+            bound.transformation.clone(),
+        ));
+        if crs_equivalent(hub, target) {
+            let transformation_source = &*bound.transformation.source_crs;
+            if matches!(transformation_source, Crs::Vertical(_))
+                && !crs_equivalent(base, transformation_source)
+            {
+                for first in self.operations(base, transformation_source)? {
+                    found.extend(concatenate(vec![first, transformation.clone()], true)?);
+                }
+                return Ok(());
+            }
+            found.push(transformation);
+            return Ok(());
+        }
+        let firsts = self.operations(source, hub)?;
+        if self.skip_horizontal_transformation {
+            let hub_axes = &hub_geographic.coordinate_system.axes;
+            let target_axes = &target_geographic.coordinate_system.axes;
+            let other_height_axis = hub_axes.len() == 3
+                && target_axes.len() == 3
+                && !hub_axes[2].is_equivalent_to(&target_axes[2]);
+            if !other_height_axis {
+                *found = firsts;
+                return Ok(());
+            }
+            let (hub_axis, target_axis) = (&hub_axes[2], &target_axes[2]);
+            if target_axis.unit.conversion_to_si == 0.0 {
+                return Err(Error::Factory {
+                    kind: "coordinate operation",
+                    code: format!("{} to {}", source.name(), target.name()),
+                    reason: "Conversion factor of target unit is 0".to_string(),
+                });
+            }
+            let factor = hub_axis.unit.conversion_to_si / target_axis.unit.conversion_to_si;
+            let signed_factor = if height_depth_reversal(hub_axis.direction, target_axis.direction)
+            {
+                -factor
+            } else {
+                factor
+            };
+            let change_of_unit = vertical_conversion(
+                "Change of vertical unit".to_string(),
+                hub,
+                &promote_to_3d_with_axis(&demote_to_2d(hub), target_axis),
+                epsg_method(METHOD_CHANGE_VERTICAL_UNIT, "Change of Vertical Unit"),
+                vec![unit_conversion_scalar(signed_factor)],
+            );
+            for first in firsts {
+                found.extend(concatenate(vec![first, change_of_unit.clone()], true)?);
+            }
+            return Ok(());
+        }
+        let lasts = self.operations(hub, target)?;
+        if !firsts.is_empty() && !lasts.is_empty() {
+            for first in &firsts {
+                // proj leaves out the artificial transformations from the hub to the target
+                for last in lasts
+                    .iter()
+                    .filter(|last| !last.has_ballpark_transformation)
+                {
+                    found.extend(concatenate(vec![first.clone(), last.clone()], true)?);
+                }
+            }
+            if !found.is_empty() {
+                return Ok(());
+            }
+        }
+        *found = self.operations(base, target)?;
+        Ok(())
+    }
+
+    fn operations_skipping_horizontal_transformation(
+        &mut self,
+        source: &Crs,
+        target: &Crs,
+    ) -> Result<Vec<CandidateOperation>, Error> {
+        // proj's SetSkipHorizontalTransform guard
+        self.skip_horizontal_transformation = true;
+        let operations = self.operations(source, target);
+        self.skip_horizontal_transformation = false;
+        operations
+    }
+
     pub(super) fn vertical_to_geographic(
         &mut self,
         source: &Crs,
         source_vertical: &VerticalCrs,
         target: &Crs,
         target_geographic: &GeographicCrs,
-    ) -> Result<CandidateOperation, Error> {
+    ) -> Result<Vec<CandidateOperation>, Error> {
         // proj's createOperationsVertToGeog
         if self.database
             && identified_by_name_only(&source_vertical.identifiers, &source_vertical.name)
         {
-            return Err(Error::UnsupportedCrs(format!(
-                "{} has no identifier, and createOperationsVertToGeog's lookup of a vertical CRS by name is not ported",
-                source_vertical.name
-            )));
+            if let Some(registered) = self.registered_vertical_crs_named(source_vertical)? {
+                return self.operations(&registered, target);
+            }
         }
-        self.vertical_to_geographic_synthesized(source, source_vertical, target, target_geographic)
+        Ok(vec![self.vertical_to_geographic_synthesized(
+            source,
+            source_vertical,
+            target,
+            target_geographic,
+        )?])
     }
 
     pub(super) fn vertical_to_geographic_synthesized(
@@ -1147,10 +1287,7 @@ impl Search<'_> {
         // proj's findCandidateVertCRSForDatum
         let datum = vertical.datum.as_reference_frame();
         if identified_by_name_only(&datum.identifiers, &datum.name) {
-            return Err(Error::UnsupportedCrs(format!(
-                "the vertical datum {} of {} has no identifier, and findCandidateVertCRSForDatum's lookup by name is not ported",
-                datum.name, vertical.name
-            )));
+            return self.vertical_crs_for_datum_named(&datum, &vertical.name);
         }
         let mut candidates = Vec::new();
         for identifier in &datum.identifiers {
@@ -1169,6 +1306,143 @@ impl Search<'_> {
             }
         }
         Ok(candidates)
+    }
+
+    fn vertical_objects_named(
+        &self,
+        table: VerticalNameTable,
+        searched_name: &str,
+    ) -> Vec<&'static VerticalNameRecord> {
+        // proj's createObjectsFromNameEx with approximateMatch false and a limit of two results
+        let (name, deprecated_only) = match searched_name.strip_suffix(" (deprecated)") {
+            Some(name) => (name, true),
+            None => (searched_name, false),
+        };
+        let epsg_only = self.context.authority == OperationAuthority::Epsg;
+        let records = registry::vertical_names();
+        // proj.db compares names with COLLATE NOCASE, which folds ASCII letters only
+        let mut rows: Vec<&'static VerticalNameRecord> = records
+            .iter()
+            .filter(|record| {
+                record.table == table
+                    && record.name.eq_ignore_ascii_case(name)
+                    && (record.deprecated || !deprecated_only)
+                    && (record.auth_name == "EPSG" || !epsg_only)
+            })
+            .collect();
+        // ORDER BY deprecated, is_alias, length(name), name LIMIT 2
+        rows.sort_by_key(|row| {
+            (
+                row.deprecated,
+                row.is_alias,
+                row.name.chars().count(),
+                row.name,
+            )
+        });
+        rows.truncate(2);
+        let mut found: Vec<&'static VerticalNameRecord> = Vec::new();
+        let mut first_is_deprecated = None;
+        for row in rows {
+            let seen = found
+                .iter()
+                .any(|kept| (kept.auth_name, kept.code) == (row.auth_name, row.code));
+            if seen {
+                continue;
+            }
+            let first_deprecated = *first_is_deprecated.get_or_insert(row.deprecated);
+            // a deprecated row after a current one ends the search
+            if row.deprecated && !found.is_empty() && !first_deprecated {
+                break;
+            }
+            found.push(row);
+        }
+        let exact_matches = found
+            .iter()
+            .filter(|row| {
+                is_equivalent_name_without_bigger_differences(
+                    official_name(records, row),
+                    searched_name,
+                )
+            })
+            .count();
+        let exact_alias_matches = found
+            .iter()
+            .filter(|row| {
+                !is_equivalent_name_without_bigger_differences(
+                    official_name(records, row),
+                    searched_name,
+                ) && is_equivalent_name_without_bigger_differences(row.name, searched_name)
+            })
+            .count();
+        if exact_matches + exact_alias_matches == 0 {
+            return found;
+        }
+        // proj keeps the exact matches when every match has the same type, as these do
+        let name_matches = |candidate: &str| {
+            if exact_matches == 0 {
+                is_equivalent_name(candidate, searched_name)
+            } else {
+                is_equivalent_name_without_bigger_differences(candidate, searched_name)
+            }
+        };
+        found
+            .into_iter()
+            .filter(|row| {
+                name_matches(official_name(records, row))
+                    || (exact_matches == 0 && name_matches(row.name))
+            })
+            .collect()
+    }
+
+    fn vertical_crs_for_datum_named(
+        &mut self,
+        datum: &VerticalReferenceFrame,
+        vertical_name: &str,
+    ) -> Result<Vec<Crs>, Error> {
+        // the lookup by name in proj's findCandidateVertCRSForDatum, which goes on only with a single match
+        let matches = self.vertical_objects_named(VerticalNameTable::Datum, &datum.name);
+        let [found] = matches.as_slice() else {
+            return Ok(Vec::new());
+        };
+        let code = registered_code(found).ok_or_else(|| {
+            Error::UnsupportedCrs(format!(
+                "the vertical datum {} of {vertical_name} has no identifier and its name finds {}:{}, which the registry does not hold",
+                datum.name, found.auth_name, found.code
+            ))
+        })?;
+        if registry::vertical_datum(code).is_some_and(|record| record.ensemble.is_some()) {
+            return Err(Error::UnsupportedCrs(format!(
+                "the vertical datum {} of {vertical_name} has no identifier and names the datum ensemble EPSG:{code}, and how findCandidateVertCRSForDatum compares a reference frame with an ensemble is not ported",
+                datum.name
+            )));
+        }
+        if !datum.is_equivalent_to(&create_vertical_datum(code)?) {
+            return Ok(Vec::new());
+        }
+        registry::vertical_crs_with_datum(code)
+            .into_iter()
+            .map(|crs_code| self.registry_crs(crs_code))
+            .collect()
+    }
+
+    fn registered_vertical_crs_named(
+        &mut self,
+        vertical: &VerticalCrs,
+    ) -> Result<Option<Crs>, Error> {
+        // the lookup by name in proj's createOperationsVertToGeog, which goes on only with a single match
+        let matches = self.vertical_objects_named(VerticalNameTable::Crs, &vertical.name);
+        let [found] = matches.as_slice() else {
+            return Ok(None);
+        };
+        let code = registered_code(found).ok_or_else(|| {
+            Error::UnsupportedCrs(format!(
+                "{} has no identifier and its name finds {}:{}, which the registry does not hold",
+                vertical.name, found.auth_name, found.code
+            ))
+        })?;
+        let registered = self.registry_crs(code)?;
+        let equivalent = matches!(&registered, Crs::Vertical(registered_vertical) if vertical.is_equivalent_to(registered_vertical));
+        Ok(equivalent.then_some(registered))
     }
 
     fn geographic_to_vertical_with_intermediate_vertical(
@@ -1362,13 +1636,26 @@ impl Search<'_> {
         if components.is_empty() {
             return Ok(());
         }
-        refuse_bound_component(compound, "createOperationsCompoundToGeog")?;
         if components.len() == 2 {
-            if let Crs::Projected(projected) = &components[0] {
-                let intermediate = compound_of(
-                    Crs::Geographic((*projected.base_crs).clone()),
-                    components[1].clone(),
-                );
+            // proj puts the geographic base CRS in place of a projected CRS, or of the base of a BoundCRS of one
+            let intermediate_horizontal = match &components[0] {
+                Crs::Projected(projected) => Some(Crs::Geographic((*projected.base_crs).clone())),
+                Crs::Bound(bound) => match &*bound.source_crs {
+                    Crs::Projected(projected) => Some(Crs::Bound(BoundCrs {
+                        name: projected.base_crs.name.clone(),
+                        identifiers: Vec::new(),
+                        remarks: String::new(),
+                        domains: Vec::new(),
+                        source_crs: Box::new(Crs::Geographic((*projected.base_crs).clone())),
+                        target_crs: bound.target_crs.clone(),
+                        transformation: bound.transformation.clone(),
+                    })),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(intermediate_horizontal) = intermediate_horizontal {
+                let intermediate = compound_of(intermediate_horizontal, components[1].clone());
                 let firsts = self.operations(source, &intermediate)?;
                 let Some(first) = firsts.first() else {
                     return Ok(());
@@ -1378,6 +1665,7 @@ impl Search<'_> {
                 }
                 return Ok(());
             }
+            refuse_geoid_grids_with_another_datum(source, components, target_geographic)?;
         }
 
         let target_axes = &target_geographic.coordinate_system.axes;
@@ -1505,7 +1793,8 @@ impl Search<'_> {
         // the vertical transforms of proj's createOperationsCompoundToGeog, between its pushes and pops of geogCRSOfVertCRSStack
         let source_geographic = source.extract_geographic_crs();
         let grid_availability = self.context.grid_availability;
-        let mut vertical_transforms = self.operations(vertical_component, target)?;
+        let mut vertical_transforms =
+            self.operations_skipping_horizontal_transformation(vertical_component, target)?;
         let found_with_all_grids =
             check_registered_with_all_grids(&vertical_transforms, grid_availability)
                 .found_with_all_grids;
@@ -1518,7 +1807,10 @@ impl Search<'_> {
                     &demote_to_2d(&geographic_crs),
                     &target_geographic.coordinate_system.axes[2],
                 );
-                let through_source = self.operations(vertical_component, &with_target_height)?;
+                let through_source = self.operations_skipping_horizontal_transformation(
+                    vertical_component,
+                    &with_target_height,
+                )?;
                 let check = check_registered_with_all_grids(&through_source, grid_availability);
                 if check.found_with_all_grids && !found_with_all_grids {
                     vertical_transforms = through_source;
@@ -1586,6 +1878,15 @@ impl Search<'_> {
     ) -> Result<(Vec<CandidateOperation>, Vec<CandidateOperation>), Error> {
         // the computeOpsToInterp lambda: the source to the interpolation CRS in 2D, the interpolation CRS to the target in 3D
         let source_to_interpolation = self.operations(horizontal, interpolation)?;
+        // the BoundCRS of a COMPOUND_CRS such as NAD83(CRS)+TOWGS84[0,0,0] goes back to the target through the same horizontal transformation
+        if let Crs::Bound(bound) = horizontal {
+            let back_through_hub = crs_equivalent(&bound.source_crs, &demote_to_2d(target))
+                && crs_equivalent(&bound.target_crs, &demote_to_2d(interpolation));
+            if back_through_hub {
+                let interpolation_to_target = inverses(source_to_interpolation.clone())?;
+                return Ok((source_to_interpolation, interpolation_to_target));
+            }
+        }
         let height_axis = target_axes.get(2).cloned().unwrap_or_else(|| {
             VerticalCs::gravity_related_height(&UnitOfMeasure::metre()).axes[0].clone()
         });
@@ -1609,6 +1910,23 @@ impl Search<'_> {
         Ok((source_to_interpolation, interpolation_to_target))
     }
 
+    fn operations_through_crs(
+        &mut self,
+        source: &Crs,
+        intermediate: &Crs,
+        target: &Crs,
+    ) -> Result<Vec<CandidateOperation>, Error> {
+        let firsts = self.operations(source, intermediate)?;
+        let lasts = self.operations(intermediate, target)?;
+        let mut found = Vec::new();
+        for first in &firsts {
+            for last in &lasts {
+                found.extend(concatenate(vec![first.clone(), last.clone()], true)?);
+            }
+        }
+        Ok(found)
+    }
+
     pub(super) fn compound_to_compound(
         &mut self,
         source: &Crs,
@@ -1628,8 +1946,6 @@ impl Search<'_> {
         ) else {
             return Ok(());
         };
-        refuse_bound_component(compound, "createOperationsCompoundToCompound")?;
-        refuse_bound_component(other, "createOperationsCompoundToCompound")?;
         let same_geographic =
             source_geographic.is_equivalent_to(&target_geographic, Criterion::Equivalent);
         let intermediate_source = promote_to_3d(&Crs::Geographic(source_geographic.clone()));
@@ -1639,6 +1955,22 @@ impl Search<'_> {
             promote_to_3d(&Crs::Geographic(target_geographic.clone()))
         };
         let geographic_operations = self.operations(&intermediate_source, &intermediate_target)?;
+
+        // proj's case for "+proj=something +geoidgrids +nadgrids/+towgs84" on both sides, through the 3D hub
+        if let (
+            [Crs::Bound(source_horizontal), Crs::Bound(_)],
+            [Crs::Bound(target_horizontal), Crs::Bound(_)],
+        ) = (source_components.as_slice(), target_components.as_slice())
+        {
+            let through_hub =
+                crs_equivalent(&source_horizontal.target_crs, &target_horizontal.target_crs)
+                    && !crs_equivalent(&source_components[1], &target_components[1]);
+            if through_hub {
+                let hub_3d = promote_to_3d(&source_horizontal.target_crs);
+                found.extend(self.operations_through_crs(source, &hub_3d, target)?);
+                return Ok(());
+            }
+        }
 
         let mut vertical_transforms = Vec::new();
         let mut tried_vertical_transforms = false;
@@ -1670,6 +2002,27 @@ impl Search<'_> {
         }
 
         if through_intermediate {
+            // proj's case for CompoundCRS[something_with_TOWGS84, ...] to CompoundCRS[WGS84, ...] and back
+            let hub_component = match (&source_components[0], &target_components[0]) {
+                (Crs::Bound(bound), horizontal) | (horizontal, Crs::Bound(bound))
+                    if !matches!(horizontal, Crs::Bound(_))
+                        && crs_equivalent(&bound.target_crs, horizontal) =>
+                {
+                    Some(horizontal)
+                }
+                _ => None,
+            };
+            if let Some(hub_component) = hub_component {
+                found.extend(self.operations_through_crs(
+                    source,
+                    &promote_to_3d(hub_component),
+                    target,
+                )?);
+                if !found.is_empty() {
+                    return Ok(());
+                }
+            }
+
             let source_to_geographic = self.operations(source, &intermediate_source)?;
             let geographic_to_target = self.operations(&intermediate_target, target)?;
             let source_non_trivial = is_non_trivial(&source_to_geographic);
@@ -1739,11 +2092,27 @@ impl Search<'_> {
             }
         }
 
-        let source_geographic_crs = Crs::Geographic(source_geographic.clone());
+        let target_geographic_crs = Crs::Geographic(target_geographic.clone());
+        // proj's interpolation CRS for a vertical transform that has none
+        let interpolation_without_one = match (&source_components[0], &target_components[0]) {
+            (Crs::Bound(source_bound), Crs::Bound(target_bound))
+                if matches!(&*source_bound.target_crs, Crs::Geographic(_))
+                    && crs_equivalent(&source_bound.target_crs, &target_bound.target_crs) =>
+            {
+                (*source_bound.target_crs).clone()
+            }
+            (Crs::Bound(source_bound), target_horizontal)
+                if !matches!(target_horizontal, Crs::Bound(_))
+                    && crs_equivalent(&source_bound.target_crs, &target_geographic_crs) =>
+            {
+                target_geographic_crs
+            }
+            _ => Crs::Geographic(source_geographic.clone()),
+        };
         for vertical in &vertical_transforms {
             let interpolation = operation_interpolation_crs(&vertical.operation)
                 .cloned()
-                .unwrap_or_else(|| source_geographic_crs.clone());
+                .unwrap_or_else(|| interpolation_without_one.clone());
             let source_to_interpolation = self.operations(&source_components[0], &interpolation)?;
             let interpolation_to_target = self.operations(&interpolation, &target_components[0])?;
             for first in &source_to_interpolation {

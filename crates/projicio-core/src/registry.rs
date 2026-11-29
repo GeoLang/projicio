@@ -37,6 +37,7 @@ pub use projicio_epsg_format::records::{
 
 static REGISTRY_BYTES: &[u8] = include_bytes!("../data/epsg.bin");
 static PROVENANCE_JSON: &str = include_str!("../data/epsg.provenance.json");
+static VERTICAL_NAMES_TSV: &str = include_str!("../data/vertical_names.tsv");
 
 /// What a CRS measures in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -315,6 +316,53 @@ pub fn vertical_crs_with_datum(datum_code: u32) -> Vec<u32> {
         })
         .map(|definition| definition.code)
         .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerticalNameTable {
+    Crs,
+    Datum,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VerticalNameRecord {
+    pub table: VerticalNameTable,
+    pub auth_name: &'static str,
+    pub code: &'static str,
+    pub name: &'static str,
+    pub deprecated: bool,
+    pub is_alias: bool,
+}
+
+fn malformed_vertical_name_line(line: &str) -> ! {
+    panic!("vertical_names.tsv has a malformed line: {line}")
+}
+
+pub fn vertical_names() -> &'static [VerticalNameRecord] {
+    static PARSED: OnceLock<Vec<VerticalNameRecord>> = OnceLock::new();
+    PARSED.get_or_init(|| {
+        VERTICAL_NAMES_TSV
+            .lines()
+            .map(|line| {
+                let fields: Vec<&'static str> = line.split('\t').collect();
+                let [table, auth_name, code, name, deprecated, is_alias] = fields.as_slice() else {
+                    malformed_vertical_name_line(line)
+                };
+                VerticalNameRecord {
+                    table: match *table {
+                        "vertical_crs" => VerticalNameTable::Crs,
+                        "vertical_datum" => VerticalNameTable::Datum,
+                        _ => malformed_vertical_name_line(line),
+                    },
+                    auth_name,
+                    code,
+                    name,
+                    deprecated: *deprecated == "1",
+                    is_alias: *is_alias == "1",
+                }
+            })
+            .collect()
+    })
 }
 
 pub fn geodetic_crs_with_datum(datum_code: u32) -> Vec<u32> {

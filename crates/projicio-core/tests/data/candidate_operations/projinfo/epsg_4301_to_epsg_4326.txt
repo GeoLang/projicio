@@ -1,0 +1,6 @@
+Candidate operations found: 5
+EPSG:15484, Tokyo to WGS 84 (108), 9.0 m, Japan including outlying islands - onshore.
+EPSG:1230, Tokyo to WGS 84 (1), 29.0 m, Japan - onshore; Republic of Korea (South Korea) - onshore.
+EPSG:1231, Tokyo to WGS 84 (2), 13.0 m, Japan - onshore mainland and adjacent islands.
+EPSG:1305, Tokyo to WGS 84 (5), 4.0 m, Republic of Korea (South Korea) - onshore.
+EPSG:1233, Tokyo to WGS 84 (4), 29.0 m, Japan - onshore Okinawa.

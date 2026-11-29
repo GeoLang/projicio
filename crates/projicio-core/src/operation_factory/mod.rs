@@ -13,4 +13,4 @@ pub use context::{
 };
 pub use extent::{AreaOfUse, BoundingBox};
 pub use search::create_operations;
-pub use selection::{CandidateOperations, CrsToCrsOptions};
+pub use selection::{CandidateOperations, CrsToCrsOptions, crs_to_crs_operations};

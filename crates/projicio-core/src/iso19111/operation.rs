@@ -156,7 +156,7 @@ impl OperationParameterValue {
     }
 }
 
-fn operations_are_strictly_equivalent(
+pub(crate) fn operations_are_strictly_equivalent(
     method: &OperationMethod,
     values: &[OperationParameterValue],
     other_method: &OperationMethod,

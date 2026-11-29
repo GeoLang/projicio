@@ -31,6 +31,8 @@ CRS_TABLES = {
     "compound": "compound_crs",
     "engineering": "engineering_crs",
 }
+PROJICIO_ANSWERS = "projicio answers where PROJ refuses"
+KNOWN_DIVERGENCES_FILE = Path(__file__).resolve().parent / "known_divergences.tsv"
 # proj.db's latest frame reference epoch is 2024.0 and its latest Helmert reference epoch 2021.6164
 COORDINATE_EPOCH = 2025.0
 SOURCE_HEIGHT = 100.0
@@ -84,6 +86,13 @@ class CaseResult:
     projicio_refused_points: int
     projicio_answered_points: int
     parity_failure: str | None
+    known_divergence: str | None
+
+
+def known_divergences():
+    # case, the error cs2cs prints, and the PROJ defect behind it, after a header line
+    lines = KNOWN_DIVERGENCES_FILE.read_text().splitlines()[1:]
+    return {case: reason for case, _, reason in (line.split("\t") for line in lines)}
 
 
 def largest_extent(connection, table, code):
@@ -524,7 +533,7 @@ def over_parity_reason(target, max_horizontal, max_height):
     return "over 1 cm, horizontal"
 
 
-def compare_case(case, inputs, projicio_lines):
+def compare_case(case, inputs, projicio_lines, divergences):
     proj_answers = proj_points(case.source, case.target, inputs, case.epoch)
     if not case.proj_operation:
         lons = [lon for lon, _ in case.points]
@@ -567,12 +576,16 @@ def compare_case(case, inputs, projicio_lines):
     elif projicio_refused:
         failure = "projicio refuses where PROJ answers"
     elif projicio_answered:
-        failure = "projicio answers where PROJ refuses"
+        failure = PROJICIO_ANSWERS
     elif projicio_nan:
         failure = PROJICIO_NAN
     elif max_distance is not None and max_distance > PARITY_METRES:
         failure = over_parity_reason(case.target, max_horizontal, max_height)
     else:
+        failure = None
+    # a listed case counts apart only while it fails the way the PROJ defect makes it fail
+    known_divergence = divergences.get(case.label) if failure == PROJICIO_ANSWERS else None
+    if known_divergence is not None:
         failure = None
     return CaseResult(
         case=case,
@@ -585,6 +598,7 @@ def compare_case(case, inputs, projicio_lines):
         projicio_refused_points=projicio_refused,
         projicio_answered_points=projicio_answered,
         parity_failure=failure,
+        known_divergence=known_divergence,
     )
 
 
@@ -634,6 +648,16 @@ def write_tsv(path, results):
             )
 
 
+def parity(result):
+    if result.known_divergence is not None:
+        return "known divergence"
+    return "pass" if result.parity_failure is None else "fail"
+
+
+def is_passing(result):
+    return result.parity_failure is None and result.known_divergence is None
+
+
 def write_parity_tsv(path, results):
     with path.open("w") as f:
         f.write(
@@ -645,7 +669,7 @@ def write_parity_tsv(path, results):
             c = r.case
             f.write(
                 f"{c.label}\t{c.source.code}\t{c.target.code}\t{c.source.kind}\t{c.target.kind}\t{c.target.name}\t{c.method}\t{c.group}\t"
-                f"{c.dimension}\t{c.epoch or ''}\t{'pass' if r.parity_failure is None else 'fail'}\t{r.parity_failure or ''}\t"
+                f"{c.dimension}\t{c.epoch or ''}\t{parity(r)}\t{r.parity_failure or r.known_divergence or ''}\t"
                 f"{number(r.max_error_metres)}\t{number(r.max_horizontal_metres)}\t{number(r.max_height_metres)}\t{r.compared_points}\t"
                 f"{r.proj_failed_points}\t{r.projicio_refused_points}\t{r.projicio_answered_points}\t{c.time_dependent}\t"
                 f"{r.projicio_error or ''}\t{c.proj_operation}\n"
@@ -701,9 +725,10 @@ def score_lines(results, title, kinds_by_name):
 
 
 def passing_share(results):
-    passing = [r for r in results if r.parity_failure is None]
+    passing = [r for r in results if is_passing(r)]
     both_refuse = sum(1 for r in passing if r.compared_points == 0)
-    return f"{len(passing)} of {len(results)} pass ({100.0 * len(passing) / len(results):.1f}%), {both_refuse} of them because both refuse"
+    scored = len(results) - sum(1 for r in results if r.known_divergence is not None)
+    return f"{len(passing)} of {scored} pass ({100.0 * len(passing) / scored:.1f}%), {both_refuse} of them because both refuse"
 
 
 def parity_lines(results, title):
@@ -715,6 +740,9 @@ def parity_lines(results, title):
     refusals = Counter(refusal_message(r.projicio_error) for r in results if r.projicio_refused_points)
     lines += [f"{n}\t{message}" for message, n in refusals.most_common(10)]
     lines.append(f"time-dependent operations among the failing cases: {sum(1 for r in results if r.parity_failure and r.case.time_dependent)}")
+    divergent = [r for r in results if r.known_divergence is not None]
+    lines.append(f"known divergences from PROJ defects, left out of the share above: {len(divergent)} (known_divergences.tsv)")
+    lines += [f"{r.case.label}\t{r.known_divergence}" for r in divergent]
     return lines
 
 
@@ -728,11 +756,11 @@ def parity_table(results, key, title, limit):
         "failing\tcases\tpassing\tboth_refuse\tprojicio_refuses\tprojicio_answers\tmedian_distance_m\tname",
     ]
     for name, rs in ranked[:limit]:
-        passing = [r for r in rs if r.parity_failure is None]
+        passing = [r for r in rs if is_passing(r)]
         measured = [r.max_error_metres for r in rs if r.max_error_metres is not None]
         median = f"{statistics.median(measured):.3g}" if measured else "-"
         lines.append(
-            f"{len(rs) - len(passing)}\t{len(rs)}\t{len(passing)}\t{sum(1 for r in passing if r.compared_points == 0)}\t"
+            f"{sum(1 for r in rs if r.parity_failure)}\t{len(rs)}\t{len(passing)}\t{sum(1 for r in passing if r.compared_points == 0)}\t"
             f"{sum(1 for r in rs if r.projicio_refused_points)}\t{sum(1 for r in rs if r.projicio_answered_points)}\t"
             f"{median}\t{name or '(none)'}"
         )
@@ -804,7 +832,8 @@ def main():
         inputs = list(pool.map(source_coordinates, cases))
     projicio_lines = projicio_transform(args.projicio_bin, args.proj_data, cases, inputs)
     with ThreadPoolExecutor(args.jobs) as pool:
-        results = iter(list(pool.map(compare_case, cases, inputs, projicio_lines)))
+        divergences = known_divergences()
+        results = iter(list(pool.map(compare_case, cases, inputs, projicio_lines, [divergences] * len(cases))))
     scores = {name: [next(results) for _ in case_set] for name, case_set in case_sets.items()}
 
     args.out.mkdir(parents=True, exist_ok=True)

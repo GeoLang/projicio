@@ -130,8 +130,8 @@ set on its `GeographicCrs`, `GeodeticCrs` or `ProjectedCrs`, which only WKT1 GDA
 projinfo does, by writing ` (deprecated)` after its name. Reading that WKT sets the flag
 again, and PROJJSON carries none. Unknown codes raise
 `Error::NoSuchAuthorityCode` naming the kind and code, and so do the 598 deprecated EPSG
-operations, which projinfo builds and PROJ's operation search never uses. The registry carries no scope text
-or remarks. An object's area of use is proj.db's extent description, as projinfo writes
+operations, which projinfo builds and PROJ's operation search never uses. The registry carries no scope text,
+and remarks for coordinate operations only. An object's area of use is proj.db's extent description, as projinfo writes
 it.
 
 ```rust
@@ -148,8 +148,9 @@ println!("{}\n{}", lambert_93.to_projjson(), nad27_to_nad83.to_projjson().unwrap
 `examples/authority_factory_report.rs` reads lines of `crs <EPSG code>`,
 `operation <EPSG code>` or `operation PROJ:<code>` on stdin and prints the factory's
 PROJJSON for each, or `error <message>`, each record ending in a nul byte. Its output
-equals `projinfo [-k operation] <authority>:<code> -o PROJJSON -q` once the `scope`, `area`
-and `remarks` members are dropped from both.
+equals `projinfo [-k operation] <authority>:<code> -o PROJJSON -q` once the `scope` and
+`area` members, and the `remarks` members of objects other than coordinate operations, are
+dropped from both.
 
 The data is a binary blob generated from PROJ 9.8.1's proj.db (EPSG v12.029) by
 `tools/gen-epsg-registry`, a package outside the workspace so that building or testing

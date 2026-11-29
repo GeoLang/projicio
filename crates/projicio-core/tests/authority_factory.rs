@@ -173,15 +173,37 @@ const NON_GEODETIC_OPERATION_FIXTURES: [(OperationCode<'static>, &str); 18] = [
     ),
 ];
 
-// the registry leaves out proj.db's scope text and remarks
-const UNSTORED_KEYS: [&str; 2] = ["\"scope\": ", "\"remarks\": "];
+// the registry leaves out proj.db's scope text, and keeps remarks for coordinate operations only
+const STORED_REMARKS_TYPES: [&str; 3] = [
+    "\"Transformation\"",
+    "\"ConcatenatedOperation\"",
+    "\"PointMotionOperation\"",
+];
 
 fn without_unstored_text(projjson: &str) -> String {
     let mut lines: Vec<String> = Vec::new();
+    // the "type" of each enclosing object, innermost last
+    let mut object_types: Vec<Option<&str>> = Vec::new();
     for line in projjson.trim_end_matches('\n').lines() {
-        let unstored = UNSTORED_KEYS
-            .iter()
-            .any(|key| line.trim_start().starts_with(key));
+        let member = line.trim_start();
+        if member.starts_with('}') {
+            object_types.pop();
+        }
+        if let (Some(object_type), Some(value)) =
+            (object_types.last_mut(), member.strip_prefix("\"type\": "))
+        {
+            *object_type = Some(value.trim_end_matches(','));
+        }
+        let remarks_stored = object_types
+            .last()
+            .copied()
+            .flatten()
+            .is_some_and(|object_type| STORED_REMARKS_TYPES.contains(&object_type));
+        let unstored = member.starts_with("\"scope\": ")
+            || (member.starts_with("\"remarks\": ") && !remarks_stored);
+        if member.ends_with('{') {
+            object_types.push(None);
+        }
         if !unstored {
             lines.push(line.to_string());
             continue;
@@ -199,11 +221,19 @@ fn without_unstored_text(projjson: &str) -> String {
 
 #[test]
 fn unstored_text_is_dropped_with_its_comma() {
-    let projjson =
-        "{\n  \"name\": \"A\",\n  \"scope\": \"S\",\n  \"id\": 1,\n  \"remarks\": \"R\"\n}\n";
+    let projjson = "{\n  \"type\": \"GeographicCRS\",\n  \"scope\": \"S\",\n  \"id\": 1,\n  \"remarks\": \"R\"\n}\n";
     assert_eq!(
         without_unstored_text(projjson),
-        "{\n  \"name\": \"A\",\n  \"id\": 1\n}"
+        "{\n  \"type\": \"GeographicCRS\",\n  \"id\": 1\n}"
+    );
+}
+
+#[test]
+fn operation_remarks_are_kept_and_nested_crs_remarks_dropped() {
+    let projjson = "{\n  \"type\": \"Transformation\",\n  \"source_crs\": {\n    \"type\": \"GeographicCRS\",\n    \"remarks\": \"C\"\n  },\n  \"remarks\": \"O\"\n}\n";
+    assert_eq!(
+        without_unstored_text(projjson),
+        "{\n  \"type\": \"Transformation\",\n  \"source_crs\": {\n    \"type\": \"GeographicCRS\"\n  },\n  \"remarks\": \"O\"\n}"
     );
 }
 

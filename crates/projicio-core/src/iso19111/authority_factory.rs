@@ -689,6 +689,7 @@ fn operation_identifiers(code: OperationCode<'_>) -> Vec<Identifier> {
 struct OperationCommon {
     name: String,
     identifiers: Vec<Identifier>,
+    remarks: String,
     domains: Vec<ObjectDomain>,
     source_crs: Box<Crs>,
     target_crs: Box<Crs>,
@@ -699,6 +700,7 @@ fn operation_common(record: &OperationRecord<'_>) -> Result<OperationCommon, Err
     Ok(OperationCommon {
         name: record.name.to_string(),
         identifiers: operation_identifiers(record.code),
+        remarks: record.remarks.unwrap_or_default().to_string(),
         domains: usage_domains(&record.extent_codes)?,
         source_crs: Box::new(create_coordinate_reference_system_of(
             record.source_crs_code,
@@ -719,7 +721,7 @@ fn build_transformation(
     Transformation {
         name: common.name,
         identifiers: common.identifiers,
-        remarks: String::new(),
+        remarks: common.remarks,
         domains: common.domains,
         source_crs: common.source_crs,
         target_crs: common.target_crs,
@@ -887,7 +889,7 @@ fn grid_transformation(
         let operation = PointMotionOperation {
             name: common.name,
             identifiers: common.identifiers,
-            remarks: String::new(),
+            remarks: common.remarks,
             domains: common.domains,
             crs: common.source_crs,
             method,
@@ -987,7 +989,7 @@ fn create_operation_with_known_inverse(
                 ProjStringOperation {
                     name: common.name,
                     identifiers: common.identifiers,
-                    remarks: String::new(),
+                    remarks: common.remarks,
                     domains: common.domains,
                     source_crs: common.source_crs,
                     target_crs: common.target_crs,
@@ -1920,7 +1922,7 @@ fn concatenated_operation(
     Ok(ConcatenatedOperation {
         name: record.name.to_string(),
         identifiers: operation_identifiers(code),
-        remarks: String::new(),
+        remarks: record.remarks.unwrap_or_default().to_string(),
         domains: usage_domains(&record.extent_codes)?,
         source_crs: chain_source,
         target_crs: chain_target,

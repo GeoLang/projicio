@@ -821,11 +821,15 @@ impl<'a> Search<'a> {
             filter_and_check_perfect = !found.is_empty();
         }
 
-        // proj also takes this branch when every operation found is "Replaced by" another in its remarks, which the registry does not carry
+        // proj's useOnlyReplacedOperations, which runs only when the direct search found operations before filtering
+        let only_replaced_operations = direct_non_empty_before_filtering
+            && found
+                .iter()
+                .all(|operation| operation.operation.remarks().contains("Replaced by"));
         if !self.in_datum_pivot
             && !same_geodetic_datum
             && intermediate_allowed
-            && !direct_non_empty_before_filtering
+            && (!direct_non_empty_before_filtering || only_replaced_operations)
         {
             if let Some((source_datum, target_datum)) = geodetic {
                 let too_small_areas = self.has_too_small_areas(found);
@@ -833,6 +837,7 @@ impl<'a> Search<'a> {
                     .iter()
                     .all(CandidateOperation::requires_coordinate_epoch);
                 if found.is_empty()
+                    || only_replaced_operations
                     || too_small_areas
                     || (all_need_epoch && !is_dynamic(source_datum) && !is_dynamic(target_datum))
                     || uses_only_ensemble_null_operations(found)

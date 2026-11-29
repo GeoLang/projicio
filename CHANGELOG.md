@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-29: registry operations carry proj.db's remarks, so their PROJJSON and WKT write
+  `remarks` and `REMARK` as projinfo does. Registry format v8 stores them as an optional
+  string on each operation record, 366 KB of text that takes `epsg.bin` from 1.39 MB to
+  1.72 MB (503 KB after gzip). The authority-factory test and proof now compare operation
+  remarks byte for byte and drop only the remarks of CRSs, datums and conversions.
 - 2026-11-29: `Transform::source_crs` and `visualization_order_swaps_axes`, which tells
   whether `Transform` takes a CRS's first two axes swapped, as PROJ's
   `normalizeForVisualization` does. `transform_batch` uses them to convert the batch's
@@ -500,6 +505,12 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-29: RT90 to ETRS89 (EPSG:1437) and NAD83(CSRS)v2 and v3 to v4 (EPSG:10521,
+  10522, 10527, 10528, 10708, 10712) match cs2cs, where they were 5 to 16 cm off. When every
+  direct operation found has "Replaced by" in its remarks, the search also goes through an
+  intermediate CRS, as PROJ's `useOnlyReplacedOperations` does, so RT90 to SWEREF99 (1) +
+  SWEREF99 to ETRS89 (1) ranks first. Both agreement scores reach 9977 of 9977 with the full
+  grids.
 - 2026-11-29: `compare.py` converts degrees for cs2cs with proj.db's degree factor, so a
   degree CRS gets the same input as projicio, where `math.radians(1.0)` shifted it in the
   last digits. Points on the edge of an operation's area of use made cs2cs pick another

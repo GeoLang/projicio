@@ -143,9 +143,9 @@
 //!                  coordinate system code; 7 compound: horizontal CRS code,
 //!                  vertical CRS code), extent codes
 //! conversion       code, name string, method, parameters
-//! operation        operation code, name string, source CRS code, target
-//!                  CRS code (both encoded as an operation code is, EPSG or
-//!                  PROJ),
+//! operation        operation code, name string, remarks optional string,
+//!                  source CRS code, target CRS code (both encoded as an
+//!                  operation code is, EPSG or PROJ),
 //!                  accuracy optional decimal, extent codes, kind u8, body
 //! PROJ compound CRS  code string, name string, horizontal CRS code,
 //!                  vertical CRS code, extent codes
@@ -195,7 +195,7 @@ pub mod records;
 /// File magic, the first eight bytes of the container.
 pub const MAGIC: [u8; 8] = *b"EPSGMETA";
 /// Container format version. Bump on any layout or semantic change.
-pub const VERSION: u16 = 7;
+pub const VERSION: u16 = 8;
 /// Magic (8) + format version (2) + section count (2).
 pub const HEADER_SIZE: usize = 12;
 /// Tag (4) + record count (4) + byte offset (4) + byte length (4).

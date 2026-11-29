@@ -187,6 +187,12 @@ fn tokyo_to_wgs84_keeps_helmerts_that_differ_by_name_only_as_projinfo_does() {
 }
 
 #[test]
+fn rt90_to_etrs89_searches_through_sweref99_since_its_one_direct_operation_is_replaced() {
+    // EPSG:1437's remarks name the operation that replaces it
+    assert_candidates_match_projinfo(4124, 4258, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
 fn geographic_3d_to_vertical_only_crs_runs_the_ballpark_as_cs2cs_with_proj_ini() {
     let (source, target) = (crs(4979), crs(5703));
     // echo 40 -100 100 | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs EPSG:4979 EPSG:5703 prints "40.00 -100.00 100.00"

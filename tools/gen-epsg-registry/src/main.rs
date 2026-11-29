@@ -1323,9 +1323,15 @@ fn read_operation(
     kind: OperationKind<'static>,
 ) -> OperationRecord<'static> {
     let code = operation_code(row, authority);
+    let remarks_index = row
+        .as_ref()
+        .column_index("description")
+        .unwrap_or_else(|error| fatal(format!("operation {code} query: {error}")));
     OperationRecord {
         code,
         name: column_text(row, 1),
+        // proj's createPropertiesSearchUsages sets no remarks for an empty description
+        remarks: column_optional_text(row, remarks_index).filter(|remarks| !remarks.is_empty()),
         source_crs_code: operation_crs_code(row, 2),
         target_crs_code: operation_crs_code(row, 4),
         accuracy: column_optional_number(row, 6),
@@ -1394,7 +1400,7 @@ fn load_helmert_transformations(
                 rate_scale_difference, rate_scale_difference_uom_auth_name,
                 rate_scale_difference_uom_code,
                 epoch, epoch_uom_auth_name, epoch_uom_code,
-                px, py, pz, pivot_uom_auth_name, pivot_uom_code
+                px, py, pz, pivot_uom_auth_name, pivot_uom_code, description
          FROM helmert_transformation
          WHERE {}",
         current_operations_of(authority)
@@ -1445,7 +1451,7 @@ fn load_grid_transformations(
         "SELECT {OPERATION_COLUMNS}, method_auth_name, method_code, method_name,
                 grid_param_auth_name, grid_param_code, grid_param_name, grid_name,
                 grid2_param_auth_name, grid2_param_code, grid2_param_name, grid2_name,
-                interpolation_crs_auth_name, interpolation_crs_code, {}
+                interpolation_crs_auth_name, interpolation_crs_code, {}, description
          FROM grid_transformation
          WHERE {}",
         parameter_columns(GRID_TRANSFORMATION_PARAMETER_SLOTS),
@@ -1480,7 +1486,7 @@ fn load_other_transformations(
     let sql = format!(
         "SELECT {OPERATION_COLUMNS}, method_auth_name, method_code, method_name,
                 grid_param_auth_name, grid_param_code, grid_param_name, grid_name,
-                interpolation_crs_auth_name, interpolation_crs_code, {}
+                interpolation_crs_auth_name, interpolation_crs_code, {}, description
          FROM other_transformation
          WHERE {}",
         parameter_columns(OTHER_TRANSFORMATION_PARAMETER_SLOTS),
@@ -1579,7 +1585,7 @@ fn load_concatenated_operations(
     });
 
     let sql = format!(
-        "SELECT {OPERATION_COLUMNS}
+        "SELECT {OPERATION_COLUMNS}, description
          FROM concatenated_operation
          WHERE {}",
         current_operations_of(authority)

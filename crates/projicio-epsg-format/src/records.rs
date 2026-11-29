@@ -1103,6 +1103,8 @@ pub enum OperationKind<'a> {
 pub struct OperationRecord<'a> {
     pub code: OperationCode<'a>,
     pub name: &'a str,
+    // proj.db's description column, which proj reads as the operation's remarks
+    pub remarks: Option<&'a str>,
     pub source_crs_code: CrsCode<'a>,
     pub target_crs_code: CrsCode<'a>,
     pub accuracy: Option<f64>,
@@ -1115,6 +1117,7 @@ impl<'a> OperationRecord<'a> {
     pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
         self.code.encode(out, strings);
         write_string(out, self.name, strings);
+        write_optional_string(out, self.remarks, strings);
         self.source_crs_code.encode(out, strings);
         self.target_crs_code.encode(out, strings);
         write::optional_decimal(out, self.accuracy);
@@ -1149,6 +1152,7 @@ impl<'a> OperationRecord<'a> {
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
         let code = OperationCode::decode(reader, strings)?;
         let name = strings.string(reader)?;
+        let remarks = strings.optional_string(reader)?;
         let source_crs_code = CrsCode::decode(reader, strings)?;
         let target_crs_code = CrsCode::decode(reader, strings)?;
         let accuracy = reader.optional_decimal()?;
@@ -1178,6 +1182,7 @@ impl<'a> OperationRecord<'a> {
         Some(Self {
             code,
             name,
+            remarks,
             source_crs_code,
             target_crs_code,
             accuracy,
@@ -1319,6 +1324,7 @@ mod tests {
         let record = OperationRecord {
             code: OperationCode::Epsg(8366),
             name: "ITRF2014 to ETRF2014 (1)",
+            remarks: Some("Scale difference in ppb and scale difference rate in ppb/yr."),
             source_crs_code: CrsCode::Epsg(7789),
             target_crs_code: CrsCode::Epsg(8401),
             accuracy: Some(0.0),
@@ -1372,6 +1378,7 @@ mod tests {
         let grid = OperationRecord {
             code: OperationCode::Epsg(10811),
             name: "NKG_ETRF14 to ETRS89-NOR [EUREF89] (1)",
+            remarks: None,
             source_crs_code: CrsCode::Epsg(10805),
             target_crs_code: CrsCode::Epsg(10873),
             accuracy: Some(0.005),
@@ -1413,6 +1420,7 @@ mod tests {
         let concatenated = OperationRecord {
             code: OperationCode::Epsg(10778),
             name: "KKJ to EUREF-FIN (3)",
+            remarks: Some("Recommended transformation between KKJ and EUREF-FIN."),
             source_crs_code: CrsCode::Epsg(4123),
             target_crs_code: CrsCode::Epsg(10690),
             accuracy: Some(0.03),
@@ -1426,6 +1434,7 @@ mod tests {
         let proj_concatenated = OperationRecord {
             code: OperationCode::Proj("ETRS89_TO_S_JTSK_E_N"),
             name: "ETRS89 to S-JTSK / Krovak East North (EPSG:5514)",
+            remarks: None,
             source_crs_code: CrsCode::Epsg(4258),
             target_crs_code: CrsCode::Epsg(5514),
             accuracy: None,
@@ -1475,6 +1484,7 @@ mod tests {
         let operation = OperationRecord {
             code: OperationCode::Proj("ETRS89_3D_TO_S_JTSK_BALTIC_HEIGHT"),
             name: "ETRS89 to S-JTSK / Krovak + Baltic 1957 height",
+            remarks: None,
             source_crs_code: CrsCode::Epsg(4937),
             target_crs_code: CrsCode::Proj("S_JTSK_BALTIC_HEIGHT"),
             accuracy: Some(0.05),
@@ -1486,6 +1496,7 @@ mod tests {
         let nkg_operation = OperationRecord {
             code: OperationCode::Nkg("NO_2020_INTRAPLATE"),
             name: "ETRF93@2000.0 to ETRF93@1995.0 using nkgrf17vel",
+            remarks: None,
             source_crs_code: CrsCode::Epsg(7922),
             target_crs_code: CrsCode::Epsg(4936),
             accuracy: Some(0.005),

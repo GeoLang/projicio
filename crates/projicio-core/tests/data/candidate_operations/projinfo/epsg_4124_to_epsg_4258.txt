@@ -1,0 +1,3 @@
+Candidate operations found: 2
+unknown id, RT90 to SWEREF99 (1) + SWEREF99 to ETRS89 (1), 0.1 m, Sweden - onshore and offshore.
+EPSG:1437, RT90 to ETRS89 (1), 0.5 m, Sweden - onshore and offshore.

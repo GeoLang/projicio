@@ -431,6 +431,40 @@ def nan_in_strips():
     return geotiff([raster])
 
 
+def ellipsoidal_height_offset(longitude, latitude):
+    # metres, changing by 10 m a degree of longitude and 4 m a degree of latitude
+    return 10.0 * longitude + 4.0 * latitude
+
+
+def height_description(band):
+    return [
+        ("DESCRIPTION", band, "description", "ellipsoidal_height_offset"),
+        ("UNITTYPE", band, "unittype", "metre"),
+    ]
+
+
+def horizontal_offset_with_height():
+    # gridshift.cpp applies the height band of a HORIZONTAL_OFFSET grid that has one
+    def shift(longitude, latitude):
+        return [*parent_shift(longitude, latitude), ellipsoidal_height_offset(longitude, latitude)]
+
+    metadata = horizontal_offset_metadata(None) + height_description(2)
+    return geotiff([shift_raster(PARENT_AREA, shift, metadata)])
+
+
+def separate_height_grid():
+    # a constant shift of 0.25 degree north and 0.5 degree east, so the two height lookups of a point land apart
+    horizontal = shift_raster(
+        PARENT_AREA, lambda longitude, latitude: (900.0, 1800.0), horizontal_offset_metadata(None)
+    )
+    height = shift_raster(
+        PARENT_AREA,
+        lambda longitude, latitude: [ellipsoidal_height_offset(longitude, latitude)],
+        [("TYPE", None, None, "ELLIPSOIDAL_HEIGHT_OFFSET")] + height_description(0),
+    )
+    return geotiff([horizontal, height])
+
+
 def geocentric_translation(longitude, latitude):
     # metres, varying by tens of metres from one node to the next
     return (
@@ -471,6 +505,8 @@ def main():
         "gridshift_nodata.tif": gridshift_nodata(),
         "gridshift_nan_in_256_tile.tif": nan_in_256_tile(),
         "geocentric_translation_varying.tif": varying_geocentric_translation(),
+        "gridshift_horizontal_offset_with_height.tif": horizontal_offset_with_height(),
+        "gridshift_separate_height.tif": separate_height_grid(),
     }
     for name, contents in geotiffs.items():
         (directory / name).write_bytes(contents)

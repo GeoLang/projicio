@@ -5,6 +5,8 @@ mod vertical;
 #[cfg(test)]
 mod vertical_tests;
 
+use std::sync::Arc;
+
 pub(crate) use proj_string_steps::proj_string_export;
 
 use super::candidate::{CandidateOperation, INVERSE_OF, steps_of};
@@ -13,27 +15,30 @@ use crate::datum_transformation::{
     geocentric_transformation_from_epsg_method, transformation_from_epsg_method,
 };
 use crate::horizontal_shift_grid::{
-    HeightOffset, InterpolationCrs, general_shift_grid_transformation,
+    HeightOffset, InterpolationCrs, TinShift, general_shift_grid_transformation,
     grid_transformation_from_epsg_method, interpolation_crs_side, is_vertical_grid_method,
+    tin_shift,
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure};
 use crate::iso19111::coordinate_operation::{
     PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE, PARAMETER_POINT_MOTION_VELOCITY_NORTH_GRID_FILE,
+    PARAMETER_TIN_OFFSET_FILE,
 };
 use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystem, CoordinateSystemAxis};
 use crate::iso19111::method_and_parameter_codes::{
     CTABLE2, GENERAL_SHIFT_GTIFF, HORIZONTAL_SHIFT_GTIFF,
     LATITUDE_LONGITUDE_ELLIPSOIDAL_HEIGHT_DIFFERENCE_FILE, METHOD_AXIS_ORDER_REVERSAL_2D,
-    METHOD_AXIS_ORDER_REVERSAL_3D, METHOD_CARTESIAN_GRID_OFFSETS, METHOD_CHANGE_VERTICAL_UNIT,
+    METHOD_AXIS_ORDER_REVERSAL_3D, METHOD_CARTESIAN_GRID_OFFSETS,
+    METHOD_CARTESIAN_GRID_OFFSETS_BY_TIN_INTERPOLATION_JSON, METHOD_CHANGE_VERTICAL_UNIT,
     METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR, METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC,
     METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D,
     METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN, METHOD_GEOGRAPHIC_2D_OFFSETS,
     METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS, METHOD_GEOGRAPHIC_3D_OFFSETS,
-    METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_LONGITUDE_ROTATION,
-    METHOD_NADCON, METHOD_NADCON5_2D, METHOD_NTV1, METHOD_NTV2, METHOD_VERTICAL_OFFSET,
-    METHOD_VERTICAL_OFFSET_AND_SLOPE, PARAMETER_EASTING_OFFSET,
-    PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE, PARAMETER_NORTHING_OFFSET,
-    PARAMETER_UNIT_CONVERSION_SCALAR,
+    METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_GEOGRAPHIC2D_OFFSETS_BY_TIN_INTERPOLATION_JSON,
+    METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_LONGITUDE_ROTATION, METHOD_NADCON, METHOD_NADCON5_2D,
+    METHOD_NTV1, METHOD_NTV2, METHOD_VERTICAL_OFFSET, METHOD_VERTICAL_OFFSET_AND_SLOPE,
+    PARAMETER_EASTING_OFFSET, PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
+    PARAMETER_NORTHING_OFFSET, PARAMETER_UNIT_CONVERSION_SCALAR,
 };
 use crate::iso19111::operation::{
     OperationMethod, OperationParameterValue, ParameterValue, Transformation,
@@ -412,6 +417,12 @@ enum ExecutableStep {
         target: PlanarAxes,
         offsets: [f64; 2],
     },
+    TinShift {
+        source: PlanarAxes,
+        target: PlanarAxes,
+        tin: Arc<TinShift>,
+        inverse: bool,
+    },
     Vertical(VerticalStep),
     ProjBased {
         steps: Vec<ExecutableStep>,
@@ -589,6 +600,20 @@ impl ExecutableStep {
             } => {
                 let [easting, northing, height] = source.decode(native);
                 Ok(target.encode([easting + offsets[0], northing + offsets[1], height]))
+            }
+            ExecutableStep::TinShift {
+                source,
+                target,
+                tin,
+                inverse,
+            } => {
+                let point = source.decode(native);
+                let shifted = if *inverse {
+                    tin.inverse(point)?
+                } else {
+                    tin.forward(point)?
+                };
+                Ok(target.encode(shifted))
             }
             ExecutableStep::Vertical(step) => step.run(native),
             ExecutableStep::ProjBased {
@@ -1095,6 +1120,10 @@ fn compile_transformation(
                 .map(ExecutableStep::Vertical)
         }
         code if HORIZONTAL_GRID_METHODS.contains(&code) => horizontal_grid(&method, transformation),
+        METHOD_CARTESIAN_GRID_OFFSETS_BY_TIN_INTERPOLATION_JSON
+        | METHOD_GEOGRAPHIC2D_OFFSETS_BY_TIN_INTERPOLATION_JSON => {
+            tin_shift_step(&method, parameter_values, source, target)
+        }
         code if is_vertical_grid_method(code, forward_method_name) => vertical::vertical_grid(
             &method,
             forward_method_name,
@@ -1159,6 +1188,55 @@ fn cartesian_grid_offsets(
             sign * metres(PARAMETER_EASTING_OFFSET)?,
             sign * metres(PARAMETER_NORTHING_OFFSET)?,
         ],
+    })
+}
+
+fn tin_shift_step(
+    method: &MethodCode,
+    parameter_values: &[OperationParameterValue],
+    source: &Crs,
+    target: &Crs,
+) -> Result<ExecutableStep, NotExecutable> {
+    // singleoperation.cpp writes tinshift between the unit conversions and axis swaps of two projected CRSs for method 1138, and between the axis swaps of two degree geographic CRSs for method 1145
+    let axes = |crs: &Crs| match (method.code, crs) {
+        (METHOD_CARTESIAN_GRID_OFFSETS_BY_TIN_INTERPOLATION_JSON, Crs::Projected(projected)) => {
+            Ok(planar_axes(&projected.coordinate_system.axes))
+        }
+        (METHOD_GEOGRAPHIC2D_OFFSETS_BY_TIN_INTERPOLATION_JSON, Crs::Geographic(geographic))
+            if geographic.coordinate_system.axes[0]
+                .unit
+                .has_same_name(&UnitOfMeasure::degree()) =>
+        {
+            // GeodeticCRS::addAxisSwap converts neither the degrees nor the height
+            Ok(PlanarAxes {
+                metres_per_unit: 1.0,
+                metres_per_height_unit: None,
+                ..planar_axes(&geographic.coordinate_system.axes)
+            })
+        }
+        _ => Err(NotExecutable::without_proj(format!(
+            "singleoperation.cpp applies EPSG method 1138 only to projected CRSs and 1145 only to geographic CRSs in degrees, not EPSG method {} to {}",
+            method.code,
+            crs.name()
+        ))),
+    };
+    let file_name = grid_files(parameter_values)
+        .into_iter()
+        .find(|(code, _)| *code == PARAMETER_TIN_OFFSET_FILE)
+        .map(|(_, file_name)| file_name)
+        .ok_or_else(|| {
+            NotExecutable::without_proj(format!(
+                "EPSG method {} names no TIN offset file",
+                method.code
+            ))
+        })?;
+    let registered = tin_shift(file_name).map_err(grid_not_executable)?;
+    // singleoperation.cpp substitutePROJAlternativeGridNames inverts the operation for a file proj.db marks as reversed
+    Ok(ExecutableStep::TinShift {
+        source: axes(source)?,
+        target: axes(target)?,
+        tin: registered.tin,
+        inverse: method.inverse != registered.file_applies_in_reverse,
     })
 }
 
@@ -1690,6 +1768,42 @@ mod tests {
         );
         let message = error.into_error("NAD27 to NAD83 (4)").to_string();
         assert!(message.contains("NAD27 to NAD83 (4)"), "{message}");
+    }
+
+    #[test]
+    fn tin_file_proj_db_marks_as_reversed_runs_tinshift_backwards() {
+        // proj.db's grid_alternatives row for EPSG's rgf93_ntf.gsb names PROJ's older ntf_r93.gsb with inverse_direction set
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/tinshift/tinshift_constant_offset.json"
+        );
+        crate::horizontal_shift_grid::register_file("ntf_r93.gsb", path).unwrap();
+        let operation_on = |file_name: &str| {
+            let CoordinateOperation::Transformation(mut transformation) =
+                create_coordinate_operation(OperationCode::Epsg(10854)).unwrap()
+            else {
+                panic!("EPSG:10854 is a transformation");
+            };
+            for parameter_value in &mut transformation.parameter_values {
+                if let ParameterValue::Filename(name) = &mut parameter_value.value {
+                    *name = file_name.to_string();
+                }
+            }
+            CandidateOperation::new(CoordinateOperation::Transformation(transformation))
+        };
+        let assert_converts = |file_name: &str, expected: [f64; 3]| {
+            let converted = operation_on(file_name).convert([60.0, 10.0, 0.0]).unwrap();
+            assert!(
+                converted
+                    .iter()
+                    .zip(expected)
+                    .all(|(got, want)| (got - want).abs() < 1e-9),
+                "{file_name}: {converted:?} is not {expected:?}"
+            );
+        };
+        // cct -d 9 +proj=tinshift +file=$PWD/tinshift_constant_offset.json prints 10.5 60.25 at 10 60 0, and with -I 9.5 59.75
+        assert_converts("ntf_r93.gsb", [60.25, 10.5, 0.0]);
+        assert_converts("rgf93_ntf.gsb", [59.75, 9.5, 0.0]);
     }
 
     #[test]

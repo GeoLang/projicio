@@ -183,8 +183,8 @@ horizontal_shift_grid::register_file("us_noaa_conus.tif", "/data/us_noaa_conus.t
 let t = Transform::new("EPSG:4267", "EPSG:4269").unwrap();
 ```
 
-`register_bytes` takes the file contents instead. NTv2, NTv1, CTable2 and PROJ's GeoTIFF
-grids read. A grid registers under any name PROJ accepts for it: the proj-data file name
+`register_bytes` takes the file contents instead. NTv2, NTv1, CTable2, GTX, PROJ's GeoTIFF
+grids and PROJ's JSON triangulation (TIN) files read. A grid registers under any name PROJ accepts for it: the proj-data file name
 (`us_noaa_conus.tif`), its old PROJ name (`conus`), or EPSG's file name (`conus.las`), see
 [horizontal grid transformations by EPSG method](#horizontal-grid-transformations-by-epsg-method).
 Registration is process wide, and a name can be registered once. `Transform::new` reads the
@@ -436,6 +436,22 @@ copies of their grids in NTv2, CTable2 and NTv1 form from PROJ 9.8.1's `data/tes
 grids from cdn.proj.org with pinned SHA-256 sums and sets the variable. `examples/grid_operation_batch.rs`
 runs an EPSG operation by code on the grids in a directory, one case per stdin line.
 
+The TIN methods, Cartesian Grid Offsets by TIN Interpolation (JSON) (1138) and Geographic2D
+Offsets by TIN Interpolation (JSON) (1145), run through the operation factory as PROJ's
+`tinshift` step on a JSON triangulation file such as `fi_nls_ykj_etrs35fin.json` (EPSG:10703,
+KKJ / Finland Uniform to TM35FIN) or `no_kv_ETRS89NO_NGO48_TIN.json` (EPSG:10854, ETRS89 to
+NGO 1948). A file whose first non-blank byte is `{` registers as a triangulation, parsed
+whole with PROJ's checks, so a malformed one raises at registration with PROJ's message.
+As `singleoperation.cpp` writes them, the tinshift step receives metres, easting first, for
+1138, after each projected CRS's unit conversion and axis swap, and degrees, longitude
+first, for 1145, which needs two geographic CRSs in degrees. A point
+outside every triangle raises naming the file, unless the file's `fallback_strategy`
+picks the nearest side or centroid. The parser, the barycentric interpolation, the
+fallback search and the quadtree that finds the triangle are ported from PROJ 9.8.1's
+`tinshift_impl.hpp` and `quadtree.hpp`. `tests/tin_and_nadcon5_operations.rs` compares
+both files, EPSG:10778 and the NADCON5 files below against `cct`, reading them as
+`horizontal_shift_grid_proj_data_geotiff` does, and CI fetches them too.
+
 ### Geoid and vertical offset grids by EPSG method
 
 The same store reads GTX files and PROJ's GeoTIFF geoid and vertical offset grids, ported
@@ -447,13 +463,17 @@ take radians and height-up metres and run PROJ's `vgridshift` in the direction
 `isGeographic3DToGravityRelatedHeight` takes by code or name (forward runs PROJ's inverse), VERTCON (9658,
 millimetres in a GTX), and the vertical offset grids of `isRegularVerticalGridMethod`, NRCan
 ones with the sign reversed. Geographic3D to Depth (txt, 1116, and gtx, 1121) raise, as PROJ
-9.8.1 writes no pipeline for them. Velocity grids (1113) and TIN methods (1137, 1138) are
-left out. `register_from_directory(directory, file_name)` registers the first accepted name
+9.8.1 writes no pipeline for them. Velocity grids (1113) and the vertical TIN method (1137)
+are left out. `register_from_directory(directory, file_name)` registers the first accepted name
 the directory holds, unless one is registered already. `tests/vertical_shift_grid.rs`
 compares EGM96, VERTCON, an NRCan grid and a GTX file the test writes with `cct`.
 `general_shift_grid_transformation(file_name, height_offset)` runs PROJ's `GENERAL_SHIFT_GTIFF`
 method, which the factory gives NADCON5 operations, as `gridshift` does, with the grid's
-ellipsoidal height band applied or skipped (`no_z_transform`).
+ellipsoidal height band applied or skipped (`no_z_transform`). A file holding a
+HORIZONTAL_OFFSET grid and a separate ELLIPSOIDAL_HEIGHT_OFFSET grid, as the NADCON5 3D files
+for Alaska, Hawaii, Guam and Puerto Rico do, runs `gridshift`'s second pass: the height grid
+is read at the point the horizontal pass returns, and a point outside it raises even when
+the height is skipped.
 
 ## WKT in the ISO 19111 model
 

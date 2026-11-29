@@ -1,37 +1,22 @@
 mod cct_fixtures;
-
-use std::env::VarError;
-use std::path::Path;
+mod proj_data;
 
 use cct_fixtures::{EpsgCase, check_against_cct};
+use proj_data::proj_data_directory;
 use projicio_core::GeodeticCoord;
 
-const PROJ_DATA: &str = "/usr/share/proj";
-// names the directory holding the grids, and turns a missing grid into a failure
-const GRID_DIRECTORY_VARIABLE: &str = "PROJICIO_PROJ_DATA_DIR";
 // a millimetre of latitude, and less than one of longitude
 const ONE_MILLIMETRE_IN_DEGREES: f64 = 1e-3 / 111_320.0;
 
 fn check_proj_data_grid(code: u32, grid_name: &str, outside: GeodeticCoord) {
-    let required_directory = match std::env::var(GRID_DIRECTORY_VARIABLE) {
-        Ok(directory) => Some(directory),
-        Err(VarError::NotPresent) => None,
-        Err(error) => panic!("{GRID_DIRECTORY_VARIABLE}: {error}"),
-    };
-    let directory = required_directory.as_deref().unwrap_or(PROJ_DATA);
-    let grid_path = format!("{directory}/{grid_name}");
-    if !Path::new(&grid_path).is_file() {
-        assert!(
-            required_directory.is_none(),
-            "EPSG:{code}: {grid_path} is absent, and {GRID_DIRECTORY_VARIABLE} is set"
-        );
-        println!("skipped EPSG:{code}: {grid_path} is absent, proj-data is not installed");
+    let Some(directory) = proj_data_directory(&[grid_name]) else {
         return;
-    }
+    };
+    let grid_path = directory.join(grid_name);
     let transformation = check_against_cct(EpsgCase {
         code,
         grid_name,
-        grid_path: &grid_path,
+        grid_path: grid_path.to_str().unwrap(),
         tolerance_degrees: ONE_MILLIMETRE_IN_DEGREES,
     });
     for result in [

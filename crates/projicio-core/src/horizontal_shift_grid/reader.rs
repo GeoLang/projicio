@@ -7,6 +7,7 @@ use std::sync::Arc;
 use super::GridFile;
 use super::geotiff::read_geotiff_rasters;
 use super::grid::{Extent, HorizontalShiftGrid, HorizontalShiftGridSet, ShiftNodes};
+use super::tinshift::read_tin_shift;
 use super::vertical::{VerticalShiftGrid, VerticalShiftGridSet, VerticalShiftValues};
 
 pub(super) const ARC_SECOND_TO_RADIAN: f64 = (PI / 180.0) / 3600.0;
@@ -68,10 +69,23 @@ fn is_tiff(bytes: &[u8]) -> bool {
     byte_order_mark && [[0x2A, 0], [0, 0x2A], [0x2B, 0], [0, 0x2B]].contains(&version)
 }
 
+// tinshift.cpp refuses larger triangulation files
+const MAXIMUM_TIN_FILE_BYTES: usize = 100 * 1024 * 1024;
+
 pub(super) fn read_grid_file(name: &str, bytes: &[u8]) -> Result<GridFile, String> {
     // grids.cpp VerticalShiftGridSet::open reads any file whose name ends in gtx as GTX
     if name.ends_with("gtx") || name.ends_with("GTX") {
         return Ok(GridFile::Gtx(Arc::new(read_gtx(name, bytes)?)));
+    }
+    // PROJ's JSON grid files, triangulations and deformation models, open with a brace
+    let opens_with_brace = bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'{');
+    if opens_with_brace {
+        if bytes.len() > MAXIMUM_TIN_FILE_BYTES {
+            return Err(format!("File {name} too large"));
+        }
+        let tin =
+            read_tin_shift(name, bytes).map_err(|reason| format!("invalid model: {reason}"))?;
+        return Ok(GridFile::Tin(Arc::new(tin)));
     }
     // grids.cpp HorizontalShiftGridSet::open picks the format from the first 160 bytes
     let grid = if bytes.len() >= 160
@@ -88,7 +102,7 @@ pub(super) fn read_grid_file(name: &str, bytes: &[u8]) -> Result<GridFile, Strin
         return Ok(GridFile::GeoTiff(read_geotiff_rasters(name, bytes)?));
     } else {
         return Err(
-            "it is not an NTv1, NTv2 or CTable2 grid, nor a GeoTIFF, and its name does not end in gtx"
+            "it is not an NTv1, NTv2 or CTable2 grid, a GeoTIFF or a JSON triangulation, and its name does not end in gtx"
                 .into(),
         );
     };

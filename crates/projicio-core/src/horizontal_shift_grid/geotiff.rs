@@ -683,10 +683,20 @@ pub(super) struct GenericShiftGridSet {
 }
 
 impl GenericShiftGridSet {
-    pub fn top_level_grids(&self) -> impl Iterator<Item = &GenericShiftGrid> {
+    pub fn top_level_subtrees(&self) -> Vec<Vec<usize>> {
+        // grids.cpp GenericShiftGridSet::gridAt matches the TYPE of a top level grid and then searches its subgrids
         self.top_level_indices
             .iter()
-            .map(|&index| &self.grids[index])
+            .map(|&top_level_index| {
+                let mut subtree = vec![top_level_index];
+                let mut next = 0;
+                while let Some(&index) = subtree.get(next) {
+                    subtree.extend(&self.grids[index].child_indices);
+                    next += 1;
+                }
+                subtree
+            })
+            .collect()
     }
 
     pub fn grid_at(&self, grid_type: Option<&str>, point: LambdaPhi) -> Option<usize> {

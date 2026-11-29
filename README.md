@@ -29,7 +29,7 @@ picking the coordinate operation PROJ 9.8.1 would pick, without linking C PROJ o
   `cs2cs` does with an epoch column
 - **Projections, datum shifts and grids by EPSG method**: 38 projection methods, Helmert
   and other datum transformations, and NTv2, NTv1, CTable2, GTX and PROJ GeoTIFF horizontal,
-  geoid and vertical offset grids you register at runtime
+  geoid and vertical offset grids and PROJ's JSON triangulations (TIN) you register at runtime
 - **EPSG metadata**: names, deprecation, datums and areas of use, generated from PROJ
   9.8.1's proj.db and embedded, in the WebAssembly build too
 - **CLI and WebAssembly bindings**, grid registration included
@@ -90,7 +90,7 @@ The API reference is at [geolang.github.io/projicio/api](https://geolang.github.
 The CRS model, the WKT, PROJJSON and PROJ string readers, CRS identification, the
 projections behind `from_epsg_method`, the datum transformations behind
 `transformation_from_epsg_method`, the operation search behind `CandidateOperations` and the
-horizontal and vertical grid readers behind `horizontal_shift_grid` are
+horizontal and vertical grid readers and the TIN interpolation behind `horizontal_shift_grid` are
 ported from [PROJ](https://github.com/OSGeo/PROJ),
 used under its MIT license, kept in [LICENSES/PROJ-MIT.txt](LICENSES/PROJ-MIT.txt).
 

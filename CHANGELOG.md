@@ -18,6 +18,18 @@ All notable changes to this project will be documented in this file.
   and 3D domains (1054, 1055, 1057, 1058) with `cct`, alone and through `CandidateOperation`,
   EPSG:8366 at 2025.0 with `cct`, and ITRF2014 to ITRF2008 and to GDA2020, and WGS 72 to
   WGS 84, at epoch 2025.0 with `cs2cs`.
+- 2026-11-28: the TIN methods Cartesian Grid Offsets by TIN Interpolation (JSON) (1138) and
+  Geographic2D Offsets by TIN Interpolation (JSON) (1145) run through the operation factory as
+  PROJ's `tinshift`, ported with its quadtree from `tinshift_impl.hpp` and `quadtree.hpp`.
+  `horizontal_shift_grid` registers PROJ's JSON triangulation files, so EPSG:10703 on
+  `fi_nls_ykj_etrs35fin.json`, EPSG:10854 on `no_kv_ETRS89NO_NGO48_TIN.json` and the KKJ and
+  NGO 1948 operations built on them run where they raised "could not read grid". NADCON5
+  files holding a HORIZONTAL_OFFSET grid beside an ELLIPSOIDAL_HEIGHT_OFFSET grid (EPSG:8551,
+  8552, 8661, 8866, 8867 and 9181) run `gridshift`'s second pass for the height, where they
+  were refused and the ballpark operation answered up to 0.32 m off. A HORIZONTAL_OFFSET
+  grid with its own ellipsoidal height band now applies that band, as `gridshift.cpp`
+  `grid_interpolate` does, where only GEOGRAPHIC_3D_OFFSET grids applied one. The proj-data-grids CI
+  job fetches the eight files and runs `tests/tin_and_nadcon5_operations.rs`.
 - 2026-11-28: the registry holds proj.db's 24 PROJ-authority grid operations between EPSG
   CRSs (methods 1113, 1126, 9665, 1060 and 1025) and its 17 PROJ-authority Vertical Offsets
   (9616), in the non-geodetic operation section, which grows from 797 to 838 records, and

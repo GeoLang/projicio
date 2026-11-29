@@ -350,7 +350,8 @@ fn proj_string_steps<'a>(
             ExecutableStep::Affine { .. }
             | ExecutableStep::CartesianGridOffsets { .. }
             | ExecutableStep::Vertical(_)
-            | ExecutableStep::ProjBased { .. } => return None,
+            | ExecutableStep::ProjBased { .. }
+            | ExecutableStep::TinShift { .. } => return None,
         }
     }
     Some(steps)

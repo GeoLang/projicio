@@ -1,6 +1,8 @@
-use std::env::VarError;
+mod proj_data;
+
 use std::path::Path;
 
+use proj_data::{PROJ_DATA, proj_data_directory};
 use projicio_core::GeodeticCoord;
 use projicio_core::horizontal_shift_grid;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
@@ -8,9 +10,6 @@ use projicio_core::iso19111::{CompoundCrs, Crs};
 use projicio_core::operation_factory::{CandidateOperation, CandidateOperations, CrsToCrsOptions};
 use projicio_core::registry::OperationCode;
 
-const PROJ_DATA: &str = "/usr/share/proj";
-// names the directory holding the grids, and turns a missing grid into a failure
-const GRID_DIRECTORY_VARIABLE: &str = "PROJICIO_PROJ_DATA_DIR";
 // cct and cs2cs -d 9 print nine decimals
 const DEGREE_TOLERANCE: f64 = 1e-8;
 const METRE_TOLERANCE: f64 = 1e-3;
@@ -37,34 +36,24 @@ const CS2CS_4269_7968_TO_4269_5703: [f64; 3] = [40.000000000, -110.000000000, 10
 const CCT_10905_FORWARD: [f64; 3] = [52.136379611196, 10.651315318921, 106.731850771233];
 const CCT_10905_INVERSE: [f64; 3] = [52.133620559542, 10.648684957531, 193.275103597902];
 
-fn proj_data_has(file_names: &[&str]) -> bool {
-    let missing: Vec<&str> = file_names
+fn installed_proj_data(grid_names: &[&str]) -> Option<&'static Path> {
+    // CI fetches none of the grids these tests read
+    let directory = Path::new(PROJ_DATA);
+    grid_names
         .iter()
-        .copied()
-        .filter(|file_name| !Path::new(PROJ_DATA).join(file_name).is_file())
-        .collect();
-    if !missing.is_empty() {
-        println!(
-            "skipped: {} absent from {PROJ_DATA}, proj-data is not installed",
-            missing.join(", ")
-        );
-    }
-    missing.is_empty()
+        .all(|grid_name| directory.join(grid_name).is_file())
+        .then_some(directory)
 }
 
-fn register_grids_of(operations: &[&CandidateOperation]) {
+fn register_grids_of(directory: &Path, operations: &[&CandidateOperation]) {
     for operation in operations {
         for grid in operation.operation().grids_needed() {
             // grids proj-data lacks stay unregistered, as cs2cs runs without them
             let present = horizontal_shift_grid::accepted_names(grid.file_name)
                 .iter()
-                .any(|name| Path::new(PROJ_DATA).join(name).is_file());
+                .any(|name| directory.join(name).is_file());
             if present {
-                horizontal_shift_grid::register_from_directory(
-                    Path::new(PROJ_DATA),
-                    grid.file_name,
-                )
-                .unwrap();
+                horizontal_shift_grid::register_from_directory(directory, grid.file_name).unwrap();
             }
         }
     }
@@ -79,10 +68,14 @@ fn assert_close(actual: [f64; 3], expected: [f64; 3]) {
     );
 }
 
-fn candidates_with_grids(source_code: u32, target_code: u32) -> CandidateOperations {
+fn candidates_with_grids(
+    directory: &Path,
+    source_code: u32,
+    target_code: u32,
+) -> CandidateOperations {
     // the plans are compiled when the candidates are built, so the grids go in first
     let first = CandidateOperations::from_epsg(source_code, target_code).unwrap();
-    register_grids_of(&first.operations().collect::<Vec<_>>());
+    register_grids_of(directory, &first.operations().collect::<Vec<_>>());
     CandidateOperations::from_epsg(source_code, target_code).unwrap()
 }
 
@@ -121,30 +114,12 @@ fn assert_runs_as_cct(code: OperationCode<'_>, fixture: &str) {
     }
 }
 
-fn register_proj_data_grid(grid_name: &str) -> bool {
-    let required_directory = match std::env::var(GRID_DIRECTORY_VARIABLE) {
-        Ok(directory) => Some(directory),
-        Err(VarError::NotPresent) => None,
-        Err(error) => panic!("{GRID_DIRECTORY_VARIABLE}: {error}"),
-    };
-    let directory = required_directory.as_deref().unwrap_or(PROJ_DATA);
-    if !Path::new(directory).join(grid_name).is_file() {
-        assert!(
-            required_directory.is_none(),
-            "{grid_name} is absent from {directory}, and {GRID_DIRECTORY_VARIABLE} is set"
-        );
-        println!("skipped: {grid_name} is absent from {directory}, proj-data is not installed");
-        return false;
-    }
-    horizontal_shift_grid::register_from_directory(Path::new(directory), grid_name).unwrap();
-    true
-}
-
 #[test]
 fn proj_authority_geoid_operation_runs_forward_and_inverse_as_cct() {
-    if !register_proj_data_grid("mx_inegi_ggm10.tif") {
+    let Some(directory) = proj_data_directory(&["mx_inegi_ggm10.tif"]) else {
         return;
-    }
+    };
+    horizontal_shift_grid::register_from_directory(&directory, "mx_inegi_ggm10.tif").unwrap();
     assert_runs_as_cct(
         OperationCode::Proj("EPSG_6364_TO_EPSG_5703"),
         "proj_epsg_6364_to_epsg_5703",
@@ -168,11 +143,11 @@ fn nonzero_vertical_offset_runs_forward_and_inverse_as_cct() {
 
 #[test]
 fn egm96_geoid_operation_runs_forward_and_inverse_as_cct() {
-    if !proj_data_has(&["us_nga_egm96_15.tif"]) {
+    let Some(directory) = installed_proj_data(&["us_nga_egm96_15.tif"]) else {
         return;
-    }
+    };
     let operation = CandidateOperation::from_registry(OperationCode::Epsg(10084)).unwrap();
-    register_grids_of(&[&operation]);
+    register_grids_of(directory, &[&operation]);
     assert_close(
         operation.convert([48.85, 2.35, 100.0]).unwrap(),
         CCT_10084_FORWARD,
@@ -189,11 +164,11 @@ fn egm96_geoid_operation_runs_forward_and_inverse_as_cct() {
 
 #[test]
 fn vertcon_vertical_offset_grid_operation_runs_as_cct() {
-    if !proj_data_has(&["us_noaa_vertconw.tif"]) {
+    let Some(directory) = installed_proj_data(&["us_noaa_vertconw.tif"]) else {
         return;
-    }
+    };
     let operation = CandidateOperation::from_registry(OperationCode::Epsg(7969)).unwrap();
-    register_grids_of(&[&operation]);
+    register_grids_of(directory, &[&operation]);
     assert_close(
         operation.convert([-110.0, 40.0, 100.0]).unwrap(),
         CCT_7969_FORWARD,
@@ -210,11 +185,11 @@ fn vertcon_vertical_offset_grid_operation_runs_as_cct() {
 
 #[test]
 fn point_outside_the_vertical_grid_is_refused() {
-    if !proj_data_has(&["us_noaa_vertconw.tif"]) {
+    let Some(directory) = installed_proj_data(&["us_noaa_vertconw.tif"]) else {
         return;
-    }
+    };
     let operation = CandidateOperation::from_registry(OperationCode::Epsg(7969)).unwrap();
-    register_grids_of(&[&operation]);
+    register_grids_of(directory, &[&operation]);
     // cct answers "Coordinate to transform falls outside grid" here
     let error = operation
         .convert([-95.0, 39.0, 100.0])
@@ -236,15 +211,15 @@ fn geoid_operation_without_its_grid_is_refused_naming_the_grid() {
 
 #[test]
 fn nad83_navd88_to_wgs84_3d_and_back_matches_cs2cs() {
-    if !proj_data_has(&["us_noaa_geoid03_conus.tif"]) {
+    let Some(directory) = installed_proj_data(&["us_noaa_geoid03_conus.tif"]) else {
         return;
-    }
-    let forward = candidates_with_grids(5498, 4979);
+    };
+    let forward = candidates_with_grids(directory, 5498, 4979);
     assert_close(
         forward.convert([39.0, -95.0, 100.0]).unwrap(),
         CS2CS_5498_4979,
     );
-    let inverse = candidates_with_grids(4979, 5498);
+    let inverse = candidates_with_grids(directory, 4979, 5498);
     assert_close(
         inverse.convert([39.0, -95.0, 100.0]).unwrap(),
         CS2CS_4979_5498,
@@ -253,10 +228,12 @@ fn nad83_navd88_to_wgs84_3d_and_back_matches_cs2cs() {
 
 #[test]
 fn nad83_navd88_to_wgs84_egm96_compound_matches_cs2cs() {
-    if !proj_data_has(&["us_noaa_geoid03_conus.tif", "us_nga_egm96_15.tif"]) {
+    let Some(directory) =
+        installed_proj_data(&["us_noaa_geoid03_conus.tif", "us_nga_egm96_15.tif"])
+    else {
         return;
-    }
-    let operations = candidates_with_grids(5498, 9707);
+    };
+    let operations = candidates_with_grids(directory, 5498, 9707);
     assert_close(
         operations.convert([39.0, -95.0, 100.0]).unwrap(),
         CS2CS_5498_9707,
@@ -265,10 +242,10 @@ fn nad83_navd88_to_wgs84_egm96_compound_matches_cs2cs() {
 
 #[test]
 fn nad83_navd88_point_outside_every_grid_keeps_its_height_unless_ballpark_is_refused() {
-    if !proj_data_has(&["us_noaa_geoid03_conus.tif"]) {
+    let Some(directory) = installed_proj_data(&["us_noaa_geoid03_conus.tif"]) else {
         return;
-    }
-    let operations = candidates_with_grids(5498, 4979);
+    };
+    let operations = candidates_with_grids(directory, 5498, 4979);
     assert_close(
         operations.convert([50.0, 10.0, 100.0]).unwrap(),
         CS2CS_5498_4979_OUTSIDE,
@@ -302,12 +279,12 @@ fn compound(horizontal_code: u32, vertical_code: u32) -> Crs {
 
 #[test]
 fn ngvd29_to_navd88_with_nad83_runs_vertcon_through_operation_selection_as_cs2cs() {
-    if !proj_data_has(&["us_noaa_vertconw.tif"]) {
+    let Some(directory) = installed_proj_data(&["us_noaa_vertconw.tif"]) else {
         return;
-    }
+    };
     let (source, target) = (compound(4269, 7968), compound(4269, 5703));
     let first = CandidateOperations::new(&source, &target).unwrap();
-    register_grids_of(&first.operations().collect::<Vec<_>>());
+    register_grids_of(directory, &first.operations().collect::<Vec<_>>());
     let operations = CandidateOperations::new(&source, &target).unwrap();
     assert_close(
         operations.convert([40.0, -110.0, 100.0]).unwrap(),
@@ -341,11 +318,12 @@ fn geographic_3d_to_vertical_only_crs_is_refused_as_cs2cs_refuses_it() {
 
 #[test]
 fn nadcon5_2d_operation_as_general_shift_gtiff_runs_as_cct() {
-    if !proj_data_has(&["us_noaa_nadcon5_nad83_1986_nad83_harn_conus.tif"]) {
+    let Some(directory) = installed_proj_data(&["us_noaa_nadcon5_nad83_1986_nad83_harn_conus.tif"])
+    else {
         return;
-    }
+    };
     let operation = CandidateOperation::from_registry(OperationCode::Epsg(8556)).unwrap();
-    register_grids_of(&[&operation]);
+    register_grids_of(directory, &[&operation]);
     assert_close(
         operation.convert([39.0, -95.0, 100.0]).unwrap(),
         CCT_8556_FORWARD,
@@ -362,12 +340,13 @@ fn nadcon5_2d_operation_as_general_shift_gtiff_runs_as_cct() {
 
 #[test]
 fn nadcon5_3d_operation_between_2d_crs_skips_the_height_band_as_cct() {
-    if !proj_data_has(&["us_noaa_nadcon5_nad83_harn_nad83_fbn_conus.tif"]) {
+    let Some(directory) = installed_proj_data(&["us_noaa_nadcon5_nad83_harn_nad83_fbn_conus.tif"])
+    else {
         return;
-    }
+    };
     // projinfo writes gridshift +no_z_transform for EPSG:8861, whose source CRS is 2D
     let operation = CandidateOperation::from_registry(OperationCode::Epsg(8861)).unwrap();
-    register_grids_of(&[&operation]);
+    register_grids_of(directory, &[&operation]);
     assert_close(
         operation.convert([34.0, -118.0, 100.0]).unwrap(),
         CCT_8861_FORWARD,
@@ -385,10 +364,10 @@ fn nadcon5_3d_operation_between_2d_crs_skips_the_height_band_as_cct() {
 #[test]
 fn general_shift_grid_applies_the_ellipsoidal_height_band_as_cct() {
     let file_name = "us_noaa_nadcon5_nad83_harn_nad83_fbn_conus.tif";
-    if !proj_data_has(&[file_name]) {
+    let Some(directory) = installed_proj_data(&[file_name]) else {
         return;
-    }
-    horizontal_shift_grid::register_from_directory(Path::new(PROJ_DATA), file_name).unwrap();
+    };
+    horizontal_shift_grid::register_from_directory(directory, file_name).unwrap();
     let transformation = horizontal_shift_grid::general_shift_grid_transformation(
         file_name,
         horizontal_shift_grid::HeightOffset::Applied,

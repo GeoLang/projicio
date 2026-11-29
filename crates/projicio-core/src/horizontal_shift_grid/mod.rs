@@ -3,7 +3,9 @@
 mod geotiff;
 mod grid;
 mod gridshift;
+mod quadtree;
 mod reader;
+mod tinshift;
 mod vertical;
 mod vgridshift;
 mod xyzgridshift;
@@ -27,6 +29,7 @@ use geotiff::{
 use grid::HorizontalShiftGridSet;
 pub use gridshift::HeightOffset;
 use gridshift::HorizontalOffsetGrids;
+pub(crate) use tinshift::TinShift;
 use vertical::VerticalShiftGridSet;
 pub use vgridshift::{
     VerticalGridShift, is_vertical_grid_method, vertical_grid_transformation_from_epsg_method,
@@ -38,7 +41,10 @@ enum GridFile {
     Ntv1Ntv2Ctable2(Arc<HorizontalShiftGridSet>),
     GeoTiff(Vec<Arc<GeoTiffRaster>>),
     Gtx(Arc<VerticalShiftGridSet>),
+    Tin(Arc<TinShift>),
 }
+
+const TIN_FILE_REFUSED: &str = "it is a JSON triangulation, which only the TIN methods read";
 
 impl GridFile {
     fn horizontal_shift_grids(&self, name: &str) -> Result<Arc<HorizontalShiftGridSet>, String> {
@@ -48,6 +54,7 @@ impl GridFile {
             GridFile::Gtx(_) => {
                 Err("it is a GTX grid of heights, and the method reads horizontal shifts".into())
             }
+            GridFile::Tin(_) => Err(TIN_FILE_REFUSED.into()),
         }
     }
 
@@ -59,6 +66,7 @@ impl GridFile {
             ),
             GridFile::GeoTiff(rasters) => Ok(generic_shift_grids(name, rasters)),
             GridFile::Gtx(_) => Err("it is a GTX grid, and the method reads GeoTIFF grids".into()),
+            GridFile::Tin(_) => Err(TIN_FILE_REFUSED.into()),
         }
     }
 
@@ -71,6 +79,7 @@ impl GridFile {
             ),
             GridFile::GeoTiff(rasters) => vertical_shift_grids(name, rasters).map(Arc::new),
             GridFile::Gtx(grids) => Ok(Arc::clone(grids)),
+            GridFile::Tin(_) => Err(TIN_FILE_REFUSED.into()),
         }
     }
 }
@@ -542,6 +551,27 @@ pub fn general_shift_grid_transformation(
         return Ok(Box::new(ReversedFile(transformation)));
     }
     Ok(transformation)
+}
+
+pub(crate) struct RegisteredTinShift {
+    pub(crate) tin: Arc<TinShift>,
+    pub(crate) file_applies_in_reverse: bool,
+}
+
+pub(crate) fn tin_shift(file_name: &str) -> Result<RegisteredTinShift, Error> {
+    let grid = required_grid(file_name)?;
+    match &grid.file {
+        GridFile::Tin(tin) => Ok(RegisteredTinShift {
+            tin: Arc::clone(tin),
+            file_applies_in_reverse: grid.file_applies_in_reverse,
+        }),
+        GridFile::Ntv1Ntv2Ctable2(_) | GridFile::GeoTiff(_) | GridFile::Gtx(_) => {
+            Err(Error::GridError(format!(
+                "grid {} cannot serve tinshift: it is not a JSON triangulation",
+                grid.name
+            )))
+        }
+    }
 }
 
 pub struct EpsgGridOperation {

@@ -80,7 +80,7 @@ footer{border-top:1px solid var(--border);padding:32px 0;text-align:center;color
 <li>EPSG code, WKT1 or WKT2, PROJJSON, or a legacy PROJ string on either side</li>
 <li>The operation PROJ 9.8.1's <code>proj_create_crs_to_crs</code> would use, chosen per point as <code>proj_trans</code> chooses it</li>
 <li>Longitude before latitude and easting before northing for CRSs whose first axis points north, as <code>proj_normalize_for_visualization</code> swaps them, other axis orders kept</li>
-<li><code>convert</code> raises where PROJ has only a ballpark answer, <code>convert_allowing_ballpark</code> returns it</li>
+<li><code>convert</code> answers where <code>cs2cs</code> answers, ballpark answers included, and <code>with_options</code> takes PROJ's <code>ALLOW_BALLPARK=NO</code> and <code>ONLY_BEST=YES</code></li>
 <li>Thread-safe (Send + Sync)</li>
 <li>Compared against PROJ 9.8.1 <code>cs2cs</code> by a weekly CI job</li>
 </ul>

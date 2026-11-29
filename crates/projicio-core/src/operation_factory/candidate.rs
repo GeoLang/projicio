@@ -163,12 +163,6 @@ impl CandidateOperation {
                 .any(|step| !step.identifiers().is_empty())
     }
 
-    pub(crate) fn has_transformation_step(&self) -> bool {
-        self.steps()
-            .iter()
-            .any(|step| !matches!(step, CoordinateOperation::Conversion { .. }))
-    }
-
     pub(crate) fn requires_coordinate_epoch(&self) -> bool {
         // proj's requiresPerCoordinateInputTime
         self.steps().iter().any(|step| match step {

@@ -16,6 +16,7 @@ pub use datum_transformation::{
 pub use ellipsoid::Ellipsoid;
 pub use error::Error;
 pub use horizontal_shift_grid::grid_transformation_from_epsg_method;
+pub use operation_factory::CrsToCrsOptions;
 pub use projection::{Projection, from_epsg_method};
 pub use transform::{Transform, missing_grids};
 

@@ -21,8 +21,9 @@ picking the coordinate operation PROJ 9.8.1 would pick, without linking C PROJ o
   --identify` does it
 - **Operation selection as `proj_create_crs_to_crs` does it**: registry operations, pivots
   and PROJ's sort order between geodetic, projected, vertical and compound CRSs, picked per
-  point as `proj_trans` picks them. `convert` raises where only PROJ's ballpark answer
-  exists, `convert_allowing_ballpark` returns it
+  point as `proj_trans` picks them. `convert` answers where `cs2cs` answers, ballpark
+  answers included, and `with_options` takes `CrsToCrsOptions` for PROJ's `ALLOW_BALLPARK=NO`
+  and `ONLY_BEST=YES`
 - **Projections, datum shifts and grids by EPSG method**: 38 projection methods, Helmert
   and other datum transformations, and NTv2, NTv1, CTable2, GTX and PROJ GeoTIFF horizontal,
   geoid and vertical offset grids you register at runtime

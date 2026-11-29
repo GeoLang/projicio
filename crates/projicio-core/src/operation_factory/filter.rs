@@ -86,13 +86,17 @@ fn within_desired_accuracy(operation: &CandidateOperation, context: &OperationCo
     (0.0..=desired_accuracy).contains(&operation.accuracy_or_unknown())
 }
 
+fn ballpark_allowed(operation: &CandidateOperation, context: &OperationContext) -> bool {
+    context.allow_ballpark || !operation.has_ballpark_transformation
+}
+
 pub(crate) fn filter_results(
     operations: &[CandidateOperation],
     context: &OperationContext,
     extents: &Extents,
     force_strict_containment: bool,
 ) -> Filtered {
-    // proj's FilterResults::filterOut, with ballpark operations always allowed
+    // proj's FilterResults::filterOut
     let strict_containment = force_strict_containment
         || context.spatial_criterion == super::context::SpatialCriterion::StrictContainment;
     let area_of_interest = area_of_interest(context, extents);
@@ -114,7 +118,7 @@ pub(crate) fn filter_results(
 
     let mut kept = Vec::new();
     for operation in operations {
-        if !within_desired_accuracy(operation, context) {
+        if !within_desired_accuracy(operation, context) || !ballpark_allowed(operation, context) {
             continue;
         }
         if let Some(area_of_interest) = &area_of_interest {
@@ -159,7 +163,10 @@ pub(crate) fn filter_results(
         kept.extend(
             operations
                 .iter()
-                .filter(|operation| within_desired_accuracy(operation, context))
+                .filter(|operation| {
+                    within_desired_accuracy(operation, context)
+                        && ballpark_allowed(operation, context)
+                })
                 .cloned(),
         );
     }

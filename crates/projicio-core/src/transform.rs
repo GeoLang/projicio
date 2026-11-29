@@ -4,7 +4,7 @@ use crate::iso19111::Crs;
 use crate::iso19111::authority_factory::create_coordinate_reference_system;
 use crate::iso19111::common::UnitOfMeasure;
 use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystemAxis};
-use crate::operation_factory::CandidateOperations;
+use crate::operation_factory::{CandidateOperations, CrsToCrsOptions};
 
 pub struct Transform {
     operations: CandidateOperations,
@@ -14,22 +14,27 @@ pub struct Transform {
 
 impl Transform {
     pub fn new(from: &str, to: &str) -> Result<Self, Error> {
-        Self::build(from, to, None)
+        Self::build(from, to, None, CrsToCrsOptions::default())
     }
 
     pub fn at_epoch(from: &str, to: &str, epoch: f64) -> Result<Self, Error> {
-        Self::build(from, to, Some(epoch))
+        Self::build(from, to, Some(epoch), CrsToCrsOptions::default())
     }
 
-    fn build(from: &str, to: &str, epoch: Option<f64>) -> Result<Self, Error> {
+    pub fn with_options(from: &str, to: &str, options: CrsToCrsOptions) -> Result<Self, Error> {
+        Self::build(from, to, None, options)
+    }
+
+    fn build(
+        from: &str,
+        to: &str,
+        epoch: Option<f64>,
+        options: CrsToCrsOptions,
+    ) -> Result<Self, Error> {
         let source = two_dimensional_crs(from)?;
         let target = two_dimensional_crs(to)?;
-        let operations = match epoch {
-            Some(epoch) => CandidateOperations::at_epoch(&source, &target, epoch)?,
-            None => CandidateOperations::new(&source, &target)?,
-        };
         Ok(Self {
-            operations,
+            operations: CandidateOperations::build(&source, &target, epoch, options)?,
             swap_source_axes: north_axis_first(&source),
             swap_target_axes: north_axis_first(&target),
         })
@@ -37,13 +42,6 @@ impl Transform {
 
     pub fn convert(&self, x: f64, y: f64) -> Result<(f64, f64), Error> {
         let [first, second, _] = self.operations.convert(self.source_point(x, y))?;
-        Ok(self.target_point(first, second))
-    }
-
-    pub fn convert_allowing_ballpark(&self, x: f64, y: f64) -> Result<(f64, f64), Error> {
-        let [first, second, _] = self
-            .operations
-            .convert_allowing_ballpark(self.source_point(x, y))?;
         Ok(self.target_point(first, second))
     }
 
@@ -302,15 +300,35 @@ mod tests {
         );
     }
 
+    const INTERNATIONAL_ELLIPSOID_ONLY: &str = "+proj=longlat +ellps=intl +no_defs";
+
     #[test]
-    fn a_ballpark_answer_raises_naming_the_pair() {
-        // a datum named by its ellipsoid alone has no EPSG operation to WGS 84, only PROJ's ballpark offset
-        let t = Transform::new("+proj=longlat +ellps=intl +no_defs", "EPSG:4326").unwrap();
-        let error = t.convert(10.0, 50.0).unwrap_err();
+    fn a_datum_known_by_its_ellipsoid_alone_gets_the_ballpark_answer_as_cs2cs() {
+        // echo 10 50 | cs2cs -d 12 +proj=longlat +ellps=intl +no_defs +to EPSG:4326 prints 50.000000000000 10.000000000000, and the same with --only-best
+        let t = Transform::new(INTERNATIONAL_ELLIPSOID_ONLY, "EPSG:4326").unwrap();
+        let (lon, lat) = t.convert(10.0, 50.0).unwrap();
+        assert!((lon - 10.0).abs() < 1e-12 && (lat - 50.0).abs() < 1e-12);
+        let only_best = CrsToCrsOptions {
+            only_best: true,
+            ..CrsToCrsOptions::default()
+        };
+        let t =
+            Transform::with_options(INTERNATIONAL_ELLIPSOID_ONLY, "EPSG:4326", only_best).unwrap();
+        let (lon, lat) = t.convert(10.0, 50.0).unwrap();
+        assert!((lon - 10.0).abs() < 1e-12 && (lat - 50.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn without_ballpark_a_datum_known_by_its_ellipsoid_alone_raises_naming_the_pair() {
+        // cs2cs --no-ballpark +proj=longlat +ellps=intl +no_defs +to EPSG:4326 exits 3 with "cannot initialize transformation"
+        let no_ballpark = CrsToCrsOptions {
+            allow_ballpark: false,
+            ..CrsToCrsOptions::default()
+        };
+        let error = Transform::with_options(INTERNATIONAL_ELLIPSOID_ONLY, "EPSG:4326", no_ballpark)
+            .unwrap_err();
         assert!(matches!(error, Error::NoOperation { .. }), "{error}");
         assert!(error.to_string().contains("WGS 84"), "{error}");
-        let (lon, lat) = t.convert_allowing_ballpark(10.0, 50.0).unwrap();
-        assert!((lon - 10.0).abs() < 1e-12 && (lat - 50.0).abs() < 1e-12);
     }
 
     #[test]

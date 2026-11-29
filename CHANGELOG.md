@@ -128,6 +128,12 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-11-28: `convert` on `Transform` and `CandidateOperations` answers as `proj_trans` and
+  `cs2cs` do, ballpark answers and points outside every area of use included, where it used
+  to raise `Error::NoOperation`. `convert_allowing_ballpark` and the CLI's `--allow-ballpark`
+  are removed. `with_options` on both types takes `CrsToCrsOptions { allow_ballpark,
+  only_best }`, PROJ's `ALLOW_BALLPARK=NO` and `ONLY_BEST=YES`, and the CLI takes
+  `--no-ballpark` and `--only-best` as `cs2cs` does.
 - 2026-11-28: `Transform` runs on the ISO 19111 model and `CandidateOperations`, so it picks
   the operation PROJ 9.8.1's `proj_create_crs_to_crs` picks and NAD83 is no longer WGS 84.
   Each side is an EPSG code, WKT, PROJJSON, or a PROJ string read by a port of io.cpp's

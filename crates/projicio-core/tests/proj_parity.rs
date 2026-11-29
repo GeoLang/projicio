@@ -151,9 +151,8 @@ fn compare_both_ways(
         .unwrap_or_else(|e| panic!("{label} inverse transform: {e}"));
     let expected = cs2cs(geographic, other, points);
     for (&point, &want) in points.iter().zip(&expected) {
-        // cs2cs answers outside every operation's area of use and through a ballpark operation
         let got = forward
-            .convert_allowing_ballpark(point.0, point.1)
+            .convert(point.0, point.1)
             .unwrap_or_else(|e| panic!("{label} forward: {e}"));
         mismatches.check(
             &format!("{label} forward"),
@@ -166,7 +165,7 @@ fn compare_both_ways(
     let recovered = cs2cs(other, geographic, &expected);
     for (&point, &want) in expected.iter().zip(&recovered) {
         let got = inverse
-            .convert_allowing_ballpark(point.0, point.1)
+            .convert(point.0, point.1)
             .unwrap_or_else(|e| panic!("{label} inverse: {e}"));
         mismatches.check(
             &format!("{label} inverse"),

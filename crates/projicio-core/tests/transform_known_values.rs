@@ -3,7 +3,7 @@
 // The projection-only cases use a source CRS on the same datum as the target so
 // no datum shift is involved and the published numbers apply exactly.
 
-use projicio_core::{Transform, missing_grids};
+use projicio_core::{CrsToCrsOptions, Transform, missing_grids};
 
 /// Degrees from a degree/minute/second triple, so test inputs can be written the
 /// way the source documents print them.
@@ -309,11 +309,19 @@ fn test_bad_projstring_errors_cleanly() {
 
 #[test]
 fn test_a_datum_known_only_by_its_ellipsoid_has_only_a_ballpark_answer() {
-    // PROJ has no operation from a datum named by its ellipsoid alone to WGS 84, only its ballpark offset
+    // echo 500000 5000000 | cs2cs -d 12 +proj=utm +zone=32 +ellps=intl +to EPSG:4326 prints 45.152637611567 9.000000000000
     let t = Transform::new("+proj=utm +zone=32 +ellps=intl", "EPSG:4326").unwrap();
-    let err = t.convert(500_000.0, 5_000_000.0).unwrap_err();
+    let (lon, lat) = t.convert(500_000.0, 5_000_000.0).unwrap();
+    assert!((lon - 9.0).abs() < 1e-9, "longitude {lon}");
+    assert!((lat - 45.152_637_611_567).abs() < 1e-9, "latitude {lat}");
+    // cs2cs --no-ballpark with the same CRSs exits 3 with "cannot initialize transformation"
+    let no_ballpark = CrsToCrsOptions {
+        allow_ballpark: false,
+        ..CrsToCrsOptions::default()
+    };
+    let err = Transform::with_options("+proj=utm +zone=32 +ellps=intl", "EPSG:4326", no_ballpark)
+        .unwrap_err();
     assert!(err.to_string().contains("WGS 84"), "{err}");
-    assert!(t.convert_allowing_ballpark(500_000.0, 5_000_000.0).is_ok());
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

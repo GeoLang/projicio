@@ -37,6 +37,7 @@ pub struct OperationContext {
     pub spatial_criterion: SpatialCriterion,
     pub grid_availability: GridAvailabilityUse,
     pub intermediate_crs_use: IntermediateCrsUse,
+    pub allow_ballpark: bool,
 }
 
 impl OperationContext {
@@ -49,6 +50,7 @@ impl OperationContext {
             spatial_criterion: SpatialCriterion::StrictContainment,
             grid_availability: GridAvailabilityUse::UseForSorting,
             intermediate_crs_use: IntermediateCrsUse::IfNoDirectTransformation,
+            allow_ballpark: true,
         }
     }
 

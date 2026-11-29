@@ -29,9 +29,12 @@ enum Commands {
         x: f64,
         /// Y coordinate (or latitude)
         y: f64,
-        /// Answer with PROJ's ballpark operation where no EPSG operation covers the point
+        /// Leave out every operation that is or contains a ballpark transformation, as cs2cs --no-ballpark
         #[arg(long)]
-        allow_ballpark: bool,
+        no_ballpark: bool,
+        /// Raise where the best operation for the point cannot run, as cs2cs --only-best
+        #[arg(long)]
+        only_best: bool,
     },
 }
 
@@ -57,15 +60,15 @@ fn main() {
         to,
         x,
         y,
-        allow_ballpark,
+        no_ballpark,
+        only_best,
     } = cli.command;
-    let result = projicio_core::Transform::new(&from, &to).and_then(|transform| {
-        if allow_ballpark {
-            transform.convert_allowing_ballpark(x, y)
-        } else {
-            transform.convert(x, y)
-        }
-    });
+    let options = projicio_core::CrsToCrsOptions {
+        allow_ballpark: !no_ballpark,
+        only_best,
+    };
+    let result = projicio_core::Transform::with_options(&from, &to, options)
+        .and_then(|transform| transform.convert(x, y));
     match result {
         Ok((rx, ry)) => println!("{rx} {ry}"),
         Err(error) => fail(error),

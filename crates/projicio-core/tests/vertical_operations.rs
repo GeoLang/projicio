@@ -5,7 +5,7 @@ use projicio_core::GeodeticCoord;
 use projicio_core::horizontal_shift_grid;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
 use projicio_core::iso19111::{CompoundCrs, Crs};
-use projicio_core::operation_factory::{CandidateOperation, CandidateOperations};
+use projicio_core::operation_factory::{CandidateOperation, CandidateOperations, CrsToCrsOptions};
 use projicio_core::registry::OperationCode;
 
 const PROJ_DATA: &str = "/usr/share/proj";
@@ -264,19 +264,27 @@ fn nad83_navd88_to_wgs84_egm96_compound_matches_cs2cs() {
 }
 
 #[test]
-fn nad83_navd88_point_outside_every_grid_gets_no_ballpark_height() {
+fn nad83_navd88_point_outside_every_grid_keeps_its_height_unless_ballpark_is_refused() {
     if !proj_data_has(&["us_noaa_geoid03_conus.tif"]) {
         return;
     }
-    // cs2cs keeps the height here through a ballpark operation, which convert refuses
     let operations = candidates_with_grids(5498, 4979);
-    assert!(operations.convert([50.0, 10.0, 100.0]).is_err());
     assert_close(
-        operations
-            .convert_allowing_ballpark([50.0, 10.0, 100.0])
-            .unwrap(),
+        operations.convert([50.0, 10.0, 100.0]).unwrap(),
         CS2CS_5498_4979_OUTSIDE,
     );
+    // echo 50 10 100 | cs2cs --no-ballpark -d 9 EPSG:5498 EPSG:4979 prints "* * inf"
+    let no_ballpark = CrsToCrsOptions {
+        allow_ballpark: false,
+        ..CrsToCrsOptions::default()
+    };
+    let without_ballpark = CandidateOperations::with_options(
+        &create_coordinate_reference_system(5498).unwrap(),
+        &create_coordinate_reference_system(4979).unwrap(),
+        no_ballpark,
+    )
+    .unwrap();
+    assert!(without_ballpark.convert([50.0, 10.0, 100.0]).is_err());
 }
 
 fn compound(horizontal_code: u32, vertical_code: u32) -> Crs {

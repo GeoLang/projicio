@@ -6,8 +6,8 @@ use projicio_core::iso19111::authority_factory::create_coordinate_reference_syst
 use projicio_core::iso19111::datum::{VerticalDatum, VerticalReferenceFrame};
 use projicio_core::iso19111::{CompoundCrs, CoordinateOperation, Crs, VerticalCrs};
 use projicio_core::operation_factory::{
-    AreaOfUse, CandidateOperation, CandidateOperations, GridAvailabilityUse, IntermediateCrsUse,
-    OperationAuthority, OperationContext, SpatialCriterion, create_operations,
+    AreaOfUse, CandidateOperation, CandidateOperations, CrsToCrsOptions, GridAvailabilityUse,
+    IntermediateCrsUse, OperationAuthority, OperationContext, SpatialCriterion, create_operations,
 };
 
 fn data(file: &str) -> PathBuf {
@@ -539,17 +539,99 @@ fn time_dependent_operations_need_an_epoch() {
 }
 
 #[test]
-fn point_outside_every_operation_raises_unless_ballpark_is_allowed() {
-    let operations = epsg(4269, 4326);
-    let case = &cs2cs_cases("epsg_4269_to_epsg_4326_outside")[0];
-    assert!(matches!(
-        operations.convert(case.input),
-        Err(Error::NoOperation { .. })
-    ));
-    let converted = operations.convert_allowing_ballpark(case.input).unwrap();
-    for (value, expected) in converted.iter().zip(&case.expected).take(2) {
-        assert!((value - expected).abs() <= DEGREE_TOLERANCE);
+fn point_outside_every_operation_area_gets_the_fallback_answer_as_cs2cs() {
+    assert_matches_cs2cs(
+        &epsg(4269, 4326),
+        "epsg_4269_to_epsg_4326_outside",
+        DEGREE_TOLERANCE,
+    );
+}
+
+fn epsg_with_options(source: u32, target: u32, options: CrsToCrsOptions) -> CandidateOperations {
+    CandidateOperations::with_options(&crs(source), &crs(target), options)
+        .unwrap_or_else(|e| panic!("EPSG:{source} to EPSG:{target}: {e}"))
+}
+
+fn assert_close_to(converted: [f64; 3], expected: [f64; 2]) {
+    for (value, expected) in converted.iter().zip(expected) {
+        assert!(
+            (value - expected).abs() <= DEGREE_TOLERANCE,
+            "got {converted:?}, cs2cs {expected:?}"
+        );
     }
+}
+
+// NAD27 in Montana, inside the NADCON5 grid's area, and in Germany, outside every non-ballpark NAD27 to NAD83 operation's area
+const NAD27_MONTANA: [f64; 3] = [45.25919444444, -111.5, 0.0];
+const NAD27_GERMANY: [f64; 3] = [50.0, 10.0, 0.0];
+
+#[test]
+fn nad27_to_nad83_without_grids_retries_and_takes_the_ballpark_offset_as_cs2cs() {
+    // printf '45.25919444444 -111.5\n50 10\n' | cs2cs -d 12 EPSG:4267 EPSG:4269, PROJ_DATA holding only proj.db
+    let operations = epsg(4267, 4269);
+    assert_close_to(
+        operations.convert(NAD27_MONTANA).unwrap(),
+        [45.259088880479, -111.500837262785],
+    );
+    assert_close_to(operations.convert(NAD27_GERMANY).unwrap(), [50.0, 10.0]);
+}
+
+#[test]
+fn nad27_to_nad83_without_ballpark_falls_back_on_a_helmert_operation_as_cs2cs() {
+    // printf '45.25919444444 -111.5\n50 10\n' | cs2cs --no-ballpark -d 12 EPSG:4267 EPSG:4269, PROJ_DATA holding only proj.db
+    let operations = epsg_with_options(
+        4267,
+        4269,
+        CrsToCrsOptions {
+            allow_ballpark: false,
+            ..CrsToCrsOptions::default()
+        },
+    );
+    assert!(
+        operations
+            .operations()
+            .all(|operation| !operation.has_ballpark_transformation())
+    );
+    assert_close_to(
+        operations.convert(NAD27_MONTANA).unwrap(),
+        [45.259088880479, -111.500837262785],
+    );
+    assert_close_to(
+        operations.convert(NAD27_GERMANY).unwrap(),
+        [49.998851837716, 10.002194415578],
+    );
+}
+
+#[test]
+fn nad27_to_nad83_with_only_best_raises_on_the_missing_nadcon5_grid_as_cs2cs() {
+    // printf '45.25919444444 -111.5\n50 10\n' | cs2cs --only-best -d 12 EPSG:4267 EPSG:4269, PROJ_DATA holding only proj.db, refuses Montana naming NAD27 to NAD83 (7)
+    let operations = epsg_with_options(
+        4267,
+        4269,
+        CrsToCrsOptions {
+            only_best: true,
+            ..CrsToCrsOptions::default()
+        },
+    );
+    let error = operations.convert(NAD27_MONTANA).unwrap_err();
+    assert!(
+        matches!(&error, Error::OperationNotExecutable { operation, .. } if operation == "NAD27 to NAD83 (7)"),
+        "{error}"
+    );
+    assert_close_to(operations.convert(NAD27_GERMANY).unwrap(), [50.0, 10.0]);
+}
+
+#[test]
+fn nad27_to_etrs89_without_ballpark_raises_at_construction_as_cs2cs() {
+    // echo "50 10" | cs2cs --no-ballpark -d 12 EPSG:4267 EPSG:4258, PROJ_DATA holding only proj.db, exits 3 with "cannot initialize transformation"
+    let no_ballpark = CrsToCrsOptions {
+        allow_ballpark: false,
+        ..CrsToCrsOptions::default()
+    };
+    let error = CandidateOperations::with_options(&crs(4267), &crs(4258), no_ballpark)
+        .err()
+        .expect("EPSG:4267 to EPSG:4258 has only a ballpark operation");
+    assert!(matches!(error, Error::NoOperation { .. }), "{error}");
 }
 
 fn projinfo_id(operation: &CandidateOperation) -> String {

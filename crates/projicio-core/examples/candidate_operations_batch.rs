@@ -55,9 +55,7 @@ fn convert(operations: &CandidateOperations, [x, y, z]: [f64; 3]) -> Result<[f64
     } else {
         [x, y, z]
     };
-    let [first, second, third] = operations
-        .convert_allowing_ballpark(native)
-        .map_err(|e| e.to_string())?;
+    let [first, second, third] = operations.convert(native).map_err(|e| e.to_string())?;
     let (x, y) = if northing_first(target) {
         (second, first)
     } else {

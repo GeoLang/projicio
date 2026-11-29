@@ -1,6 +1,6 @@
 // adapted from PROJ src/crs_to_crs.cpp (proj_create_crs_to_crs_from_pj, pj_create_prepared_operations), src/coord_operation.cpp and src/trans.cpp (proj_trans, pj_get_suggested_operation) (MIT), see LICENSES/PROJ-MIT.txt
 
-use super::candidate::{BALLPARK_GEOCENTRIC_TRANSLATION, CandidateOperation, operation_domains};
+use super::candidate::{CandidateOperation, operation_domains};
 use super::context::{GridAvailabilityUse, OperationContext};
 use super::execution::{ExecutionPlan, GeographicToCrs, NotExecutable};
 use super::extent::AreaOfUse;
@@ -30,15 +30,6 @@ impl PreparedCandidate {
             Ok(plan) => plan.run(point, epoch),
             Err(not_executable) => Err(not_executable.clone().into_error(self.operation.name())),
         }
-    }
-
-    fn is_ballpark(&self) -> bool {
-        // proj leaves the ballpark flag off a ballpark geocentric translation, its name tells it
-        self.operation.has_ballpark_transformation
-            || self
-                .operation
-                .name()
-                .contains(BALLPARK_GEOCENTRIC_TRANSLATION)
     }
 }
 
@@ -162,30 +153,54 @@ struct PreparedAreas {
     source_is_latitude_first_degree: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CrsToCrsOptions {
+    pub allow_ballpark: bool,
+    pub only_best: bool,
+}
+
+impl Default for CrsToCrsOptions {
+    fn default() -> Self {
+        // proj_create_crs_to_crs_from_pj with no ALLOW_BALLPARK or ONLY_BEST option and no proj.ini
+        Self {
+            allow_ballpark: true,
+            only_best: false,
+        }
+    }
+}
+
 pub struct CandidateOperations {
     source: Crs,
     target: Crs,
     epoch: Option<f64>,
+    only_best: bool,
     candidates: Vec<PreparedCandidate>,
-    // None when a CRS has no geodetic CRS and the only operation runs without an area check
+    // None when proj_create_crs_to_crs hands back one operation, which runs without an area check
     prepared_areas: Option<PreparedAreas>,
-    // proj_create_crs_to_crs hands back the operation itself when only one is left
-    single: bool,
 }
 
-struct ConvertedPoint {
-    point: [f64; 3],
-    candidate: usize,
-    through_fallback: bool,
+fn no_operation(source: &Crs, target: &Crs) -> Error {
+    Error::NoOperation {
+        source_crs: source.name().to_string(),
+        target_crs: target.name().to_string(),
+    }
 }
 
 impl CandidateOperations {
     pub fn new(source: &Crs, target: &Crs) -> Result<Self, Error> {
-        Self::build(source, target, None)
+        Self::build(source, target, None, CrsToCrsOptions::default())
     }
 
     pub fn at_epoch(source: &Crs, target: &Crs, epoch: f64) -> Result<Self, Error> {
-        Self::build(source, target, Some(epoch))
+        Self::build(source, target, Some(epoch), CrsToCrsOptions::default())
+    }
+
+    pub fn with_options(
+        source: &Crs,
+        target: &Crs,
+        options: CrsToCrsOptions,
+    ) -> Result<Self, Error> {
+        Self::build(source, target, None, options)
     }
 
     pub fn from_epsg(source_code: u32, target_code: u32) -> Result<Self, Error> {
@@ -208,115 +223,9 @@ impl CandidateOperations {
     }
 
     pub fn convert(&self, point: [f64; 3]) -> Result<[f64; 3], Error> {
-        let conversion = self.convert_as_proj_does(point)?;
-        let candidate = &self.candidates[conversion.candidate];
-        let outside_its_area = self.prepared_areas.as_ref().is_some_and(|prepared_areas| {
-            (self.single || conversion.through_fallback)
-                && candidate.operation.has_transformation_step()
-                && !prepared_areas.covers(conversion.candidate, point)
-        });
-        if candidate.is_ballpark() || outside_its_area {
-            return Err(self.no_operation());
-        }
-        Ok(conversion.point)
-    }
-
-    pub fn convert_allowing_ballpark(&self, point: [f64; 3]) -> Result<[f64; 3], Error> {
-        Ok(self.convert_as_proj_does(point)?.point)
-    }
-
-    fn no_operation(&self) -> Error {
-        Error::NoOperation {
-            source_crs: self.source.name().to_string(),
-            target_crs: self.target.name().to_string(),
-        }
-    }
-
-    fn build(source: &Crs, target: &Crs, epoch: Option<f64>) -> Result<Self, Error> {
-        // proj_create_crs_to_crs_from_pj with no options: known grids count as available, and with no grid readable proj retries discarding them
-        let candidates_with = |grid_availability| -> Result<Vec<PreparedCandidate>, Error> {
-            let context = OperationContext::crs_to_crs(grid_availability);
-            Ok(create_operations(source, target, &context)?
-                .into_iter()
-                .filter(|operation| epoch.is_some() || !operation.requires_coordinate_epoch())
-                .map(PreparedCandidate::new)
-                .collect())
-        };
-        let mut candidates = candidates_with(GridAvailabilityUse::KnownAvailable)?;
-        if candidates.is_empty() {
-            return Err(Error::NoOperation {
-                source_crs: source.name().to_string(),
-                target_crs: target.name().to_string(),
-            });
-        }
-        let first_is_executable = candidates.len() == 1 && candidates[0].plan.is_ok();
-        let bounds = (GeographicToCrs::new(source), GeographicToCrs::new(target));
-        let (source_to_bounds, target_to_bounds) = match bounds {
-            (Ok(source_to_bounds), Ok(target_to_bounds)) => (source_to_bounds, target_to_bounds),
-            // proj_create_crs_to_crs returns a single instantiable operation before pj_create_prepared_operations runs
-            _ if first_is_executable => {
-                return Ok(Self {
-                    source: source.clone(),
-                    target: target.clone(),
-                    epoch,
-                    candidates,
-                    prepared_areas: None,
-                    single: true,
-                });
-            }
-            (Err(error), _) => return Err(error.into_error(source.name())),
-            (_, Err(error)) => return Err(error.into_error(target.name())),
-        };
-        let mut areas = prepare_areas(&candidates, &source_to_bounds, &target_to_bounds);
-        let found_executable_non_ballpark = candidates.iter().any(|candidate| {
-            !candidate.operation.has_ballpark_transformation && candidate.plan.is_ok()
-        });
-        if !first_is_executable && !found_executable_non_ballpark {
-            let discarding = candidates_with(GridAvailabilityUse::DiscardOperationIfMissingGrid)?;
-            if !discarding.is_empty() {
-                candidates.retain(|candidate| !candidate.operation.has_ballpark_transformation);
-                candidates.extend(discarding);
-                areas = prepare_areas(&candidates, &source_to_bounds, &target_to_bounds);
-            }
-        }
-        if !first_is_executable && areas.is_empty() {
-            return Err(Error::NoOperation {
-                source_crs: source.name().to_string(),
-                target_crs: target.name().to_string(),
-            });
-        }
-        let single = first_is_executable || areas.len() == 1;
-        if single && !first_is_executable {
-            let only = areas[0].candidate;
-            candidates = vec![candidates.swap_remove(only)];
-            areas = prepare_areas(&candidates, &source_to_bounds, &target_to_bounds);
-        }
-        Ok(Self {
-            source: source.clone(),
-            target: target.clone(),
-            epoch,
-            candidates,
-            prepared_areas: Some(PreparedAreas {
-                areas,
-                source_is_longitude_first_degree: source_to_bounds.is_longitude_first_degree(),
-                source_is_latitude_first_degree: source_to_bounds.is_latitude_first_degree(),
-                source_to_bounds,
-            }),
-            single,
-        })
-    }
-
-    fn convert_as_proj_does(&self, point: [f64; 3]) -> Result<ConvertedPoint, Error> {
         // proj_trans on a fresh transformation object, whose first failure turns on skipping operations that cannot run
-        let prepared_areas = match &self.prepared_areas {
-            Some(prepared_areas) if !self.single => prepared_areas,
-            _ => {
-                return Ok(ConvertedPoint {
-                    point: self.candidates[0].run(point, self.epoch)?,
-                    candidate: 0,
-                    through_fallback: false,
-                });
-            }
+        let Some(prepared_areas) = &self.prepared_areas else {
+            return self.candidates[0].run(point, self.epoch);
         };
         let mut excluded: [Option<usize>; ATTEMPTS - 1] = [None; ATTEMPTS - 1];
         let mut skip_non_executable = false;
@@ -330,15 +239,11 @@ impl CandidateOperations {
             ) else {
                 break;
             };
-            let candidate = prepared_areas.areas[best].candidate;
-            match self.candidates[candidate].run(point, self.epoch) {
-                Ok(converted) => {
-                    return Ok(ConvertedPoint {
-                        point: converted,
-                        candidate,
-                        through_fallback: false,
-                    });
-                }
+            let candidate = &self.candidates[prepared_areas.areas[best].candidate];
+            match candidate.run(point, self.epoch) {
+                Ok(converted) => return Ok(converted),
+                // proj_trans returns the best operation's failure under ONLY_BEST=YES
+                Err(error) if self.only_best => return Err(error),
                 Err(error) => {
                     last_error = Some(error);
                     skip_non_executable = true;
@@ -353,21 +258,90 @@ impl CandidateOperations {
         let fallback = prepared_areas
             .areas
             .iter()
-            .map(|area| area.candidate)
-            .find(|candidate| {
-                self.candidates[*candidate]
-                    .operation
-                    .grid_file_names()
-                    .is_empty()
-            });
-        if let Some(candidate) = fallback {
-            return Ok(ConvertedPoint {
-                point: self.candidates[candidate].run(point, self.epoch)?,
-                candidate,
-                through_fallback: true,
-            });
+            .map(|area| &self.candidates[area.candidate])
+            .find(|candidate| candidate.operation.grid_file_names().is_empty());
+        match fallback {
+            Some(candidate) => candidate.run(point, self.epoch),
+            None => Err(last_error.unwrap_or_else(|| no_operation(&self.source, &self.target))),
         }
-        Err(last_error.unwrap_or_else(|| self.no_operation()))
+    }
+
+    pub(crate) fn build(
+        source: &Crs,
+        target: &Crs,
+        epoch: Option<f64>,
+        options: CrsToCrsOptions,
+    ) -> Result<Self, Error> {
+        // proj_create_crs_to_crs_from_pj without proj.ini: known grids count as available, and with no runnable non-ballpark operation proj retries discarding missing grids
+        let candidates_with = |grid_availability| -> Result<Vec<PreparedCandidate>, Error> {
+            let context = OperationContext {
+                allow_ballpark: options.allow_ballpark,
+                ..OperationContext::crs_to_crs(grid_availability)
+            };
+            Ok(create_operations(source, target, &context)?
+                .into_iter()
+                .filter(|operation| epoch.is_some() || !operation.requires_coordinate_epoch())
+                .map(PreparedCandidate::new)
+                .collect())
+        };
+        let candidate_operations =
+            |candidates: Vec<PreparedCandidate>, prepared_areas: Option<PreparedAreas>| Self {
+                source: source.clone(),
+                target: target.clone(),
+                epoch,
+                only_best: options.only_best,
+                candidates,
+                prepared_areas,
+            };
+        let mut candidates = candidates_with(GridAvailabilityUse::KnownAvailable)?;
+        if candidates.is_empty() {
+            return Err(no_operation(source, target));
+        }
+        if candidates.len() == 1 && (candidates[0].plan.is_ok() || options.only_best) {
+            // proj_create_crs_to_crs_from_pj returns no object for a single operation that cannot run under ONLY_BEST=YES
+            if let Err(not_executable) = &candidates[0].plan {
+                return Err(not_executable
+                    .clone()
+                    .into_error(candidates[0].operation.name()));
+            }
+            return Ok(candidate_operations(candidates, None));
+        }
+        let source_to_bounds =
+            GeographicToCrs::new(source).map_err(|error| error.into_error(source.name()))?;
+        let target_to_bounds =
+            GeographicToCrs::new(target).map_err(|error| error.into_error(target.name()))?;
+        let mut areas = prepare_areas(&candidates, &source_to_bounds, &target_to_bounds);
+        if areas.is_empty() {
+            return Err(no_operation(source, target));
+        }
+        let found_executable_non_ballpark = areas.iter().any(|area| {
+            let candidate = &candidates[area.candidate];
+            !candidate.operation.has_ballpark_transformation && candidate.plan.is_ok()
+        });
+        if !found_executable_non_ballpark {
+            let discarding = candidates_with(GridAvailabilityUse::DiscardOperationIfMissingGrid)?;
+            if !prepare_areas(&discarding, &source_to_bounds, &target_to_bounds).is_empty() {
+                candidates.retain(|candidate| !candidate.operation.has_ballpark_transformation);
+                candidates.extend(discarding);
+                areas = prepare_areas(&candidates, &source_to_bounds, &target_to_bounds);
+            }
+        }
+        if areas.len() == 1 {
+            let only = areas[0].candidate;
+            return Ok(candidate_operations(
+                vec![candidates.swap_remove(only)],
+                None,
+            ));
+        }
+        Ok(candidate_operations(
+            candidates,
+            Some(PreparedAreas {
+                areas,
+                source_is_longitude_first_degree: source_to_bounds.is_longitude_first_degree(),
+                source_is_latitude_first_degree: source_to_bounds.is_latitude_first_degree(),
+                source_to_bounds,
+            }),
+        ))
     }
 }
 
@@ -394,12 +368,6 @@ impl PreparedAreas {
             return y_range.contains(&normalize_longitude(y));
         }
         false
-    }
-
-    fn covers(&self, candidate: usize, point: [f64; 3]) -> bool {
-        self.areas
-            .iter()
-            .any(|area| area.candidate == candidate && self.area_contains(area, point))
     }
 
     fn suggested_area(

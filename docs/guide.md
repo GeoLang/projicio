@@ -18,10 +18,10 @@ candidate operations PROJ 9.8.1's `proj_create_crs_to_crs` builds between the tw
 before latitude or easting before northing, as PROJ's `proj_normalize_for_visualization`
 does. Other axis orders are kept, so Krovak (EPSG:5513) stays southing and westing and a
 south-oriented Transverse Mercator stays westing and southing. Coordinates are in the CRS's
-own units. `convert` raises `Error::NoOperation` naming the
-pair where PROJ's answer at that point is a ballpark one, `convert_allowing_ballpark`
-returns it, and `Transform::at_epoch(from, to, epoch)` makes time-dependent operations
-candidates.
+own units. `convert` answers where `cs2cs` answers, ballpark answers included, and
+`Transform::at_epoch(from, to, epoch)` makes time-dependent operations candidates.
+`Transform::with_options(from, to, options)` takes the `CrsToCrsOptions` described under
+operation selection.
 
 ```rust
 use projicio_core::Transform;
@@ -271,9 +271,9 @@ PROJICIO_CS2CS=/usr/bin/cs2cs cargo test -p projicio-core --test proj_parity -- 
 
 `tools/proj-agreement` measures agreement with `cs2cs` over every current EPSG CRS and
 operation, see [its README](../tools/proj-agreement/README.md). On its two original scores, `CandidateOperations` with
-`convert_allowing_ballpark` lands within 1 cm of `cs2cs` for 86.4% of the CRSs reached from
-EPSG:4326 and 68.3% of the operations between geographic 2D CRSs. Most of the remaining
-cases need a GeoTIFF grid, or are Helmert and concatenated operations that still differ.
+`convert` lands within 1 cm of `cs2cs` for 97.6% of the CRSs reached from
+EPSG:4326 and 96.3% of the operations between geographic 2D CRSs. Most of the remaining
+cases are Helmert operations that still differ.
 
 Between two different datums the accuracy is the accuracy of the operation PROJ picks,
 which is often a grid. Where its grid is not registered, the next operation runs, as in
@@ -531,22 +531,31 @@ missing grid. `Transform` is built on it.
 `convert([x, y, z])` takes and returns coordinates in each CRS's own axis order and units
 (EPSG:4326 is latitude first, EPSG:4807 is in grads). It picks the operation `proj_trans`
 picks at that point: the most accurate one whose area of use holds the point, the next one
-when it fails, and an operation that needs no grid when none applies. `convert` raises
-`Error::NoOperation` when that answer is a ballpark one or comes from an operation whose area
-does not hold the point, so a height comes only from a non-ballpark operation.
-`convert_allowing_ballpark` returns PROJ's answer there, which for
-the geographic offset keeps latitude and longitude. A 2D CRS's third coordinate is a height
-that a datum shift keeps, as PROJ's push and pop of the height does.
+when it fails, and the first operation that needs no grid when none applies, wherever its
+area of use is. That answer can come from a ballpark operation, which for the geographic
+offset keeps latitude and longitude, as `cs2cs` answers. A 2D CRS's third coordinate is a
+height that a datum shift keeps, as PROJ's push and pop of the height does.
+
+`with_options(source, target, options)` takes a `CrsToCrsOptions`, the two options of
+`proj_create_crs_to_crs_from_pj` that change which answer comes back.
+`CrsToCrsOptions::default()` is PROJ with no option given and no proj.ini.
+`allow_ballpark: false` is `ALLOW_BALLPARK=NO`, `cs2cs --no-ballpark`: every operation that
+is or contains a ballpark transformation is left out of the candidates, so a pair with only
+ballpark operations raises `Error::NoOperation` when it is built. `only_best: true` is
+`ONLY_BEST=YES`, `cs2cs --only-best`: a pair with one candidate raises when it is built if
+that operation cannot run, and `convert` raises with the best operation's error when that
+operation fails at the point, a missing grid included, with no retry and no fallback. The
+fallback on an operation that needs no grid still runs when no area of use holds the point.
 
 Time-dependent operations are candidates only with `at_epoch(source, target, epoch)`, the
 epoch in decimal years. Without one they are left out, where PROJ uses the reference epoch.
+`at_epoch` takes the default options.
 
 `create_operations(source, target, &context)` returns the sorted list for an
 `OperationContext`, the subset of PROJ's `CoordinateOperationContext` its tests use.
 `examples/candidate_operations_batch.rs` reads `from to x y [z]` lines as
-`examples/transform_batch.rs` does and converts with `convert_allowing_ballpark`, since `cs2cs`
-answers with a ballpark operation where no other exists, so `tools/proj-agreement/compare.py
---projicio-bin` scores it. Both examples take an optional grid directory as their first
+`examples/transform_batch.rs` does and converts with `convert`, so
+`tools/proj-agreement/compare.py --projicio-bin` scores it. Both examples take an optional grid directory as their first
 argument and register each candidate operation's grids found there before converting, which
 `compare.py --proj-data` passes. `CandidateOperations` reads the grids of its candidates when it
 is built.

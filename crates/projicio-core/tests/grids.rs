@@ -4,7 +4,7 @@
 // of the process, so every test uses grid names of its own, and the tests that check a
 // refusal before registering do so in sequence within one test.
 
-use projicio_core::{Transform, horizontal_shift_grid, missing_grids};
+use projicio_core::{CrsToCrsOptions, Error, Transform, horizontal_shift_grid, missing_grids};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Synthetic NTv2 builder
@@ -328,6 +328,22 @@ fn unregistered_grid_in_a_proj_string_errors_at_convert_naming_it() {
     assert!(
         err.contains("not registered") && err.contains(name),
         "{err}"
+    );
+}
+
+#[test]
+fn unregistered_grid_in_a_proj_string_with_only_best_errors_at_construction_naming_it() {
+    // echo "-100 35" | cs2cs --only-best -d 9 +proj=longlat +ellps=clrk66 +nadgrids=projicio-test-never-registered.gsb +to EPSG:4326 exits 3 with "cannot initialize transformation"
+    let name = "projicio-test-never-registered.gsb";
+    let src = format!("+proj=longlat +ellps=clrk66 +nadgrids={name}");
+    let only_best = CrsToCrsOptions {
+        only_best: true,
+        ..CrsToCrsOptions::default()
+    };
+    let error = Transform::with_options(&src, "EPSG:4326", only_best).unwrap_err();
+    assert!(
+        matches!(&error, Error::OperationNotExecutable { reason, .. } if reason.contains("not registered") && reason.contains(name)),
+        "{error}"
     );
 }
 

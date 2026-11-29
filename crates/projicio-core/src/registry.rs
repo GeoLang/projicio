@@ -1560,6 +1560,7 @@ mod tests {
                 frame_reference_epoch: None,
                 anchor_epoch: None,
                 ensemble: None,
+                extent_codes: vec![4161],
             })
         );
         let height = coordinate_system(6499).unwrap();

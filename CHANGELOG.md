@@ -469,6 +469,11 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-29: geodetic, vertical and engineering datums built from an EPSG code carry their
+  proj.db usages, as PROJ's `createPropertiesSearchUsages` gives them, where they had none.
+  A datum's PROJJSON matches `projinfo -k datum -o PROJJSON` except for the scope text.
+  `GeodeticReferenceFrame`, `VerticalReferenceFrame` and `EngineeringDatum` get `to_projjson`.
+  Registry format version 6 adds extent codes to the three datum records.
 - 2026-11-29: the 15 deprecated CRSs whose extent proj.db records without a bounding box,
   such as EPSG:4296, keep that usage with its description and no box, as PROJ's
   `createExtent` builds it, where the usage was left out. A bounding box `GeographicBoundingBox`

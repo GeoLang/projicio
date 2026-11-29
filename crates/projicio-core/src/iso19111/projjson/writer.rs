@@ -112,11 +112,33 @@ impl Formatter {
     }
 }
 
+fn projjson_of(write: impl FnOnce(&mut Formatter)) -> String {
+    let mut formatter = Formatter::new();
+    write(&mut formatter);
+    formatter.writer.into_string()
+}
+
 impl Crs {
     pub fn to_projjson(&self) -> String {
-        let mut formatter = Formatter::new();
-        write_crs(&mut formatter, self);
-        formatter.writer.into_string()
+        projjson_of(|f| write_crs(f, self))
+    }
+}
+
+impl GeodeticReferenceFrame {
+    pub fn to_projjson(&self) -> String {
+        projjson_of(|f| write_reference_frame(f, self))
+    }
+}
+
+impl VerticalReferenceFrame {
+    pub fn to_projjson(&self) -> String {
+        projjson_of(|f| write_vertical_reference_frame(f, self))
+    }
+}
+
+impl EngineeringDatum {
+    pub fn to_projjson(&self) -> String {
+        projjson_of(|f| write_engineering_datum(f, self))
     }
 }
 

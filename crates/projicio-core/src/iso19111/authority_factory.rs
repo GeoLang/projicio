@@ -193,7 +193,7 @@ fn reference_frame(record: &DatumRecord<'_>, name: &str) -> Result<GeodeticRefer
         name: name.to_string(),
         identifiers: epsg_identifiers(record.code),
         remarks: String::new(),
-        domains: Vec::new(),
+        domains: usage_domains(&record.extent_codes)?,
         anchor: None,
         anchor_epoch: record.anchor_epoch,
         ellipsoid: create_ellipsoid(record.ellipsoid_code)?,
@@ -244,12 +244,14 @@ fn create_geodetic_datum_or_ensemble(code: u32) -> Result<GeodeticDatum, Error> 
     )?)))
 }
 
-fn vertical_reference_frame(record: &VerticalDatumRecord<'_>) -> VerticalReferenceFrame {
-    VerticalReferenceFrame {
+fn vertical_reference_frame(
+    record: &VerticalDatumRecord<'_>,
+) -> Result<VerticalReferenceFrame, Error> {
+    Ok(VerticalReferenceFrame {
         name: record.name.to_string(),
         identifiers: epsg_identifiers(record.code),
         remarks: String::new(),
-        domains: Vec::new(),
+        domains: usage_domains(&record.extent_codes)?,
         anchor: None,
         anchor_epoch: record.anchor_epoch,
         dynamic: record
@@ -259,13 +261,13 @@ fn vertical_reference_frame(record: &VerticalDatumRecord<'_>) -> VerticalReferen
                 deformation_model_name: None,
             }),
         wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
-    }
+    })
 }
 
 pub fn create_vertical_datum(code: u32) -> Result<VerticalReferenceFrame, Error> {
     // proj's createVerticalDatum, which turns an ensemble into a datum of the ensemble's name
     let record = registry::vertical_datum(code).ok_or_else(|| not_found("vertical datum", code))?;
-    Ok(vertical_reference_frame(record))
+    vertical_reference_frame(record)
 }
 
 pub fn create_vertical_datum_ensemble(
@@ -299,7 +301,7 @@ fn create_vertical_datum_or_ensemble(code: u32) -> Result<VerticalDatum, Error> 
     }
     Ok(VerticalDatum::ReferenceFrame(vertical_reference_frame(
         record,
-    )))
+    )?))
 }
 
 pub fn create_engineering_datum(code: u32) -> Result<EngineeringDatum, Error> {
@@ -309,7 +311,7 @@ pub fn create_engineering_datum(code: u32) -> Result<EngineeringDatum, Error> {
         name: record.name.to_string(),
         identifiers: epsg_identifiers(code),
         remarks: String::new(),
-        domains: Vec::new(),
+        domains: usage_domains(&record.extent_codes)?,
         anchor: None,
     })
 }

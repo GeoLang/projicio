@@ -751,9 +751,9 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
         units: load_units(connection),
         ellipsoids: load_ellipsoids(connection),
         prime_meridians: load_prime_meridians(connection),
-        datums: load_datums(connection),
-        vertical_datums: load_vertical_datums(connection),
-        engineering_datums: load_engineering_datums(connection),
+        datums: load_datums(connection, &usages("geodetic_datum")),
+        vertical_datums: load_vertical_datums(connection, &usages("vertical_datum")),
+        engineering_datums: load_engineering_datums(connection, &usages("engineering_datum")),
         current_geodetic_datum_codes: current_codes(connection, "geodetic_datum"),
         current_vertical_datum_codes: current_codes(connection, "vertical_datum"),
         current_engineering_datum_codes: current_codes(connection, "engineering_datum"),
@@ -931,7 +931,10 @@ fn ensemble_of(
     }
 }
 
-fn load_datums(connection: &Connection) -> BTreeMap<u32, DatumRecord<'static>> {
+fn load_datums(
+    connection: &Connection,
+    usages: &BTreeMap<String, Vec<u32>>,
+) -> BTreeMap<u32, DatumRecord<'static>> {
     let mut members = load_ensemble_members(connection, "geodetic_datum_ensemble_member");
     let mut datums = BTreeMap::new();
     for_each_row(
@@ -951,6 +954,7 @@ fn load_datums(connection: &Connection) -> BTreeMap<u32, DatumRecord<'static>> {
                 frame_reference_epoch: column_optional_number(row, 6),
                 anchor_epoch: column_optional_number(row, 8),
                 ensemble,
+                extent_codes: extent_codes_of(usages, &code.to_string()),
             };
             insert_unique(&mut datums, code, datum, "datum");
         },
@@ -958,7 +962,10 @@ fn load_datums(connection: &Connection) -> BTreeMap<u32, DatumRecord<'static>> {
     datums
 }
 
-fn load_vertical_datums(connection: &Connection) -> BTreeMap<u32, VerticalDatumRecord<'static>> {
+fn load_vertical_datums(
+    connection: &Connection,
+    usages: &BTreeMap<String, Vec<u32>>,
+) -> BTreeMap<u32, VerticalDatumRecord<'static>> {
     let mut members = load_ensemble_members(connection, "vertical_datum_ensemble_member");
     let mut datums = BTreeMap::new();
     for_each_row(
@@ -974,6 +981,7 @@ fn load_vertical_datums(connection: &Connection) -> BTreeMap<u32, VerticalDatumR
                 frame_reference_epoch: column_optional_number(row, 2),
                 anchor_epoch: column_optional_number(row, 4),
                 ensemble: ensemble_of(code, column_optional_number(row, 3), &mut members),
+                extent_codes: extent_codes_of(usages, &code.to_string()),
             };
             insert_unique(&mut datums, code, datum, "vertical datum");
         },
@@ -983,6 +991,7 @@ fn load_vertical_datums(connection: &Connection) -> BTreeMap<u32, VerticalDatumR
 
 fn load_engineering_datums(
     connection: &Connection,
+    usages: &BTreeMap<String, Vec<u32>>,
 ) -> BTreeMap<u32, EngineeringDatumRecord<'static>> {
     let mut datums = BTreeMap::new();
     for_each_row(
@@ -991,11 +1000,13 @@ fn load_engineering_datums(
          FROM engineering_datum
          WHERE auth_name = 'EPSG'",
         |row| {
+            let code = column_code(row, 0);
             let datum = EngineeringDatumRecord {
-                code: column_code(row, 0),
+                code,
                 name: column_text(row, 1),
+                extent_codes: extent_codes_of(usages, &code.to_string()),
             };
-            insert_unique(&mut datums, datum.code, datum, "engineering datum");
+            insert_unique(&mut datums, code, datum, "engineering datum");
         },
     );
     datums
@@ -1806,6 +1817,21 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         .iter()
         .flat_map(|definition| definition.extent_codes.iter().copied())
         .chain(all_operations().flat_map(|operation| operation.extent_codes.iter().copied()))
+        .chain(
+            datums
+                .iter()
+                .flat_map(|datum| datum.extent_codes.iter().copied()),
+        )
+        .chain(
+            vertical_datums
+                .iter()
+                .flat_map(|datum| datum.extent_codes.iter().copied()),
+        )
+        .chain(
+            engineering_datums
+                .iter()
+                .flat_map(|datum| datum.extent_codes.iter().copied()),
+        )
         .collect();
 
     let supersessions = tables

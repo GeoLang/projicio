@@ -204,6 +204,36 @@ fn factory_crs_write_the_projjson_projinfo_writes() {
     }
 }
 
+#[test]
+fn factory_datums_write_the_projjson_projinfo_writes() {
+    // projinfo -q -k datum -o PROJJSON EPSG:<code>, 6296 with an area proj.db gives no bounding box
+    let cases = [
+        (
+            "EPSG:6296",
+            create_geodetic_datum(6296).map(|datum| datum.to_projjson()),
+            include_str!("data/projjson/datum_epsg_6296.json"),
+        ),
+        (
+            "EPSG:5103",
+            create_vertical_datum(5103).map(|datum| datum.to_projjson()),
+            include_str!("data/projjson/datum_epsg_5103.json"),
+        ),
+        (
+            "EPSG:9300",
+            create_engineering_datum(9300).map(|datum| datum.to_projjson()),
+            include_str!("data/projjson/datum_epsg_9300.json"),
+        ),
+    ];
+    for (name, written, projjson) in cases {
+        let written = written.unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(
+            without_unstored_text(&written),
+            without_unstored_text(projjson),
+            "{name}"
+        );
+    }
+}
+
 fn assert_factory_writes_projinfo_projjson(code: OperationCode<'_>, projjson: &str) {
     let operation =
         create_coordinate_operation(code).unwrap_or_else(|error| panic!("{code}: {error}"));

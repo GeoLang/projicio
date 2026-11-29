@@ -1,32 +1,37 @@
 use std::io::{BufRead, Write};
 
 use projicio_core::iso19111::authority_factory::{
-    create_coordinate_operation, create_coordinate_reference_system,
+    create_coordinate_operation, create_coordinate_reference_system, create_engineering_datum,
+    create_geodetic_datum, create_vertical_datum,
 };
 use projicio_core::iso19111::{WktDialect, WktLayout};
 use projicio_core::registry::OperationCode;
+
+fn epsg_code(code: &str) -> Result<u32, String> {
+    code.parse()
+        .map_err(|_| format!("{code:?} is not an EPSG code"))
+}
 
 fn report(line: &str) -> Result<String, String> {
     let (kind, code) = line
         .split_once(' ')
         .ok_or_else(|| format!("{line:?} is not `<kind> <code>`"))?;
     match kind {
-        "crs" => {
-            let code = code
-                .parse()
-                .map_err(|_| format!("{code:?} is not an EPSG code"))?;
-            create_coordinate_reference_system(code)
-                .map(|crs| crs.to_projjson())
-                .map_err(|error| error.to_string())
-        }
-        "wkt1" => {
-            let code = code
-                .parse()
-                .map_err(|_| format!("{code:?} is not an EPSG code"))?;
-            create_coordinate_reference_system(code)
-                .and_then(|crs| crs.to_wkt(WktDialect::Wkt1Gdal, WktLayout::MultiLine))
-                .map_err(|error| error.to_string())
-        }
+        "crs" => create_coordinate_reference_system(epsg_code(code)?)
+            .map(|crs| crs.to_projjson())
+            .map_err(|error| error.to_string()),
+        "geodetic_datum" => create_geodetic_datum(epsg_code(code)?)
+            .map(|datum| datum.to_projjson())
+            .map_err(|error| error.to_string()),
+        "vertical_datum" => create_vertical_datum(epsg_code(code)?)
+            .map(|datum| datum.to_projjson())
+            .map_err(|error| error.to_string()),
+        "engineering_datum" => create_engineering_datum(epsg_code(code)?)
+            .map(|datum| datum.to_projjson())
+            .map_err(|error| error.to_string()),
+        "wkt1" => create_coordinate_reference_system(epsg_code(code)?)
+            .and_then(|crs| crs.to_wkt(WktDialect::Wkt1Gdal, WktLayout::MultiLine))
+            .map_err(|error| error.to_string()),
         "operation" => {
             let code =
                 OperationCode::parse(code).map_err(|_| format!("{code:?} is not an EPSG code"))?;
@@ -35,7 +40,7 @@ fn report(line: &str) -> Result<String, String> {
                 .map_err(|error| error.to_string())
         }
         other => Err(format!(
-            "unknown kind {other:?}, expected crs, wkt1 or operation"
+            "unknown kind {other:?}, expected crs, geodetic_datum, vertical_datum, engineering_datum, wkt1 or operation"
         )),
     }
 }

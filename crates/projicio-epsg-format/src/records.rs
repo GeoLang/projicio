@@ -280,6 +280,7 @@ pub struct DatumRecord<'a> {
     pub frame_reference_epoch: Option<f64>,
     pub anchor_epoch: Option<f64>,
     pub ensemble: Option<DatumEnsemble>,
+    pub extent_codes: Vec<u32>,
 }
 
 impl<'a> DatumRecord<'a> {
@@ -291,6 +292,7 @@ impl<'a> DatumRecord<'a> {
         write::optional_decimal(out, self.frame_reference_epoch);
         write::optional_decimal(out, self.anchor_epoch);
         write_ensemble(out, self.ensemble.as_ref());
+        write_codes(out, &self.extent_codes);
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
@@ -302,6 +304,7 @@ impl<'a> DatumRecord<'a> {
             frame_reference_epoch: reader.optional_decimal()?,
             anchor_epoch: reader.optional_decimal()?,
             ensemble: read_ensemble(reader)?,
+            extent_codes: read_codes(reader)?,
         })
     }
 }
@@ -314,6 +317,7 @@ pub struct VerticalDatumRecord<'a> {
     pub frame_reference_epoch: Option<f64>,
     pub anchor_epoch: Option<f64>,
     pub ensemble: Option<DatumEnsemble>,
+    pub extent_codes: Vec<u32>,
 }
 
 impl<'a> VerticalDatumRecord<'a> {
@@ -323,6 +327,7 @@ impl<'a> VerticalDatumRecord<'a> {
         write::optional_decimal(out, self.frame_reference_epoch);
         write::optional_decimal(out, self.anchor_epoch);
         write_ensemble(out, self.ensemble.as_ref());
+        write_codes(out, &self.extent_codes);
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
@@ -332,26 +337,30 @@ impl<'a> VerticalDatumRecord<'a> {
             frame_reference_epoch: reader.optional_decimal()?,
             anchor_epoch: reader.optional_decimal()?,
             ensemble: read_ensemble(reader)?,
+            extent_codes: read_codes(reader)?,
         })
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineeringDatumRecord<'a> {
     pub code: u32,
     pub name: &'a str,
+    pub extent_codes: Vec<u32>,
 }
 
 impl<'a> EngineeringDatumRecord<'a> {
     pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
         write_code(out, self.code);
         write_string(out, self.name, strings);
+        write_codes(out, &self.extent_codes);
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
         Some(Self {
             code: reader.code()?,
             name: strings.string(reader)?,
+            extent_codes: read_codes(reader)?,
         })
     }
 }
@@ -1405,6 +1414,7 @@ mod tests {
                 accuracy: 2.0,
                 member_codes: vec![1166, 1152, 1153],
             }),
+            extent_codes: vec![1262],
         };
         let coordinate_system = CoordinateSystemRecord {
             code: 4499,
@@ -1543,6 +1553,7 @@ mod tests {
                 accuracy: 0.4,
                 member_codes: vec![5130, 5131, 5101],
             }),
+            extent_codes: vec![4606],
         };
         let dynamic = VerticalDatumRecord {
             code: 5208,
@@ -1550,10 +1561,12 @@ mod tests {
             frame_reference_epoch: Some(2000.0),
             anchor_epoch: None,
             ensemble: None,
+            extent_codes: vec![3313],
         };
         let engineering = EngineeringDatumRecord {
             code: 9300,
             name: "Astra Minas",
+            extent_codes: vec![1265],
         };
         let vertical_system = CoordinateSystemRecord {
             code: 6499,

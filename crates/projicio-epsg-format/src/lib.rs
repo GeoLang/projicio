@@ -125,11 +125,11 @@
 //!                  frame reference epoch optional decimal, anchor epoch
 //!                  optional decimal, ensemble accuracy optional decimal,
 //!                  ensemble member codes (empty unless the accuracy is
-//!                  present)
+//!                  present), extent codes
 //! vertical datum   code, name string, frame reference epoch optional
 //!                  decimal, anchor epoch optional decimal, ensemble accuracy
-//!                  optional decimal, ensemble member codes
-//! engineering datum  code, name string
+//!                  optional decimal, ensemble member codes, extent codes
+//! engineering datum  code, name string, extent codes
 //! coordinate system  code, kind u8 (1 Cartesian 2 ellipsoidal 3 vertical),
 //!                  axis count varint, then per axis in axis order: name
 //!                  string, abbreviation string, orientation string, unit code
@@ -187,7 +187,7 @@ pub mod records;
 /// File magic, the first eight bytes of the container.
 pub const MAGIC: [u8; 8] = *b"EPSGMETA";
 /// Container format version. Bump on any layout or semantic change.
-pub const VERSION: u16 = 5;
+pub const VERSION: u16 = 6;
 /// Magic (8) + format version (2) + section count (2).
 pub const HEADER_SIZE: usize = 12;
 /// Tag (4) + record count (4) + byte offset (4) + byte length (4).

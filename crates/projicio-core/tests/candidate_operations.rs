@@ -275,6 +275,27 @@ fn wgs84_3d_to_hd72_eov_and_eoma_1980_height_goes_back_through_hd72_as_projinfo_
     );
 }
 
+#[test]
+fn wgs84_3d_to_gda2020_and_avws_height_ranks_the_null_transformation_first_as_projinfo_does() {
+    // PROJ_DATA=<proj.db and proj.ini> projinfo -s EPSG:4979 -t EPSG:9462 --spatial-test intersects --grid-check known_available --summary
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&crs(4979), &crs(9462), &context).unwrap();
+    let ballpark_vertical = "Inverse of Transformation from AVWS height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction)";
+    assert_eq!(
+        names(&operations),
+        [
+            "Inverse of GDA2020 to WGS 84 (2) + GDA2020 to AVWS height (2)".to_string(),
+            "WGS 84 to GDA2020 (3) + GDA2020 to AVWS height (2)".to_string(),
+            format!("{ballpark_vertical} + WGS 84 to GDA2020 (4)"),
+            format!("{ballpark_vertical} + Inverse of GDA2020 to WGS 84 (2)"),
+            format!(
+                "{ballpark_vertical} + Inverse of Ballpark geographic offset from GDA2020 to WGS 84"
+            ),
+            format!("{ballpark_vertical} + WGS 84 to GDA2020 (3)"),
+        ]
+    );
+}
+
 #[derive(Debug, Default)]
 struct Expectations {
     count: Option<usize>,

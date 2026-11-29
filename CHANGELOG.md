@@ -469,6 +469,11 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-29: EPSG:4979 to EPSG:9462, 9463 and 9464 (GDA2020 + AVWS height, GDA2020 and
+  GDA94 + AHD height) match cs2cs, where they were 1.8 m off. A candidate through an
+  interpolation CRS, and one with a geoid model step, counts the steps of its PROJ pipeline
+  when `FilterResults::sort` breaks a tie, where it counted none, so the null
+  "GDA2020 to WGS 84 (2)" candidate ranks ahead of the Helmert.
 - 2026-11-29: EPSG:4326 to EPSG:4801, CH1903 (Bern), matches cs2cs, where it was 1.1 m off.
   The inverse of a Longitude rotation has accuracy 0, as PROJ's `createLongitudeRotation`
   gives it, where it had none, so the Helmert candidate ranks ahead of the CHENyx06 grid.

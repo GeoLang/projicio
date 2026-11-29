@@ -4,18 +4,21 @@ use super::deformation::{GeocentricShift, GeocentricShifts};
 use super::vertical::VerticalStep;
 use super::{
     CandidateOperation, CoordinateOperation, ExecutableStep, GeodeticEnd, GeographicAxes,
-    GridPosition, METHOD_GEOGRAPHIC_2D_OFFSETS, METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS,
-    METHOD_GEOGRAPHIC_3D_OFFSETS, METHOD_LONGITUDE_ROTATION, METHOD_NADCON, METHOD_NADCON5_2D,
-    METHOD_NTV1, METHOD_NTV2, NotExecutable, NotExecutableKind, PlanarAxes, compile_step,
-    file_names, flattened_steps, general_shift_direction, geographic_axes, method_code,
-    proj_cart_pair_cancels, proj_step_back, si_parameters, transformation_method_code,
+    GridPosition, INVERSE_OF, METHOD_GEOGRAPHIC_2D_OFFSETS,
+    METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS, METHOD_GEOGRAPHIC_3D_OFFSETS,
+    METHOD_LONGITUDE_ROTATION, METHOD_NADCON, METHOD_NADCON5_2D, METHOD_NTV1, METHOD_NTV2,
+    NotExecutable, NotExecutableKind, PlanarAxes, compile_step, file_names, flattened_steps,
+    general_shift_direction, geographic_axes, grid_files, method_code, proj_cart_pair_cancels,
+    proj_step_back, si_parameters, transformation_method_code,
 };
 use crate::Ellipsoid;
 use crate::datum_transformation::Helmert;
+use crate::iso19111::coordinate_system::AxisDirection;
 use crate::iso19111::method_and_parameter_codes::{
     METHOD_GEOCENTRIC_TRANSLATIONS_USING_NEU_VELOCITY_GRID_GTG,
     METHOD_GEOGRAPHIC3D_OFFSET_BY_VELOCITY_GRID_NTV2_VEL, METHOD_NEW_ZEALAND_DEFORMATION_MODEL,
-    METHOD_POSITION_VECTOR_GEOCENTRIC_AND_NEU_VELOCITIES_GTG, PARAMETER_LONGITUDE_OFFSET,
+    METHOD_POSITION_VECTOR_GEOCENTRIC_AND_NEU_VELOCITIES_GTG, PARAMETER_GEOID_CORRECTION_FILE,
+    PARAMETER_LONGITUDE_OFFSET, is_geographic_3d_to_gravity_related_height,
 };
 use crate::iso19111::{
     Crs, ProjBasedOperation, VerticalHorizontalCrs, proj_well_known_prime_meridian,
@@ -706,14 +709,99 @@ fn part_steps<'a>(part: &'a ProjBasedPart) -> Option<Vec<ProjStringStep<'a>>> {
     Some(steps)
 }
 
-fn writes_no_vertical_step(part: &ProjBasedPart) -> bool {
-    // singleoperation.cpp exportToPROJStringChangeVerticalUnit writes no step for a factor of one
-    part.compiled.iter().all(|compiled| {
-        matches!(compiled, Ok(steps) if steps.iter().all(|step| matches!(
+fn geoid_model_grid_shift(operation: &CoordinateOperation) -> Option<ProjStringStep<'_>> {
+    // singleoperation.cpp writes a geoid model under pushOmitHorizontalConversionInVertTransformation as one vgridshift against EPSG's direction, installed or not
+    let CoordinateOperation::Transformation(transformation) = operation else {
+        return None;
+    };
+    let method = transformation_method_code(&transformation.method).ok()?;
+    let method_name = transformation.method.name.as_str();
+    let forward_method_name = method_name.strip_prefix(INVERSE_OF).unwrap_or(method_name);
+    if !is_geographic_3d_to_gravity_related_height(method.code, forward_method_name) {
+        return None;
+    }
+    let (_, forward_target) =
+        method.forward(&transformation.source_crs, &transformation.target_crs);
+    // singleoperation.cpp writes an axisswap before the vgridshift for a depth target
+    let target_vertical = forward_target.extract_vertical_crs()?;
+    if target_vertical.coordinate_system.axes[0].direction == AxisDirection::Down {
+        return None;
+    }
+    let grid = grid_files(&transformation.parameter_values)
+        .into_iter()
+        .find(|(code, _)| *code == PARAMETER_GEOID_CORRECTION_FILE)?
+        .1;
+    Some(ProjStringStep::GridShift {
+        grid,
+        inverted: !method.inverse,
+    })
+}
+
+fn vertical_steps<'a>(part: &'a ProjBasedPart) -> Option<Vec<ProjStringStep<'a>>> {
+    let mut steps = Vec::new();
+    for (operation, compiled) in part.operations.iter().zip(&part.compiled) {
+        if let Some(grid_shift) = geoid_model_grid_shift(operation) {
+            steps.push(grid_shift);
+            continue;
+        }
+        // singleoperation.cpp exportToPROJStringChangeVerticalUnit writes no step for a factor of one
+        let writes_no_step = matches!(compiled, Ok(steps) if steps.iter().all(|step| matches!(
             step,
             ExecutableStep::Vertical(VerticalStep::Scale { factor }) if *factor == 1.0
-        )))
-    })
+        )));
+        if !writes_no_step {
+            return None;
+        }
+    }
+    Some(steps)
+}
+
+fn without_height_unit_conversion(steps: Vec<ProjStringStep>) -> Vec<ProjStringStep> {
+    // crs.cpp GeodeticCRS::addAngularUnitConvertAndAxisSwap writes no z_in or z_out under pushOmitZUnitConversion
+    steps
+        .into_iter()
+        .map(|step| match step {
+            ProjStringStep::UnitConvert {
+                horizontal_input_output,
+                ..
+            } => ProjStringStep::UnitConvert {
+                horizontal_input_output,
+                height_input_output: None,
+            },
+            step => step,
+        })
+        .collect()
+}
+
+fn horizontal_vertical_horizontal_steps<'a>(
+    proj_based: &ProjBasedOperation,
+    parts: &'a [ProjBasedPart],
+) -> Option<Vec<ProjStringStep<'a>>> {
+    // coordinateoperationfactory.cpp MyPROJStringExportableHorizVerticalHorizPROJBased::_exportToPROJString
+    let [to_interpolation, vertical, from_interpolation] = parts else {
+        return None;
+    };
+    let interpolation_axes = GeographicAxes {
+        metres_per_height_unit: None,
+        ..geographic_axes(proj_based.interpolation_crs.as_deref()?).ok()?
+    };
+    let mut steps = Vec::new();
+    if proj_based.restores_horizontal {
+        steps.push(ProjStringStep::NeverCancelled);
+    }
+    steps.extend(without_height_unit_conversion(part_steps(
+        to_interpolation,
+    )?));
+    steps.extend(to_radians(&interpolation_axes));
+    steps.extend(vertical_steps(vertical)?);
+    steps.extend(from_radians(&interpolation_axes));
+    steps.extend(without_height_unit_conversion(part_steps(
+        from_interpolation,
+    )?));
+    if proj_based.restores_horizontal {
+        steps.push(ProjStringStep::NeverCancelled);
+    }
+    Some(steps)
 }
 
 fn proj_based_steps<'a>(
@@ -724,9 +812,11 @@ fn proj_based_steps<'a>(
     if let [horizontal] = parts {
         return part_steps(horizontal);
     }
-    // TODO: count the steps of MyPROJStringExportableHorizVerticalHorizPROJBased
-    if !matches!(proj_based.horizontal_crs, VerticalHorizontalCrs::Target) {
-        return None;
+    if matches!(
+        proj_based.horizontal_crs,
+        VerticalHorizontalCrs::Interpolation
+    ) {
+        return horizontal_vertical_horizontal_steps(proj_based, parts);
     }
     let [first, second] = parts else {
         return None;
@@ -742,10 +832,7 @@ fn proj_based_steps<'a>(
     } else {
         (first, second)
     };
-    // TODO: write the vertical steps that pushOmitHorizontalConversionInVertTransformation leaves
-    if !writes_no_vertical_step(vertical) {
-        return None;
-    }
+    let vertical_steps = vertical_steps(vertical)?;
     let axes = geographic_axes(geographic).ok()?;
     // MyPROJStringExportableHorizVertical writes the conversion back to geogDst under pushOmitZUnitConversion
     let without_height = GeographicAxes {
@@ -756,11 +843,13 @@ fn proj_based_steps<'a>(
     let mut steps = Vec::new();
     if inverted {
         steps.extend(to_radians(&without_height));
+        steps.extend(vertical_steps);
         steps.extend(from_radians(&axes));
         steps.extend(horizontal_steps);
     } else {
         steps.extend(horizontal_steps);
         steps.extend(to_radians(&axes));
+        steps.extend(vertical_steps);
         steps.extend(from_radians(&without_height));
     }
     Some(steps)

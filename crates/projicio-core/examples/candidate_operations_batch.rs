@@ -9,7 +9,7 @@ use projicio_core::operation_factory::CandidateOperations;
 #[path = "support/candidate_grids.rs"]
 mod candidate_grids;
 
-use candidate_grids::{epsg_code, register_candidate_grids};
+use candidate_grids::{candidate_operations, register_candidate_grids};
 
 fn axes(crs: &Crs) -> &[CoordinateSystemAxis] {
     match crs {
@@ -71,21 +71,22 @@ fn convert(operations: &CandidateOperations, [x, y, z]: [f64; 3]) -> Result<[f64
 fn operations_between(
     from: &str,
     to: &str,
+    epoch: Option<f64>,
     grid_directory: Option<&Path>,
 ) -> Result<CandidateOperations, String> {
-    let (source, target) = (epsg_code(from)?, epsg_code(to)?);
-    let operations = CandidateOperations::from_epsg(source, target).map_err(|e| e.to_string())?;
+    let operations = candidate_operations(from, to, epoch)?;
     let Some(directory) = grid_directory else {
         return Ok(operations);
     };
     register_candidate_grids(directory, &operations).map_err(|e| e.to_string())?;
     // CandidateOperations reads the grids of its candidates when it is built
-    CandidateOperations::from_epsg(source, target).map_err(|e| e.to_string())
+    candidate_operations(from, to, epoch)
 }
 
 fn main() -> std::io::Result<()> {
     let grid_directory = std::env::args_os().nth(1).map(PathBuf::from);
-    let mut built: HashMap<(String, String), Result<CandidateOperations, String>> = HashMap::new();
+    let mut built: HashMap<(String, String, Option<u64>), Result<CandidateOperations, String>> =
+        HashMap::new();
     let stdout = std::io::stdout();
     let mut out = BufWriter::new(stdout.lock());
     for line in std::io::stdin().lock().lines() {
@@ -95,25 +96,22 @@ fn main() -> std::io::Result<()> {
             panic!("want `from to c1 c2 [c3 [epoch]]`, got {line:?}");
         };
         let values: Vec<f64> = values.iter().map(|v| v.parse().unwrap()).collect();
-        let point = match values[..] {
-            [x, y] => [x, y, 0.0],
-            [x, y, z] => [x, y, z],
-            [_, _, _, _] => {
-                writeln!(out, "error coordinate epochs are not supported yet")?;
-                continue;
-            }
+        let (point, dimension, epoch) = match values[..] {
+            [x, y] => ([x, y, 0.0], 2, None),
+            [x, y, z] => ([x, y, z], 3, None),
+            [x, y, z, epoch] => ([x, y, z], 3, Some(epoch)),
             _ => panic!("want `from to c1 c2 [c3 [epoch]]`, got {line:?}"),
         };
         let operations = built
-            .entry((from.to_string(), to.to_string()))
-            .or_insert_with(|| operations_between(from, to, grid_directory.as_deref()));
+            .entry((from.to_string(), to.to_string(), epoch.map(f64::to_bits)))
+            .or_insert_with(|| operations_between(from, to, epoch, grid_directory.as_deref()));
         let converted = match operations {
             Ok(operations) => convert(operations, point),
             Err(message) => Err(message.clone()),
         };
         match converted {
             Ok(answer) => {
-                let printed: Vec<String> = answer[..values.len()]
+                let printed: Vec<String> = answer[..dimension]
                     .iter()
                     .map(|value| format!("{value:.12}"))
                     .collect();

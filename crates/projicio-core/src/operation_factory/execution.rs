@@ -14,6 +14,9 @@ use crate::horizontal_shift_grid::{
     grid_transformation_from_epsg_method, interpolation_crs_side, is_vertical_grid_method,
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure};
+use crate::iso19111::coordinate_operation::{
+    PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE, PARAMETER_POINT_MOTION_VELOCITY_NORTH_GRID_FILE,
+};
 use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystem, CoordinateSystemAxis};
 use crate::iso19111::method_and_parameter_codes::{
     CTABLE2, GENERAL_SHIFT_GTIFF, HORIZONTAL_SHIFT_GTIFF,
@@ -824,6 +827,17 @@ fn grid_not_executable(error: Error) -> NotExecutable {
     }
 }
 
+fn velocity_grid_refusal(
+    method_name: &str,
+    parameter_values: &[OperationParameterValue],
+) -> NotExecutable {
+    // TODO: the velocity grid and deformation model methods, which PROJ runs as deformation and defmodel steps
+    NotExecutable::unported(format!(
+        "{method_name} moves points by the velocity grid or deformation model {}, which projicio does not apply",
+        file_names(parameter_values).join(", ")
+    ))
+}
+
 fn compile_step(
     step: &CoordinateOperation,
     position: GridPosition<'_>,
@@ -841,9 +855,10 @@ fn compile_step(
         CoordinateOperation::Transformation(transformation) => {
             compile_transformation(transformation, position)
         }
-        CoordinateOperation::PointMotion(point_motion) => {
-            Err(missing_grid(&file_names(&point_motion.parameter_values)))
-        }
+        CoordinateOperation::PointMotion(point_motion) => Err(velocity_grid_refusal(
+            &point_motion.method.name,
+            &point_motion.parameter_values,
+        )),
         CoordinateOperation::Concatenated(concatenated) => Err(NotExecutable::unported(format!(
             "{} is a concatenated operation inside a step",
             concatenated.name
@@ -1019,6 +1034,19 @@ fn compile_transformation(
     position: GridPosition<'_>,
 ) -> Result<Vec<ExecutableStep>, NotExecutable> {
     let parameter_values = &transformation.parameter_values;
+    let has_velocity_grid = grid_files(parameter_values).iter().any(|(code, _)| {
+        [
+            PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE,
+            PARAMETER_POINT_MOTION_VELOCITY_NORTH_GRID_FILE,
+        ]
+        .contains(code)
+    });
+    if has_velocity_grid {
+        return Err(velocity_grid_refusal(
+            &transformation.method.name,
+            parameter_values,
+        ));
+    }
     if let Some(inverse) = general_shift_direction(&transformation.method) {
         return general_shift_grid(inverse, transformation).map(|step| vec![step]);
     }

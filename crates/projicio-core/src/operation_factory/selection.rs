@@ -281,6 +281,10 @@ impl CandidateOperations {
             Ok(create_operations(source, target, &context)?
                 .into_iter()
                 .filter(|operation| epoch.is_some() || !operation.requires_coordinate_epoch())
+                .map(|operation| match epoch {
+                    Some(epoch) => operation.at_epoch(epoch),
+                    None => operation,
+                })
                 .map(PreparedCandidate::new)
                 .collect())
         };

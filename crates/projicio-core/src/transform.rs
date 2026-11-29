@@ -271,6 +271,31 @@ mod tests {
     }
 
     #[test]
+    fn itrf2014_to_itrf2008_at_an_epoch_matches_cs2cs() {
+        // printf '50 10 0 2025.0\n-33.85 151.2 0 2025.0\n' | PROJ_DATA=<proj.db only> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:9000 EPSG:8999
+        let t = Transform::at_epoch("EPSG:9000", "EPSG:8999", 2025.0).unwrap();
+        for ((lon, lat), (expected_lon, expected_lat)) in [
+            ((10.0, 50.0), (10.000_000_022_223, 49.999_999_991_995)),
+            ((151.2, -33.85), (151.199_999_973_680, -33.849_999_995_629)),
+        ] {
+            let (got_lon, got_lat) = t.convert(lon, lat).unwrap();
+            assert!(
+                (got_lon - expected_lon).abs() < 1e-10 && (got_lat - expected_lat).abs() < 1e-10,
+                "{got_lon} {got_lat}"
+            );
+        }
+    }
+
+    #[test]
+    fn wgs72_at_an_epoch_runs_the_static_helmert_cs2cs_runs() {
+        // printf '50 10 0 2025.0\n' | PROJ_DATA=<proj.db only> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:4322 EPSG:4326
+        let t = Transform::at_epoch("EPSG:4322", "EPSG:4326", 2025.0).unwrap();
+        let (lon, lat) = t.convert(10.0, 50.0).unwrap();
+        assert!((lat - 50.000_027_786_608).abs() < 1e-10, "{lat}");
+        assert!((lon - 10.000_153_888_889).abs() < 1e-10, "{lon}");
+    }
+
+    #[test]
     fn null_towgs84_on_grs80_matches_cs2cs() {
         // cs2cs -f %.12f +proj=longlat +datum=WGS84 +no_defs +to the target string
         let t = Transform::new(

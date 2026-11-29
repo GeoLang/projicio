@@ -15,6 +15,7 @@ POINT_FRACTIONS = [(0.5, 0.5), (0.25, 0.25), (0.25, 0.75), (0.75, 0.25), (0.75, 
 THRESHOLDS_METRES = [0.001, 0.01, 0.1, 1.0]
 AGREEING_BANDS = ("within 0.001 m", "within 0.01 m")
 PARITY_METRES = 0.01
+PROJICIO_NAN = "projicio answers NaN in a compared value"
 OPERATION_TABLES = {
     "helmert_transformation": "helmert",
     "grid_transformation": "grid",
@@ -533,7 +534,7 @@ def compare_case(case, inputs, projicio_lines):
         )
     disagreements = []
     first_refusal = None
-    proj_refused = projicio_refused = projicio_answered = 0
+    proj_refused = projicio_refused = projicio_answered = projicio_nan = 0
     for (_, lat), coordinate, proj_answer, line in zip(case.points, inputs, proj_answers, projicio_lines, strict=True):
         if coordinate is None:
             continue
@@ -551,7 +552,12 @@ def compare_case(case, inputs, projicio_lines):
         projicio_answer = tuple(float(value) for value in line.split())
         if len(projicio_answer) != len(coordinate):
             raise ValueError(f"{case.label}: sent {len(coordinate)} coordinates, projicio answered {line!r}")
-        disagreements.append(disagreement(case.target, lat, proj_answer, projicio_answer))
+        point_disagreement = disagreement(case.target, lat, proj_answer, projicio_answer)
+        # a NaN in a compared value makes the distance NaN, which no threshold comparison catches
+        if math.isnan(point_disagreement.distance_metres) and not any(map(math.isnan, proj_answer)):
+            projicio_nan += 1
+            continue
+        disagreements.append(point_disagreement)
 
     max_distance = max((d.distance_metres for d in disagreements), default=None)
     max_horizontal = max((d.horizontal_metres for d in disagreements if d.horizontal_metres is not None), default=None)
@@ -562,6 +568,8 @@ def compare_case(case, inputs, projicio_lines):
         failure = "projicio refuses where PROJ answers"
     elif projicio_answered:
         failure = "projicio answers where PROJ refuses"
+    elif projicio_nan:
+        failure = PROJICIO_NAN
     elif max_distance is not None and max_distance > PARITY_METRES:
         failure = over_parity_reason(case.target, max_horizontal, max_height)
     else:
@@ -583,6 +591,8 @@ def compare_case(case, inputs, projicio_lines):
 def band(result):
     if result.projicio_error is not None:
         return "projicio refuses"
+    if result.parity_failure == PROJICIO_NAN:
+        return "projicio answers NaN"
     if result.max_error_metres is None:
         return "proj fails"
     for threshold in THRESHOLDS_METRES:
@@ -668,7 +678,7 @@ def score_lines(results, title, kinds_by_name):
     counts = defaultdict(int)
     for r in results:
         counts[band(r)] += 1
-    order = [f"within {t:g} m" for t in THRESHOLDS_METRES] + [f"over {THRESHOLDS_METRES[-1]:g} m", "projicio refuses", "proj fails"]
+    order = [f"within {t:g} m" for t in THRESHOLDS_METRES] + [f"over {THRESHOLDS_METRES[-1]:g} m", "projicio refuses", "projicio answers NaN", "proj fails"]
     cumulative = 0
     for name in order:
         cumulative += counts[name] if name.startswith("within") else 0

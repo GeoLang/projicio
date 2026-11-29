@@ -6,6 +6,18 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-28: coordinate epochs reach the proj-agreement examples. `candidate_operations_batch`
+  and `transform_batch` build a line with an epoch through `CandidateOperations::at_epoch` and
+  `Transform::at_epoch`, where they answered `error` before, and `transform_batch` prints `NaN`
+  as the height of such a line. `CandidateOperation::at_epoch` gives one operation a
+  coordinate epoch, `CandidateOperations::at_epoch` passes its epoch to each candidate, and
+  `epsg_operation_batch` reads an optional epoch after z. `compare.py` fails a case where
+  projicio answers NaN in a compared value. Operations that move points by a velocity grid or
+  a deformation model, point motion operations included, raise naming the grid, in place of
+  calling it unreadable. Tests compare the time-dependent Helmert methods in the geographic 2D
+  and 3D domains (1054, 1055, 1057, 1058) with `cct`, alone and through `CandidateOperation`,
+  EPSG:8366 at 2025.0 with `cct`, and ITRF2014 to ITRF2008 and to GDA2020, and WGS 72 to
+  WGS 84, at epoch 2025.0 with `cs2cs`.
 - 2026-11-28: the registry holds proj.db's 24 PROJ-authority grid operations between EPSG
   CRSs (methods 1113, 1126, 9665, 1060 and 1025) and its 17 PROJ-authority Vertical Offsets
   (9616), in the non-geodetic operation section, which grows from 797 to 838 records, and

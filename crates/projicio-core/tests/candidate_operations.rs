@@ -9,6 +9,7 @@ use projicio_core::operation_factory::{
     AreaOfUse, CandidateOperation, CandidateOperations, CrsToCrsOptions, GridAvailabilityUse,
     IntermediateCrsUse, OperationAuthority, OperationContext, SpatialCriterion, create_operations,
 };
+use projicio_core::registry::OperationCode;
 
 fn data(file: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -524,6 +525,92 @@ fn itrf2014_to_etrf2014_at_an_epoch_matches_cs2cs() {
         operations
             .operations()
             .any(|operation| operation.name().contains("ITRF2014 to ETRF2014"))
+    );
+}
+
+#[test]
+fn itrf2014_to_gda2020_at_an_epoch_matches_cs2cs() {
+    let cases = cs2cs_cases("epsg_9000_to_epsg_7844");
+    let epoch = cases[0].epoch.expect("the input carries an epoch");
+    let operations = CandidateOperations::at_epoch(&crs(9000), &crs(7844), epoch).unwrap();
+    assert!(
+        operations
+            .operations()
+            .any(|operation| operation.name().contains("ITRF2014 to GDA2020 (1)"))
+    );
+    assert_matches_cs2cs(&operations, "epsg_9000_to_epsg_7844", DEGREE_TOLERANCE);
+}
+
+#[test]
+fn time_specific_helmert_raises_where_cs2cs_refuses() {
+    // printf '-4646854.0 2553300.0 -3534542.0 2025.0\n' | PROJ_DATA=<proj.db only> PROJ_NETWORK=OFF cs2cs -d 6 EPSG:7789 EPSG:8227 prints "*\t* inf 2025.0"
+    let operations = CandidateOperations::at_epoch(&crs(7789), &crs(8227), 2025.0).unwrap();
+    let error = operations
+        .convert([-4_646_854.0, 2_553_300.0, -3_534_542.0])
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("1065"), "{error}");
+}
+
+#[test]
+fn time_specific_helmert_leaves_the_point_to_the_ballpark_candidate_as_cs2cs_does() {
+    // printf '-4646854.0 2553300.0 -3534542.0 2025.0\n' | PROJ_DATA=<proj.db only> PROJ_NETWORK=OFF cs2cs -d 6 EPSG:4922 EPSG:7677 prints the point unchanged from the ballpark candidate PROJ sorts first
+    let point = [-4_646_854.0, 2_553_300.0, -3_534_542.0];
+    let operations = CandidateOperations::at_epoch(&crs(4922), &crs(7677), 2025.0).unwrap();
+    let time_specific = operations
+        .operations()
+        .find(|operation| operation.name() == "PZ-90 to PZ-90.02 (1)")
+        .expect("EPSG:7702 is a candidate");
+    let error = time_specific.convert(point).unwrap_err().to_string();
+    assert!(error.contains("1066"), "{error}");
+    let converted = operations.convert(point).unwrap();
+    for (value, expected) in converted.iter().zip(point) {
+        assert!((value - expected).abs() <= METRE_TOLERANCE, "{converted:?}");
+    }
+}
+
+#[test]
+fn time_dependent_registry_operation_runs_at_its_epoch_as_cct() {
+    // printf '4027894.006 307045.600 4919474.910 2025.0\n' | PROJ_DATA=<proj.db only> PROJ_NETWORK=OFF cct -d 6 $(projinfo -k operation EPSG:8366 -o PROJ -q --single-line)
+    let expected = [4_027_894.503_186, 307_044.985_708, 4_919_474.541_262];
+    let operation = CandidateOperation::from_registry(OperationCode::Epsg(8366))
+        .unwrap()
+        .at_epoch(2025.0);
+    let converted = operation
+        .convert([4_027_894.006, 307_045.600, 4_919_474.910])
+        .unwrap();
+    for (value, expected) in converted.iter().zip(expected) {
+        assert!((value - expected).abs() <= METRE_TOLERANCE, "{converted:?}");
+    }
+}
+
+#[test]
+fn point_motion_operation_raises_naming_its_north_velocity_grid() {
+    let operation = CandidateOperation::from_registry(OperationCode::Epsg(10808)).unwrap();
+    assert!(matches!(
+        operation.operation(),
+        CoordinateOperation::PointMotion(_)
+    ));
+    let error = operation
+        .convert([3_000_000.0, 1_000_000.0, 5_500_000.0])
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("velocity grid") && error.to_lowercase().contains("rf17vel"),
+        "{error}"
+    );
+}
+
+#[test]
+fn velocity_grid_operation_raises_naming_its_grid() {
+    let operation = CandidateOperation::from_registry(OperationCode::Epsg(10522)).unwrap();
+    let error = operation
+        .convert([60.0, -100.0, 100.0])
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("velocity grid") && error.contains("NAD83v70VG"),
+        "{error}"
     );
 }
 

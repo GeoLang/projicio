@@ -11,14 +11,19 @@ struct Case<'a> {
     code: OperationCode<'a>,
     grid_directory: &'a Path,
     point: [f64; 3],
+    epoch: Option<f64>,
 }
 
 fn parse(line: &str) -> Case<'_> {
     let fields: Vec<&str> = line.split_whitespace().collect();
-    let [direction, code, grid_directory, x, y, z] = &fields[..] else {
-        panic!(
-            "want `forward|inverse <EPSG operation code or PROJ:<code>> <grid directory> <x> <y> <z>`, got {line:?}"
-        );
+    let usage = "want `forward|inverse <EPSG operation code or PROJ:<code>> <grid directory> <x> <y> <z> [epoch]`";
+    let [direction, code, grid_directory, x, y, z, rest @ ..] = &fields[..] else {
+        panic!("{usage}, got {line:?}");
+    };
+    let epoch = match rest {
+        [] => None,
+        [epoch] => Some(epoch.parse().unwrap()),
+        _ => panic!("{usage}, got {line:?}"),
     };
     let inverse = match *direction {
         "forward" => false,
@@ -31,6 +36,7 @@ fn parse(line: &str) -> Case<'_> {
             .unwrap_or_else(|_| panic!("{code:?} is not an EPSG code or PROJ:<code> in {line:?}")),
         grid_directory: Path::new(*grid_directory),
         point: [x.parse().unwrap(), y.parse().unwrap(), z.parse().unwrap()],
+        epoch,
     }
 }
 
@@ -43,6 +49,10 @@ fn run(case: &Case) -> Result<String, Error> {
         forward.inverse()?
     } else {
         forward
+    };
+    let operation = match case.epoch {
+        Some(epoch) => operation.at_epoch(epoch),
+        None => operation,
     };
     let [x, y, z] = operation.convert(case.point)?;
     Ok(format!("{x:.12} {y:.12} {z:.12}"))

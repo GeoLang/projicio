@@ -1,3 +1,5 @@
+use projicio_core::iso19111::CoordinateOperation;
+use projicio_core::iso19111::operation::ParameterValue;
 use projicio_core::{
     Ellipsoid, GeocentricCoord, GeodeticCoord, geocentric_transformation_from_epsg_method,
     transformation_from_epsg_method,
@@ -46,9 +48,9 @@ const KRASSOWSKY_1940: Ellipsoid = Ellipsoid::new(6_378_245.0, 1.0 / 298.3);
 const DEGREE_TOLERANCE: f64 = 1e-9;
 const METRE_TOLERANCE: f64 = 1e-3;
 
-fn rows(code: u32, kind: &str) -> Vec<[f64; 4]> {
+fn rows(fixture_name: &str, kind: &str) -> Vec<[f64; 4]> {
     let path = format!(
-        "{}/tests/data/datum_transformation/epsg_{code}.{kind}.txt",
+        "{}/tests/data/datum_transformation/{fixture_name}.{kind}.txt",
         env!("CARGO_MANIFEST_DIR")
     );
     let text = std::fs::read_to_string(&path).unwrap();
@@ -126,8 +128,8 @@ enum Height {
     Transformed,
 }
 
-struct GeographicCase {
-    code: u32,
+struct GeographicCase<'a> {
+    fixture_name: &'a str,
     method_code: u32,
     parameters: Vec<(u32, f64)>,
     source: Ellipsoid,
@@ -135,6 +137,7 @@ struct GeographicCase {
     // cct rows are latitude then longitude in the source CRS unit, degrees on the target side
     source_angle_unit: f64,
     height: Height,
+    time_dependent: bool,
 }
 
 fn assert_geodetic_row(
@@ -154,8 +157,8 @@ fn assert_geodetic_row(
         (latitude - expected[0]).abs() < tolerance
             && (longitude - expected[1]).abs() < tolerance
             && height_matches,
-        "EPSG:{} {direction} row {row}: got latitude {latitude} longitude {longitude} height {}, cct {expected:?}",
-        case.code,
+        "{} {direction} row {row}: got latitude {latitude} longitude {longitude} height {}, cct {expected:?}",
+        case.fixture_name,
         got.height
     );
 }
@@ -169,9 +172,10 @@ fn check_geographic(case: GeographicCase) {
     )
     .unwrap();
     let degree = 1.0_f64.to_radians();
-    let input = rows(case.code, "input");
-    let forward = rows(case.code, "cct_forward");
-    let inverse = rows(case.code, "cct_inverse");
+    let epoch = |row: &[f64; 4]| case.time_dependent.then_some(row[3]);
+    let input = rows(case.fixture_name, "input");
+    let forward = rows(case.fixture_name, "cct_forward");
+    let inverse = rows(case.fixture_name, "cct_inverse");
     assert!(!input.is_empty() && input.len() == forward.len() && input.len() == inverse.len());
     for (row, (given, expected)) in input.iter().zip(&forward).enumerate() {
         let point = GeodeticCoord {
@@ -179,7 +183,7 @@ fn check_geographic(case: GeographicCase) {
             latitude: given[0] * case.source_angle_unit,
             height: given[2],
         };
-        let got = transformation.forward(point, None).unwrap();
+        let got = transformation.forward(point, epoch(given)).unwrap();
         assert_geodetic_row(&case, "forward", row, got, *expected, degree);
     }
     for (row, (given, expected)) in forward.iter().zip(&inverse).enumerate() {
@@ -188,7 +192,7 @@ fn check_geographic(case: GeographicCase) {
             latitude: given[0].to_radians(),
             height: given[2],
         };
-        let got = transformation.inverse(point, None).unwrap();
+        let got = transformation.inverse(point, epoch(given)).unwrap();
         assert_geodetic_row(
             &case,
             "inverse",
@@ -219,9 +223,10 @@ fn check_geocentric(code: u32, method_code: u32, parameters: &[(u32, f64)], time
     let helmert = geocentric_transformation_from_epsg_method(method_code, parameters).unwrap();
     // time-dependent cases take the epoch from the fourth cct column, the others get none
     let epoch = |row: &[f64; 4]| time_dependent.then_some(row[3]);
-    let input = rows(code, "input");
-    let forward = rows(code, "cct_forward");
-    let inverse = rows(code, "cct_inverse");
+    let fixture_name = format!("epsg_{code}");
+    let input = rows(&fixture_name, "input");
+    let forward = rows(&fixture_name, "cct_forward");
+    let inverse = rows(&fixture_name, "cct_inverse");
     assert!(!input.is_empty() && input.len() == forward.len() && input.len() == inverse.len());
     for (row, (given, expected)) in input.iter().zip(&forward).enumerate() {
         let point = GeocentricCoord {
@@ -251,13 +256,14 @@ fn geocentric_translations_geocentric_ucs_2000_to_itrf2000() {
 #[test]
 fn geocentric_translations_geog2d_nad27_to_wgs84() {
     check_geographic(GeographicCase {
-        code: 1173,
+        fixture_name: "epsg_1173",
         method_code: 9603,
         parameters: translation(-8.0, 160.0, 176.0).to_vec(),
         source: CLARKE_1866,
         target: WGS84,
         source_angle_unit: 1.0_f64.to_radians(),
         height: Height::KeptBy2dCrs,
+        time_dependent: false,
     });
 }
 
@@ -275,7 +281,7 @@ fn position_vector_geocentric_igs08_to_igrs() {
 #[test]
 fn position_vector_geog2d_osgb36_to_wgs84() {
     check_geographic(GeographicCase {
-        code: 1314,
+        fixture_name: "epsg_1314",
         method_code: 9606,
         parameters: seven_parameters(
             [446.448, -125.157, 542.06],
@@ -287,6 +293,7 @@ fn position_vector_geog2d_osgb36_to_wgs84() {
         target: WGS84,
         source_angle_unit: 1.0_f64.to_radians(),
         height: Height::KeptBy2dCrs,
+        time_dependent: false,
     });
 }
 
@@ -304,7 +311,7 @@ fn coordinate_frame_geocentric_ongd14_to_wgs84() {
 #[test]
 fn coordinate_frame_geog2d_mgi_to_etrs89() {
     check_geographic(GeographicCase {
-        code: 1024,
+        fixture_name: "epsg_1024",
         method_code: 9607,
         parameters: seven_parameters(
             [601.705, 84.263, 485.227],
@@ -316,6 +323,7 @@ fn coordinate_frame_geog2d_mgi_to_etrs89() {
         target: GRS80,
         source_angle_unit: 1.0_f64.to_radians(),
         height: Height::KeptBy2dCrs,
+        time_dependent: false,
     });
 }
 
@@ -331,26 +339,28 @@ fn saba_full_matrix() -> Vec<(u32, f64)> {
 #[test]
 fn coordinate_frame_full_matrix_geog2d_saba_to_wgs84() {
     check_geographic(GeographicCase {
-        code: 10676,
+        fixture_name: "epsg_10676",
         method_code: 1133,
         parameters: saba_full_matrix(),
         source: INTERNATIONAL_1924,
         target: WGS84,
         source_angle_unit: 1.0_f64.to_radians(),
         height: Height::KeptBy2dCrs,
+        time_dependent: false,
     });
 }
 
 #[test]
 fn coordinate_frame_full_matrix_geog3d_saba_to_bes2020_saba() {
     check_geographic(GeographicCase {
-        code: 10646,
+        fixture_name: "epsg_10646",
         method_code: 1140,
         parameters: saba_full_matrix(),
         source: INTERNATIONAL_1924,
         target: GRS80,
         source_angle_unit: 1.0_f64.to_radians(),
         height: Height::Transformed,
+        time_dependent: false,
     });
 }
 
@@ -364,6 +374,64 @@ fn time_dependent_position_vector_itrf2014_to_etrf2014_at_two_epochs() {
 fn time_dependent_coordinate_frame_itrf2014_to_gda2020_at_two_epochs() {
     let parameters = rotation_rates_only([1.50379, 1.18346, 1.20716], 2020.0);
     check_geocentric(8049, 1056, &parameters, true);
+}
+
+fn si_parameters_of(fixture_name: &str) -> Vec<(u32, f64)> {
+    let path = format!(
+        "{}/tests/data/datum_transformation/{fixture_name}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(&path).unwrap();
+    let CoordinateOperation::Transformation(transformation) =
+        CoordinateOperation::from_projjson(&text).unwrap()
+    else {
+        panic!("{path} is not a transformation");
+    };
+    transformation
+        .parameter_values
+        .iter()
+        .map(|parameter_value| match &parameter_value.value {
+            ParameterValue::Measure(measure) => (
+                u32::try_from(parameter_value.parameter.epsg_code()).unwrap(),
+                measure.si_value(),
+            ),
+            other => panic!("{path}: {other:?} is not a measure"),
+        })
+        .collect()
+}
+
+fn check_time_dependent_geographic(method_code: u32, height: Height) {
+    let fixture_name = format!("method_{method_code}");
+    check_geographic(GeographicCase {
+        fixture_name: &fixture_name,
+        method_code,
+        parameters: si_parameters_of(&fixture_name),
+        source: GRS80,
+        target: GRS80,
+        source_angle_unit: 1.0_f64.to_radians(),
+        height,
+        time_dependent: true,
+    });
+}
+
+#[test]
+fn time_dependent_position_vector_geog2d_at_three_epochs() {
+    check_time_dependent_geographic(1054, Height::KeptBy2dCrs);
+}
+
+#[test]
+fn time_dependent_position_vector_geog3d_at_three_epochs() {
+    check_time_dependent_geographic(1055, Height::Transformed);
+}
+
+#[test]
+fn time_dependent_coordinate_frame_geog2d_at_three_epochs() {
+    check_time_dependent_geographic(1057, Height::KeptBy2dCrs);
+}
+
+#[test]
+fn time_dependent_coordinate_frame_geog3d_at_three_epochs() {
+    check_time_dependent_geographic(1058, Height::Transformed);
 }
 
 #[test]
@@ -383,7 +451,7 @@ fn molodensky_badekas_position_vector_geocentric_igs08_to_igrs() {
 #[test]
 fn molodensky_badekas_position_vector_geog2d_pulkovo_1942_83_to_bgs2005() {
     check_geographic(GeographicCase {
-        code: 7806,
+        fixture_name: "epsg_7806",
         method_code: 1063,
         parameters: molodensky_badekas(
             seven_parameters(
@@ -398,13 +466,14 @@ fn molodensky_badekas_position_vector_geog2d_pulkovo_1942_83_to_bgs2005() {
         target: GRS80,
         source_angle_unit: 1.0_f64.to_radians(),
         height: Height::KeptBy2dCrs,
+        time_dependent: false,
     });
 }
 
 #[test]
 fn molodensky_badekas_coordinate_frame_geog2d_amersfoort_to_etrs89() {
     check_geographic(GeographicCase {
-        code: 1066,
+        fixture_name: "epsg_1066",
         method_code: 9636,
         parameters: molodensky_badekas(
             seven_parameters(
@@ -419,19 +488,21 @@ fn molodensky_badekas_coordinate_frame_geog2d_amersfoort_to_etrs89() {
         target: GRS80,
         source_angle_unit: 1.0_f64.to_radians(),
         height: Height::KeptBy2dCrs,
+        time_dependent: false,
     });
 }
 
 #[test]
 fn longitude_rotation_ntf_paris_snaps_to_proj_paris_meridian() {
     check_geographic(GeographicCase {
-        code: 1763,
+        fixture_name: "epsg_1763",
         method_code: 9601,
         parameters: vec![(LONGITUDE_OFFSET, 2.5969213 * GRAD)],
         source: CLARKE_1880_IGN,
         target: CLARKE_1880_IGN,
         source_angle_unit: GRAD,
         height: Height::KeptBy2dCrs,
+        time_dependent: false,
     });
 }
 
@@ -439,20 +510,21 @@ fn longitude_rotation_ntf_paris_snaps_to_proj_paris_meridian() {
 fn longitude_rotation_ntf_paris_with_an_offset_proj_has_no_name_for() {
     let offset_degrees: f64 = 2.0 + 20.0 / 60.0 + 13.95 / 3600.0;
     check_geographic(GeographicCase {
-        code: 1764,
+        fixture_name: "epsg_1764",
         method_code: 9601,
         parameters: vec![(LONGITUDE_OFFSET, offset_degrees.to_radians())],
         source: CLARKE_1880_IGN,
         target: CLARKE_1880_IGN,
         source_angle_unit: GRAD,
         height: Height::KeptBy2dCrs,
+        time_dependent: false,
     });
 }
 
 #[test]
 fn geographic_2d_offsets_greek_to_ggrs87() {
     check_geographic(GeographicCase {
-        code: 1891,
+        fixture_name: "epsg_1891",
         method_code: 9619,
         parameters: vec![
             (LATITUDE_OFFSET, -5.86 * ARC_SECOND),
@@ -462,6 +534,7 @@ fn geographic_2d_offsets_greek_to_ggrs87() {
         target: GRS80,
         source_angle_unit: 1.0_f64.to_radians(),
         height: Height::KeptBy2dCrs,
+        time_dependent: false,
     });
 }
 
@@ -504,13 +577,15 @@ fn methods_outside_the_port_raise_naming_the_code() {
 
     // PROJ 9.8.1 has no PROJ string for the time-specific methods
     let time_specific = seven_parameters([1.0, 2.0, 3.0], [0.1, 0.2, 0.3], ARC_SECOND, 1.0);
-    let error = geocentric_transformation_from_epsg_method(1065, &time_specific)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("1065") && error.contains("no PROJ implementation"),
-        "{error}"
-    );
+    for method_code in [1065, 1066] {
+        let error = geocentric_transformation_from_epsg_method(method_code, &time_specific)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(&method_code.to_string()) && error.contains("no PROJ implementation"),
+            "{error}"
+        );
+    }
 
     let rotation = [(LONGITUDE_OFFSET, 0.04)];
     let error = geocentric_transformation_from_epsg_method(9601, &rotation)

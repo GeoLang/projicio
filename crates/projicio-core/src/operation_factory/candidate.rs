@@ -31,6 +31,7 @@ pub struct CandidateOperation {
     computed_name: bool,
     // proj's InverseTransformation keeps the operation it inverts and gives it back when inverted, one entry per step
     inverted_steps: Vec<Option<CoordinateOperation>>,
+    coordinate_epoch: Option<f64>,
 }
 
 fn retag(operation: &mut CoordinateOperation, source: &Crs, target: &Crs) {
@@ -99,7 +100,13 @@ impl CandidateOperation {
             has_ballpark_transformation: false,
             computed_name: false,
             inverted_steps,
+            coordinate_epoch: None,
         }
+    }
+
+    pub fn at_epoch(mut self, epoch: f64) -> Self {
+        self.coordinate_epoch = Some(epoch);
+        self
     }
 
     pub(crate) fn with_ballpark(mut self, has_ballpark_transformation: bool) -> Self {
@@ -148,7 +155,7 @@ impl CandidateOperation {
         // a point in the source CRS's units and axis order, through the grids registered in horizontal_shift_grid
         ExecutionPlan::new(self)
             .map_err(|error| error.into_error(self.name()))?
-            .run(point, None)
+            .run(point, self.coordinate_epoch)
     }
 
     pub(crate) fn accuracy_or_unknown(&self) -> f64 {
@@ -237,6 +244,7 @@ impl CandidateOperation {
             has_ballpark_transformation: self.has_ballpark_transformation,
             computed_name: self.computed_name,
             inverted_steps,
+            coordinate_epoch: self.coordinate_epoch,
         })
     }
 }
@@ -622,6 +630,7 @@ pub(crate) fn concatenate(
             has_ballpark_transformation,
             computed_name: false,
             inverted_steps,
+            coordinate_epoch: None,
         }));
     }
 
@@ -651,12 +660,77 @@ pub(crate) fn concatenate(
         has_ballpark_transformation,
         computed_name: true,
         inverted_steps,
+        coordinate_epoch: None,
     }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn time_dependent_fixture(file_name: &str) -> String {
+        let path = format!(
+            "{}/tests/data/datum_transformation/{file_name}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+    }
+
+    fn cct_rows(file_name: &str) -> Vec<[f64; 4]> {
+        time_dependent_fixture(file_name)
+            .lines()
+            .map(|line| {
+                let values: Vec<f64> = line
+                    .split_whitespace()
+                    .map(|value| value.parse().unwrap())
+                    .collect();
+                <[f64; 4]>::try_from(values).unwrap()
+            })
+            .collect()
+    }
+
+    fn assert_row_matches(
+        operation: &CandidateOperation,
+        given: &[f64; 4],
+        expected: &[f64; 4],
+        label: &str,
+    ) {
+        let [latitude, longitude, height] = operation
+            .clone()
+            .at_epoch(given[3])
+            .convert([given[0], given[1], given[2]])
+            .unwrap_or_else(|e| panic!("{label}: {e}"));
+        assert!(
+            (latitude - expected[0]).abs() < 1e-9
+                && (longitude - expected[1]).abs() < 1e-9
+                && (height - expected[2]).abs() < 1e-3,
+            "{label}: got {latitude} {longitude} {height}, cct {expected:?}"
+        );
+    }
+
+    #[test]
+    fn time_dependent_geographic_operations_run_at_each_epoch_as_cct() {
+        for method_code in [1054, 1058] {
+            let name = format!("method_{method_code}");
+            let forward = CandidateOperation::new(
+                CoordinateOperation::from_projjson(&time_dependent_fixture(&format!(
+                    "{name}.json"
+                )))
+                .unwrap(),
+            );
+            let inverse = forward.inverse().unwrap();
+            let input = cct_rows(&format!("{name}.input.txt"));
+            let forward_rows = cct_rows(&format!("{name}.cct_forward.txt"));
+            let inverse_rows = cct_rows(&format!("{name}.cct_inverse.txt"));
+            assert_eq!(input.len(), forward_rows.len());
+            for (given, expected) in input.iter().zip(&forward_rows) {
+                assert_row_matches(&forward, given, expected, &format!("{name} forward"));
+            }
+            for (given, expected) in forward_rows.iter().zip(&inverse_rows) {
+                assert_row_matches(&inverse, given, expected, &format!("{name} inverse"));
+            }
+        }
+    }
 
     #[test]
     fn inverse_of_a_conversion_chain_reverses_its_tokens() {

@@ -548,14 +548,25 @@ operation fails at the point, a missing grid included, with no retry and no fall
 fallback on an operation that needs no grid still runs when no area of use holds the point.
 
 Time-dependent operations are candidates only with `at_epoch(source, target, epoch)`, the
-epoch in decimal years. Without one they are left out, where PROJ uses the reference epoch.
-`at_epoch` takes the default options.
+epoch in decimal years. `at_epoch` takes the default options. Without an epoch they are left
+out, where PROJ keeps them and runs them at
+their reference epoch. With one, the candidates are the ones `cs2cs` builds for the two CRSs,
+since an epoch in its fourth input column changes the coordinate and not the search. The epoch
+reaches every step of the operation `convert` runs, as `proj_trans` passes the coordinate's
+time to each pipeline step: the time-dependent Helmert methods (1053 to 1058) evaluate their
+rates at it, and the other steps ignore it. The time-specific Helmert methods (1065, 1066)
+raise at any epoch, as PROJ 9.8.1 writes no pipeline for them. PROJ sorts an operation it
+cannot write as a PROJ string after every one it can, so another candidate, often the ballpark
+one, converts the point. Operations that move points by a velocity grid or a
+deformation model, such as NTv2_Vel (1114) and the New Zealand Deformation Model (1079), raise
+naming the grid.
 
 `create_operations(source, target, &context)` returns the sorted list for an
 `OperationContext`, the subset of PROJ's `CoordinateOperationContext` its tests use.
-`examples/candidate_operations_batch.rs` reads `from to x y [z]` lines as
-`examples/transform_batch.rs` does and converts with `convert`, so
-`tools/proj-agreement/compare.py --projicio-bin` scores it. Both examples take an optional grid directory as their first
+`examples/candidate_operations_batch.rs` reads `from to x y [z [epoch]]` lines as
+`examples/transform_batch.rs` does, builds with `at_epoch` for a line with an epoch, and
+converts with `convert`, so `tools/proj-agreement/compare.py --projicio-bin` scores it. Both
+examples take an optional grid directory as their first
 argument and register each candidate operation's grids found there before converting, which
 `compare.py --proj-data` passes. `CandidateOperations` reads the grids of its candidates when it
 is built.
@@ -563,9 +574,10 @@ is built.
 A pair with a vertical CRS alone, such as EPSG:4979 to EPSG:5703, raises unless exactly one
 operation exists, as `proj_create_crs_to_crs` finds no geodetic CRS to place the others.
 `CandidateOperation::from_registry(OperationCode)` builds one registry operation, whose
-`convert(point)` runs it on the registered grids, and `OperationCode::parse` reads
+`convert(point)` runs it on the registered grids, `at_epoch(epoch)` gives it the coordinate
+epoch a time-dependent operation needs, and `OperationCode::parse` reads
 `PROJ:<code>` or an EPSG number. `examples/epsg_operation_batch.rs` reads `forward|inverse <EPSG operation code or
-PROJ:<code>> <grid directory> <x> <y> <z>` lines in the source
+PROJ:<code>> <grid directory> <x> <y> <z> [epoch]` lines in the source
 CRS's own axis order and units (longitude and latitude in degrees for a vertical source),
 registering the operation's grids from the directory, and prints `x y z` or `error`.
 

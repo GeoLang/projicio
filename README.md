@@ -24,6 +24,9 @@ picking the coordinate operation PROJ 9.8.1 would pick, without linking C PROJ o
   point as `proj_trans` picks them. `convert` answers where `cs2cs` answers, ballpark
   answers included, and `with_options` takes `CrsToCrsOptions` for PROJ's `ALLOW_BALLPARK=NO`
   and `ONLY_BEST=YES`
+- **Coordinate epochs**: `Transform::at_epoch(from, to, 2025.0)` runs the time-dependent
+  Helmert operations between dynamic CRSs such as ITRF2014 and ITRF2008 at that epoch, as
+  `cs2cs` does with an epoch column
 - **Projections, datum shifts and grids by EPSG method**: 38 projection methods, Helmert
   and other datum transformations, and NTv2, NTv1, CTable2, GTX and PROJ GeoTIFF horizontal,
   geoid and vertical offset grids you register at runtime

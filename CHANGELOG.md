@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-29: `Transform::source_crs` and `visualization_order_swaps_axes`, which tells
+  whether `Transform` takes a CRS's first two axes swapped, as PROJ's
+  `normalizeForVisualization` does. `transform_batch` uses them to convert the batch's
+  degrees and axis order to what `Transform` takes, so grad, polar and Krovak CRSs score
+  as in `candidate_operations_batch`.
 - 2026-11-29: proj.db's operations whose method is PROJ:PROJString run as PROJ 9.8.1 runs
   them, where the registry left them out. Registry format v7 keeps the 8 PROJ-authority ones
   (S-JTSK to S-JTSK/05 between the four Krovak CRSs, and ETRS89 3D to the four S-JTSK +

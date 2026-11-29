@@ -39,8 +39,8 @@ impl Transform {
         let target = crs_from_spec(to)?;
         Ok(Self {
             operations: CandidateOperations::build(&source, &target, epoch, None, options)?,
-            swap_source_axes: north_axis_first(&source),
-            swap_target_axes: north_axis_first(&target),
+            swap_source_axes: visualization_order_swaps_axes(&source),
+            swap_target_axes: visualization_order_swaps_axes(&target),
         })
     }
 
@@ -63,6 +63,10 @@ impl Transform {
 
     pub fn convert_batch(&self, points: &[Coord3d]) -> Result<Vec<Coord3d>, Error> {
         points.iter().map(|&point| self.convert(point)).collect()
+    }
+
+    pub fn source_crs(&self) -> &Crs {
+        self.operations.source_crs()
     }
 
     pub fn target_crs(&self) -> &Crs {
@@ -118,10 +122,10 @@ fn axis_order_must_be_switched(crs: &Crs) -> bool {
     }
 }
 
-fn north_axis_first(crs: &Crs) -> bool {
+pub fn visualization_order_swaps_axes(crs: &Crs) -> bool {
     // crs.cpp CRS::normalizeForVisualization, which normalizes a BoundCRS's base CRS
     match crs {
-        Crs::Bound(bound) => north_axis_first(&bound.source_crs),
+        Crs::Bound(bound) => visualization_order_swaps_axes(&bound.source_crs),
         other => axis_order_must_be_switched(other),
     }
 }

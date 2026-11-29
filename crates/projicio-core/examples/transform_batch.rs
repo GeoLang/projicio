@@ -2,12 +2,48 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
-use projicio_core::{Coord3d, Transform};
+use projicio_core::iso19111::Crs;
+use projicio_core::{Coord3d, Transform, visualization_order_swaps_axes};
 
+#[path = "support/batch_contract.rs"]
+mod batch_contract;
 #[path = "support/candidate_grids.rs"]
 mod candidate_grids;
 
+use batch_contract::{northing_first, units_per_degree};
 use candidate_grids::{operation_request, register_candidate_grids};
+
+fn batch_and_transform_orders_differ(crs: &Crs) -> bool {
+    northing_first(crs) != visualization_order_swaps_axes(crs)
+}
+
+fn convert(transform: &Transform, point: Coord3d) -> Result<Coord3d, String> {
+    // Transform takes the CRS's own angular unit in PROJ's visualization order
+    let source = transform.source_crs();
+    let target = transform.target_crs();
+    let (x, y) = (
+        point.x * units_per_degree(source),
+        point.y * units_per_degree(source),
+    );
+    let (x, y) = if batch_and_transform_orders_differ(source) {
+        (y, x)
+    } else {
+        (x, y)
+    };
+    let answer = transform
+        .convert(Coord3d::new(x, y, point.z))
+        .map_err(|e| e.to_string())?;
+    let (x, y) = if batch_and_transform_orders_differ(target) {
+        (answer.y, answer.x)
+    } else {
+        (answer.x, answer.y)
+    };
+    Ok(Coord3d::new(
+        x / units_per_degree(target),
+        y / units_per_degree(target),
+        answer.z,
+    ))
+}
 
 fn transform_between(
     from: &str,
@@ -49,7 +85,7 @@ fn main() -> std::io::Result<()> {
             .entry((from.to_string(), to.to_string(), epoch.map(f64::to_bits)))
             .or_insert_with(|| transform_between(from, to, epoch, grid_directory.as_deref()));
         let converted = match transform {
-            Ok(t) => t.convert(point).map_err(|e| e.to_string()),
+            Ok(transform) => convert(transform, point),
             Err(message) => Err(message.clone()),
         };
         match converted {

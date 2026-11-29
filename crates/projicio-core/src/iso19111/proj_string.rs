@@ -479,6 +479,14 @@ impl LinearUnit {
     }
 }
 
+pub(crate) fn proj_linear_unit_metres(metres: f64) -> Option<f64> {
+    // common.cpp UnitOfMeasure::exportToPROJString names a linear unit within a relative 1e-10 of a units.cpp pj_units factor, which are linearUnitDescs' factors
+    LINEAR_UNITS
+        .iter()
+        .find(|linear| (linear.metres - metres).abs() < 1e-10 * metres)
+        .map(|linear| linear.metres)
+}
+
 fn build_unit(step: &Step, units_key: &str, to_metre_key: &str) -> Result<UnitOfMeasure, Error> {
     // PROJStringParser::Private::buildUnit
     let mut unit = UnitOfMeasure::metre();

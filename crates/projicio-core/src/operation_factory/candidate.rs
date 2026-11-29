@@ -619,10 +619,9 @@ fn conversions_equivalent(
 
 pub(crate) fn steps_equivalent(step: &CoordinateOperation, other: &CoordinateOperation) -> bool {
     match (step, other) {
+        // proj's SingleOperation::_isEquivalentTo under EQUIVALENT compares methods and parameter values, and no CRS
         (CoordinateOperation::Transformation(a), CoordinateOperation::Transformation(b)) => {
             a.is_equivalent_to(b)
-                && crs_equivalent(&a.source_crs, &b.source_crs)
-                && crs_equivalent(&a.target_crs, &b.target_crs)
         }
         (
             CoordinateOperation::Conversion {

@@ -82,7 +82,7 @@ pub(crate) fn proj_vertical_grid_shift(
     })
 }
 
-enum VerticalGridMethod {
+pub(crate) enum VerticalGridMethod {
     GeoidModel,
     Vertcon,
     VerticalOffset { multiplier: f64 },
@@ -110,7 +110,7 @@ fn grid_file<'a>(grid_files: &[(i32, &'a str)], parameter_code: i32) -> Option<&
         .map(|(_, file_name)| *file_name)
 }
 
-fn vertical_method_and_grid_file<'a>(
+pub(crate) fn vertical_method_and_grid_file<'a>(
     method_code: i32,
     method_name: &str,
     grid_files: &[(i32, &'a str)],

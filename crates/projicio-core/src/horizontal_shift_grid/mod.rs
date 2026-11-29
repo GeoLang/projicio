@@ -38,7 +38,9 @@ pub use gridshift::HeightOffset;
 use gridshift::HorizontalOffsetGrids;
 pub(crate) use tinshift::TinShift;
 use vertical::VerticalShiftGridSet;
-pub(crate) use vgridshift::proj_vertical_grid_shift;
+pub(crate) use vgridshift::{
+    VerticalGridMethod, proj_vertical_grid_shift, vertical_method_and_grid_file,
+};
 pub use vgridshift::{
     VerticalGridShift, is_vertical_grid_method, vertical_grid_transformation_from_epsg_method,
 };

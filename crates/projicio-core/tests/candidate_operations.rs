@@ -307,6 +307,57 @@ fn wgs84_3d_to_gda2020_and_avws_height_ranks_the_null_transformation_first_as_pr
     );
 }
 
+#[test]
+fn wgs84_3d_to_gda94_and_ahd_height_names_the_horizontal_pair_that_cancels_as_projinfo_does() {
+    // PROJ_DATA=<proj.db and proj.ini> projinfo -s EPSG:4979 -t EPSG:9464 --spatial-test intersects --grid-check known_available --summary
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&crs(4979), &crs(9464), &context).unwrap();
+    let ballpark_vertical = "Inverse of Transformation from AHD height to GDA94 (ballpark vertical transformation, without ellipsoid height to vertical height correction)";
+    let through_gda2020 = |first: &str, last: &str| {
+        format!("{first} + GDA2020 to AHD height (1) + Inverse of {last}")
+    };
+    let null_to_gda2020 = "Inverse of GDA2020 to WGS 84 (2)";
+    let helmert_to_gda2020 = "WGS 84 to GDA2020 (3)";
+    assert_eq!(
+        names(&operations),
+        [
+            through_gda2020(null_to_gda2020, "GDA94 to GDA2020 (1)"),
+            "GDA2020 to AHD height (1) using GDA94 to GDA2020 (1)".to_string(),
+            through_gda2020(null_to_gda2020, "GDA94 to GDA2020 (3)"),
+            through_gda2020(null_to_gda2020, "GDA94 to GDA2020 (2)"),
+            through_gda2020(helmert_to_gda2020, "GDA94 to GDA2020 (3)"),
+            through_gda2020(helmert_to_gda2020, "GDA94 to GDA2020 (2)"),
+            "Inverse of GDA94 to WGS 84 (1) + GDA94 to AHD height (49)".to_string(),
+            "Inverse of GDA94 to WGS 84 (2) + GDA94 to AHD height (49)".to_string(),
+            through_gda2020(null_to_gda2020, "GDA94 to GDA2020 (5)"),
+            through_gda2020(helmert_to_gda2020, "GDA94 to GDA2020 (5)"),
+            through_gda2020(null_to_gda2020, "GDA94 to GDA2020 (4)"),
+            through_gda2020(helmert_to_gda2020, "GDA94 to GDA2020 (4)"),
+            through_gda2020(
+                null_to_gda2020,
+                "Ballpark geographic offset from GDA94 to GDA2020"
+            ),
+            through_gda2020(
+                helmert_to_gda2020,
+                "Ballpark geographic offset from GDA94 to GDA2020"
+            ),
+            format!("{ballpark_vertical} + Inverse of GDA94 to WGS 84 (3)"),
+            format!("{ballpark_vertical} + Inverse of GDA94 to WGS 84 (1)"),
+            format!(
+                "{ballpark_vertical} + Inverse of Ballpark geographic offset from GDA94 to WGS 84"
+            ),
+            format!("{ballpark_vertical} + Inverse of GDA94 to WGS 84 (2)"),
+        ]
+    );
+}
+
+#[test]
+fn tm35fin_n60_to_n2000_candidates_through_a_projected_interpolation_crs_rank_by_pipeline_steps_as_projinfo()
+ {
+    // FilterResults::sort ranks the operations of unknown accuracy by the 6, 7 and 12 steps of their PROJ strings, which read the N60 to N2000 TIN in KKJ / Finland Uniform Coordinate System
+    assert_candidates_match_projinfo(3902, 3903, GridAvailabilityUse::KnownAvailable);
+}
+
 #[derive(Debug, Default)]
 struct Expectations {
     count: Option<usize>,

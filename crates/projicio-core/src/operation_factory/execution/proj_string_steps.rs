@@ -10,21 +10,25 @@ use super::{
     METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS, METHOD_GEOGRAPHIC_3D_OFFSETS,
     METHOD_LONGITUDE_ROTATION, METHOD_NADCON, METHOD_NADCON5_2D, METHOD_NTV1, METHOD_NTV2,
     NotExecutable, NotExecutableKind, PlanarAxes, compile_step, file_names, flattened_steps,
-    general_shift_direction, geographic_axes, grid_files, method_code, proj_cart_pair_cancels,
-    proj_step_back, si_parameters, transformation_method_code,
+    general_shift_direction, geographic_axes, grid_files, method_code, planar_axes,
+    proj_cart_pair_cancels, proj_step_back, si_parameters, transformation_method_code,
 };
 use crate::Ellipsoid;
 use crate::datum_transformation::Helmert;
+use crate::horizontal_shift_grid::{VerticalGridMethod, vertical_method_and_grid_file};
+use crate::iso19111::coordinate_operation::PARAMETER_TIN_OFFSET_FILE;
 use crate::iso19111::coordinate_system::AxisDirection;
 use crate::iso19111::method_and_parameter_codes::{
+    METHOD_CARTESIAN_GRID_OFFSETS_BY_TIN_INTERPOLATION_JSON,
     METHOD_GEOCENTRIC_TRANSLATIONS_USING_NEU_VELOCITY_GRID_GTG,
     METHOD_GEOGRAPHIC3D_OFFSET_BY_VELOCITY_GRID_NTV2_VEL, METHOD_NEW_ZEALAND_DEFORMATION_MODEL,
-    METHOD_POSITION_VECTOR_GEOCENTRIC_AND_NEU_VELOCITIES_GTG, PARAMETER_GEOID_CORRECTION_FILE,
-    PARAMETER_LONGITUDE_OFFSET, is_geographic_3d_to_gravity_related_height,
+    METHOD_POSITION_VECTOR_GEOCENTRIC_AND_NEU_VELOCITIES_GTG,
+    METHOD_VERTICAL_OFFSET_BY_TIN_INTERPOLATION_JSON, PARAMETER_LONGITUDE_OFFSET,
 };
+use crate::iso19111::operation::OperationParameterValue;
 use crate::iso19111::proj_pipeline::{PipelineStep, parse_pipeline};
 use crate::iso19111::{
-    Crs, ProjBasedOperation, VerticalHorizontalCrs, proj_named_ellipsoid,
+    Crs, ProjBasedOperation, VerticalHorizontalCrs, proj_linear_unit_metres, proj_named_ellipsoid,
     proj_well_known_prime_meridian,
 };
 
@@ -57,8 +61,15 @@ enum ProjStringStep<'a> {
         helmert: &'a Helmert,
         inverted: bool,
     },
+    // hgridshift, gridshift, vgridshift and tinshift steps, named by their file
     GridShift {
         grid: &'a str,
+        inverted: bool,
+    },
+    Projection {
+        method_code: i32,
+        parameter_values: &'a [OperationParameterValue],
+        ellipsoid: Ellipsoid,
         inverted: bool,
     },
     NeverCancelled,
@@ -177,8 +188,23 @@ fn planar_steps(planar: &PlanarAxes, projection_writes_axis: bool) -> Vec<ProjSt
     }
     let reordered = planar.indices != [0, 1] || planar.signs != [1.0, 1.0];
     if reordered && !projection_writes_axis {
-        steps.push(ProjStringStep::NeverCancelled);
+        let swaps_first_two = planar.indices == [1, 0] && planar.signs == [1.0, 1.0];
+        steps.push(if swaps_first_two {
+            ProjStringStep::SwapFirstTwoAxes
+        } else {
+            ProjStringStep::NeverCancelled
+        });
     }
+    steps
+}
+
+fn inverse_planar_steps(
+    planar: &PlanarAxes,
+    projection_writes_axis: bool,
+) -> Vec<ProjStringStep<'static>> {
+    // proj's stopInversion reverses the order of the steps it inverts
+    let mut steps = planar_steps(planar, projection_writes_axis);
+    steps.reverse();
     steps
 }
 
@@ -372,12 +398,36 @@ fn deformation_steps_without_grids(
     Some(steps)
 }
 
-fn projection_writes_axis(operation: &CoordinateOperation) -> Option<bool> {
+fn projection_steps<'a>(
+    operation: &'a CoordinateOperation,
+    geographic: &GeographicAxes,
+    planar: &PlanarAxes,
+    inverse: bool,
+) -> Option<Vec<ProjStringStep<'a>>> {
     let CoordinateOperation::Conversion { conversion, .. } = operation else {
         return None;
     };
     let method = method_code(&conversion.method.identifiers, &conversion.method.name).ok()?;
-    Some(PROJECTIONS_WITH_AXIS_PARAMETER.contains(&method.code))
+    let projection = ProjStringStep::Projection {
+        method_code: method.code,
+        parameter_values: &conversion.parameter_values,
+        ellipsoid: geographic.ellipsoid,
+        inverted: inverse,
+    };
+    let projection_writes_axis = PROJECTIONS_WITH_AXIS_PARAMETER.contains(&method.code);
+    let mut steps = Vec::new();
+    if inverse {
+        steps.extend(inverse_planar_steps(planar, projection_writes_axis));
+        steps.push(projection);
+        steps.extend(prime_meridian_step(geographic, false));
+        steps.extend(from_radians(geographic));
+    } else {
+        steps.extend(to_radians(geographic));
+        steps.extend(prime_meridian_step(geographic, true));
+        steps.push(projection);
+        steps.extend(planar_steps(planar, projection_writes_axis));
+    }
+    Some(steps)
 }
 
 fn proj_string_steps<'a>(
@@ -394,24 +444,10 @@ fn proj_string_steps<'a>(
             ExecutableStep::Projection {
                 geographic,
                 planar,
-                inverse: false,
+                inverse,
                 ..
             } => {
-                steps.extend(to_radians(geographic));
-                steps.extend(prime_meridian_step(geographic, true));
-                steps.push(ProjStringStep::NeverCancelled);
-                steps.extend(planar_steps(planar, projection_writes_axis(operation)?));
-            }
-            ExecutableStep::Projection {
-                geographic,
-                planar,
-                inverse: true,
-                ..
-            } => {
-                steps.extend(planar_steps(planar, projection_writes_axis(operation)?));
-                steps.push(ProjStringStep::NeverCancelled);
-                steps.extend(prime_meridian_step(geographic, false));
-                steps.extend(from_radians(geographic));
+                steps.extend(projection_steps(operation, geographic, planar, *inverse)?);
             }
             ExecutableStep::GeographicGeocentric { source, target } => {
                 steps.extend(geodetic_source(source, false));
@@ -535,6 +571,25 @@ fn exact_inverse(previous: &ProjStringStep, current: &ProjStringStep) -> bool {
                 inverted: current_inverted,
             },
         ) => previous_inverted != current_inverted && previous_grid == current_grid,
+        (
+            ProjStringStep::Projection {
+                method_code: previous_method,
+                parameter_values: previous_values,
+                ellipsoid: previous_ellipsoid,
+                inverted: previous_inverted,
+            },
+            ProjStringStep::Projection {
+                method_code: current_method,
+                parameter_values: current_values,
+                ellipsoid: current_ellipsoid,
+                inverted: current_inverted,
+            },
+        ) => {
+            previous_inverted != current_inverted
+                && previous_method == current_method
+                && previous_values == current_values
+                && previous_ellipsoid == current_ellipsoid
+        }
         _ => false,
     }
 }
@@ -674,10 +729,53 @@ fn optimized(mut steps: Vec<ProjStringStep>) -> Vec<ProjStringStep> {
     steps
 }
 
+fn tin_shift_steps(operation: &CoordinateOperation) -> Option<Vec<ProjStringStep<'_>>> {
+    // singleoperation.cpp writes tinshift whether or not its file is installed, between the unit conversions and axis swaps of method 1138's projected CRSs and alone for method 1137's vertical CRSs
+    let CoordinateOperation::Transformation(transformation) = operation else {
+        return None;
+    };
+    let method = transformation_method_code(&transformation.method).ok()?;
+    let grid = grid_files(&transformation.parameter_values)
+        .into_iter()
+        .find(|(code, _)| *code == PARAMETER_TIN_OFFSET_FILE)?
+        .1;
+    let tin_shift = ProjStringStep::GridShift {
+        grid,
+        inverted: method.inverse,
+    };
+    match (
+        method.code,
+        &*transformation.source_crs,
+        &*transformation.target_crs,
+    ) {
+        (
+            METHOD_CARTESIAN_GRID_OFFSETS_BY_TIN_INTERPOLATION_JSON,
+            Crs::Projected(source),
+            Crs::Projected(target),
+        ) => {
+            let mut steps =
+                inverse_planar_steps(&planar_axes(&source.coordinate_system.axes), false);
+            steps.push(tin_shift);
+            steps.extend(planar_steps(
+                &planar_axes(&target.coordinate_system.axes),
+                false,
+            ));
+            Some(steps)
+        }
+        (METHOD_VERTICAL_OFFSET_BY_TIN_INTERPOLATION_JSON, Crs::Vertical(_), Crs::Vertical(_)) => {
+            Some(vec![tin_shift])
+        }
+        _ => None,
+    }
+}
+
 fn operation_steps<'a>(
     operation: &'a CoordinateOperation,
     compiled: &'a Result<Vec<ExecutableStep>, NotExecutable>,
 ) -> Option<Vec<ProjStringStep<'a>>> {
+    if let Some(steps) = tin_shift_steps(operation) {
+        return Some(steps);
+    }
     match (grid_shift(operation), compiled) {
         (Some(grid), _) => grid_shift_steps(operation, grid),
         (None, Ok(compiled)) => proj_string_steps(operation, compiled),
@@ -716,48 +814,130 @@ fn part_steps<'a>(part: &'a ProjBasedPart) -> Option<Vec<ProjStringStep<'a>>> {
     Some(steps)
 }
 
-fn geoid_model_grid_shift(operation: &CoordinateOperation) -> Option<ProjStringStep<'_>> {
-    // singleoperation.cpp writes a geoid model under pushOmitHorizontalConversionInVertTransformation as one vgridshift against EPSG's direction, installed or not
+fn vertical_grid_steps(operation: &CoordinateOperation) -> Option<Vec<ProjStringStep<'_>>> {
+    // singleoperation.cpp writes a geoid model, VERTCON or another vertical grid method under pushOmitHorizontalConversionInVertTransformation as one vgridshift, installed or not
     let CoordinateOperation::Transformation(transformation) = operation else {
         return None;
     };
     let method = transformation_method_code(&transformation.method).ok()?;
     let method_name = transformation.method.name.as_str();
     let forward_method_name = method_name.strip_prefix(INVERSE_OF).unwrap_or(method_name);
-    if !is_geographic_3d_to_gravity_related_height(method.code, forward_method_name) {
-        return None;
+    let (grid_method, grid) = vertical_method_and_grid_file(
+        method.code,
+        forward_method_name,
+        &grid_files(&transformation.parameter_values),
+    )
+    .ok()?;
+    if !matches!(grid_method, VerticalGridMethod::GeoidModel) {
+        return Some(vec![ProjStringStep::GridShift {
+            grid,
+            inverted: method.inverse,
+        }]);
     }
+    // singleoperation.cpp inverts a geoid model's vgridshift against EPSG's direction
+    let inverted = !method.inverse;
+    let grid_shift = ProjStringStep::GridShift { grid, inverted };
     let (_, forward_target) =
         method.forward(&transformation.source_crs, &transformation.target_crs);
-    // singleoperation.cpp writes an axisswap before the vgridshift for a depth target
     let target_vertical = forward_target.extract_vertical_crs()?;
-    if target_vertical.coordinate_system.axes[0].direction == AxisDirection::Down {
-        return None;
+    if target_vertical.coordinate_system.axes[0].direction != AxisDirection::Down {
+        return Some(vec![grid_shift]);
     }
-    let grid = grid_files(&transformation.parameter_values)
-        .into_iter()
-        .find(|(code, _)| *code == PARAMETER_GEOID_CORRECTION_FILE)?
-        .1;
-    Some(ProjStringStep::GridShift {
-        grid,
-        inverted: !method.inverse,
+    // singleoperation.cpp writes an axisswap order=1,2,-3 before the vgridshift for a depth target, and the inversion reverses the two
+    let depth_axis_swap = ProjStringStep::NeverCancelled;
+    Some(if inverted {
+        vec![grid_shift, depth_axis_swap]
+    } else {
+        vec![depth_axis_swap, grid_shift]
     })
+}
+
+fn height_unit_convert(input_output: [f64; 2]) -> ProjStringStep<'static> {
+    ProjStringStep::UnitConvert {
+        horizontal_input_output: None,
+        height_input_output: Some(input_output),
+    }
+}
+
+fn between_vertical_units(
+    metres_per_input_unit: f64,
+    middle: Option<ProjStringStep<'static>>,
+    metres_per_output_unit: f64,
+) -> Vec<ProjStringStep<'static>> {
+    // VerticalCRS::addLinearUnitConvert writes a unitconvert only for a unit other than the metre
+    let mut steps = Vec::new();
+    if metres_per_input_unit != 1.0 {
+        steps.push(height_unit_convert([metres_per_input_unit, 1.0]));
+    }
+    steps.extend(middle);
+    if metres_per_output_unit != 1.0 {
+        steps.push(height_unit_convert([1.0, metres_per_output_unit]));
+    }
+    steps
+}
+
+fn change_of_vertical_unit(factor: f64) -> Option<ProjStringStep<'static>> {
+    // singleoperation.cpp exportToPROJStringChangeVerticalUnit writes nothing for the metre, a unitconvert for a unit pj_units names, and an affine step otherwise
+    if let Some(unit) = proj_linear_unit_metres(factor) {
+        return (unit != 1.0).then(|| height_unit_convert([unit, 1.0]));
+    }
+    if let Some(unit) = proj_linear_unit_metres(1.0 / factor) {
+        return Some(height_unit_convert([1.0, unit]));
+    }
+    // pj_units names the international foot ft and the US survey foot us-ft
+    let (foot, us_foot) = (0.3048, 1200.0 / 3937.0);
+    for (input, output) in [(foot, us_foot), (us_foot, foot)] {
+        if (factor - input / output).abs() < 1e-10 {
+            return Some(height_unit_convert([input, output]));
+        }
+    }
+    Some(ProjStringStep::NeverCancelled)
+}
+
+fn vertical_step_steps(step: &VerticalStep) -> Option<Vec<ProjStringStep<'static>>> {
+    match step {
+        VerticalStep::Scale { factor } => {
+            Some(change_of_vertical_unit(*factor).into_iter().collect())
+        }
+        // singleoperation.cpp writes a geogoffset or affine step only for a nonzero offset
+        VerticalStep::Offset(offset) => Some(between_vertical_units(
+            offset.metres_per_source_unit,
+            (offset.offset != 0.0).then_some(ProjStringStep::NeverCancelled),
+            offset.metres_per_target_unit,
+        )),
+        VerticalStep::OffsetAndSlope { offset, inverse } => {
+            let (input, output) = if *inverse {
+                (offset.metres_per_target_unit, offset.metres_per_source_unit)
+            } else {
+                (offset.metres_per_source_unit, offset.metres_per_target_unit)
+            };
+            Some(between_vertical_units(
+                input,
+                Some(ProjStringStep::NeverCancelled),
+                output,
+            ))
+        }
+        VerticalStep::Grid { .. } | VerticalStep::Velocity { .. } => None,
+    }
 }
 
 fn vertical_steps<'a>(part: &'a ProjBasedPart) -> Option<Vec<ProjStringStep<'a>>> {
     let mut steps = Vec::new();
     for (operation, compiled) in part.operations.iter().zip(&part.compiled) {
-        if let Some(grid_shift) = geoid_model_grid_shift(operation) {
-            steps.push(grid_shift);
+        if let Some(grid_steps) =
+            vertical_grid_steps(operation).or_else(|| tin_shift_steps(operation))
+        {
+            steps.extend(grid_steps);
             continue;
         }
-        // singleoperation.cpp exportToPROJStringChangeVerticalUnit writes no step for a factor of one
-        let writes_no_step = matches!(compiled, Ok(steps) if steps.iter().all(|step| matches!(
-            step,
-            ExecutableStep::Vertical(VerticalStep::Scale { factor }) if *factor == 1.0
-        )));
-        if !writes_no_step {
+        let Ok(compiled) = compiled else {
             return None;
+        };
+        for step in compiled {
+            let ExecutableStep::Vertical(vertical) = step else {
+                return None;
+            };
+            steps.extend(vertical_step_steps(vertical)?);
         }
     }
     Some(steps)
@@ -788,9 +968,23 @@ fn horizontal_vertical_horizontal_steps<'a>(
     let [to_interpolation, vertical, from_interpolation] = parts else {
         return None;
     };
-    let interpolation_axes = GeographicAxes {
-        metres_per_height_unit: None,
-        ..geographic_axes(proj_based.interpolation_crs.as_deref()?).ok()?
+    let interpolation = proj_based.interpolation_crs.as_deref()?;
+    // ProjectedCRS::addUnitConvertAndAxisSwap converts a projected CRS's height unit even under pushOmitZUnitConversion
+    let (into_interpolation, out_of_interpolation) = match interpolation {
+        Crs::Projected(projected) => {
+            let planar = planar_axes(&projected.coordinate_system.axes);
+            (
+                inverse_planar_steps(&planar, false),
+                planar_steps(&planar, false),
+            )
+        }
+        _ => {
+            let axes = GeographicAxes {
+                metres_per_height_unit: None,
+                ..geographic_axes(interpolation).ok()?
+            };
+            (to_radians(&axes), from_radians(&axes))
+        }
     };
     let mut steps = Vec::new();
     if proj_based.restores_horizontal {
@@ -799,9 +993,9 @@ fn horizontal_vertical_horizontal_steps<'a>(
     steps.extend(without_height_unit_conversion(part_steps(
         to_interpolation,
     )?));
-    steps.extend(to_radians(&interpolation_axes));
+    steps.extend(into_interpolation);
     steps.extend(vertical_steps(vertical)?);
-    steps.extend(from_radians(&interpolation_axes));
+    steps.extend(out_of_interpolation);
     steps.extend(without_height_unit_conversion(part_steps(
         from_interpolation,
     )?));
@@ -1145,6 +1339,42 @@ mod tests {
             &step_counts(4269, 2264),
             "SPCS83 North Carolina zone (US survey foot)",
             4,
+        );
+    }
+
+    #[test]
+    fn vertcon_and_its_vertical_unit_change_count_as_projinfo_writes_them() {
+        // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:7406 -t EPSG:5498 --spatial-test intersects --grid-check known_available -o PROJ
+        assert_step_count(
+            &step_counts(7406, 5498),
+            "NGVD29 height (ftUS) to NAVD88 height (3) + NAD27 to NAD83 (7)",
+            6,
+        );
+    }
+
+    #[test]
+    fn vertical_offset_counts_as_projinfo_writes_it() {
+        // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:9450 -t EPSG:9449 --spatial-test intersects --grid-check known_available -o PROJ
+        assert_step_count(
+            &step_counts(9450, 9449),
+            "Belfast height to Malin Head height (1)",
+            5,
+        );
+    }
+
+    #[test]
+    fn vertical_tin_in_a_projected_interpolation_crs_counts_as_projinfo_writes_it() {
+        // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:3902 -t EPSG:3903 --spatial-test intersects --grid-check known_available -o PROJ
+        let counts = step_counts(3902, 3903);
+        assert_step_count(
+            &counts,
+            "N60 height to N2000 height (1) using KKJ / Finland Uniform Coordinate System to EUREF-FIN / TM35FIN(E,N) (1) + Inverse of TM35FIN + TM35FIN",
+            5,
+        );
+        assert_step_count(
+            &counts,
+            "N60 height to N2000 height (1) using Inverse of Finland Uniform Coordinate System + KKJ to EUREF-FIN (2) + TM35FIN",
+            17,
         );
     }
 

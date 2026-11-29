@@ -114,9 +114,9 @@ pub(super) fn vertical_axis(crs: &VerticalCrs) -> VerticalAxis {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct LinearOffset {
-    metres_per_source_unit: f64,
-    offset: f64,
-    metres_per_target_unit: f64,
+    pub(super) metres_per_source_unit: f64,
+    pub(super) offset: f64,
+    pub(super) metres_per_target_unit: f64,
 }
 
 impl LinearOffset {
@@ -139,8 +139,8 @@ impl LinearOffset {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct SlopedOffset {
     position: HorizontalPosition,
-    metres_per_source_unit: f64,
-    metres_per_target_unit: f64,
+    pub(super) metres_per_source_unit: f64,
+    pub(super) metres_per_target_unit: f64,
     latitude_origin: f64,
     longitude_origin: f64,
     offset: f64,

@@ -673,7 +673,7 @@ impl<'a> Search<'a> {
         source_code: CrsCode<'_>,
         target_code: CrsCode<'_>,
     ) -> &'static [RegistryAuthority] {
-        // proj's getCandidateAuthorities over proj.db's authority_to_authority_preference, which has no row toward PROJ
+        // proj's getCandidateAuthorities over proj.db's authority_to_authority_preference, which has no row toward PROJ or NKG
         match (self.context.authority, source_code, target_code) {
             (OperationAuthority::Epsg, _, _) | (_, CrsCode::Epsg(_), CrsCode::Epsg(_)) => {
                 self.registry_authorities()
@@ -681,7 +681,14 @@ impl<'a> Search<'a> {
             (OperationAuthority::Any, CrsCode::Proj(_), CrsCode::Epsg(_)) => {
                 &[RegistryAuthority::Proj, RegistryAuthority::Epsg]
             }
-            (OperationAuthority::Any, _, CrsCode::Proj(_)) => &[RegistryAuthority::Any],
+            (OperationAuthority::Any, CrsCode::Nkg(_), CrsCode::Epsg(_)) => &[
+                RegistryAuthority::Nkg,
+                RegistryAuthority::Proj,
+                RegistryAuthority::Epsg,
+            ],
+            (OperationAuthority::Any, _, CrsCode::Proj(_) | CrsCode::Nkg(_)) => {
+                &[RegistryAuthority::Any]
+            }
         }
     }
 

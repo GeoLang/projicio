@@ -1084,6 +1084,7 @@ fn build_point_motion_operation(j: &Object) -> Result<PointMotionOperation, Erro
         method,
         parameter_values,
         accuracies: build_accuracies(j)?,
+        coordinate_epochs: None,
     })
 }
 

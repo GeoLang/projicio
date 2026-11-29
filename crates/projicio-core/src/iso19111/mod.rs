@@ -13,10 +13,11 @@ mod projjson;
 mod wkt;
 
 pub(crate) use proj_string::proj_well_known_prime_meridian;
+pub(crate) use projjson::rounded_epoch_in_decimal_year;
 
 pub use coordinate_operation::{
-    ConcatenatedOperation, CoordinateOperation, PointMotionOperation, ProjBasedOperation,
-    VerticalHorizontalCrs,
+    ConcatenatedOperation, CoordinateEpochs, CoordinateOperation, PointMotionOperation,
+    ProjBasedOperation, VerticalHorizontalCrs,
 };
 pub use crs::{
     BoundCrs, CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs, GeoidModel,

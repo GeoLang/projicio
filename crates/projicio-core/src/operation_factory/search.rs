@@ -2,9 +2,13 @@
 
 mod vertical;
 
+pub(super) use vertical::demote_to_2d;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::candidate::{CandidateOperation, concatenate, crs_equivalent, is_null_transformation};
+use super::candidate::{
+    CandidateOperation, concatenate, crs_equivalent, is_null_transformation, point_motion_name,
+};
 use super::context::{IntermediateCrsUse, OperationAuthority, OperationContext};
 use super::execution::proj_string_export;
 use super::extent::{AreaOfUse, BoundingBox, crs_area_of_use, pseudo_area, registry_area};
@@ -21,8 +25,11 @@ use crate::iso19111::authority_factory::{
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure};
 use crate::iso19111::coordinate_system::{AxisOrder, EllipsoidalCs};
-use crate::iso19111::datum::GeodeticDatum;
-use crate::iso19111::{BoundCrs, CoordinateOperation, Criterion, Crs, GeographicCrs, ProjectedCrs};
+use crate::iso19111::datum::{GeodeticDatum, VerticalDatum};
+use crate::iso19111::{
+    BoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs, GeographicCrs,
+    PointMotionOperation, ProjectedCrs,
+};
 use crate::registry::{
     self, CrsDefinitionKind, DirectedOperation, GeodeticCrsType, OperationCode, OperationKind,
 };
@@ -45,6 +52,44 @@ pub fn create_operations(
         &search.extents(),
         true,
     ))
+}
+
+fn extracted_geodetic_datum(crs: &Crs) -> Option<&GeodeticDatum> {
+    // proj's CRS::extractGeodeticCRS
+    match crs {
+        Crs::Projected(projected) => Some(&projected.base_crs.datum),
+        Crs::Bound(bound) => extracted_geodetic_datum(&bound.source_crs),
+        Crs::Compound(compound) => compound
+            .components
+            .iter()
+            .find_map(extracted_geodetic_datum),
+        Crs::Geographic(_) | Crs::Geodetic(_) | Crs::Vertical(_) | Crs::Engineering(_) => {
+            geodetic_datum(crs)
+        }
+    }
+}
+
+pub(super) fn accepts_coordinate_epoch(crs: &Crs) -> Result<bool, Error> {
+    // proj's CoordinateMetadata::create takes a CRS that isDynamic(considerWGS84AsDynamic = true) calls dynamic, or whose datum has point motion operations
+    let geodetic = extracted_geodetic_datum(crs);
+    let dynamic_geodetic = geodetic.is_some_and(|datum| match datum {
+        GeodeticDatum::ReferenceFrame(frame) => {
+            frame.dynamic.is_some() || frame.name == "World Geodetic System 1984"
+        }
+        GeodeticDatum::Ensemble(ensemble) => ensemble.name == "World Geodetic System 1984 ensemble",
+    });
+    let dynamic_vertical = crs.extract_vertical_crs().is_some_and(|vertical| {
+        matches!(&vertical.datum, VerticalDatum::ReferenceFrame(frame) if frame.dynamic.is_some())
+    });
+    if dynamic_geodetic || dynamic_vertical {
+        return Ok(true);
+    }
+    let Some(datum) = geodetic else {
+        return Ok(false);
+    };
+    let context = OperationContext::new(OperationAuthority::Any);
+    let mut search = Search::new(crs, crs, &context, true);
+    Ok(!search.point_motion_operations_for(datum)?.is_empty())
 }
 
 fn create_operation_without_database(
@@ -113,6 +158,8 @@ struct Search<'a> {
     skip_horizontal_transformation: bool,
     // proj's geogCRSOfVertCRSStack
     geographic_crs_of_vertical_crs: Vec<GeographicCrs>,
+    // the epochs proj's createOperations passes down, None where both ends have the same epoch
+    coordinate_epochs: Option<CoordinateEpochs>,
     depth: usize,
     crs_by_code: HashMap<u32, Crs>,
     operation_by_code: HashMap<OperationCode<'static>, CandidateOperation>,
@@ -433,6 +480,7 @@ impl<'a> Search<'a> {
             in_geographic_to_vertical_with_alternative_geographic: false,
             skip_horizontal_transformation: false,
             geographic_crs_of_vertical_crs: Vec::new(),
+            coordinate_epochs: context.coordinate_epochs,
             depth: 0,
             crs_by_code: HashMap::new(),
             operation_by_code: HashMap::new(),
@@ -651,7 +699,7 @@ impl<'a> Search<'a> {
         target: &Crs,
         found: &mut Vec<CandidateOperation>,
     ) -> Result<bool, Error> {
-        // proj's createOperationsFromDatabase, without point motion between epochs
+        // proj's createOperationsFromDatabase
         match (source, target) {
             (Crs::Geographic(_), Crs::Vertical(_)) => {
                 let mut reversed = Vec::new();
@@ -671,6 +719,14 @@ impl<'a> Search<'a> {
         }
         if !found.is_empty() {
             return Ok(true);
+        }
+        let epoch_change = self
+            .coordinate_epochs
+            .filter(|epochs| epochs.source != epochs.target);
+        if let Some(epochs) = epoch_change {
+            if self.point_motion_between_epochs(source, target, epochs, found)? {
+                return Ok(true);
+            }
         }
 
         let direct = self.find_ops_in_registry_direct(source, target)?;
@@ -790,6 +846,116 @@ impl<'a> Search<'a> {
         }
 
         Ok(filter_and_check_perfect && self.has_perfect_accuracy_result(found))
+    }
+
+    fn point_motion_operations_for(
+        &mut self,
+        datum: &GeodeticDatum,
+    ) -> Result<Vec<PointMotionOperation>, Error> {
+        // proj's AuthorityFactory::getPointMotionOperationsFor: operations from a CRS of the datum to the same CRS
+        let Some(datum_code) = epsg_datum_code(datum) else {
+            return Ok(Vec::new());
+        };
+        let mut seen = HashSet::new();
+        let mut point_motions = Vec::new();
+        // proj's createGeodeticCRSFromDatum leaves deprecated CRSs out
+        let crs_codes = registry::geodetic_crs_with_datum(datum_code)
+            .into_iter()
+            .filter(|code| registry::is_current_crs(*code));
+        for crs_code in crs_codes {
+            for directed in operations_between_any(crs_code, crs_code) {
+                let code = directed.operation.code;
+                if directed.inverse
+                    || !issued_by_any(self.registry_authorities(), code)
+                    || !seen.insert(code)
+                {
+                    continue;
+                }
+                if let CoordinateOperation::PointMotion(point_motion) =
+                    self.registry_operation(code)?.operation
+                {
+                    point_motions.push(point_motion);
+                }
+            }
+        }
+        Ok(point_motions)
+    }
+
+    fn has_point_motion_operations(&mut self, crs: &Crs) -> Result<bool, Error> {
+        let Some(datum) = geodetic_datum(crs) else {
+            return Ok(false);
+        };
+        Ok(!self.point_motion_operations_for(datum)?.is_empty())
+    }
+
+    fn first_operation(&mut self, source: &Crs, target: &Crs) -> Result<CandidateOperation, Error> {
+        self.operations(source, target)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| Error::NoOperation {
+                source_crs: source.name().to_string(),
+                target_crs: target.name().to_string(),
+            })
+    }
+
+    fn point_motion_chains(
+        &mut self,
+        source: &Crs,
+        target: &Crs,
+        epochs: CoordinateEpochs,
+        point_motions: Vec<PointMotionOperation>,
+    ) -> Result<Vec<CandidateOperation>, Error> {
+        let mut chains = Vec::new();
+        for point_motion in point_motions {
+            let motion_crs = (*point_motion.crs).clone();
+            let mut steps = Vec::new();
+            if !crs_equivalent(&motion_crs, source) {
+                steps.push(self.first_operation(source, &motion_crs)?);
+            }
+            // proj's PointMotionOperation::cloneWithEpochs
+            steps.push(CandidateOperation::new(CoordinateOperation::PointMotion(
+                PointMotionOperation {
+                    name: point_motion_name(&point_motion.name, epochs),
+                    coordinate_epochs: Some(epochs),
+                    ..point_motion
+                },
+            )));
+            if !crs_equivalent(&motion_crs, target) {
+                steps.push(self.first_operation(&motion_crs, target)?);
+            }
+            chains.extend(concatenate(steps, true)?);
+        }
+        Ok(chains)
+    }
+
+    fn point_motion_between_epochs(
+        &mut self,
+        source: &Crs,
+        target: &Crs,
+        epochs: CoordinateEpochs,
+        found: &mut Vec<CandidateOperation>,
+    ) -> Result<bool, Error> {
+        // the point motion branch of proj's createOperationsFromDatabase, for geodetic CRSs at two different epochs
+        let (Some(source_datum), Some(target_datum)) =
+            (geodetic_datum(source), geodetic_datum(target))
+        else {
+            return Ok(false);
+        };
+        let source_motions = self.point_motion_operations_for(source_datum)?;
+        if source_motions.is_empty() {
+            return Ok(false);
+        }
+        let target_motions = self.point_motion_operations_for(target_datum)?;
+        if source_motions != target_motions {
+            return Ok(false);
+        }
+        // proj's createOperationsFromDatabase searches the steps to and from the point motion's CRS at one epoch
+        self.coordinate_epochs = None;
+        let chains = self.point_motion_chains(source, target, epochs, source_motions);
+        self.coordinate_epochs = Some(epochs);
+        found.extend(chains?);
+        self.geodetic_to_geodetic(source, target, found, true)?;
+        Ok(true)
     }
 
     fn find_ops_in_registry_direct(
@@ -1465,10 +1631,16 @@ impl<'a> Search<'a> {
         source: &Crs,
         target: &Crs,
     ) -> Result<(), Error> {
-        // proj's createOperationsWithDatumPivot, without promotion to 3D and epoch changes
+        // proj's createOperationsWithDatumPivot, without promotion to 3D, and raising where proj changes the epoch
+        let epochs_differ = self
+            .coordinate_epochs
+            .is_some_and(|epochs| epochs.source != epochs.target);
+        // createOperationsWithDatumPivot searches each of its three legs at a single epoch
+        let coordinate_epochs = self.coordinate_epochs.take();
         self.in_datum_pivot = true;
-        let result = self.with_datum_pivot_guarded(found, source, target);
+        let result = self.with_datum_pivot_guarded(found, source, target, epochs_differ);
         self.in_datum_pivot = false;
+        self.coordinate_epochs = coordinate_epochs;
         result
     }
 
@@ -1477,6 +1649,7 @@ impl<'a> Search<'a> {
         found: &mut Vec<CandidateOperation>,
         source: &Crs,
         target: &Crs,
+        epochs_differ: bool,
     ) -> Result<(), Error> {
         let (Some(source_datum), Some(target_datum)) =
             (geodetic_datum(source), geodetic_datum(target))
@@ -1531,6 +1704,12 @@ impl<'a> Search<'a> {
                         first,
                         only_direct,
                     )?;
+                    self.refuse_epoch_change(
+                        epochs_differ,
+                        &transformations,
+                        source_candidate,
+                        target_candidate,
+                    )?;
                     found.extend(transformations);
                     if !found.is_empty() {
                         if has_only_proj_authority_steps(found) {
@@ -1559,6 +1738,12 @@ impl<'a> Search<'a> {
                         first,
                         only_direct,
                     )?;
+                    self.refuse_epoch_change(
+                        epochs_differ,
+                        &transformations,
+                        source_candidate,
+                        target_candidate,
+                    )?;
                     found.extend(transformations);
                     if !found.is_empty() && !has_only_proj_authority_steps(found) {
                         return Ok(());
@@ -1567,6 +1752,33 @@ impl<'a> Search<'a> {
             }
         }
         Ok(())
+    }
+
+    fn refuse_epoch_change(
+        &mut self,
+        epochs_differ: bool,
+        transformations: &[CandidateOperation],
+        source_candidate: &Crs,
+        target_candidate: &Crs,
+    ) -> Result<(), Error> {
+        // TODO: port the opsEpochChangeSrc and opsEpochChangeDst point motion steps of createTransformations
+        let Some(transformation) = transformations.first() else {
+            return Ok(());
+        };
+        let epoch_change = epochs_differ
+            && (self.has_point_motion_operations(source_candidate)?
+                || self.has_point_motion_operations(target_candidate)?);
+        if !epoch_change {
+            return Ok(());
+        }
+        Err(Error::OperationNotExecutable {
+            operation: transformation.name().to_string(),
+            reason: format!(
+                "proj changes the epoch of {} or {} by its point motion operation inside this datum pivot, which projicio does not port",
+                source_candidate.name(),
+                target_candidate.name()
+            ),
+        })
     }
 
     fn pivot_transformations(

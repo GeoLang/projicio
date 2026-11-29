@@ -38,7 +38,7 @@ impl Transform {
         let source = crs_from_spec(from)?;
         let target = crs_from_spec(to)?;
         Ok(Self {
-            operations: CandidateOperations::build(&source, &target, epoch, options)?,
+            operations: CandidateOperations::build(&source, &target, epoch, None, options)?,
             swap_source_axes: north_axis_first(&source),
             swap_target_axes: north_axis_first(&target),
         })

@@ -24,7 +24,7 @@ const ORDINATE_2_OF_EVALUATION_POINT: u32 = 8618;
 const ORDINATE_3_OF_EVALUATION_POINT: u32 = 8667;
 
 // EPSG unit 1029, the year, converts reference epochs and rates to seconds with this factor
-const SECONDS_PER_YEAR: f64 = 31_556_925.445;
+pub(crate) const SECONDS_PER_YEAR: f64 = 31_556_925.445;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RotationConvention {

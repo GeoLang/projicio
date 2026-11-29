@@ -4,7 +4,10 @@ use std::collections::HashMap;
 use std::f64::consts::PI;
 use std::sync::Arc;
 
+use serde_json::Value;
+
 use super::GridFile;
+use super::defmodel::MasterFile;
 use super::geotiff::read_geotiff_rasters;
 use super::grid::{Extent, HorizontalShiftGrid, HorizontalShiftGridSet, ShiftNodes};
 use super::tinshift::read_tin_shift;
@@ -71,6 +74,34 @@ fn is_tiff(bytes: &[u8]) -> bool {
 
 // tinshift.cpp refuses larger triangulation files
 const MAXIMUM_TIN_FILE_BYTES: usize = 100 * 1024 * 1024;
+// defmodel.cpp refuses larger deformation model master files
+const MAXIMUM_MASTER_FILE_BYTES: usize = 10 * 1024 * 1024;
+
+fn read_json_grid_file(name: &str, bytes: &[u8]) -> Result<GridFile, String> {
+    let too_large = || format!("File {name} too large");
+    if bytes.len() > MAXIMUM_TIN_FILE_BYTES {
+        return Err(too_large());
+    }
+    let invalid = |reason: String| format!("invalid model: {reason}");
+    let value: Value = serde_json::from_slice(bytes).map_err(|error| invalid(error.to_string()))?;
+    // proj opens a JSON file as the kind its step reads, and both kinds name it in file_type
+    match value.get("file_type").and_then(Value::as_str) {
+        Some("triangulation_file") => {
+            let tin = read_tin_shift(name, &value).map_err(invalid)?;
+            Ok(GridFile::Tin(Arc::new(tin)))
+        }
+        Some("deformation_model_master_file") => {
+            if bytes.len() > MAXIMUM_MASTER_FILE_BYTES {
+                return Err(too_large());
+            }
+            let master = MasterFile::parse(&value).map_err(invalid)?;
+            Ok(GridFile::DeformationModel(Arc::new(master)))
+        }
+        _ => Err(invalid(
+            "its file_type is neither triangulation_file nor deformation_model_master_file".into(),
+        )),
+    }
+}
 
 pub(super) fn read_grid_file(name: &str, bytes: &[u8]) -> Result<GridFile, String> {
     // grids.cpp VerticalShiftGridSet::open reads any file whose name ends in gtx as GTX
@@ -80,12 +111,7 @@ pub(super) fn read_grid_file(name: &str, bytes: &[u8]) -> Result<GridFile, Strin
     // PROJ's JSON grid files, triangulations and deformation models, open with a brace
     let opens_with_brace = bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'{');
     if opens_with_brace {
-        if bytes.len() > MAXIMUM_TIN_FILE_BYTES {
-            return Err(format!("File {name} too large"));
-        }
-        let tin =
-            read_tin_shift(name, bytes).map_err(|reason| format!("invalid model: {reason}"))?;
-        return Ok(GridFile::Tin(Arc::new(tin)));
+        return read_json_grid_file(name, bytes);
     }
     // grids.cpp HorizontalShiftGridSet::open picks the format from the first 160 bytes
     let grid = if bytes.len() >= 160
@@ -102,7 +128,7 @@ pub(super) fn read_grid_file(name: &str, bytes: &[u8]) -> Result<GridFile, Strin
         return Ok(GridFile::GeoTiff(read_geotiff_rasters(name, bytes)?));
     } else {
         return Err(
-            "it is not an NTv1, NTv2 or CTable2 grid, a GeoTIFF or a JSON triangulation, and its name does not end in gtx"
+            "it is not an NTv1, NTv2 or CTable2 grid, a GeoTIFF or a JSON triangulation or deformation model, and its name does not end in gtx"
                 .into(),
         );
     };

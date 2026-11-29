@@ -6,6 +6,7 @@ use super::mappings::{
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure, epsg_code};
 use crate::iso19111::metadata::is_equivalent_name;
+pub(super) use crate::iso19111::method_and_parameter_codes::METHOD_POSITION_VECTOR_GEOCENTRIC;
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
 };
@@ -32,7 +33,6 @@ pub(super) const METHOD_LAMBERT_CYLINDRICAL_EQUAL_AREA_SPHERICAL: i32 = 9834;
 pub(super) const METHOD_EQUIDISTANT_CYLINDRICAL: i32 = 1028;
 pub(super) const METHOD_EQUIDISTANT_CYLINDRICAL_SPHERICAL: i32 = 1029;
 pub(super) const METHOD_VERTICAL_PERSPECTIVE: i32 = 9838;
-pub(super) const METHOD_POSITION_VECTOR_GEOCENTRIC: i32 = 1033;
 pub(super) const METHOD_POSITION_VECTOR_GEOGRAPHIC_2D: i32 = 9606;
 pub(super) const METHOD_POSITION_VECTOR_GEOGRAPHIC_3D: i32 = 1037;
 

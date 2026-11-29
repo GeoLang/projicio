@@ -9,7 +9,8 @@ use crate::iso19111::datum::Ellipsoid;
 use crate::iso19111::metadata::Identifier;
 use crate::iso19111::operation::{Conversion, operations_are_strictly_equivalent};
 use crate::iso19111::{
-    ConcatenatedOperation, CoordinateOperation, Criterion, Crs, ProjBasedOperation,
+    ConcatenatedOperation, CoordinateEpochs, CoordinateOperation, Criterion, Crs,
+    PointMotionOperation, ProjBasedOperation, rounded_epoch_in_decimal_year,
 };
 use crate::registry::OperationCode;
 
@@ -176,7 +177,10 @@ impl CandidateOperation {
             CoordinateOperation::Transformation(transformation) => {
                 is_time_dependent(&transformation.method.name)
             }
-            CoordinateOperation::PointMotion(_) => true,
+            // proj's requiresPerCoordinateInputTime is false once the operation has a source coordinate epoch
+            CoordinateOperation::PointMotion(point_motion) => {
+                point_motion.coordinate_epochs.is_none()
+            }
             CoordinateOperation::ProjBased(proj_based) => proj_based
                 .steps
                 .iter()
@@ -389,8 +393,9 @@ fn inverse_step(step: &CoordinateOperation) -> Result<CoordinateOperation, Error
         CoordinateOperation::Concatenated(_) => {
             Ok(CandidateOperation::new(step.clone()).inverse()?.operation)
         }
-        // PointMotionOperation::inverse in proj returns a plain copy when the operation has no source epoch
-        CoordinateOperation::PointMotion(_) => Ok(step.clone()),
+        CoordinateOperation::PointMotion(point_motion) => Ok(CoordinateOperation::PointMotion(
+            point_motion_inverse(point_motion),
+        )),
         CoordinateOperation::ProjBased(proj_based) => {
             // proj's PROJBasedOperation::inverse runs the same pipeline inverted
             let steps = proj_based
@@ -412,6 +417,32 @@ fn inverse_step(step: &CoordinateOperation) -> Result<CoordinateOperation, Error
                 accuracies: proj_based.accuracies.clone(),
             }))
         }
+    }
+}
+
+pub(super) fn point_motion_name(name: &str, epochs: CoordinateEpochs) -> String {
+    // proj's PointMotionOperation::cloneWithEpochs and inverse rename the operation after its epochs
+    let base = name.split(" from epoch ").next().unwrap_or(name);
+    format!(
+        "{base} from epoch {} to epoch {}",
+        accuracy_text(rounded_epoch_in_decimal_year(epochs.source)),
+        accuracy_text(rounded_epoch_in_decimal_year(epochs.target))
+    )
+}
+
+fn point_motion_inverse(point_motion: &PointMotionOperation) -> PointMotionOperation {
+    // proj's PointMotionOperation::inverse swaps the epochs, and is a plain copy without them
+    let Some(epochs) = point_motion.coordinate_epochs else {
+        return point_motion.clone();
+    };
+    let swapped = CoordinateEpochs {
+        source: epochs.target,
+        target: epochs.source,
+    };
+    PointMotionOperation {
+        name: point_motion_name(&point_motion.name, swapped),
+        coordinate_epochs: Some(swapped),
+        ..point_motion.clone()
     }
 }
 

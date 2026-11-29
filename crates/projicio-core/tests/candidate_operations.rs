@@ -720,31 +720,14 @@ fn time_dependent_registry_operation_runs_at_its_epoch_as_cct() {
 }
 
 #[test]
-fn point_motion_operation_raises_naming_its_north_velocity_grid() {
-    let operation = CandidateOperation::from_registry(OperationCode::Epsg(10808)).unwrap();
-    assert!(matches!(
-        operation.operation(),
-        CoordinateOperation::PointMotion(_)
-    ));
-    let error = operation
-        .convert([3_000_000.0, 1_000_000.0, 5_500_000.0])
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("velocity grid") && error.to_lowercase().contains("rf17vel"),
-        "{error}"
-    );
-}
-
-#[test]
-fn velocity_grid_operation_raises_naming_its_grid() {
+fn velocity_grid_operation_without_its_grid_names_the_grid() {
     let operation = CandidateOperation::from_registry(OperationCode::Epsg(10522)).unwrap();
     let error = operation
         .convert([60.0, -100.0, 100.0])
         .unwrap_err()
         .to_string();
     assert!(
-        error.contains("velocity grid") && error.contains("NAD83v70VG"),
+        error.contains("not registered") && error.contains("NAD83v70VG"),
         "{error}"
     );
 }

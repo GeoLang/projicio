@@ -1,6 +1,7 @@
 // adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp and src/crs_to_crs.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::extent::AreaOfUse;
+use crate::iso19111::CoordinateEpochs;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperationAuthority {
@@ -38,6 +39,8 @@ pub struct OperationContext {
     pub grid_availability: GridAvailabilityUse,
     pub intermediate_crs_use: IntermediateCrsUse,
     pub allow_ballpark: bool,
+    // proj's CoordinateOperationContext source and target coordinate epochs
+    pub coordinate_epochs: Option<CoordinateEpochs>,
 }
 
 impl OperationContext {
@@ -51,6 +54,7 @@ impl OperationContext {
             grid_availability: GridAvailabilityUse::UseForSorting,
             intermediate_crs_use: IntermediateCrsUse::IfNoDirectTransformation,
             allow_ballpark: true,
+            coordinate_epochs: None,
         }
     }
 

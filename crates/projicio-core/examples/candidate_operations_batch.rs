@@ -9,7 +9,7 @@ use projicio_core::operation_factory::CandidateOperations;
 #[path = "support/candidate_grids.rs"]
 mod candidate_grids;
 
-use candidate_grids::{epsg_crs, register_candidate_grids};
+use candidate_grids::{operation_request, register_candidate_grids};
 
 fn axes(crs: &Crs) -> &[CoordinateSystemAxis] {
     match crs {
@@ -74,13 +74,17 @@ fn operations_between(
     epoch: Option<f64>,
     grid_directory: Option<&Path>,
 ) -> Result<CandidateOperations, String> {
+    let request = operation_request(from, to, epoch)?;
     if let Some(directory) = grid_directory {
-        register_candidate_grids(directory, from, to, epoch)?;
+        register_candidate_grids(directory, &request)?;
     }
-    let (source, target) = (epsg_crs(from)?, epsg_crs(to)?);
-    let operations = match epoch {
-        Some(epoch) => CandidateOperations::at_epoch(&source, &target, epoch),
-        None => CandidateOperations::new(&source, &target),
+    let (source, target) = (&request.source, &request.target);
+    let operations = match (request.coordinate_epochs, request.epoch) {
+        (Some(epochs), _) => {
+            CandidateOperations::between_epochs(source, epochs.source, target, epochs.target)
+        }
+        (None, Some(epoch)) => CandidateOperations::at_epoch(source, target, epoch),
+        (None, None) => CandidateOperations::new(source, target),
     };
     operations.map_err(|e| e.to_string())
 }

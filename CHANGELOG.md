@@ -6,6 +6,33 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-28: the velocity grid, point motion and deformation model methods run as PROJ
+  9.8.1 runs them, where they raised before: 1114 and 1113 on NTv2_Vel GeoTIFF grids, 1143,
+  1144 and 1142 between geocentric CRSs, the New Zealand Deformation Model (1079) on its JSON
+  master files, and point motion (1141, 1139) through the new
+  `CandidateOperations::between_epochs(source, source_epoch, target, target_epoch)`, which
+  searches as `cs2cs` does between `"EPSG:a@epoch"` CRSs: point motion chains when the epochs
+  differ, and every candidate, time-dependent ones included, run at the rounded source epoch
+  as PROJ's `set +v_4` runs them. It raises for a static CRS without point motion operations,
+  as `CoordinateMetadata::create` does, and where PROJ changes the epoch by a point motion
+  operation inside a datum pivot, which is not ported. The grid store reads a JSON file as a
+  triangulation or a deformation model master file by its `file_type`, and
+  `register_from_directory` registers a master file's component grids. A model whose
+  `definition_crs` is projected raises. INADEFORM (1086) and BGN (1120) point motion raise as
+  PROJ writes no pipeline for them, and so does a point motion operation without epochs, now
+  as having no PROJ string, which sorts it after the exportable candidates, where it raised as
+  unported. Duplicate removal merges adjacent steps that leave the coordinates unchanged, as
+  PROJ's string does, so the ballpark operation from EPSG:4749 to 10310 goes as a duplicate of
+  the WGS 84 chain, as in PROJ, now that those point motion chains sort last. The sort counts
+  the steps of these operations' PROJ strings whether or not their grids are registered, 1142
+  as none for its xyzgridshift step. `tests/deformation_operations.rs`
+  compares each method with `cct` and `cs2cs` on the proj-data grids, which the
+  proj-data-grids CI job now fetches, and `defmodel.rs` tests PROJ's `simple_model_*.json`
+  fixtures against `defmodel.gie`. Caller-visible: `PointMotionOperation` and
+  `OperationContext` have a new public field `coordinate_epochs`, which breaks struct literals
+  without `..`, `iso19111::CoordinateEpochs` is a new public type,
+  `crs_to_crs_operations` takes the coordinate epochs after the epoch, and
+  `candidate_operations_batch` reads `EPSG:a@epoch` on one or both CRSs.
 - 2026-11-28: coordinate epochs reach the proj-agreement examples. `candidate_operations_batch`
   and `transform_batch` build a line with an epoch through `CandidateOperations::at_epoch` and
   `Transform::at_epoch`, where they answered `error` before, and `transform_batch` prints `NaN`

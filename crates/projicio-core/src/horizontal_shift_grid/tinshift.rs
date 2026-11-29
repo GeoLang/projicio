@@ -100,8 +100,11 @@ fn array_member<'a>(object: &'a Map<String, Value>, key: &str) -> Result<&'a [Va
     }
 }
 
-fn check_optional_strings(object: &Map<String, Value>, keys: &[&str]) -> Result<(), String> {
-    // tinshift_impl.hpp reads these descriptive members, which must be strings when present
+pub(super) fn check_optional_strings(
+    object: &Map<String, Value>,
+    keys: &[&str],
+) -> Result<(), String> {
+    // tinshift_impl.hpp and defmodel_impl.hpp read these descriptive members, which must be strings when present
     for key in keys {
         optional_string(object, key)?;
     }
@@ -171,10 +174,9 @@ enum HeightColumns {
     SourceAndTarget(usize, usize),
 }
 
-pub(super) fn read_tin_shift(name: &str, bytes: &[u8]) -> Result<TinShift, String> {
+pub(super) fn read_tin_shift(name: &str, value: &Value) -> Result<TinShift, String> {
     // tinshift_impl.hpp TINShiftFile::parse
-    let value: Value = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
-    let Value::Object(object) = &value else {
+    let Value::Object(object) = value else {
         return Err("Not an object".into());
     };
     required_string(object, "file_type")?;
@@ -537,7 +539,7 @@ mod tests {
     }
 
     fn parsed(content: &Value) -> Result<TinShift, String> {
-        read_tin_shift("test.json", content.to_string().as_bytes())
+        read_tin_shift("test.json", content)
     }
 
     fn with(changes: Value) -> Value {
@@ -550,11 +552,8 @@ mod tests {
 
     #[test]
     fn malformed_files_are_refused() {
-        for text in ["foo", "null", "{}"] {
-            assert!(
-                read_tin_shift("test.json", text.as_bytes()).is_err(),
-                "{text}"
-            );
+        for content in [json!(null), json!({})] {
+            assert!(parsed(&content).is_err(), "{content}");
         }
         let fallback_on_1_0 = with(json!({"fallback_strategy": "none"}));
         assert!(parsed(&fallback_on_1_0).is_err());
@@ -665,7 +664,8 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/tests/data/tinshift/tinshift_fallback_nearest_side.json"
         );
-        let tin = read_tin_shift(path, &std::fs::read(path).unwrap()).unwrap();
+        let content: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let tin = read_tin_shift(path, &content).unwrap();
         // printf '2 3 0\n' | cct -d 6 +proj=tinshift +file=$PWD/tinshift_fallback_nearest_side.json prints 4 6 0, and cct -I takes 4 6 back to 2 3
         assert_eq!(tin.forward([2.0, 3.0, 0.0]).unwrap(), [4.0, 6.0, 0.0]);
         assert_eq!(tin.inverse([4.0, 6.0, 0.0]).unwrap(), [2.0, 3.0, 0.0]);

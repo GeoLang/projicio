@@ -202,7 +202,7 @@ let t = Transform::new("EPSG:4267", "EPSG:4269").unwrap();
 ```
 
 `register_bytes` takes the file contents instead. NTv2, NTv1, CTable2, GTX, PROJ's GeoTIFF
-grids and PROJ's JSON triangulation (TIN) files read. A grid registers under any name PROJ accepts for it: the proj-data file name
+grids, PROJ's JSON triangulation (TIN) files and its JSON deformation model master files read. A grid registers under any name PROJ accepts for it: the proj-data file name
 (`us_noaa_conus.tif`), its old PROJ name (`conus`), or EPSG's file name (`conus.las`), see
 [horizontal grid transformations by EPSG method](#horizontal-grid-transformations-by-epsg-method).
 Registration is process wide, and a name can be registered once. `Transform::new` reads the
@@ -475,8 +475,10 @@ The TIN methods, Cartesian Grid Offsets by TIN Interpolation (JSON) (1138) and G
 Offsets by TIN Interpolation (JSON) (1145), run through the operation factory as PROJ's
 `tinshift` step on a JSON triangulation file such as `fi_nls_ykj_etrs35fin.json` (EPSG:10703,
 KKJ / Finland Uniform to TM35FIN) or `no_kv_ETRS89NO_NGO48_TIN.json` (EPSG:10854, ETRS89 to
-NGO 1948). A file whose first non-blank byte is `{` registers as a triangulation, parsed
-whole with PROJ's checks, so a malformed one raises at registration with PROJ's message.
+NGO 1948). A file whose first non-blank byte is `{` registers as a triangulation when its
+`file_type` is `triangulation_file`, and as a deformation model master file when it is
+`deformation_model_master_file`. It is parsed whole with PROJ's checks, so a malformed one
+raises at registration with PROJ's message.
 As `singleoperation.cpp` writes them, the tinshift step receives metres, easting first, for
 1138, after each projected CRS's unit conversion and axis swap, and degrees, longitude
 first, for 1145, which needs two geographic CRSs in degrees. A point
@@ -498,8 +500,8 @@ take radians and height-up metres and run PROJ's `vgridshift` in the direction
 `isGeographic3DToGravityRelatedHeight` takes by code or name (forward runs PROJ's inverse), VERTCON (9658,
 millimetres in a GTX), and the vertical offset grids of `isRegularVerticalGridMethod`, NRCan
 ones with the sign reversed. Geographic3D to Depth (txt, 1116, and gtx, 1121) raise, as PROJ
-9.8.1 writes no pipeline for them. Velocity grids (1113) and the vertical TIN method (1137)
-are left out. `register_from_directory(directory, file_name)` registers the first accepted name
+9.8.1 writes no pipeline for them. The vertical TIN method (1137) is left out.
+`register_from_directory(directory, file_name)` registers the first accepted name
 the directory holds, unless one is registered already. `tests/vertical_shift_grid.rs`
 compares EGM96, VERTCON, an NRCan grid and a GTX file the test writes with `cct`.
 `general_shift_grid_transformation(file_name, height_offset)` runs PROJ's `GENERAL_SHIFT_GTIFF`
@@ -612,7 +614,7 @@ included, with no retry and no fallback. The fallback on an operation that needs
 runs when no area of use holds the point.
 
 Time-dependent operations are candidates only with `at_epoch(source, target, epoch)`, the
-epoch in decimal years. `at_epoch` takes the default options. Without an epoch they are left
+epoch in decimal years, or with `between_epochs`. `at_epoch` takes the default options. Without an epoch they are left
 out, where PROJ keeps them and runs them at
 their reference epoch. With one, the candidates are the ones `cs2cs` builds for the two CRSs,
 since an epoch in its fourth input column changes the coordinate and not the search. The epoch
@@ -621,14 +623,43 @@ time to each pipeline step: the time-dependent Helmert methods (1053 to 1058) ev
 rates at it, and the other steps ignore it. The time-specific Helmert methods (1065, 1066)
 raise at any epoch, as PROJ 9.8.1 writes no pipeline for them. PROJ sorts an operation it
 cannot write as a PROJ string after every one it can, so another candidate, often the ballpark
-one, converts the point. Operations that move points by a velocity grid or a
-deformation model, such as NTv2_Vel (1114) and the New Zealand Deformation Model (1079), raise
-naming the grid.
+one, converts the point.
+
+The velocity grid and deformation model methods run as `singleoperation.cpp` writes them,
+ported from `deformation.cpp` and `defmodel.cpp`, on PROJ's GeoTIFF velocity grids
+(`east_velocity`, `north_velocity` and `up_velocity` in millimetres per year) and JSON
+deformation model master files from the grid store. Geographic3D Offset using NEU velocity
+grid (1114) and Vertical Offset using NEU velocity grid (1113) apply the velocities over the
+years between the anchor epochs of the two datums. Position Vector and Geocentric translations
+with NEU velocities (1143), Geocentric translations using NEU velocity grid (1144) and
+Geocentric translations by grid with NEU velocities (1142) run between geocentric CRSs, and
+1144, like 1143 without a source epoch, counts years from the coordinate epoch and raises
+without one. The New Zealand Deformation Model (1079) runs `defmodel` inverted at the
+coordinate epoch and raises without one, so without an epoch `convert` falls back as
+`proj_trans` does. A deformation model master file registers under its name like a grid, and
+`register_from_directory` also registers its component grids from the same directory. A model
+whose `definition_crs` is a projected CRS raises, as the GeoTIFF reader refuses grids in
+projected coordinates.
+
+Point motion operations (1141 NTv2_Vel, 1139 Gravsoft) run between two coordinate epochs:
+`CandidateOperations::between_epochs(source, source_epoch, target, target_epoch)` searches as
+`proj_create_crs_to_crs` does between two CoordinateMetadata, which `cs2cs` builds for
+`"EPSG:8254@2010" "EPSG:8254@2020"` or `--s_epoch` and `--t_epoch`. A CRS that is neither
+dynamic nor of a datum with point motion operations raises, as `CoordinateMetadata::create`
+refuses it. When the epochs differ and both datums have the same point motion operations,
+the candidates are each one renamed `... from epoch 2010 to epoch 2020`, chained to the
+source and target CRSs, and the ballpark operation. PROJ writes `set +v_4` with the rounded
+source epoch before the steps, so time-dependent operations run at the source epoch:
+`EPSG:9000@2025` to `EPSG:8999@2025` runs the time-dependent Helmert at 2025.0. A point
+motion operation without epochs, and the INADEFORM (1086) and BGN (1120) methods, raise, as
+PROJ writes no pipeline for them.
 
 `create_operations(source, target, &context)` returns the sorted list for an
 `OperationContext`, the subset of PROJ's `CoordinateOperationContext` its tests use.
 `examples/candidate_operations_batch.rs` reads `from to x y [z [epoch]]` lines as
-`examples/transform_batch.rs` does, builds with `at_epoch` for a line with an epoch, and
+`examples/transform_batch.rs` does, builds with `at_epoch` for a line with an epoch or with
+`EPSG:a@epoch` on one CRS, and with `between_epochs` for `EPSG:a@epoch` on both CRSs, as
+`cs2cs` reads them, and
 converts with `convert`, so `tools/proj-agreement/compare.py --projicio-bin` scores it. Both
 examples take an optional grid directory as their first argument and, before building,
 register the grids found there of every operation `crs_to_crs_operations` lists for the line
@@ -673,14 +704,17 @@ that hub in 3D, a BoundCRS horizontal component whose hub is the other horizonta
 goes through that component in 3D, and the hub of BoundCRS horizontal components is the
 interpolation CRS of a vertical transform that has none.
 
-Left out: point motion between epochs, CRSs identified by name only, and these, which raise:
+Left out: the epoch change between compound CRSs, CRSs identified by name only, and these,
+which raise: the epoch change PROJ applies by a point motion operation inside a datum pivot,
+such as from `EPSG:8254@2010` to `EPSG:7912@2020`,
 geoid models without an EPSG identifier, vertical CRSs and datums without an identifier whose
 name finds a deprecated or non-EPSG object, which the registry does not hold, a vertical datum
 without an identifier named after a vertical datum ensemble, and a compound CRS with BoundCRS
 horizontal and vertical components to a geographic CRS of another datum, also when it is a
 step to a hub between two compound CRSs. A compound CRS as a target of a BoundCRS finds no
-operation. Also left out: the NAD83(CSRS)v7 epoch cases, NKG
-operations and datum publication dates in the pivot searches. The sort counts the steps of an
-operation's PROJ string as PROJ does, except for operations with a vertical, PROJ-based,
-affine or Cartesian grid offset step or an xyzgridshift step, which count as none, so their
-ties fall back to the name order. PROJ counts all but the xyzgridshift ones.
+operation. Also left out: NKG operations and datum publication dates in the pivot searches.
+The sort counts the steps of an operation's PROJ string as PROJ does, velocity grid, point
+motion and deformation model steps included whether or not their grids are registered,
+except for operations with a vertical, PROJ-based, affine or Cartesian grid offset step or an
+xyzgridshift step, which count as none, so their ties fall back to the name order. PROJ
+counts all but the xyzgridshift ones.

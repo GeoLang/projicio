@@ -1,5 +1,7 @@
 // adapted from PROJ src/grids.cpp, src/fwd.cpp and src/iso19111/operation/singleoperation.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+mod defmodel;
+mod deformation;
 mod geotiff;
 mod grid;
 mod gridshift;
@@ -22,6 +24,9 @@ use crate::projection::epsg_method::LambdaPhi;
 use crate::projection::epsg_method::math::prepare_angular_input;
 use crate::registry::{OperationCode, OperationKind};
 use crate::{DatumTransformation, Ellipsoid, Error, GeodeticCoord, registry};
+pub(crate) use defmodel::DeformationModel;
+use defmodel::MasterFile;
+pub(crate) use deformation::{DeformationTime, VelocityGridShift};
 use geotiff::{
     GenericShiftGridSet, GeoTiffRaster, generic_shift_grids, horizontal_shift_grids,
     vertical_shift_grids,
@@ -34,7 +39,7 @@ use vertical::VerticalShiftGridSet;
 pub use vgridshift::{
     VerticalGridShift, is_vertical_grid_method, vertical_grid_transformation_from_epsg_method,
 };
-use xyzgridshift::GeocentricTranslationGrids;
+pub(crate) use xyzgridshift::GeocentricTranslationGrids;
 
 #[derive(Clone)]
 enum GridFile {
@@ -42,9 +47,11 @@ enum GridFile {
     GeoTiff(Vec<Arc<GeoTiffRaster>>),
     Gtx(Arc<VerticalShiftGridSet>),
     Tin(Arc<TinShift>),
+    DeformationModel(Arc<MasterFile>),
 }
 
 const TIN_FILE_REFUSED: &str = "it is a JSON triangulation, which only the TIN methods read";
+const DEFORMATION_MODEL_REFUSED: &str = "it is a deformation model master file, which only the New Zealand Deformation Model method reads";
 
 impl GridFile {
     fn horizontal_shift_grids(&self, name: &str) -> Result<Arc<HorizontalShiftGridSet>, String> {
@@ -55,6 +62,7 @@ impl GridFile {
                 Err("it is a GTX grid of heights, and the method reads horizontal shifts".into())
             }
             GridFile::Tin(_) => Err(TIN_FILE_REFUSED.into()),
+            GridFile::DeformationModel(_) => Err(DEFORMATION_MODEL_REFUSED.into()),
         }
     }
 
@@ -67,6 +75,7 @@ impl GridFile {
             GridFile::GeoTiff(rasters) => Ok(generic_shift_grids(name, rasters)),
             GridFile::Gtx(_) => Err("it is a GTX grid, and the method reads GeoTIFF grids".into()),
             GridFile::Tin(_) => Err(TIN_FILE_REFUSED.into()),
+            GridFile::DeformationModel(_) => Err(DEFORMATION_MODEL_REFUSED.into()),
         }
     }
 
@@ -80,6 +89,7 @@ impl GridFile {
             GridFile::GeoTiff(rasters) => vertical_shift_grids(name, rasters).map(Arc::new),
             GridFile::Gtx(grids) => Ok(Arc::clone(grids)),
             GridFile::Tin(_) => Err(TIN_FILE_REFUSED.into()),
+            GridFile::DeformationModel(_) => Err(DEFORMATION_MODEL_REFUSED.into()),
         }
     }
 }
@@ -212,9 +222,20 @@ pub fn register_from_directory(directory: &Path, file_name: &str) -> Result<(), 
         })?;
     match register_file(name, directory.join(name)) {
         // a concurrent call can register the same name between the check above and register_file
-        Err(_) if is_registered(name) => Ok(()),
-        result => result,
+        Err(_) if is_registered(name) => {}
+        result => result?,
     }
+    // defmodel.cpp opens a deformation model's component grids from the same search path as the model
+    let component_file_names: Vec<String> = match registered_grid(file_name).map(|grid| grid.file) {
+        Some(GridFile::DeformationModel(master)) => {
+            master.component_file_names().map(str::to_string).collect()
+        }
+        _ => Vec::new(),
+    };
+    for component_file_name in component_file_names {
+        register_from_directory(directory, &component_file_name)?;
+    }
+    Ok(())
 }
 
 pub(crate) struct GridListEntry<'a> {
@@ -565,12 +586,84 @@ pub(crate) fn tin_shift(file_name: &str) -> Result<RegisteredTinShift, Error> {
             tin: Arc::clone(tin),
             file_applies_in_reverse: grid.file_applies_in_reverse,
         }),
-        GridFile::Ntv1Ntv2Ctable2(_) | GridFile::GeoTiff(_) | GridFile::Gtx(_) => {
-            Err(Error::GridError(format!(
-                "grid {} cannot serve tinshift: it is not a JSON triangulation",
+        GridFile::Ntv1Ntv2Ctable2(_)
+        | GridFile::GeoTiff(_)
+        | GridFile::Gtx(_)
+        | GridFile::DeformationModel(_) => Err(Error::GridError(format!(
+            "grid {} cannot serve tinshift: it is not a JSON triangulation",
+            grid.name
+        ))),
+    }
+}
+
+fn usable_in_its_own_direction(grid: RegisteredGrid, user: &str) -> Result<RegisteredGrid, Error> {
+    // singleoperation.cpp substitutes no reversed file for the velocity grid and deformation model methods
+    if grid.file_applies_in_reverse {
+        return Err(Error::GridError(format!(
+            "grid {} cannot serve {user}: Inverse direction for {} not supported",
+            grid.name, grid.name
+        )));
+    }
+    Ok(grid)
+}
+
+pub(crate) fn velocity_grid_shift(
+    file_name: &str,
+    ellipsoid: &Ellipsoid,
+    time: DeformationTime,
+) -> Result<VelocityGridShift, Error> {
+    // singleoperation.cpp writes the velocity grid methods as a deformation step with +grids
+    let grid = usable_in_its_own_direction(required_grid(file_name)?, "deformation")?;
+    let grids = grid
+        .file
+        .generic_shift_grids(&grid.name)
+        .map_err(|reason| {
+            Error::GridError(format!(
+                "grid {} cannot serve deformation: {reason}",
                 grid.name
-            )))
+            ))
+        })?;
+    VelocityGridShift::new(grids, ellipsoid, time)
+}
+
+pub(crate) fn geocentric_translation_grid(
+    file_name: &str,
+) -> Result<GeocentricTranslationGrids, Error> {
+    // singleoperation.cpp writes this xyzgridshift step with neither ellipsoid nor grid_ref, which leaves pj_init's GRS80 and the input CRS
+    let grid = usable_in_its_own_direction(required_grid(file_name)?, "xyzgridshift")?;
+    let grids = grid
+        .file
+        .generic_shift_grids(&grid.name)
+        .map_err(|reason| {
+            Error::GridError(format!(
+                "grid {} cannot serve xyzgridshift: {reason}",
+                grid.name
+            ))
+        })?;
+    GeocentricTranslationGrids::new(
+        grids,
+        &Ellipsoid::GRS80,
+        &Ellipsoid::GRS80,
+        InterpolationCrs::Source,
+    )
+}
+
+pub(crate) fn deformation_model(
+    file_name: &str,
+    ellipsoid: &Ellipsoid,
+) -> Result<DeformationModel, Error> {
+    let grid = usable_in_its_own_direction(required_grid(file_name)?, "defmodel")?;
+    match &grid.file {
+        GridFile::DeformationModel(master) => {
+            DeformationModel::new(&grid.name, Arc::clone(master), ellipsoid)
         }
+        GridFile::Ntv1Ntv2Ctable2(_)
+        | GridFile::GeoTiff(_)
+        | GridFile::Gtx(_)
+        | GridFile::Tin(_) => Err(Error::GridError(format!(
+            "grid {} cannot serve defmodel: it is not a deformation model master file",
+            grid.name
+        ))),
     }
 }
 

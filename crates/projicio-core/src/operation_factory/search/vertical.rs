@@ -197,7 +197,7 @@ fn demote_geographic_to_2d(geographic: &GeographicCrs) -> GeographicCrs {
     }
 }
 
-fn demote_to_2d(crs: &Crs) -> Crs {
+pub(in crate::operation_factory) fn demote_to_2d(crs: &Crs) -> Crs {
     // proj's CRS::demoteTo2D, without derived CRSs and bound CRSs
     match crs {
         Crs::Geographic(geographic) => Crs::Geographic(demote_geographic_to_2d(geographic)),

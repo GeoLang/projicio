@@ -1,18 +1,22 @@
 // adapted from PROJ src/iso19111/operation/singleoperation.cpp, conversion.cpp, coordinateoperationfactory.cpp, src/iso19111/crs.cpp and src/transformations/vertoffset.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+use super::deformation::{crs_ellipsoid, file_parameter, vertical_anchor_epoch};
 use super::{
     GeographicAxes, MethodCode, NotExecutable, geographic_axes, grid_files, grid_not_executable,
     parameter_measure,
 };
+use crate::datum_transformation::{GeocentricConversion, GeodeticCoord};
 use crate::horizontal_shift_grid::{
-    VerticalGridShift, vertical_grid_transformation_from_epsg_method,
+    DeformationTime, VelocityGridShift, VerticalGridShift, velocity_grid_shift,
+    vertical_grid_transformation_from_epsg_method,
 };
+use crate::iso19111::coordinate_operation::PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE;
 use crate::iso19111::coordinate_system::AxisDirection;
 use crate::iso19111::method_and_parameter_codes::{
     PARAMETER_GEOID_HEIGHT, PARAMETER_ORDINATE_1_EVAL_POINT, PARAMETER_ORDINATE_2_EVAL_POINT,
     PARAMETER_VERTICAL_OFFSET,
 };
-use crate::iso19111::operation::OperationParameterValue;
+use crate::iso19111::operation::{OperationParameterValue, Transformation};
 use crate::iso19111::{Criterion, Crs, ProjBasedOperation, VerticalCrs, VerticalHorizontalCrs};
 use crate::projection::epsg_method::math::{adjlon, prepare_angular_input};
 use crate::{Ellipsoid, Error};
@@ -187,6 +191,13 @@ pub(super) enum VerticalStep {
         target_is_depth: bool,
         inverse: bool,
     },
+    // singleoperation.cpp's push v_1 v_2, cart, deformation, inverse cart and pop v_1 v_2 on the interpolation CRS's ellipsoid
+    Velocity {
+        position: HorizontalPosition,
+        cart: GeocentricConversion,
+        shift: Box<VelocityGridShift>,
+        inverse: bool,
+    },
 }
 
 impl VerticalStep {
@@ -225,6 +236,25 @@ impl VerticalStep {
                     native[2]
                 };
                 grid.inverse(longitude, latitude, height)?
+            }
+            VerticalStep::Velocity {
+                position,
+                cart,
+                shift,
+                inverse,
+            } => {
+                let (longitude, latitude) = position.longitude_latitude(native);
+                let geocentric = cart.forward(GeodeticCoord {
+                    longitude,
+                    latitude,
+                    height: native[2],
+                })?;
+                let shifted = if *inverse {
+                    shift.inverse(geocentric, None)?
+                } else {
+                    shift.forward(geocentric, None)?
+                };
+                cart.inverse(shifted).height
             }
         };
         Ok([native[0], native[1], height])
@@ -419,6 +449,53 @@ pub(super) fn vertical_grid(
         position,
         grid,
         target_is_depth,
+        inverse: method.inverse,
+    })
+}
+
+pub(super) fn vertical_offset_by_velocity_grid(
+    method: &MethodCode,
+    transformation: &Transformation,
+    position: GridPosition<'_>,
+) -> Result<VerticalStep, NotExecutable> {
+    // singleoperation.cpp Transformation::_exportToPROJString for Vertical Offset using NEU velocity grid (NTv2_Vel)
+    let method_name = &transformation.method.name;
+    let (forward_source, forward_target) =
+        method.forward(&transformation.source_crs, &transformation.target_crs);
+    let (source_vertical, target_vertical) =
+        vertical_pair(forward_source, forward_target, method_name)?;
+    let interpolation = transformation.interpolation_crs.as_deref().ok_or_else(|| {
+        NotExecutable::without_proj(format!("InterpolationCRS required for {method_name}"))
+    })?;
+    if !matches!(interpolation, Crs::Geographic(_)) {
+        return Err(NotExecutable::without_proj(format!(
+            "Can apply {method_name} only to a GeographicCRS interpolation CRS"
+        )));
+    }
+    let missing_epoch = |side: &str| {
+        NotExecutable::without_proj(format!("For {method_name}, missing epoch for {side} CRS"))
+    };
+    let source_year =
+        vertical_anchor_epoch(source_vertical).ok_or_else(|| missing_epoch("source"))?;
+    let target_year =
+        vertical_anchor_epoch(target_vertical).ok_or_else(|| missing_epoch("target"))?;
+    let file_name = file_parameter(
+        &transformation.parameter_values,
+        PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE,
+        method_name,
+    )?;
+    let ellipsoid = crs_ellipsoid(interpolation)?;
+    let shift = velocity_grid_shift(
+        file_name,
+        &ellipsoid,
+        DeformationTime::Elapsed(target_year - source_year),
+    )
+    .map_err(grid_not_executable)?;
+    Ok(VerticalStep::Velocity {
+        position: position.resolve(HorizontalPosition::LONGITUDE_LATITUDE_DEGREES)?,
+        cart: GeocentricConversion::new(&ellipsoid)
+            .map_err(|error| NotExecutable::unported(error.to_string()))?,
+        shift: Box::new(shift),
         inverse: method.inverse,
     })
 }

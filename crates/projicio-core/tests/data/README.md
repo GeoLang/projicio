@@ -57,4 +57,6 @@ Files ending `_reread` are projinfo given that fixture back (or, for WKT1 ESRI, 
 
     while IFS=$'\t' read -r name string; do projinfo -o PROJJSON -q "$string" > "$name.json"; done < strings.tsv
 
+`defmodel/tests/simple_model_*` are copied unchanged from PROJ 9.8.1's `data/tests`, under the MIT licence in `LICENSES/PROJ-MIT.txt`, in a `tests` directory because their component file names start with `tests/`. The `defmodel.rs` tests quote their cct values, run with `PROJ_DATA=/usr/share/proj:<PROJ 9.8.1>/data` so the names resolve.
+
 `tinshift/tinshift_fallback_nearest_side.json` is copied unchanged from PROJ 9.8.1's `data/tests`, under the MIT licence in `LICENSES/PROJ-MIT.txt`. `tinshift/tinshift_constant_offset.json` is written by hand, two triangles over longitude 0 to 20 and latitude 50 to 70 that move every point 0.5 east and 0.25 north, and the test reading it quotes its cct values.

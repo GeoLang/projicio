@@ -106,6 +106,7 @@ fn register_grids_between(directory: &Path, source: &Crs, target: &Crs) {
         source,
         target,
         None,
+        None,
         CrsToCrsOptions::default(),
         GridAvailabilityUse::KnownAvailable,
     )

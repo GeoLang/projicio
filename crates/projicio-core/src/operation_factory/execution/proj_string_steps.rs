@@ -1,5 +1,6 @@
 // adapted from PROJ src/iso19111/io.cpp (PROJStringFormatter::toString), src/iso19111/operation/singleoperation.cpp (setupPROJGeodeticSourceCRS, setupPROJGeodeticTargetCRS, Transformation::_exportToPROJString), src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString), src/iso19111/crs.cpp (GeodeticCRS::addAngularUnitConvertAndAxisSwap, GeographicCRS::_exportToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap) and src/iso19111/operation/coordinateoperationfactory.cpp (FilterResults::sort) (MIT), see LICENSES/PROJ-MIT.txt
 
+use super::deformation::{GeocentricShift, GeocentricShifts};
 use super::{
     CandidateOperation, CoordinateOperation, ExecutableStep, GeodeticEnd, GeographicAxes,
     GridPosition, METHOD_GEOGRAPHIC_2D_OFFSETS, METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS,
@@ -10,8 +11,12 @@ use super::{
 };
 use crate::Ellipsoid;
 use crate::datum_transformation::Helmert;
-use crate::iso19111::method_and_parameter_codes::PARAMETER_LONGITUDE_OFFSET;
-use crate::iso19111::proj_well_known_prime_meridian;
+use crate::iso19111::method_and_parameter_codes::{
+    METHOD_GEOCENTRIC_TRANSLATIONS_USING_NEU_VELOCITY_GRID_GTG,
+    METHOD_GEOGRAPHIC3D_OFFSET_BY_VELOCITY_GRID_NTV2_VEL, METHOD_NEW_ZEALAND_DEFORMATION_MODEL,
+    METHOD_POSITION_VECTOR_GEOCENTRIC_AND_NEU_VELOCITIES_GTG, PARAMETER_LONGITUDE_OFFSET,
+};
+use crate::iso19111::{Crs, proj_well_known_prime_meridian};
 
 // parammappings.cpp gives these projections an +axis= parameter, after which addUnitConvertAndAxisSwap writes no axisswap
 const PROJECTIONS_WITH_AXIS_PARAMETER: [i32; 3] = [9808, 9819, 1042];
@@ -271,6 +276,90 @@ fn geographic_method_steps(
     }
 }
 
+fn geocentric_shift_steps<'a>(
+    operation: &CoordinateOperation,
+    shifts: &'a GeocentricShifts,
+) -> Option<Vec<ProjStringStep<'a>>> {
+    // PointMotionOperation::_exportToPROJString writes a set step on each side of its deformation step
+    let velocity_step_count = if matches!(operation, CoordinateOperation::PointMotion(_)) {
+        3
+    } else {
+        1
+    };
+    let mut steps: Vec<ProjStringStep<'a>> =
+        geodetic_source(&shifts.source, shifts.keep_input_height);
+    let ordered: Vec<&GeocentricShift> = if shifts.inverse {
+        shifts.shifts.iter().rev().collect()
+    } else {
+        shifts.shifts.iter().collect()
+    };
+    for shift in ordered {
+        match shift {
+            GeocentricShift::Helmert(helmert) => {
+                steps.extend(helmert_steps(helmert, shifts.inverse));
+            }
+            // FilterResults::sort gives a pipeline with an xyzgridshift step no step count
+            GeocentricShift::TranslationGrid(_) => return None,
+            GeocentricShift::Velocity(_) | GeocentricShift::InverseVelocity(_) => steps.extend(
+                std::iter::repeat_n(ProjStringStep::NeverCancelled, velocity_step_count),
+            ),
+        }
+    }
+    steps.extend(geodetic_target(&shifts.target, shifts.keep_input_height));
+    Some(steps)
+}
+
+fn deformation_steps_without_grids(
+    operation: &CoordinateOperation,
+) -> Option<Vec<ProjStringStep<'static>>> {
+    // singleoperation.cpp writes the velocity grid, point motion and deformation model pipelines whether or not their grids are installed
+    let two_dimensional = |crs: &Crs| matches!(crs, Crs::Geographic(geographic) if geographic.coordinate_system.axes.len() == 2);
+    let (source, target, deformation_step_count, keep_input_height) = match operation {
+        CoordinateOperation::PointMotion(point_motion) => {
+            (&*point_motion.crs, &*point_motion.crs, 3, false)
+        }
+        CoordinateOperation::Transformation(transformation) => {
+            let (source, target) = (&*transformation.source_crs, &*transformation.target_crs);
+            match transformation_method_code(&transformation.method)
+                .ok()?
+                .code
+            {
+                METHOD_NEW_ZEALAND_DEFORMATION_MODEL => {
+                    let mut steps = to_radians(&geographic_axes(source).ok()?);
+                    steps.push(ProjStringStep::NeverCancelled);
+                    steps.extend(from_radians(&geographic_axes(target).ok()?));
+                    return Some(steps);
+                }
+                METHOD_GEOGRAPHIC3D_OFFSET_BY_VELOCITY_GRID_NTV2_VEL => (
+                    source,
+                    target,
+                    1,
+                    two_dimensional(source) || two_dimensional(target),
+                ),
+                METHOD_GEOCENTRIC_TRANSLATIONS_USING_NEU_VELOCITY_GRID_GTG => {
+                    (source, target, 1, false)
+                }
+                METHOD_POSITION_VECTOR_GEOCENTRIC_AND_NEU_VELOCITIES_GTG => {
+                    (source, target, 2, false)
+                }
+                // 1142 writes an xyzgridshift step, and FilterResults::sort gives such a pipeline no step count
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    let mut steps = geodetic_source(&GeodeticEnd::new(source).ok()?, keep_input_height);
+    steps.extend(std::iter::repeat_n(
+        ProjStringStep::NeverCancelled,
+        deformation_step_count,
+    ));
+    steps.extend(geodetic_target(
+        &GeodeticEnd::new(target).ok()?,
+        keep_input_height,
+    ));
+    Some(steps)
+}
+
 fn projection_writes_axis(operation: &CoordinateOperation) -> Option<bool> {
     let CoordinateOperation::Conversion { conversion, .. } = operation else {
         return None;
@@ -346,6 +435,14 @@ fn proj_string_steps<'a>(
                 steps.extend(geodetic_source(source, *keep_input_height));
                 steps.extend(helmert_steps(helmert, *inverse));
                 steps.extend(geodetic_target(target, *keep_input_height));
+            }
+            ExecutableStep::GeocentricShifts(shifts) => {
+                steps.extend(geocentric_shift_steps(operation, shifts)?);
+            }
+            ExecutableStep::DeformationModel(model) => {
+                steps.extend(to_radians(&model.source));
+                steps.push(ProjStringStep::NeverCancelled);
+                steps.extend(from_radians(&model.target));
             }
             ExecutableStep::Affine { .. }
             | ExecutableStep::CartesianGridOffsets { .. }
@@ -569,12 +666,10 @@ fn proj_string_step_count(
 ) -> usize {
     let mut steps = Vec::new();
     for (operation, compiled) in operations.iter().zip(compiled) {
-        let operation_steps = match grid_shift(operation) {
-            Some(grid) => grid_shift_steps(operation, grid),
-            None => compiled
-                .as_ref()
-                .ok()
-                .and_then(|compiled| proj_string_steps(operation, compiled)),
+        let operation_steps = match (grid_shift(operation), compiled) {
+            (Some(grid), _) => grid_shift_steps(operation, grid),
+            (None, Ok(compiled)) => proj_string_steps(operation, compiled),
+            (None, Err(_)) => deformation_steps_without_grids(operation),
         };
         let Some(operation_steps) = operation_steps else {
             return 0;
@@ -618,6 +713,7 @@ mod tests {
 
     use super::*;
     use crate::datum_transformation::geocentric_transformation_from_epsg_method;
+    use crate::iso19111::CoordinateEpochs;
     use crate::iso19111::authority_factory::create_coordinate_reference_system;
     use crate::operation_factory::{GridAvailabilityUse, OperationContext, create_operations};
 
@@ -626,11 +722,22 @@ mod tests {
     const FOOT: f64 = 0.3048;
 
     fn step_counts(source: u32, target: u32) -> Vec<(String, usize)> {
-        let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+        step_counts_in(
+            source,
+            target,
+            &OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable),
+        )
+    }
+
+    fn step_counts_in(
+        source: u32,
+        target: u32,
+        context: &OperationContext,
+    ) -> Vec<(String, usize)> {
         create_operations(
             &create_coordinate_reference_system(source).unwrap(),
             &create_coordinate_reference_system(target).unwrap(),
-            &context,
+            context,
         )
         .unwrap()
         .iter()
@@ -694,6 +801,29 @@ mod tests {
         let counts = step_counts(4269, 4152);
         assert_step_count(&counts, "NAD83 to NAD83(HARN) (47)", 5);
         assert_step_count(&counts, "NAD83 to NAD83(HARN) (38)", 5);
+    }
+
+    #[test]
+    fn deformation_operations_count_whether_or_not_the_grid_is_installed() {
+        // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:8235 -t EPSG:8244 --spatial-test intersects --grid-check known_available -o PROJ
+        assert_step_count(
+            &step_counts(8235, 8244),
+            "NAD83(CSRS)v2 to NAD83(CSRS)v4 (4)",
+            7,
+        );
+        // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:8254@2010 -t EPSG:8254@2020 --spatial-test intersects --grid-check known_available -o PROJ
+        let context = OperationContext {
+            coordinate_epochs: Some(CoordinateEpochs {
+                source: 2010.0,
+                target: 2020.0,
+            }),
+            ..OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable)
+        };
+        assert_step_count(
+            &step_counts_in(8254, 8254, &context),
+            "Canada velocity grid v7 from epoch 2010 to epoch 2020",
+            9,
+        );
     }
 
     #[test]

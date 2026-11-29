@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Fetch the proj-data grids the GeoTIFF, TIN and vertical operation tests read
+      - name: Fetch the proj-data grids the GeoTIFF, TIN, vertical and deformation operation tests read
         run: |
           mkdir -p "$PROJICIO_PROJ_DATA_DIR"
           cd "$PROJICIO_PROJ_DATA_DIR"
@@ -50,9 +50,45 @@ jobs:
           7653831191b424e715a906468962fc60071cfb71a3186b2a58f098bab8bf41de nl_nsgi_rdtrans2018.tif
           f8e32c56bf8940fc3fefbc0e413eb4546633ed598b669c63856cddf8328992c0 nl_nsgi_nlgeo2018.tif
           db493027562c9b004d7220fa881f5603adada4e1c5029b933fa7de4547b0e78d us_nga_egm96_15.tif
+          bfa4f958bd8ff287736fd2595bb524d874de88e6fa0670846abdb8394ab7587b ca_nrc_NAD83v70VG.tif
+          515f68aeb59f659a3f3c340626cd060f58de6f93b4546df67732b906949e0d66 eur_nkg_nkgrf17vel.tif
+          4f198074a4940171e130edbd7ec59cb1a3ba024c39f18a94404a13f285ef35c6 no_kv_NKGETRF14_EPSG7922_2000.tif
+          212e3fc3d8f3a2351c18b5663e0d20d5fbed8d9f3e78ce6fa02c871dd78af0ff nz_linz_nzgd2000-20180701.json
+          64e38f95da5891bcb5a58d76fe3a7214aa05b71653449bc09cf51aefd41f02ab nz_linz_nzgd2000-c120100904-grid01.tif
+          fd79a3c9b6c5cb5dbb29e7d354e9c9de1c7be0d52b1df98939d52b64d6f67496 nz_linz_nzgd2000-c220110222-grid01.tif
+          78819cb7a781a458ae6e796c2ea747dbc8cf45bc34fecbbe419b778f875e12c5 nz_linz_nzgd2000-c320110613-grid01.tif
+          f49e05adf245172c9095ccde57d1be77e0b0fd4b1e2e68a6159da3d17ee08cbe nz_linz_nzgd2000-c420111223-grid01.tif
+          2f0ae7f8d0f57b4b402c6700d786bed081a3d87032e3d94a149bb154618599ba nz_linz_nzgd2000-ch20160214-grid01.tif
+          5113ea523c9200042a88a096b3cb778fe3495222e66f46b0d0807f2c8f284874 nz_linz_nzgd2000-cs20130721-grid02.tif
+          3df4728fb38bf34ba369d542a805700fc4da14350f195330f3138a3bba1e403e nz_linz_nzgd2000-ds20090715-grid011.tif
+          6e4fd8171da84ae4ffd125c3ba2f4639ed293d4ba700771e6b9e4ce95a4f5b96 nz_linz_nzgd2000-ds20090715-grid012.tif
+          4a312b91c08d6a5d6205609cdf30741ee70888e0cc255cbf0b6e6347da5edf80 nz_linz_nzgd2000-ds20090715-grid013.tif
+          fb21b14d1459206856ab23a20d693867fa1bce0c3a3abe4b87856c4d62ec8b6d nz_linz_nzgd2000-ds20090715-grid014.tif
+          8fdfedbc9bf9475aac9ce13191f2062edeab5ca4985d73c0fbec39e24bb4c1f1 nz_linz_nzgd2000-gs20071016-grid01.tif
+          e4b106554a40419707b75070e9f1b94472601d707382fa241c67098b5dd2f994 nz_linz_nzgd2000-ka20161114-grid01.tif
+          d3ce47180a485fe6bebb8d3497cd42633c1f5c1d8f51273fab1bbad4bff04ddc nz_linz_nzgd2000-ka20161114-grid02.tif
+          163bbc34b4da48c1a7baa8c36f7e883f0a144fef49e0d5c6e31fd031425cd56d nz_linz_nzgd2000-ka20161114-grid03.tif
+          bafc45cbb36506d020dee2437348b976f74538acb82919b4754368e6883b7802 nz_linz_nzgd2000-ka20161114-grid04.tif
+          00e5ed570f429f0bdfb42fdd6e6b44fe93918baf32cd784466ca34c018ca4e9d nz_linz_nzgd2000-ka20161114-grid05.tif
+          727b8d9ac63e777a3ccdf01ac578e4caee105ab33405b6ecee1fdcdba8a910d2 nz_linz_nzgd2000-ka20161114-grid06.tif
+          04bdad18f8cf564216ba074c8945ec8c893d9f74d6599712eb06d9018e25a5bf nz_linz_nzgd2000-ka20161114-grid07.tif
+          81cbb8478a2fb02a96ef3a3ebcdd455d8e33185c9da55f1365b4a1d1a26f2f35 nz_linz_nzgd2000-ka20161114-grid08.tif
+          49ddfde7ced31085fb74b7744fe813952dc7500864003a7bedb8e895f67ced07 nz_linz_nzgd2000-ka20161114-grid09.tif
+          46e8b0adddf2365e9e2dce16786f7f21a316c7f4ed6aa30d9b5e1d823a443153 nz_linz_nzgd2000-ka20161114-grid10.tif
+          fe7a634090ba079f096271e9bbfaaedb754d713b0ee38b65fb0219086a5bb77e nz_linz_nzgd2000-ka20161114-grid11.tif
+          aacab2d60260c8a822a693ea6dabed160321e40b7c79b2405da312a2e1e9ca8c nz_linz_nzgd2000-ka20161114-grid12.tif
+          63bf9ca9ed4e092e4f8d7e58cd5c93ce8ee903e211cff045f216fa33e95245cc nz_linz_nzgd2000-lg20130816-grid02.tif
+          e0217320c6a6c33e2a34031f1b0243186383fc4bb9b15779040ed69a07f262b2 nz_linz_nzgd2000-mq20041223-grid011.tif
+          2ec0ff4adbf449e2db6235dfc795e5451b57fde5d9e0959389c49002b78c945c nz_linz_nzgd2000-mq20041223-grid012.tif
+          96a2b879bceab0e4e08229179d3f07e77933cb2f798de0162897c3a4492a8c19 nz_linz_nzgd2000-mq20041223-grid013.tif
+          37bbea54c8d7a8bdce7874a125a179ab10a7595a540a987f4b7e7ce53bce90f0 nz_linz_nzgd2000-mq20041223-grid014.tif
+          c29d0a8637547d4048a8f837249599888fb386610ab57c3a126b97d645967807 nz_linz_nzgd2000-mq20041223-grid015.tif
+          2894b33c82c168f8619b684d04ce33c03d7308f5991320838b8ddbe0c42e681b nz_linz_nzgd2000-mq20041223-grid016.tif
+          1472b55d07ccfa7b205c79e6a4f6fdac8a6e97a8be7ed06301f7ab4b8a9c972d nz_linz_nzgd2000-ndm-grid02.tif
+          e4dd4cb4b8742c372b5ad54bec80291b36361b96a422cb617ed21f33c5db767a nz_linz_nzgd2000-si20030821-grid01.tif
           EOF
-      - name: GeoTIFF grid, TIN and vertical operation tests
-        run: cargo test -p projicio-core --test horizontal_shift_grid_proj_data_geotiff --test vertical_operations --test tin_and_nadcon5_operations
+      - name: GeoTIFF grid, TIN, vertical and deformation operation tests
+        run: cargo test -p projicio-core --test horizontal_shift_grid_proj_data_geotiff --test vertical_operations --test tin_and_nadcon5_operations --test deformation_operations
 
   registry:
     runs-on: ubuntu-latest

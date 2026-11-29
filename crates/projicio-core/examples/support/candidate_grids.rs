@@ -1,13 +1,13 @@
 use std::path::Path;
 
 use projicio_core::horizontal_shift_grid::{accepted_names, register_from_directory};
-use projicio_core::iso19111::Crs;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
+use projicio_core::iso19111::{CoordinateEpochs, Crs};
 use projicio_core::operation_factory::{
     CrsToCrsOptions, GridAvailabilityUse, crs_to_crs_operations,
 };
 
-pub fn epsg_crs(text: &str) -> Result<Crs, String> {
+fn epsg_crs(text: &str) -> Result<Crs, String> {
     let code = text
         .strip_prefix("EPSG:")
         .unwrap_or(text)
@@ -16,16 +16,68 @@ pub fn epsg_crs(text: &str) -> Result<Crs, String> {
     create_coordinate_reference_system(code).map_err(|e| e.to_string())
 }
 
-pub fn register_candidate_grids(
-    directory: &Path,
+fn crs_and_coordinate_epoch(text: &str) -> Result<(Crs, Option<f64>), String> {
+    // cs2cs reads "EPSG:8254@2010" as a CRS at a coordinate epoch
+    let Some((code, epoch)) = text.split_once('@') else {
+        return Ok((epsg_crs(text)?, None));
+    };
+    let epoch = epoch
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| format!("{text} has a non-numeric value after @"))?;
+    Ok((epsg_crs(code.trim())?, Some(epoch)))
+}
+
+pub struct OperationRequest {
+    pub source: Crs,
+    pub target: Crs,
+    // the fourth input column, or the epoch after @ when one CRS has one
+    pub epoch: Option<f64>,
+    // the epochs after @ when both CRSs have one
+    pub coordinate_epochs: Option<CoordinateEpochs>,
+}
+
+pub fn operation_request(
     from: &str,
     to: &str,
-    epoch: Option<f64>,
+    epoch_column: Option<f64>,
+) -> Result<OperationRequest, String> {
+    let (source, source_epoch) = crs_and_coordinate_epoch(from)?;
+    let (target, target_epoch) = crs_and_coordinate_epoch(to)?;
+    let (epoch, coordinate_epochs) = match (source_epoch, target_epoch, epoch_column) {
+        (Some(source_epoch), Some(target_epoch), None) => (
+            Some(source_epoch),
+            Some(CoordinateEpochs {
+                source: source_epoch,
+                target: target_epoch,
+            }),
+        ),
+        // proj writes set +v_4 with the one epoch given, at the start and the end of the pipeline
+        (Some(epoch), None, None) | (None, Some(epoch), None) => (Some(epoch), None),
+        (None, None, epoch_column) => (epoch_column, None),
+        (Some(_), _, Some(_)) | (_, Some(_), Some(_)) => {
+            return Err(format!(
+                "{from} to {to}: give an epoch after @ or an epoch column, not both"
+            ));
+        }
+    };
+    Ok(OperationRequest {
+        source,
+        target,
+        epoch,
+        coordinate_epochs,
+    })
+}
+
+pub fn register_candidate_grids(
+    directory: &Path,
+    request: &OperationRequest,
 ) -> Result<(), String> {
     let listed = crs_to_crs_operations(
-        &epsg_crs(from)?,
-        &epsg_crs(to)?,
-        epoch,
+        &request.source,
+        &request.target,
+        request.epoch,
+        request.coordinate_epochs,
         CrsToCrsOptions::default(),
         GridAvailabilityUse::KnownAvailable,
     )

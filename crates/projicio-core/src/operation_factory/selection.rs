@@ -4,10 +4,10 @@ use super::candidate::{CandidateOperation, operation_domains};
 use super::context::{GridAvailabilityUse, OperationContext};
 use super::execution::{ExecutionPlan, GeographicToCrs, NotExecutable};
 use super::extent::AreaOfUse;
-use super::search::create_operations;
+use super::search::{accepts_coordinate_epoch, create_operations};
 use crate::Error;
-use crate::iso19111::Crs;
 use crate::iso19111::authority_factory::create_coordinate_reference_system;
+use crate::iso19111::{CoordinateEpochs, Crs, rounded_epoch_in_decimal_year};
 
 // proj_trans tries the best operation and two more before it falls back
 const ATTEMPTS: usize = 3;
@@ -173,12 +173,14 @@ pub fn crs_to_crs_operations(
     source: &Crs,
     target: &Crs,
     epoch: Option<f64>,
+    coordinate_epochs: Option<CoordinateEpochs>,
     options: CrsToCrsOptions,
     grid_availability: GridAvailabilityUse,
 ) -> Result<Vec<CandidateOperation>, Error> {
     // the proj_create_operations list CandidateOperations starts from, without the operations that need an epoch when none is given
     let context = OperationContext {
         allow_ballpark: options.allow_ballpark,
+        coordinate_epochs,
         ..OperationContext::crs_to_crs(grid_availability)
     };
     Ok(create_operations(source, target, &context)?
@@ -210,11 +212,46 @@ fn no_operation(source: &Crs, target: &Crs) -> Error {
 
 impl CandidateOperations {
     pub fn new(source: &Crs, target: &Crs) -> Result<Self, Error> {
-        Self::build(source, target, None, CrsToCrsOptions::default())
+        Self::build(source, target, None, None, CrsToCrsOptions::default())
     }
 
     pub fn at_epoch(source: &Crs, target: &Crs, epoch: f64) -> Result<Self, Error> {
-        Self::build(source, target, Some(epoch), CrsToCrsOptions::default())
+        Self::build(
+            source,
+            target,
+            Some(epoch),
+            None,
+            CrsToCrsOptions::default(),
+        )
+    }
+
+    pub fn between_epochs(
+        source: &Crs,
+        source_epoch: f64,
+        target: &Crs,
+        target_epoch: f64,
+    ) -> Result<Self, Error> {
+        // proj_create_crs_to_crs between two CoordinateMetadata, as cs2cs builds for "EPSG:a@epoch" or --s_epoch and --t_epoch
+        for crs in [source, target] {
+            if !accepts_coordinate_epoch(crs)? {
+                return Err(Error::UnsupportedCrs(format!(
+                    "{}: Coordinate epoch should not be provided for a static CRS",
+                    crs.name()
+                )));
+            }
+        }
+        let epochs = CoordinateEpochs {
+            source: source_epoch,
+            target: target_epoch,
+        };
+        // proj writes set +v_4 with the rounded source epoch before the steps of every operation it returns
+        Self::build(
+            source,
+            target,
+            Some(rounded_epoch_in_decimal_year(source_epoch)),
+            Some(epochs),
+            CrsToCrsOptions::default(),
+        )
     }
 
     pub fn with_options(
@@ -222,7 +259,7 @@ impl CandidateOperations {
         target: &Crs,
         options: CrsToCrsOptions,
     ) -> Result<Self, Error> {
-        Self::build(source, target, None, options)
+        Self::build(source, target, None, None, options)
     }
 
     pub fn from_epsg(source_code: u32, target_code: u32) -> Result<Self, Error> {
@@ -282,15 +319,21 @@ impl CandidateOperations {
         source: &Crs,
         target: &Crs,
         epoch: Option<f64>,
+        coordinate_epochs: Option<CoordinateEpochs>,
         options: CrsToCrsOptions,
     ) -> Result<Self, Error> {
         let candidates_with = |grid_availability| -> Result<Vec<PreparedCandidate>, Error> {
-            Ok(
-                crs_to_crs_operations(source, target, epoch, options, grid_availability)?
-                    .into_iter()
-                    .map(PreparedCandidate::new)
-                    .collect(),
-            )
+            Ok(crs_to_crs_operations(
+                source,
+                target,
+                epoch,
+                coordinate_epochs,
+                options,
+                grid_availability,
+            )?
+            .into_iter()
+            .map(PreparedCandidate::new)
+            .collect())
         };
         let candidate_operations =
             |candidates: Vec<PreparedCandidate>, prepared_areas: Option<PreparedAreas>| Self {
@@ -372,6 +415,7 @@ pub fn operations_with_known_grids_available(
         source,
         target,
         epoch,
+        None,
         CrsToCrsOptions::default(),
         GridAvailabilityUse::KnownAvailable,
     )?

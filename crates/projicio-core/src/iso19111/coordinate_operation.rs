@@ -155,6 +155,13 @@ const METHOD_ABRIDGED_MOLODENSKY: i32 = 9605;
 
 const INVERSE_OF: &str = "Inverse of ";
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CoordinateEpochs {
+    // decimal years
+    pub source: f64,
+    pub target: f64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PointMotionOperation {
     pub name: String,
@@ -166,6 +173,8 @@ pub struct PointMotionOperation {
     pub method: OperationMethod,
     pub parameter_values: Vec<OperationParameterValue>,
     pub accuracies: Vec<String>,
+    // proj's PointMotionOperation::cloneWithEpochs sets these, and only then does the operation have a PROJ string
+    pub coordinate_epochs: Option<CoordinateEpochs>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

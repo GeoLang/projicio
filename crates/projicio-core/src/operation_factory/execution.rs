@@ -1,5 +1,6 @@
 // adapted from PROJ src/iso19111/crs.cpp, operation/singleoperation.cpp, operation/conversion.cpp, operation/transformation.cpp, operation/concatenatedoperation.cpp, operation/coordinateoperationfactory.cpp, io.cpp and src/transformations/affine.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+mod deformation;
 mod proj_string_steps;
 mod vertical;
 #[cfg(test)]
@@ -20,10 +21,7 @@ use crate::horizontal_shift_grid::{
     tin_shift,
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure};
-use crate::iso19111::coordinate_operation::{
-    PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE, PARAMETER_POINT_MOTION_VELOCITY_NORTH_GRID_FILE,
-    PARAMETER_TIN_OFFSET_FILE,
-};
+use crate::iso19111::coordinate_operation::PARAMETER_TIN_OFFSET_FILE;
 use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystem, CoordinateSystemAxis};
 use crate::iso19111::method_and_parameter_codes::{
     CTABLE2, GENERAL_SHIFT_GTIFF, HEIGHT_TO_GEOGRAPHIC_3D, HORIZONTAL_SHIFT_GTIFF,
@@ -426,6 +424,8 @@ enum ExecutableStep {
         inverse: bool,
     },
     Vertical(VerticalStep),
+    GeocentricShifts(deformation::GeocentricShifts),
+    DeformationModel(deformation::DeformationModelStep),
     ProjBased {
         steps: Vec<ExecutableStep>,
         restores_horizontal: bool,
@@ -618,6 +618,8 @@ impl ExecutableStep {
                 Ok(target.encode(shifted))
             }
             ExecutableStep::Vertical(step) => step.run(native),
+            ExecutableStep::GeocentricShifts(shifts) => shifts.run(native, epoch),
+            ExecutableStep::DeformationModel(step) => step.run(native, epoch),
             ExecutableStep::ProjBased {
                 steps,
                 restores_horizontal,
@@ -871,17 +873,6 @@ fn grid_not_executable(error: Error) -> NotExecutable {
     }
 }
 
-fn velocity_grid_refusal(
-    method_name: &str,
-    parameter_values: &[OperationParameterValue],
-) -> NotExecutable {
-    // TODO: the velocity grid and deformation model methods, which PROJ runs as deformation and defmodel steps
-    NotExecutable::unported(format!(
-        "{method_name} moves points by the velocity grid or deformation model {}, which projicio does not apply",
-        file_names(parameter_values).join(", ")
-    ))
-}
-
 fn compile_step(
     step: &CoordinateOperation,
     position: GridPosition<'_>,
@@ -898,10 +889,9 @@ fn compile_step(
         CoordinateOperation::Transformation(transformation) => {
             compile_transformation(transformation, position)
         }
-        CoordinateOperation::PointMotion(point_motion) => Err(velocity_grid_refusal(
-            &point_motion.method.name,
-            &point_motion.parameter_values,
-        )),
+        CoordinateOperation::PointMotion(point_motion) => {
+            deformation::point_motion(point_motion).map(|step| vec![step])
+        }
         CoordinateOperation::Concatenated(concatenated) => Err(NotExecutable::unported(format!(
             "{} is a concatenated operation inside a step",
             concatenated.name
@@ -1114,18 +1104,8 @@ fn compile_transformation(
     position: GridPosition<'_>,
 ) -> Result<Vec<ExecutableStep>, NotExecutable> {
     let parameter_values = &transformation.parameter_values;
-    let has_velocity_grid = grid_files(parameter_values).iter().any(|(code, _)| {
-        [
-            PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE,
-            PARAMETER_POINT_MOTION_VELOCITY_NORTH_GRID_FILE,
-        ]
-        .contains(code)
-    });
-    if has_velocity_grid {
-        return Err(velocity_grid_refusal(
-            &transformation.method.name,
-            parameter_values,
-        ));
+    if let Some(step) = deformation::velocity_transformation(transformation, position)? {
+        return Ok(vec![step]);
     }
     if let Some(inverse) = general_shift_direction(&transformation.method) {
         return general_shift_grid(inverse, transformation).map(|step| vec![step]);
@@ -1517,9 +1497,38 @@ fn compile_geodetic_transformation(
 
 pub(crate) fn pipeline_key(operation: &CoordinateOperation) -> Option<String> {
     // stands in for proj's exportToPROJString when removeDuplicateOps compares operations
+    steps_key(flattened_steps(operation))
+}
+
+type AxisKey = (bool, f64, Option<f64>);
+
+enum StepKey {
+    Unchanged { source: AxisKey, target: AxisKey },
+    Written(String),
+}
+
+fn steps_key<'a>(steps: impl IntoIterator<Item = &'a CoordinateOperation>) -> Option<String> {
+    // io.cpp PROJStringFormatter merges the axis swaps and unit conversions of adjacent unchanged steps into those of the run's first source and last target
+    let unchanged_text =
+        |source: AxisKey, target: AxisKey| format!("unchanged|{source:?}|{target:?};");
     let mut key = String::new();
-    for step in flattened_steps(operation) {
-        key.push_str(&step_key(step)?);
+    let mut unchanged_run: Option<(AxisKey, AxisKey)> = None;
+    for step in steps {
+        match step_key(step)? {
+            StepKey::Unchanged { source, target } => {
+                let first_source = unchanged_run.map_or(source, |(first_source, _)| first_source);
+                unchanged_run = Some((first_source, target));
+            }
+            StepKey::Written(written) => {
+                if let Some((source, target)) = unchanged_run.take() {
+                    key.push_str(&unchanged_text(source, target));
+                }
+                key.push_str(&written);
+            }
+        }
+    }
+    if let Some((source, target)) = unchanged_run {
+        key.push_str(&unchanged_text(source, target));
     }
     Some(key)
 }
@@ -1529,7 +1538,7 @@ fn unchanged_coordinates_key(
     parameter_values: &[OperationParameterValue],
     source: &Crs,
     target: &Crs,
-) -> Option<String> {
+) -> Option<StepKey> {
     // proj's PROJStringFormatter reduces these steps to the axis swaps and unit conversions of their two CRSs
     let all_zero = si_parameters(parameter_values)
         .iter()
@@ -1557,23 +1566,20 @@ fn unchanged_coordinates_key(
         }
         _ => false,
     };
-    let axis_key = |axes: GeographicAxes| {
+    let axis_key = |axes: GeographicAxes| -> AxisKey {
         (
             axes.latitude_first,
             axes.radians_per_unit,
             axes.metres_per_height_unit,
         )
     };
-    unchanged.then(|| {
-        format!(
-            "unchanged|{:?}|{:?};",
-            axis_key(source_axes),
-            axis_key(target_axes)
-        )
+    unchanged.then(|| StepKey::Unchanged {
+        source: axis_key(source_axes),
+        target: axis_key(target_axes),
     })
 }
 
-fn step_key(step: &CoordinateOperation) -> Option<String> {
+fn step_key(step: &CoordinateOperation) -> Option<StepKey> {
     let (method, parameter_values) = match step {
         CoordinateOperation::Conversion { conversion, .. } => {
             (&conversion.method, &conversion.parameter_values)
@@ -1585,7 +1591,9 @@ fn step_key(step: &CoordinateOperation) -> Option<String> {
             (&point_motion.method, &point_motion.parameter_values)
         }
         CoordinateOperation::Concatenated(_) => return None,
-        CoordinateOperation::ProjBased(proj_based) => return proj_based_key(proj_based),
+        CoordinateOperation::ProjBased(proj_based) => {
+            return proj_based_key(proj_based).map(StepKey::Written);
+        }
     };
     let code = method_code(&method.identifiers, &method.name)
         .ok()
@@ -1595,12 +1603,12 @@ fn step_key(step: &CoordinateOperation) -> Option<String> {
         Some(METHOD_CHANGE_VERTICAL_UNIT | METHOD_HEIGHT_DEPTH_REVERSAL)
     ) {
         // singleoperation.cpp exportToPROJStringGeneric writes these steps from the factor alone, whatever the CRSs
-        return Some(format!(
+        return Some(StepKey::Written(format!(
             "{:?}|{:?}|{:?};",
             method.identifiers,
             method.name,
             si_parameters(parameter_values),
-        ));
+        )));
     }
     if let Some(key) =
         unchanged_coordinates_key(code, parameter_values, step.source_crs(), step.target_crs())
@@ -1609,13 +1617,13 @@ fn step_key(step: &CoordinateOperation) -> Option<String> {
     }
     let source = crs_key(step.source_crs())?;
     let target = crs_key(step.target_crs())?;
-    Some(format!(
+    Some(StepKey::Written(format!(
         "{:?}|{:?}|{:?}|{:?}|{source}|{target};",
         method.identifiers,
         method.name,
         si_parameters(parameter_values),
         file_names(parameter_values),
-    ))
+    )))
 }
 
 fn proj_based_key(proj_based: &ProjBasedOperation) -> Option<String> {
@@ -1627,9 +1635,9 @@ fn proj_based_key(proj_based: &ProjBasedOperation) -> Option<String> {
         "{:?}|{interpolation}|{}[",
         proj_based.horizontal_crs, proj_based.restores_horizontal
     );
-    for step in proj_based.steps.iter().flat_map(flattened_steps) {
-        key.push_str(&step_key(step)?);
-    }
+    key.push_str(&steps_key(
+        proj_based.steps.iter().flat_map(flattened_steps),
+    )?);
     key.push_str("];");
     Some(key)
 }

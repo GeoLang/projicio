@@ -456,19 +456,18 @@ fn operations_from_any(crs_code: u32) -> Vec<DirectedOperation> {
 
 fn promoted_to_3d(operation: CandidateOperation) -> Result<CandidateOperation, Error> {
     // the sourceAndTargetAre3D branch of proj's createTransformations, setCRSs on every step promoted to 3D
-    let CoordinateOperation::Concatenated(concatenated) = &operation.operation else {
+    if !matches!(operation.operation, CoordinateOperation::Concatenated(_)) {
         let source = vertical::promote_to_3d(operation.source_crs());
         let target = vertical::promote_to_3d(operation.target_crs());
         return Ok(operation.with_crs(&source, &target));
-    };
-    let steps = concatenated
-        .steps
-        .iter()
+    }
+    let steps = operation
+        .step_candidates()
+        .into_iter()
         .map(|step| {
-            CandidateOperation::new(step.clone()).with_crs(
-                &vertical::promote_to_3d(step.source_crs()),
-                &vertical::promote_to_3d(step.target_crs()),
-            )
+            let source = vertical::promote_to_3d(step.source_crs());
+            let target = vertical::promote_to_3d(step.target_crs());
+            step.with_crs(&source, &target)
         })
         .collect();
     concatenate(steps, true)?.ok_or_else(|| Error::Factory {

@@ -209,6 +209,67 @@ fn geographic_3d_to_vertical_only_crs_runs_the_ballpark_as_cs2cs_with_proj_ini()
     }
 }
 
+fn assert_candidates_without_grids_rank_as_projinfo(source: u32, target: u32, expected: &[&str]) {
+    // PROJ_DATA=<proj.db and proj.ini> projinfo -s EPSG:a -t EPSG:b --spatial-test intersects --grid-check discard_missing --summary
+    let operations = CandidateOperations::new(&crs(source), &crs(target)).unwrap();
+    let names: Vec<&str> = operations
+        .operations()
+        .map(CandidateOperation::name)
+        .collect();
+    assert_eq!(names, expected);
+}
+
+#[test]
+fn wgs84_3d_to_mgi_and_evrf2000_austria_height_without_grids_ranks_the_ballpark_offset_first_as_projinfo_does()
+ {
+    // FilterResults::sort puts the ballpark offset's +proj=noop before the nine steps of each Helmert pipeline
+    assert_candidates_without_grids_rank_as_projinfo(
+        4979,
+        9501,
+        &[
+            "Inverse of Transformation from EVRF2000 Austria height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction) + Inverse of Ballpark geographic offset from MGI to WGS 84",
+            "Inverse of Transformation from EVRF2000 Austria height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction) + Inverse of MGI to WGS 84 (3)",
+            "Inverse of Transformation from EVRF2000 Austria height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction) + Inverse of MGI to WGS 84 (8)",
+        ],
+    );
+}
+
+#[test]
+fn wgs84_3d_to_hd72_eov_and_eoma_1980_height_without_grids_ranks_the_ballpark_offset_first_as_projinfo_does()
+ {
+    assert_candidates_without_grids_rank_as_projinfo(
+        4979,
+        10660,
+        &[
+            "Inverse of Transformation from EOMA 1980 height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction) + Inverse of Ballpark geographic offset from HD72 to WGS 84 + Egyseges Orszagos Vetuleti",
+            "Inverse of Transformation from EOMA 1980 height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction) + Inverse of HD72 to WGS 84 (4) + Egyseges Orszagos Vetuleti",
+            "Inverse of Transformation from EOMA 1980 height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction) + Inverse of HD72 to WGS 84 (3) + Egyseges Orszagos Vetuleti",
+        ],
+    );
+}
+
+#[test]
+fn wgs84_3d_to_hd72_eov_and_eoma_1980_height_goes_back_through_hd72_as_projinfo_does() {
+    // PROJ_DATA=<proj.db and proj.ini> projinfo -s EPSG:4979 -t EPSG:10660 --spatial-test intersects --grid-check known_available --summary
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&crs(4979), &crs(10660), &context).unwrap();
+    let ballpark_vertical_to_hd72 = "Inverse of Transformation from EOMA 1980 height to HD72 (ballpark vertical transformation, without ellipsoid height to vertical height correction)";
+    let ballpark_vertical_to_wgs84 = "Inverse of Transformation from EOMA 1980 height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction)";
+    assert_eq!(
+        names(&operations),
+        [
+            "Inverse of HD72 to WGS 84 (4) + HD72 to ETRF2000 (2) + ETRF2000 to EOMA 1980 height (2) + Inverse of HD72 to ETRF2000 (2) + Egyseges Orszagos Vetuleti".to_string(),
+            "Inverse of HD72 to WGS 84 (3) + HD72 to ETRF2000 (2) + ETRF2000 to EOMA 1980 height (2) + Inverse of HD72 to ETRF2000 (2) + Egyseges Orszagos Vetuleti".to_string(),
+            "Inverse of ETRS89 to WGS 84 (1) + ETRS89 to ETRF2000 + ETRF2000 to EOMA 1980 height (2) + Inverse of HD72 to ETRF2000 (2) + Egyseges Orszagos Vetuleti".to_string(),
+            "Inverse of ETRS89 to WGS 84 (1) + ETRS89 to ETRF2000 + ETRF2000 to EOMA 1980 height (2) + Inverse of Ballpark geographic offset from HD72 to ETRF2000 + Egyseges Orszagos Vetuleti".to_string(),
+            format!("{ballpark_vertical_to_hd72} + Inverse of Ballpark geographic offset from HD72 to WGS 84 + Egyseges Orszagos Vetuleti"),
+            format!("{ballpark_vertical_to_wgs84} + Inverse of Ballpark geographic offset from HD72 to WGS 84 + Egyseges Orszagos Vetuleti"),
+            format!("{ballpark_vertical_to_hd72} + Inverse of HD72 to WGS 84 (4) + Egyseges Orszagos Vetuleti"),
+            format!("{ballpark_vertical_to_hd72} + Inverse of HD72 to WGS 84 (3) + Egyseges Orszagos Vetuleti"),
+        ]
+    );
+}
+
 #[derive(Debug, Default)]
 struct Expectations {
     count: Option<usize>,

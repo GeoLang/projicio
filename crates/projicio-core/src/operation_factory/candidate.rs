@@ -148,6 +148,21 @@ impl CandidateOperation {
         steps_of(&self.operation)
     }
 
+    pub(crate) fn inverse_of_step(&self, index: usize) -> Result<CoordinateOperation, Error> {
+        step_inverse(&self.steps()[index], &self.inverted_steps[index])
+    }
+
+    pub(crate) fn step_candidates(&self) -> Vec<CandidateOperation> {
+        self.steps()
+            .iter()
+            .zip(&self.inverted_steps)
+            .map(|(step, inverted)| CandidateOperation {
+                inverted_steps: vec![inverted.clone()],
+                ..CandidateOperation::new(step.clone())
+            })
+            .collect()
+    }
+
     pub fn from_registry(code: OperationCode<'_>) -> Result<Self, Error> {
         Ok(Self::new(create_coordinate_operation(code)?))
     }

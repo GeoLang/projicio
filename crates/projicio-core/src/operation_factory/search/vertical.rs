@@ -714,21 +714,22 @@ fn compatible_for_same_source_and_target(
     second: &CandidateOperation,
 ) -> Result<bool, Error> {
     // proj's useCompatibleTransformationsForSameSourceTarget
-    let transformations = |operation: &CandidateOperation| -> Vec<CoordinateOperation> {
+    let transformations = |operation: &CandidateOperation| -> Vec<(usize, CoordinateOperation)> {
         operation
             .steps()
             .iter()
-            .filter(|step| matches!(step, CoordinateOperation::Transformation(_)))
             .cloned()
+            .enumerate()
+            .filter(|(_, step)| matches!(step, CoordinateOperation::Transformation(_)))
             .collect()
     };
-    for step in transformations(first) {
+    for (_, step) in transformations(first) {
         let step_name = normalized_2d_3d_name(step.name());
         let (step_source, step_target) = (step.source_crs().name(), step.target_crs().name());
         if step_source == "unknown" || step_target == "unknown" {
             continue;
         }
-        for other in transformations(second) {
+        for (other_index, other) in transformations(second) {
             let (other_source, other_target) =
                 (other.source_crs().name(), other.target_crs().name());
             if other_source == "unknown" || other_target == "unknown" {
@@ -741,11 +742,9 @@ fn compatible_for_same_source_and_target(
                     return Ok(false);
                 }
             } else if step_source == other_target && step_target == other_source {
-                let inverse_name = CandidateOperation::new(other.clone())
-                    .inverse()?
-                    .name()
-                    .to_string();
-                if !both_null && step_name != normalized_2d_3d_name(&inverse_name) {
+                // proj's InverseTransformation::inverse is the forward operation, which inverted_steps keeps
+                let inverse = second.inverse_of_step(other_index)?;
+                if !both_null && step_name != normalized_2d_3d_name(inverse.name()) {
                     return Ok(false);
                 }
             }

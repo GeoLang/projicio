@@ -1,6 +1,7 @@
 // adapted from PROJ src/iso19111/io.cpp (PROJStringFormatter::toString), src/iso19111/operation/singleoperation.cpp (setupPROJGeodeticSourceCRS, setupPROJGeodeticTargetCRS, Transformation::_exportToPROJString), src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString), src/iso19111/crs.cpp (GeodeticCRS::addAngularUnitConvertAndAxisSwap, GeographicCRS::_exportToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap) and src/iso19111/operation/coordinateoperationfactory.cpp (FilterResults::sort) (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::deformation::{GeocentricShift, GeocentricShifts};
+use super::vertical::VerticalStep;
 use super::{
     CandidateOperation, CoordinateOperation, ExecutableStep, GeodeticEnd, GeographicAxes,
     GridPosition, METHOD_GEOGRAPHIC_2D_OFFSETS, METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS,
@@ -16,7 +17,9 @@ use crate::iso19111::method_and_parameter_codes::{
     METHOD_GEOGRAPHIC3D_OFFSET_BY_VELOCITY_GRID_NTV2_VEL, METHOD_NEW_ZEALAND_DEFORMATION_MODEL,
     METHOD_POSITION_VECTOR_GEOCENTRIC_AND_NEU_VELOCITIES_GTG, PARAMETER_LONGITUDE_OFFSET,
 };
-use crate::iso19111::{Crs, proj_well_known_prime_meridian};
+use crate::iso19111::{
+    Crs, ProjBasedOperation, VerticalHorizontalCrs, proj_well_known_prime_meridian,
+};
 
 // parammappings.cpp gives these projections an +axis= parameter, after which addUnitConvertAndAxisSwap writes no axisswap
 const PROJECTIONS_WITH_AXIS_PARAMETER: [i32; 3] = [9808, 9819, 1042];
@@ -661,16 +664,124 @@ fn optimized(mut steps: Vec<ProjStringStep>) -> Vec<ProjStringStep> {
     steps
 }
 
+fn operation_steps<'a>(
+    operation: &'a CoordinateOperation,
+    compiled: &'a Result<Vec<ExecutableStep>, NotExecutable>,
+) -> Option<Vec<ProjStringStep<'a>>> {
+    match (grid_shift(operation), compiled) {
+        (Some(grid), _) => grid_shift_steps(operation, grid),
+        (None, Ok(compiled)) => proj_string_steps(operation, compiled),
+        (None, Err(_)) => deformation_steps_without_grids(operation),
+    }
+}
+
+struct ProjBasedPart<'a> {
+    operations: Vec<&'a CoordinateOperation>,
+    compiled: Vec<Result<Vec<ExecutableStep>, NotExecutable>>,
+}
+
+fn proj_based_parts(proj_based: &ProjBasedOperation) -> Vec<ProjBasedPart<'_>> {
+    proj_based
+        .steps
+        .iter()
+        .map(|step| {
+            let operations = flattened_steps(step);
+            let compiled = operations
+                .iter()
+                .map(|operation| compile_step(operation, GridPosition::ProjBased(proj_based)))
+                .collect();
+            ProjBasedPart {
+                operations,
+                compiled,
+            }
+        })
+        .collect()
+}
+
+fn part_steps<'a>(part: &'a ProjBasedPart) -> Option<Vec<ProjStringStep<'a>>> {
+    let mut steps = Vec::new();
+    for (operation, compiled) in part.operations.iter().zip(&part.compiled) {
+        steps.extend(operation_steps(operation, compiled)?);
+    }
+    Some(steps)
+}
+
+fn writes_no_vertical_step(part: &ProjBasedPart) -> bool {
+    // singleoperation.cpp exportToPROJStringChangeVerticalUnit writes no step for a factor of one
+    part.compiled.iter().all(|compiled| {
+        matches!(compiled, Ok(steps) if steps.iter().all(|step| matches!(
+            step,
+            ExecutableStep::Vertical(VerticalStep::Scale { factor }) if *factor == 1.0
+        )))
+    })
+}
+
+fn proj_based_steps<'a>(
+    proj_based: &ProjBasedOperation,
+    parts: &'a [ProjBasedPart],
+) -> Option<Vec<ProjStringStep<'a>>> {
+    // coordinateoperationfactory.cpp MyPROJStringExportableHorizNullVertical writes the horizontal operation alone
+    if let [horizontal] = parts {
+        return part_steps(horizontal);
+    }
+    // TODO: count the steps of MyPROJStringExportableHorizVerticalHorizPROJBased
+    if !matches!(proj_based.horizontal_crs, VerticalHorizontalCrs::Target) {
+        return None;
+    }
+    let [first, second] = parts else {
+        return None;
+    };
+    // proj's PROJBasedOperation::inverse writes the pipeline of the operation from the compound CRS to geogDst inverted
+    let (geographic, inverted) = match (&*proj_based.source_crs, &*proj_based.target_crs) {
+        (_, target @ Crs::Geographic(_)) => (target, false),
+        (source @ Crs::Geographic(_), _) => (source, true),
+        _ => return None,
+    };
+    let (horizontal, vertical) = if inverted {
+        (second, first)
+    } else {
+        (first, second)
+    };
+    // TODO: write the vertical steps that pushOmitHorizontalConversionInVertTransformation leaves
+    if !writes_no_vertical_step(vertical) {
+        return None;
+    }
+    let axes = geographic_axes(geographic).ok()?;
+    // MyPROJStringExportableHorizVertical writes the conversion back to geogDst under pushOmitZUnitConversion
+    let without_height = GeographicAxes {
+        metres_per_height_unit: None,
+        ..axes
+    };
+    let horizontal_steps = part_steps(horizontal)?;
+    let mut steps = Vec::new();
+    if inverted {
+        steps.extend(to_radians(&without_height));
+        steps.extend(from_radians(&axes));
+        steps.extend(horizontal_steps);
+    } else {
+        steps.extend(horizontal_steps);
+        steps.extend(to_radians(&axes));
+        steps.extend(from_radians(&without_height));
+    }
+    Some(steps)
+}
+
 fn proj_string_step_count(
     operations: &[&CoordinateOperation],
     compiled: &[Result<Vec<ExecutableStep>, NotExecutable>],
 ) -> usize {
+    let parts: Vec<Vec<ProjBasedPart>> = operations
+        .iter()
+        .map(|operation| match operation {
+            CoordinateOperation::ProjBased(proj_based) => proj_based_parts(proj_based),
+            _ => Vec::new(),
+        })
+        .collect();
     let mut steps = Vec::new();
-    for (operation, compiled) in operations.iter().zip(compiled) {
-        let operation_steps = match (grid_shift(operation), compiled) {
-            (Some(grid), _) => grid_shift_steps(operation, grid),
-            (None, Ok(compiled)) => proj_string_steps(operation, compiled),
-            (None, Err(_)) => deformation_steps_without_grids(operation),
+    for ((operation, compiled), parts) in operations.iter().zip(compiled).zip(&parts) {
+        let operation_steps = match operation {
+            CoordinateOperation::ProjBased(proj_based) => proj_based_steps(proj_based, parts),
+            _ => operation_steps(operation, compiled),
         };
         let Some(operation_steps) = operation_steps else {
             return 0;

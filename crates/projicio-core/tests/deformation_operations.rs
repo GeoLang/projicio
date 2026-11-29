@@ -1,7 +1,9 @@
+mod compound_crs;
 mod proj_data;
 
 use std::path::Path;
 
+use compound_crs::compound;
 use proj_data::proj_data_directory;
 use projicio_core::horizontal_shift_grid;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
@@ -106,24 +108,24 @@ fn vertical_offset_by_velocity_grid_runs_as_cct() {
 
 fn between_epochs_with_grids(
     directory: &Path,
-    source: (u32, f64),
-    target: (u32, f64),
+    (source_crs, source_epoch): (Crs, f64),
+    (target_crs, target_epoch): (Crs, f64),
 ) -> CandidateOperations {
-    let (source_crs, target_crs) = (crs(source.0), crs(target.0));
     let listed = crs_to_crs_operations(
         &source_crs,
         &target_crs,
-        Some(source.1),
+        Some(source_epoch),
         Some(CoordinateEpochs {
-            source: source.1,
-            target: target.1,
+            source: source_epoch,
+            target: target_epoch,
         }),
         CrsToCrsOptions::default(),
         GridAvailabilityUse::KnownAvailable,
     )
     .unwrap();
     register_grids_of(directory, &listed.iter().collect::<Vec<_>>());
-    CandidateOperations::between_epochs(&source_crs, source.1, &target_crs, target.1).unwrap()
+    CandidateOperations::between_epochs(&source_crs, source_epoch, &target_crs, target_epoch)
+        .unwrap()
 }
 
 #[test]
@@ -145,7 +147,8 @@ fn epoch_change_inside_a_datum_pivot_matches_cs2cs() {
     let Some(directory) = proj_data_directory(&["ca_nrc_NAD83v70VG.tif"]) else {
         return;
     };
-    let operations = between_epochs_with_grids(&directory, (8254, 2010.0), (7912, 2020.0));
+    let operations =
+        between_epochs_with_grids(&directory, (crs(8254), 2010.0), (crs(7912), 2020.0));
     assert!(
         operations.operations().any(|operation| operation
             .name()
@@ -183,7 +186,7 @@ fn point_motion_between_epochs_matches_cs2cs() {
     let Some(directory) = proj_data_directory(&["ca_nrc_NAD83v70VG.tif"]) else {
         return;
     };
-    let forward = between_epochs_with_grids(&directory, (8254, 2010.0), (8254, 2020.0));
+    let forward = between_epochs_with_grids(&directory, (crs(8254), 2010.0), (crs(8254), 2020.0));
     assert!(
         forward
             .operations()
@@ -203,15 +206,121 @@ fn point_motion_between_epochs_matches_cs2cs() {
         forward.convert([50.0, -75.0, 20.0]).unwrap(),
         [49.999999791042, -74.999999706719, 20.090648383833],
     );
-    let backward = between_epochs_with_grids(&directory, (8254, 2020.0), (8254, 2010.0));
+    let backward = between_epochs_with_grids(&directory, (crs(8254), 2020.0), (crs(8254), 2010.0));
     assert_angular_close(
         backward.convert([60.0, -100.0, 100.0]).unwrap(),
         [60.000000134105, -100.000000564807, 99.915441256948],
     );
-    let two_dimensional = between_epochs_with_grids(&directory, (8255, 2010.0), (8255, 2020.0));
+    let two_dimensional =
+        between_epochs_with_grids(&directory, (crs(8255), 2010.0), (crs(8255), 2020.0));
     assert_angular_close(
         two_dimensional.convert([60.0, -100.0, 0.0]).unwrap(),
         [59.999999865893, -99.999999435184, 0.084558744915],
+    );
+}
+
+fn candidate_names(operations: &CandidateOperations) -> Vec<&str> {
+    operations
+        .operations()
+        .map(CandidateOperation::name)
+        .collect()
+}
+
+#[test]
+fn compound_crs_between_epochs_moves_its_points_in_the_geographic_3d_crs_as_cs2cs() {
+    // projinfo -s EPSG:8255+9245 --s_epoch 2010 -t EPSG:8255+9245 --t_epoch 2020 --spatial-test intersects --grid-check discard_missing --summary
+    // printf '60 -100 100\n50 -75 20\n' | PROJ_NETWORK=OFF cs2cs -d 12 --s_epoch 2010 --t_epoch 2020 EPSG:8255+9245 EPSG:8255+9245
+    // printf '60 -100 100.084559104452\n' | PROJ_NETWORK=OFF cs2cs -d 12 "EPSG:8255+9245@2020" "EPSG:8255+9245@2010"
+    let Some(directory) = proj_data_directory(&["ca_nrc_NAD83v70VG.tif", "ca_nrc_CGG2013an83.tif"])
+    else {
+        return;
+    };
+    let forward = between_epochs_with_grids(
+        &directory,
+        (compound(8255, 9245), 2010.0),
+        (compound(8255, 9245), 2020.0),
+    );
+    assert_eq!(
+        candidate_names(&forward),
+        [
+            "Inverse of NAD83(CSRS)v7 to CGVD2013a(2010) height (1) + Canada velocity grid v7 from epoch 2010 to epoch 2020 + NAD83(CSRS)v7 to CGVD2013a(2010) height (1)"
+        ]
+    );
+    assert_angular_close(
+        forward.convert([60.0, -100.0, 100.0]).unwrap(),
+        [59.999999865894, -99.999999435189, 100.084559104452],
+    );
+    assert_angular_close(
+        forward.convert([50.0, -75.0, 20.0]).unwrap(),
+        [49.999999791040, -74.999999706717, 20.090648120913],
+    );
+    let backward = between_epochs_with_grids(
+        &directory,
+        (compound(8255, 9245), 2020.0),
+        (compound(8255, 9245), 2010.0),
+    );
+    assert_angular_close(
+        backward.convert([60.0, -100.0, 100.084559104452]).unwrap(),
+        [60.000000134106, -100.000000564811, 100.000000002747],
+    );
+}
+
+#[test]
+fn nad83_csrs_v7_and_cgvd2013a_2002_height_at_2002_go_through_nad83_csrs_v4_as_cs2cs() {
+    // projinfo -s EPSG:8255+20034 --s_epoch 2002 -t EPSG:8254 --t_epoch 2002 --spatial-test intersects --grid-check discard_missing --summary
+    // printf '60 -100 100\n50 -75 20\n' | PROJ_NETWORK=OFF cs2cs -d 12 "EPSG:8255+20034@2002" "EPSG:8254@2002"
+    // printf '60 -100 58.433000564575\n' | PROJ_NETWORK=OFF cs2cs -d 12 "EPSG:8254@2002" "EPSG:8255+20034@2002"
+    let Some(directory) = proj_data_directory(&["ca_nrc_CGG2013an83.tif"]) else {
+        return;
+    };
+    let forward = between_epochs_with_grids(
+        &directory,
+        (compound(8255, 20034), 2002.0),
+        (crs(8254), 2002.0),
+    );
+    assert_eq!(
+        candidate_names(&forward),
+        [
+            "Inverse of NAD83(CSRS)v4 to CGVD2013a(2002) height (1)",
+            "Transformation from CGVD2013a(2002) height to NAD83(CSRS)v4 (ballpark vertical transformation, without ellipsoid height to vertical height correction)",
+        ]
+    );
+    assert_angular_close(
+        forward.convert([60.0, -100.0, 100.0]).unwrap(),
+        [60.0, -100.0, 58.433000564575],
+    );
+    assert_angular_close(
+        forward.convert([50.0, -75.0, 20.0]).unwrap(),
+        [50.0, -75.0, -14.722249984741],
+    );
+    let backward = between_epochs_with_grids(
+        &directory,
+        (crs(8254), 2002.0),
+        (compound(8255, 20034), 2002.0),
+    );
+    assert_angular_close(
+        backward.convert([60.0, -100.0, 58.433000564575]).unwrap(),
+        [60.0, -100.0, 100.0],
+    );
+}
+
+#[test]
+fn nad83_csrs_v7_and_cgvd2013a_1997_height_at_1997_go_through_nad83_csrs_v3_as_projinfo() {
+    // projinfo -s EPSG:8255+20035 --s_epoch 1997 -t EPSG:8254 --t_epoch 1997 --spatial-test intersects --grid-check discard_missing --summary
+    let Some(directory) = proj_data_directory(&["ca_nrc_CGG2013an83.tif"]) else {
+        return;
+    };
+    let operations = between_epochs_with_grids(
+        &directory,
+        (compound(8255, 20035), 1997.0),
+        (crs(8254), 1997.0),
+    );
+    assert_eq!(
+        candidate_names(&operations),
+        [
+            "Inverse of NAD83(CSRS)v3 to CGVD2013a(1997) height (1)",
+            "Transformation from CGVD2013a(1997) height to NAD83(CSRS)v3 (ballpark vertical transformation, without ellipsoid height to vertical height correction)",
+        ]
     );
 }
 
@@ -221,7 +330,8 @@ fn gravsoft_point_motion_between_epochs_matches_cs2cs() {
     let Some(directory) = proj_data_directory(&["eur_nkg_nkgrf17vel.tif"]) else {
         return;
     };
-    let operations = between_epochs_with_grids(&directory, (8403, 2000.0), (8403, 2010.0));
+    let operations =
+        between_epochs_with_grids(&directory, (crs(8403), 2000.0), (crs(8403), 2010.0));
     assert_angular_close(
         operations.convert([60.0, 20.0, 100.0]).unwrap(),
         [59.999999914732, 20.000000002688, 100.062571998686],

@@ -1,11 +1,13 @@
+mod compound_crs;
 mod proj_data;
 
 use std::path::Path;
 
+use compound_crs::compound;
 use proj_data::{PROJ_DATA, proj_data_directory};
 use projicio_core::horizontal_shift_grid;
+use projicio_core::iso19111::Crs;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
-use projicio_core::iso19111::{CompoundCrs, Crs};
 use projicio_core::operation_factory::{
     CandidateOperation, CandidateOperations, CrsToCrsOptions, GridAvailabilityUse,
     crs_to_crs_operations,
@@ -329,19 +331,6 @@ fn nad83_navd88_point_outside_every_grid_keeps_its_height_unless_ballpark_is_ref
     )
     .unwrap();
     assert!(without_ballpark.convert([50.0, 10.0, 100.0]).is_err());
-}
-
-fn compound(horizontal_code: u32, vertical_code: u32) -> Crs {
-    // cs2cs builds EPSG:a+b as a compound CRS named after its two components
-    let horizontal = create_coordinate_reference_system(horizontal_code).unwrap();
-    let vertical = create_coordinate_reference_system(vertical_code).unwrap();
-    Crs::Compound(CompoundCrs {
-        name: format!("{} + {}", horizontal.name(), vertical.name()),
-        identifiers: Vec::new(),
-        remarks: String::new(),
-        domains: Vec::new(),
-        components: vec![horizontal, vertical],
-    })
 }
 
 #[test]

@@ -51,6 +51,7 @@ jobs:
           f8e32c56bf8940fc3fefbc0e413eb4546633ed598b669c63856cddf8328992c0 nl_nsgi_nlgeo2018.tif
           db493027562c9b004d7220fa881f5603adada4e1c5029b933fa7de4547b0e78d us_nga_egm96_15.tif
           bfa4f958bd8ff287736fd2595bb524d874de88e6fa0670846abdb8394ab7587b ca_nrc_NAD83v70VG.tif
+          a129e9e9b023bb5c7133b3a91e41f1d528892fc28e99dcecb251cd71292968cb ca_nrc_CGG2013an83.tif
           515f68aeb59f659a3f3c340626cd060f58de6f93b4546df67732b906949e0d66 eur_nkg_nkgrf17vel.tif
           4f198074a4940171e130edbd7ec59cb1a3ba024c39f18a94404a13f285ef35c6 no_kv_NKGETRF14_EPSG7922_2000.tif
           212e3fc3d8f3a2351c18b5663e0d20d5fbed8d9f3e78ce6fa02c871dd78af0ff nz_linz_nzgd2000-20180701.json

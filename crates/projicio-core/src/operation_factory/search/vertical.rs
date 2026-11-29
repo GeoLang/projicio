@@ -24,8 +24,9 @@ use crate::iso19111::method_and_parameter_codes::{
 };
 use crate::iso19111::operation::{Conversion, OperationParameterValue, ParameterValue};
 use crate::iso19111::{
-    BoundCrs, CompoundCrs, CoordinateOperation, Criterion, Crs, GeographicCrs, ProjBasedOperation,
-    ProjectedCrs, VerticalCrs, VerticalHorizontalCrs, first_epsg_geographic_crs_named,
+    BoundCrs, CompoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs, GeographicCrs,
+    ProjBasedOperation, ProjectedCrs, VerticalCrs, VerticalHorizontalCrs,
+    first_epsg_geographic_crs_named,
 };
 use crate::operation_factory::candidate::{
     CandidateOperation, INVERSE_OF, NULL_GEOGRAPHIC_OFFSET, accuracy_of_steps, accuracy_text,
@@ -1632,6 +1633,52 @@ impl Search<'_> {
         result
     }
 
+    fn nad83_csrs_v7_at_1997_or_2002(
+        &mut self,
+        components: &[Crs],
+        target_geographic: &GeographicCrs,
+    ) -> Result<Option<(Crs, Crs)>, Error> {
+        // proj's createOperationsCompoundToGeog goes from NAD83(CSRS)v7 + CGVD2013a(1997) height at 1997 to NAD83(CSRS)v7 3D through NAD83(CSRS)v3, and from the 2002 height at 2002 through NAD83(CSRS)v4
+        let Crs::Geographic(source_geographic) = &components[0] else {
+            return Ok(None);
+        };
+        let Some(epochs) = self.coordinate_epochs else {
+            return Ok(None);
+        };
+        let applies = self.database
+            && source_geographic.name == "NAD83(CSRS)v7"
+            && target_geographic.coordinate_system.axes.len() == 3
+            && target_geographic.name == source_geographic.name
+            && epochs.source == epochs.target;
+        if !applies {
+            return Ok(None);
+        }
+        // EPSG:8240 and 8239 are NAD83(CSRS)v3 in 2D and 3D, EPSG:8246 and 8244 NAD83(CSRS)v4
+        let realizations = [
+            (1997.0, "CGVD2013a(1997) height", 8240, 8239),
+            (2002.0, "CGVD2013a(2002) height", 8246, 8244),
+        ];
+        let realization = realizations
+            .into_iter()
+            .find(|(year, vertical_name, _, _)| {
+                (epochs.source - year).abs() < 1e-10 && components[1].name() == *vertical_name
+            });
+        let Some((_, _, horizontal_code, geographic_3d_code)) = realization else {
+            return Ok(None);
+        };
+        // EPSG:8255 and 8254 are NAD83(CSRS)v7 in 2D and 3D
+        let registered_nad83_csrs_v7 = crs_equivalent(&components[0], &self.registry_crs(8255)?)
+            && crs_equivalent(
+                &Crs::Geographic(target_geographic.clone()),
+                &self.registry_crs(8254)?,
+            );
+        if !registered_nad83_csrs_v7 {
+            return Ok(None);
+        }
+        let intermediate = compound_of(self.registry_crs(horizontal_code)?, components[1].clone());
+        Ok(Some((intermediate, self.registry_crs(geographic_3d_code)?)))
+    }
+
     pub(super) fn compound_to_geographic(
         &mut self,
         source: &Crs,
@@ -1640,7 +1687,7 @@ impl Search<'_> {
         target_geographic: &GeographicCrs,
         found: &mut Vec<CandidateOperation>,
     ) -> Result<(), Error> {
-        // proj's createOperationsCompoundToGeog, without the NAD83(CSRS)v7 epoch cases
+        // proj's createOperationsCompoundToGeog
         let components = &compound.components;
         if components.is_empty() {
             return Ok(());
@@ -1671,6 +1718,14 @@ impl Search<'_> {
                 };
                 for last in self.operations(&intermediate, target)? {
                     found.extend(concatenate(vec![first.clone(), last], true)?);
+                }
+                return Ok(());
+            }
+            if let Some((intermediate, geographic_3d)) =
+                self.nad83_csrs_v7_at_1997_or_2002(components, target_geographic)?
+            {
+                for operation in self.operations(&intermediate, &geographic_3d)? {
+                    found.push(operation.with_crs(source, target));
                 }
                 return Ok(());
             }
@@ -1938,6 +1993,47 @@ impl Search<'_> {
         Ok(found)
     }
 
+    fn point_motion_chains_through_geographic_3d(
+        &mut self,
+        source: &Crs,
+        geographic_3d: &Crs,
+        target: &Crs,
+        epochs: CoordinateEpochs,
+    ) -> Result<Vec<CandidateOperation>, Error> {
+        // proj's createOperationsCompoundToCompound moves the points between the epochs in the geographic 3D CRS, leaving out chains with a ballpark step
+        let at_source_epoch = CoordinateEpochs {
+            source: epochs.source,
+            target: epochs.source,
+        };
+        let at_target_epoch = CoordinateEpochs {
+            source: epochs.target,
+            target: epochs.target,
+        };
+        let firsts = self.operations_at_epochs(source, geographic_3d, at_source_epoch)?;
+        let middles = self.operations_at_epochs(geographic_3d, geographic_3d, epochs)?;
+        let lasts = self.operations_at_epochs(geographic_3d, target, at_target_epoch)?;
+        let without_ballpark = |operations: &[CandidateOperation]| -> Vec<CandidateOperation> {
+            operations
+                .iter()
+                .filter(|operation| !operation.has_ballpark_transformation)
+                .cloned()
+                .collect()
+        };
+        let (middles, lasts) = (without_ballpark(&middles), without_ballpark(&lasts));
+        let mut chains = Vec::new();
+        for first in without_ballpark(&firsts) {
+            for middle in &middles {
+                for last in &lasts {
+                    chains.extend(concatenate(
+                        vec![first.clone(), middle.clone(), last.clone()],
+                        true,
+                    )?);
+                }
+            }
+        }
+        Ok(chains)
+    }
+
     pub(super) fn compound_to_compound(
         &mut self,
         source: &Crs,
@@ -1946,7 +2042,7 @@ impl Search<'_> {
         other: &CompoundCrs,
         found: &mut Vec<CandidateOperation>,
     ) -> Result<(), Error> {
-        // proj's createOperationsCompoundToCompound, without point motion between epochs and the NAD83(CSRS)v7 epoch cases
+        // proj's createOperationsCompoundToCompound, without its NAD83(CSRS)v7 interpolation case, which matches only the deprecated EPSG:10113 and 10114 the registry leaves out
         let (source_components, target_components) = (&compound.components, &other.components);
         if source_components.is_empty() || source_components.len() != target_components.len() {
             return Ok(());
@@ -1966,6 +2062,26 @@ impl Search<'_> {
             promote_to_3d(&Crs::Geographic(target_geographic.clone()))
         };
         let geographic_operations = self.operations(&intermediate_source, &intermediate_target)?;
+
+        let epoch_change = self
+            .coordinate_epochs
+            .filter(|epochs| epochs.source != epochs.target);
+        if let Some(epochs) = epoch_change {
+            if self.database
+                && same_geographic
+                && self.has_point_motion_operations(&intermediate_source)?
+            {
+                found.extend(self.point_motion_chains_through_geographic_3d(
+                    source,
+                    &intermediate_source,
+                    target,
+                    epochs,
+                )?);
+                if !found.is_empty() {
+                    return Ok(());
+                }
+            }
+        }
 
         // proj's case for "+proj=something +geoidgrids +nadgrids/+towgs84" on both sides, through the 3D hub
         if let (

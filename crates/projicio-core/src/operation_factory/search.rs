@@ -241,7 +241,7 @@ struct Search<'a> {
     skip_horizontal_transformation: bool,
     // proj's geogCRSOfVertCRSStack
     geographic_crs_of_vertical_crs: Vec<GeographicCrs>,
-    // the epochs proj's createOperations passes down, None where both ends have the same epoch
+    // the epochs proj's createOperations passes down
     coordinate_epochs: Option<CoordinateEpochs>,
     depth: usize,
     crs_by_code: HashMap<u32, Crs>,
@@ -1913,9 +1913,9 @@ impl<'a> Search<'a> {
         };
         let at_source = self.has_point_motion_operations(candidates.source)?;
         let operations = if at_source {
-            self.operations_between_epochs(candidates.source, epochs)?
+            self.operations_at_epochs(candidates.source, candidates.source, epochs)?
         } else if self.has_point_motion_operations(candidates.target)? {
-            self.operations_between_epochs(candidates.target, epochs)?
+            self.operations_at_epochs(candidates.target, candidates.target, epochs)?
         } else {
             Vec::new()
         };
@@ -1928,13 +1928,14 @@ impl<'a> Search<'a> {
         }))
     }
 
-    fn operations_between_epochs(
+    fn operations_at_epochs(
         &mut self,
-        crs: &Crs,
+        source: &Crs,
+        target: &Crs,
         epochs: CoordinateEpochs,
     ) -> Result<Vec<CandidateOperation>, Error> {
         let coordinate_epochs = self.coordinate_epochs.replace(epochs);
-        let operations = self.operations(crs, crs);
+        let operations = self.operations(source, target);
         self.coordinate_epochs = coordinate_epochs;
         operations
     }

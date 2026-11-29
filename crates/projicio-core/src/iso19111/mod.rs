@@ -12,6 +12,8 @@ mod proj_string;
 mod projjson;
 mod wkt;
 
+pub(crate) use proj_string::proj_well_known_prime_meridian;
+
 pub use coordinate_operation::{
     ConcatenatedOperation, CoordinateOperation, PointMotionOperation, ProjBasedOperation,
     VerticalHorizontalCrs,

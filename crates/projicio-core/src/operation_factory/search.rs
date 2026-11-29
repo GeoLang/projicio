@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::candidate::{CandidateOperation, concatenate, crs_equivalent, is_null_transformation};
 use super::context::{IntermediateCrsUse, OperationAuthority, OperationContext};
-use super::execution::proj_exportable;
+use super::execution::proj_string_export;
 use super::extent::{AreaOfUse, BoundingBox, crs_area_of_use, pseudo_area, registry_area};
 use super::filter::{Extents, filter_and_sort, filter_results, rejected_for_missing_grid};
 use super::synthesized::{
@@ -726,7 +726,7 @@ impl<'a> Search<'a> {
 
         let mut found_instantiable = false;
         if found.len() == 1 {
-            found_instantiable = proj_exportable(&found[0]);
+            found_instantiable = proj_string_export(&found[0]).exportable;
             if !found_instantiable {
                 direct_non_empty_before_filtering = false;
             }

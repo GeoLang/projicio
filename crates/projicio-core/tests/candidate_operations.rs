@@ -891,3 +891,40 @@ fn engineering_crs_to_geographic_has_no_operation_as_in_proj() {
             .is_empty()
     );
 }
+
+#[test]
+fn wgs84_to_gda2020_lists_the_null_transformation_first_as_projinfo() {
+    // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:4326 -t EPSG:7844 --spatial-test intersects --grid-check known_available --summary
+    assert_candidates_match_projinfo(4326, 7844);
+}
+
+#[test]
+fn wgs84_to_mga_zone_50_runs_the_null_gda94_transformation_as_cs2cs() {
+    // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:4326 EPSG:28350 < epsg_4326_to_epsg_28350.input
+    assert_matches_cs2cs(
+        &epsg(4326, 28350),
+        "epsg_4326_to_epsg_28350",
+        METRE_TOLERANCE,
+    );
+}
+
+#[test]
+fn onshore_operation_wins_over_a_more_accurate_offshore_one_as_in_cs2cs() {
+    // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:4211 EPSG:4326 < epsg_4211_to_epsg_4326.input
+    assert_matches_cs2cs(
+        &epsg(4211, 4326),
+        "epsg_4211_to_epsg_4326",
+        DEGREE_TOLERANCE,
+    );
+}
+
+#[test]
+fn utm_grid_system_has_no_proj_string_as_in_proj() {
+    // cs2cs -d 12 EPSG:4326 EPSG:32600 prints "* * inf" for 45 10
+    let converted = CandidateOperations::from_epsg(4326, 32600)
+        .and_then(|operations| operations.convert([45.0, 10.0, 0.0]));
+    assert!(
+        matches!(converted, Err(Error::OperationNotExecutable { .. })),
+        "{converted:?}"
+    );
+}

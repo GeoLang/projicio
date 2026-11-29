@@ -1528,3 +1528,12 @@ fn ensemble_members_keep_their_usage_in_both_kinds_of_ensemble() {
     assert_eq!(vertical_ensemble.members[1].name, "b");
     assert_eq!(geodetic_ensemble.members[1].name, "b");
 }
+
+#[test]
+fn registry_crs_writes_the_area_projinfo_writes() {
+    // projinfo EPSG:27391 -o WKT2_2019 -q, whose AREA doubles the quote in the description
+    let crs = create_coordinate_reference_system(27391).expect("EPSG:27391");
+    let wkt = written("27391", &crs, WktDialect::Wkt2_2019, WktLayout::MultiLine);
+    let area = "AREA[\"Norway - west of 3°30'W of Oslo (7°13'22.5\"\"E of Greenwich).\"]";
+    assert!(wkt.contains(area), "{wkt}");
+}

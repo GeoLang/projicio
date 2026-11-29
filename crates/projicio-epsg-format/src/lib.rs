@@ -71,7 +71,8 @@
 //! 14  name        string
 //! ```
 //!
-//! Extent record, [`EXTENT_RECORD_BASE_SIZE`] bytes then the name string:
+//! Extent record, [`EXTENT_RECORD_BASE_SIZE`] bytes then proj.db's description
+//! of the extent:
 //!
 //! ```text
 //! 0   code   u32
@@ -79,7 +80,7 @@
 //! 12  south  f64   degrees
 //! 20  east   f64   degrees
 //! 28  north  f64   degrees
-//! 36  name   string
+//! 36  description  string
 //! ```
 //!
 //! An extent whose `west` exceeds its `east` crosses the antimeridian.
@@ -185,7 +186,7 @@ pub mod records;
 /// File magic, the first eight bytes of the container.
 pub const MAGIC: [u8; 8] = *b"EPSGMETA";
 /// Container format version. Bump on any layout or semantic change.
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 4;
 /// Magic (8) + format version (2) + section count (2).
 pub const HEADER_SIZE: usize = 12;
 /// Tag (4) + record count (4) + byte offset (4) + byte length (4).
@@ -230,7 +231,7 @@ pub const NO_CODE: u32 = 0;
 
 /// Fixed part of a CRS record, excluding the trailing name string.
 pub const CRS_RECORD_BASE_SIZE: usize = 14;
-/// Fixed part of an extent record, excluding the trailing name string.
+/// Fixed part of an extent record, excluding the trailing description string.
 pub const EXTENT_RECORD_BASE_SIZE: usize = 36;
 /// Fixed part of a datum alias record, excluding the trailing name string.
 pub const DATUM_ALIAS_RECORD_BASE_SIZE: usize = 4;

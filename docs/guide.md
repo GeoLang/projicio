@@ -120,9 +120,9 @@ direction of each step of a concatenated operation. It builds every CRS kind abo
 for their datums. `create_coordinate_operation` builds the 838 operations touching a
 non-geodetic CRS too, with PROJ's geoid and vertical offset grid names and the vertical and
 compound steps of concatenated operations. Unknown codes raise
-`Error::NoSuchAuthorityCode` naming the kind and code. The registry carries no scope text,
-remarks or extent descriptions, so an object's area of use is named by the EPSG extent
-name, where projinfo writes the extent description.
+`Error::NoSuchAuthorityCode` naming the kind and code. The registry carries no scope text
+or remarks. An object's area of use is proj.db's extent description, as projinfo writes
+it.
 
 ```rust
 use projicio_core::iso19111::authority_factory::{
@@ -327,7 +327,8 @@ projicio-wasm:         WebAssembly bindings, built with wasm-pack build --target
 ## Supported CRS
 
 Every current EPSG geodetic and projected CRS builds from the registry. A projected CRS
-transforms when `from_epsg_method` implements its conversion method, see below.
+transforms when `from_epsg_method` implements its conversion method, see below, except
+method 9824 (EPSG:32600 and EPSG:32700), which PROJ 9.8.1 cannot export.
 
 ### Projections by EPSG method
 
@@ -587,6 +588,8 @@ its PROJ string.
 Left out: point motion between epochs, CRSs identified by name only, and these, which raise:
 geoid models without an EPSG identifier, vertical CRSs and datums without an identifier unless
 named `unknown` or `unnamed`, a BoundCRS of a vertical CRS with a geographic hub, and BoundCRS
-components of a compound CRS. Also left out: the NAD83(CSRS)v7 epoch cases, NKG operations,
-datum publication dates in the pivot searches, and PROJ's count of steps in its pipeline
-string as a sort criterion.
+components of a compound CRS. Also left out: the NAD83(CSRS)v7 epoch cases, NKG operations
+and datum publication dates in the pivot searches. The sort counts the steps of an
+operation's PROJ string as PROJ does, except for operations with a vertical, PROJ-based,
+affine or Cartesian grid offset step or an xyzgridshift step, which count as none, so their
+ties fall back to the name order. PROJ counts all but the xyzgridshift ones.

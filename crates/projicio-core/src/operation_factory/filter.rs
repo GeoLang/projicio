@@ -6,7 +6,7 @@ use super::candidate::{
     BALLPARK_GEOGRAPHIC_OFFSET, CandidateOperation, candidates_equivalent, is_null_transformation,
 };
 use super::context::{GridAvailabilityUse, OperationContext};
-use super::execution::{pipeline_key, proj_exportable};
+use super::execution::{pipeline_key, proj_string_export};
 use super::extent::{AreaOfUse, pseudo_area};
 use crate::horizontal_shift_grid::NULL_GRID;
 use crate::iso19111::CoordinateOperation;
@@ -185,6 +185,7 @@ struct Characteristics {
     grids_available: bool,
     grids_known: bool,
     step_count: usize,
+    proj_string_step_count: usize,
     ballpark: bool,
     null_transformation: bool,
     etrs89_to_etrs89: bool,
@@ -198,7 +199,7 @@ fn characteristics(
     area_of_interest: Option<&AreaOfUse>,
     database: bool,
 ) -> Characteristics {
-    // proj's PrecomputedOpCharacteristics; projStepCount is left at 0, which turns its criterion off
+    // proj's PrecomputedOpCharacteristics
     let area = match (operation.area_of_use(), area_of_interest) {
         (Some(extent), Some(area_of_interest)) => {
             pseudo_area(extent.intersection(area_of_interest).as_ref())
@@ -222,14 +223,16 @@ fn characteristics(
         }
     }
     let name = operation.name();
+    let proj_string = proj_string_export(operation);
     Characteristics {
         area,
         accuracy: operation.accuracy_or_unknown(),
-        proj_exportable: proj_exportable(operation),
+        proj_exportable: proj_string.exportable,
         has_grids,
         grids_available,
         grids_known,
         step_count: operation.steps().len(),
+        proj_string_step_count: proj_string.step_count,
         ballpark: operation.has_ballpark_transformation,
         null_transformation: is_null_transformation(name),
         etrs89_to_etrs89: operation.source_crs().name().starts_with("ETRS89-")
@@ -327,6 +330,10 @@ fn sort_before(
     }
     if b_info.step_count < a_info.step_count {
         return false;
+    }
+    let (a_count, b_count) = (a_info.proj_string_step_count, b_info.proj_string_step_count);
+    if a_count != 0 && b_count != 0 && a_count != b_count {
+        return a_count < b_count;
     }
     let (a_name, b_name) = (a.name(), b.name());
     if let (Some(similar_a), Some(similar_b)) = (

@@ -873,6 +873,18 @@ static PROJ_PRIME_MERIDIANS: [(&str, &str); 13] = [
     ("copenhagen", "12d34'40.35\"E"),
 ];
 
+pub(crate) fn proj_well_known_prime_meridian(radians: f64) -> Option<f64> {
+    // datum.cpp PrimeMeridian::getPROJStringWellKnownName matches a meridian within 1e-10 radians
+    PROJ_PRIME_MERIDIANS
+        .iter()
+        .map(|(_, definition)| {
+            dmstor(definition)
+                .expect("datums.cpp meridians are DMS strings")
+                .0
+        })
+        .find(|known| (radians - known).abs() < 1e-10)
+}
+
 fn build_prime_meridian(step: &Step) -> Result<PrimeMeridian, Error> {
     // PROJStringParser::Private::buildPrimeMeridian
     let text = step.value("pm");

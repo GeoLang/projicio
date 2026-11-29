@@ -152,8 +152,8 @@ const NON_GEODETIC_OPERATION_FIXTURES: [(OperationCode<'static>, &str); 15] = [
     ),
 ];
 
-// the registry leaves out proj.db's scope text, remarks and extent descriptions
-const UNSTORED_KEYS: [&str; 3] = ["\"scope\": ", "\"area\": ", "\"remarks\": "];
+// the registry leaves out proj.db's scope text and remarks
+const UNSTORED_KEYS: [&str; 2] = ["\"scope\": ", "\"remarks\": "];
 
 fn without_unstored_text(projjson: &str) -> String {
     let mut lines: Vec<String> = Vec::new();

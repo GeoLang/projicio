@@ -1,8 +1,11 @@
 // adapted from PROJ src/iso19111/crs.cpp, operation/singleoperation.cpp, operation/conversion.cpp, operation/transformation.cpp, operation/concatenatedoperation.cpp, operation/coordinateoperationfactory.cpp, io.cpp and src/transformations/affine.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+mod proj_string_steps;
 mod vertical;
 #[cfg(test)]
 mod vertical_tests;
+
+pub(crate) use proj_string_steps::proj_string_export;
 
 use super::candidate::{CandidateOperation, INVERSE_OF, steps_of};
 use crate::datum_transformation::{
@@ -51,7 +54,7 @@ const HORIZONTAL_GRID_METHODS: [i32; 5] = [
 // singleoperation.cpp writes no PROJ string for the time-specific Helmert methods
 const TRANSFORMATION_METHODS_WITHOUT_PROJ: [i32; 2] = [1065, 1066];
 // PROJ 9.8 has no projection for these conversion methods
-const CONVERSION_METHODS_WITHOUT_PROJ: [i32; 5] = [9816, 9817, 9826, 9828, 9830];
+const CONVERSION_METHODS_WITHOUT_PROJ: [i32; 6] = [9816, 9817, 9824, 9826, 9828, 9830];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NotExecutableKind {
@@ -607,6 +610,17 @@ pub(crate) struct ExecutionPlan {
     steps: Vec<ExecutableStep>,
 }
 
+fn proj_cart_pair_cancels(previous: &Ellipsoid, current: &Ellipsoid) -> bool {
+    // io.cpp PROJStringFormatter::toString removes a cart step beside its inverse, and a cart pair between WGS84 and GRS80
+    previous == current
+        || (proj_writes_wgs84_or_grs80(previous) && proj_writes_wgs84_or_grs80(current))
+}
+
+fn proj_step_back(removed_at: usize) -> usize {
+    // io.cpp deletePrevAndCurIter resumes one pair before the removed steps, and never before the second step
+    removed_at.saturating_sub(1).max(1)
+}
+
 fn proj_writes_wgs84_or_grs80(ellipsoid: &Ellipsoid) -> bool {
     // datum.cpp lookForProjWellKnownEllps writes a named ellipsoid for a semi-major axis and inverse flattening within a relative 1e-10 of its own
     [Ellipsoid::WGS84, Ellipsoid::GRS80].iter().any(|known| {
@@ -642,12 +656,7 @@ fn adjacent_steps_cancel(previous: &ExecutableStep, current: &ExecutableStep) ->
                 ellipsoid: current_ellipsoid,
                 ..
             },
-        ) => {
-            // io.cpp PROJStringFormatter::toString removes a cart step beside its inverse, and a cart pair between WGS84 and GRS80
-            previous_ellipsoid == current_ellipsoid
-                || (proj_writes_wgs84_or_grs80(previous_ellipsoid)
-                    && proj_writes_wgs84_or_grs80(current_ellipsoid))
-        }
+        ) => proj_cart_pair_cancels(previous_ellipsoid, current_ellipsoid),
         _ => false,
     }
 }
@@ -661,7 +670,7 @@ fn proj_optimized(mut steps: Vec<ExecutableStep>) -> Vec<ExecutableStep> {
     while current < steps.len() {
         if adjacent_steps_cancel(&steps[current - 1], &steps[current]) {
             steps.drain(current - 1..=current);
-            current = current.saturating_sub(2).max(1);
+            current = proj_step_back(current - 1);
         } else {
             current += 1;
         }
@@ -1380,14 +1389,6 @@ fn compile_geodetic_transformation(
         inverse: method.inverse,
         keep_input_height,
     }])
-}
-
-pub(crate) fn proj_exportable(candidate: &CandidateOperation) -> bool {
-    // proj writes a PROJ string for an operation whose grid is missing
-    match ExecutionPlan::new(candidate) {
-        Ok(_) => true,
-        Err(error) => error.kind != NotExecutableKind::NoProjImplementation,
-    }
 }
 
 pub(crate) fn pipeline_key(candidate: &CandidateOperation) -> Option<String> {

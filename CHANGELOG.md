@@ -146,6 +146,26 @@ All notable changes to this project will be documented in this file.
   are removed. `with_options` on both types takes `CrsToCrsOptions { allow_ballpark,
   only_best }`, PROJ's `ALLOW_BALLPARK=NO` and `ONLY_BEST=YES`, and the CLI takes
   `--no-ballpark` and `--only-best` as `cs2cs` does.
+- 2026-11-28: the operation sort counts the steps of each candidate's PROJ string, as
+  `FilterResults::sort` does, so EPSG:4326 to GDA94 and GDA2020 CRSs runs the null
+  transformations EPSG:1150 and EPSG:8450 as cs2cs does, where it ran the 1.8 m Helmert
+  EPSG:9688 or EPSG:9690. The count follows `PROJStringFormatter::toString` for axisswap,
+  the xy, z and xyz unitconvert rules, push and pop, cart, longlat with a prime meridian,
+  a helmert, grid shift or longlat beside its inverse and adjacent 3-parameter helmerts
+  summed. Grid operations count whether or not their grid is registered, NADCON5 2D
+  included. An operation with a vertical, PROJ-based, affine, Cartesian grid offset or
+  xyzgridshift step counts as none. Execution is unchanged.
+- 2026-11-28: an area of use is proj.db's extent description, not the extent name, so
+  per-point selection prefers an onshore operation over an offshore one as
+  `pj_get_suggested_operation` does: Batavia to WGS 84 in the western Bali Sea runs
+  EPSG:8452 as cs2cs does, not the offshore EPSG:1814. 94 extents disagree between name and
+  description on "- offshore". Registry PROJJSON and WKT write projinfo's area text. The
+  registry's extent records hold the description in place of the name,
+  `registry::Extent::name` is replaced by `description`, and the format version goes from 3
+  to 4.
+- 2026-11-28: an operation through method 9824 (Transverse Mercator Zoned Grid System, the
+  UTM grid systems EPSG:32600 and EPSG:32700) raises `OperationNotExecutable`, as PROJ 9.8.1
+  writes no PROJ string for it. `from_epsg_method` still builds the projection.
 - 2026-11-28: `Transform` runs on the ISO 19111 model and `CandidateOperations`, so it picks
   the operation PROJ 9.8.1's `proj_create_crs_to_crs` picks and NAD83 is no longer WGS 84.
   Each side is an EPSG code, WKT, PROJJSON, or a PROJ string read by a port of io.cpp's

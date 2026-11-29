@@ -256,7 +256,7 @@ pub(crate) fn registry_area(extent_code: u32) -> Result<AreaOfUse, Error> {
             code: format!("EPSG:{extent_code}"),
         })?;
     Ok(AreaOfUse {
-        description: Some(extent.name.to_string()),
+        description: Some(extent.description.to_string()),
         bounding_box: BoundingBox::new(extent.west, extent.south, extent.east, extent.north)?,
     })
 }

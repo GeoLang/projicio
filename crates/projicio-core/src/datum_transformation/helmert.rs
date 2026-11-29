@@ -46,20 +46,20 @@ pub(super) enum HelmertTerms {
     MolodenskyBadekas(RotationConvention),
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct HelmertParameters {
     translation: [f64; 3],
     rotation: [f64; 3],
     scale_difference: f64,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct HelmertRates {
     per_year: HelmertParameters,
     reference_epoch: f64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Helmert {
     method_code: u32,
     // helmert.cpp keeps the Molodensky-Badekas evaluation point added into this translation
@@ -200,6 +200,13 @@ impl Helmert {
             && self.reference.translation == [0.0; 3]
             && self.reference.rotation == [0.0; 3]
             && self.reference.scale_difference == 0.0
+    }
+
+    pub(crate) fn proj_translation(&self) -> Option<[f64; 3]> {
+        // singleoperation.cpp writes a geocentric translation as a helmert step of x, y and z only
+        let translation_only =
+            super::helmert_terms(self.method_code) == Some(HelmertTerms::Translation);
+        translation_only.then_some(self.reference.translation)
     }
 
     fn parameters_at(&self, epoch: Option<f64>) -> Result<HelmertParameters, Error> {

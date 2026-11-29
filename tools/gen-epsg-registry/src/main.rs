@@ -322,7 +322,7 @@ struct ExtentRecord {
     south: f64,
     east: f64,
     north: f64,
-    name: String,
+    description: String,
 }
 
 fn load_crs_records(
@@ -451,7 +451,7 @@ fn load_extent_codes_by_crs(connection: &Connection) -> BTreeMap<u32, u32> {
 fn load_extents(connection: &Connection) -> BTreeMap<u32, ExtentRecord> {
     let mut statement = prepare(
         connection,
-        "SELECT CAST(code AS TEXT), name, west_lon, south_lat, east_lon, north_lat
+        "SELECT CAST(code AS TEXT), description, west_lon, south_lat, east_lon, north_lat
          FROM extent
          WHERE auth_name = 'EPSG'
            AND west_lon IS NOT NULL
@@ -474,7 +474,7 @@ fn load_extents(connection: &Connection) -> BTreeMap<u32, ExtentRecord> {
 
     let mut extents = BTreeMap::new();
     for row in rows {
-        let (code_text, name, west, south, east, north) =
+        let (code_text, description, west, south, east, north) =
             row.unwrap_or_else(|error| fatal(format!("failed to read an extent row: {error}")));
         let code = parse_code(&code_text, "extent");
         extents.insert(
@@ -485,7 +485,7 @@ fn load_extents(connection: &Connection) -> BTreeMap<u32, ExtentRecord> {
                 south,
                 east,
                 north,
-                name,
+                description,
             },
         );
     }
@@ -2274,7 +2274,7 @@ fn encode_extent_records(records: &[ExtentRecord]) -> Vec<u8> {
         write::f64(&mut payload, finite_f64(record.south));
         write::f64(&mut payload, finite_f64(record.east));
         write::f64(&mut payload, finite_f64(record.north));
-        write_string(&mut payload, &record.name);
+        write_string(&mut payload, &record.description);
     }
     payload
 }

@@ -405,10 +405,10 @@ fn usage_domains(extent_codes: &[u32]) -> Result<Vec<ObjectDomain>, Error> {
             continue;
         };
         domains.push(ObjectDomain {
-            // proj.db's scope text and extent description are left out of the registry
+            // proj.db's scope text is left out of the registry
             scope: None,
             domain_of_validity: Some(Extent {
-                description: Some(extent.name.to_string()),
+                description: Some(extent.description.to_string()),
                 geographic_bounding_box: Some(bounding_box),
                 vertical_extent: None,
                 temporal_extent: None,

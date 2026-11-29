@@ -53,7 +53,7 @@ pub enum CrsKind {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Extent {
     pub code: u32,
-    pub name: &'static str,
+    pub description: &'static str,
     pub west: f64,
     pub south: f64,
     pub east: f64,
@@ -707,12 +707,12 @@ fn parse_extents(section: &SectionEntry) -> Result<Vec<Extent>, RegistryError> {
         let south = read::f64(payload, offset + 12).ok_or_else(malformed)?;
         let east = read::f64(payload, offset + 20).ok_or_else(malformed)?;
         let north = read::f64(payload, offset + 28).ok_or_else(malformed)?;
-        let (name, name_len) =
+        let (description, description_len) =
             read::string_u16(payload, offset + EXTENT_RECORD_BASE_SIZE).ok_or_else(malformed)?;
-        offset += EXTENT_RECORD_BASE_SIZE + name_len;
+        offset += EXTENT_RECORD_BASE_SIZE + description_len;
         extents.push(Extent {
             code,
-            name,
+            description,
             west,
             south,
             east,
@@ -909,7 +909,7 @@ mod tests {
     fn extent_wrapping_the_antimeridian_covers_both_sides() {
         let wrapping = Extent {
             code: 1,
-            name: "test",
+            description: "test.",
             west: 170.0,
             south: -10.0,
             east: -170.0,
@@ -920,6 +920,16 @@ mod tests {
         assert!(wrapping.contains(-179.0, 0.0));
         assert!(!wrapping.contains(0.0, 0.0));
         assert!(!wrapping.contains(179.0, 20.0));
+    }
+
+    #[test]
+    fn extent_carries_the_description_proj_reads() {
+        // sqlite3 proj.db "SELECT description FROM extent WHERE code = '2588'"
+        let bali_sea = extent(2588).expect("EPSG:1814 refers to extent 2588");
+        assert_eq!(
+            bali_sea.description,
+            "Indonesia - offshore Madura Strait and western Bali Sea."
+        );
     }
 
     #[test]

@@ -469,6 +469,11 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-29: `compare.py` converts degrees for cs2cs with proj.db's degree factor, so a
+  degree CRS gets the same input as projicio, where `math.radians(1.0)` shifted it in the
+  last digits. Points on the edge of an operation's area of use made cs2cs pick another
+  operation, so 10 cases failed: the Illinois West and North Carolina state planes,
+  NAD83 to WGS 84 (55) and four NAD83(HARN) operations.
 - 2026-11-29: EPSG:4979 to EPSG:9462, 9463 and 9464 (GDA2020 + AVWS height, GDA2020 and
   GDA94 + AHD height) match cs2cs, where they were 1.8 m off. A candidate through an
   interpolation CRS, and one with a geoid model step, counts the steps of its PROJ pipeline

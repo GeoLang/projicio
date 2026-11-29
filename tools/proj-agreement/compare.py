@@ -11,6 +11,8 @@ from functools import cache
 from pathlib import Path
 
 METRES_PER_DEGREE = 111_320.0
+# proj.db's conv_factor of the EPSG degree, which is not math.radians(1.0) in the last digits
+PROJ_DB_RADIANS_PER_DEGREE = 0.017453292519943278
 POINT_FRACTIONS = [(0.5, 0.5), (0.25, 0.25), (0.25, 0.75), (0.75, 0.25), (0.75, 0.75)]
 THRESHOLDS_METRES = [0.001, 0.01, 0.1, 1.0]
 AGREEING_BANDS = ("within 0.001 m", "within 0.01 m")
@@ -378,7 +380,7 @@ def cs2cs_input(info, coordinate):
     horizontal = horizontal_part(info)
     if horizontal.kind.startswith("geographic"):
         # cs2cs reads geographic input in the crs's own angular unit, a grad crs takes grads
-        units_per_degree = math.radians(1.0) / horizontal.axis_unit_factors[0]
+        units_per_degree = PROJ_DB_RADIANS_PER_DEGREE / horizontal.axis_unit_factors[0]
         first, second = first * units_per_degree, second * units_per_degree
     if northing_first(horizontal):
         first, second = second, first
@@ -393,7 +395,7 @@ def cs2cs_answer(info, line, dimension):
     horizontal = horizontal_part(info)
     if info.parts and horizontal.kind.startswith("geographic"):
         # cs2cs output for a compound crs is in the crs's angular unit, not degrees
-        degrees_per_unit = horizontal.axis_unit_factors[0] / math.radians(1.0)
+        degrees_per_unit = horizontal.axis_unit_factors[0] / PROJ_DB_RADIANS_PER_DEGREE
         first, second = first * degrees_per_unit, second * degrees_per_unit
     # both sides keep south and west oriented axes signed as the crs defines them, only the order differs
     if northing_first(horizontal):

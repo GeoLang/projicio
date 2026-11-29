@@ -469,6 +469,13 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-29: EPSG:4979 to EPSG:9501, 10660 and 7410 match cs2cs, where they were 85 to
+  90 m off outside the country grids and up to 29 m in height inside Hungary. A candidate
+  holding a PROJ-based compound step counts the steps of its PROJ pipeline when
+  `FilterResults::sort` breaks a tie, where it counted none, so the ballpark offset ranks
+  first. The inverse of an inverted step is its forward operation, as PROJ's
+  `InverseTransformation::inverse` gives it, so the vertical search builds the
+  "HD72 to ETRF2000 (2)" round trip that PROJ ranks first.
 - 2026-11-29: geodetic, vertical and engineering datums built from an EPSG code carry their
   proj.db usages, as PROJ's `createPropertiesSearchUsages` gives them, where they had none.
   A datum's PROJJSON matches `projinfo -k datum -o PROJJSON` except for the scope text.

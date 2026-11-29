@@ -13,6 +13,7 @@ pub(super) use database::{
 };
 pub(crate) use methods::{ProjectionByName, projection_by_name};
 pub(super) use methods::{method_epsg_code, parameter_epsg_code};
+pub(super) use node::as_double;
 pub(super) use other_method::conversion_from_method_code;
 pub(super) use reader::{
     UtmZone, axis, bound_crs_from_nadgrids, bound_crs_from_towgs84, epsg_identifier, geocentric,

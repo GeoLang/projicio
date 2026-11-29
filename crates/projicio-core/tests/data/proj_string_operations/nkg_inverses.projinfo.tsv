@@ -1,0 +1,16 @@
+DK_2020_INTRAPLATE	Inverse of ETRF92@2000.0 to ETRF92@1994.704 using nkgrf17vel	+proj=pipeline +step +inv +proj=deformation +dt=15.829 +grids=eur_nkg_nkgrf17vel.tif
+EE_2020_INTRAPLATE	Inverse of ETRF96@2000.0 to ETRF96@1997.56 using nkgrf17vel	+proj=pipeline +step +inv +proj=deformation +dt=-2.44 +grids=eur_nkg_nkgrf17vel.tif
+ETRF2000_2000_TO_ETRF_2000_2003	Inverse of ETRF2000@2000.0 to ETRF2000@2003.75 using nkgrf03vel_realigned	+proj=pipeline +step +inv +proj=deformation +dt=3.75 +grids=eur_nkg_nkgrf03vel_realigned.tif
+ETRF89_2000_TO_ETRF89_1992	Inverse of ETRF89@2000.0 to ETRF89@1992.75 using nkgrf03vel_realigned	+proj=pipeline +step +inv +proj=deformation +dt=-7.25 +grids=eur_nkg_nkgrf03vel_realigned.tif
+ETRF92_2000_TO_ETRF92_1994	Inverse of ETRF92@2000.0 to ETRF92@1994.704 using nkgrf03vel_realigned	+proj=pipeline +step +inv +proj=deformation +dt=-5.296 +grids=eur_nkg_nkgrf03vel_realigned.tif
+ETRF93_2000_TO_ETRF93_1995	Inverse of ETRF93@2000.0 to ETRF93@1995.0 using nkgrf03vel_realigned	+proj=pipeline +step +inv +proj=deformation +dt=-5 +grids=eur_nkg_nkgrf03vel_realigned.tif
+ETRF96_2000_TO_ETRF96_1997	Inverse of ETRF96@2000.0 to ETRF96@1997.0 using nkgrf03vel_realigned	+proj=pipeline +step +inv +proj=deformation +dt=-3.0 +grids=eur_nkg_nkgrf03vel_realigned.tif
+ETRF96_2000_TO_ETRF96_1997_56	Inverse of ETRF96@2000.0 to ETRF96@1997.56 using nkgrf03vel_realigned	+proj=pipeline +step +inv +proj=deformation +dt=-2.44 +grids=eur_nkg_nkgrf03vel_realigned.tif
+ETRF96_2000_TO_ETRF96_1997_EUREF-FIN	Inverse of ETRF96@2000.0 to ETRF96@1997.0 (EUREF-FIN) using nkgrf03vel_realigned	+proj=pipeline +step +inv +proj=deformation +dt=-3.0 +grids=eur_nkg_nkgrf03vel_realigned.tif
+ETRF97_2000_TO_ETRF97_1999	Inverse of ETRF97@2000.0 to ETRF97@1999.5 using nkgrf03vel_realigned	+proj=pipeline +step +inv +proj=deformation +dt=-0.5 +grids=eur_nkg_nkgrf03vel_realigned.tif
+FI_2020_INTRAPLATE	Inverse of ETRF96@2000.0 to ETRF96@1997.0 using nkgrf17vel	+proj=pipeline +step +inv +proj=deformation +dt=-3 +grids=eur_nkg_nkgrf17vel.tif
+FI_2020_INTRAPLATE_EUREF-FIN	Inverse of ETRF96@2000.0 to ETRF96@1997.0 using nkgrf17vel (EUREF-FIN)	+proj=pipeline +step +inv +proj=deformation +dt=-3 +grids=eur_nkg_nkgrf17vel.tif
+LT_2020_INTRAPLATE	Inverse of ETRF2000@2000.0 to ETRF2000@2003.75 (LKS94) using nkgrf17vel	+proj=pipeline +step +inv +proj=deformation +dt=3.75 +grids=eur_nkg_nkgrf17vel.tif
+LV_2020_INTRAPLATE	Inverse of ETRF89@2000.0 to ETRF89@1992.75 (LKS-92) using nkgrf17vel	+proj=pipeline +step +inv +proj=deformation +dt=-7.25 +grids=eur_nkg_nkgrf17vel.tif
+NO_2020_INTRAPLATE	Inverse of ETRF93@2000.0 to ETRF93@1995.0 using nkgrf17vel	+proj=pipeline +step +inv +proj=deformation +dt=-5 +grids=eur_nkg_nkgrf17vel.tif
+SE_2020_INTRAPLATE	Inverse of ETRF97@2000.0 to ETRF97@1999.5 using nkgrf17vel	+proj=pipeline +step +inv +proj=deformation +dt=-0.5 +grids=eur_nkg_nkgrf17vel.tif

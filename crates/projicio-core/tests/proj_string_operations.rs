@@ -146,26 +146,49 @@ fn each_proj_string_operation_runs_forward_and_inverse_as_cct() {
     }
 }
 
-#[test]
-fn inverses_take_the_names_and_proj_strings_projinfo_writes() {
-    // the inverse of each operation in projinfo -s target -t source -o PROJJSON
-    let expected = fixture("inverses.projinfo.tsv");
+fn assert_inverses_take_the_names_and_proj_strings_projinfo_writes(
+    fixture_file: &str,
+    authority: &str,
+    operation_count: usize,
+) {
+    let expected = fixture(fixture_file);
     let lines: Vec<&str> = expected.lines().collect();
-    assert_eq!(lines.len(), PIPELINE_CASES.len());
+    assert_eq!(lines.len(), operation_count);
     for line in lines {
         let [code, name, proj_string] = line.split('\t').collect::<Vec<_>>()[..] else {
             panic!("{line}");
         };
-        let inverse = CandidateOperation::from_registry(OperationCode::Proj(code))
+        let code = format!("{authority}:{code}");
+        let inverse = CandidateOperation::from_registry(OperationCode::parse(&code).unwrap())
             .unwrap()
             .inverse()
             .unwrap();
         let CoordinateOperation::ProjString(operation) = inverse.operation() else {
-            panic!("PROJ:{code} is not a PROJ string operation");
+            panic!("{code} is not a PROJ string operation");
         };
-        assert_eq!(operation.name, name, "PROJ:{code}");
-        assert_eq!(operation.proj_string, proj_string, "PROJ:{code}");
+        assert_eq!(operation.name, name, "{code}");
+        assert_eq!(operation.proj_string, proj_string, "{code}");
     }
+}
+
+#[test]
+fn inverses_take_the_names_and_proj_strings_projinfo_writes() {
+    // the inverse of each operation in projinfo -s target -t source -o PROJJSON
+    assert_inverses_take_the_names_and_proj_strings_projinfo_writes(
+        "inverses.projinfo.tsv",
+        "PROJ",
+        PIPELINE_CASES.len(),
+    );
+}
+
+#[test]
+fn nkg_inverses_take_the_names_and_proj_strings_projinfo_writes() {
+    // the inverse of each operation in projinfo -s target -t source -o PROJ --single-line --spatial-test intersects --grid-check none
+    assert_inverses_take_the_names_and_proj_strings_projinfo_writes(
+        "nkg_inverses.projinfo.tsv",
+        "NKG",
+        16,
+    );
 }
 
 #[test]

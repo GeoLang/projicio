@@ -1844,7 +1844,7 @@ fn summed_accuracy(steps: &[CoordinateOperation]) -> Vec<String> {
     total.map(proj_to_string).into_iter().collect()
 }
 
-fn proj_to_string(value: f64) -> String {
+pub(super) fn proj_to_string(value: f64) -> String {
     // proj's toString(double) prints 15 significant digits unless that shows a run of nines
     let text = format_general(value, 15);
     if text.contains("9999999999") {

@@ -171,7 +171,7 @@ pub(super) fn strip_quotes(text: &str) -> &str {
     text
 }
 
-pub(super) fn as_double(text: &str) -> Result<f64, Error> {
+pub(crate) fn as_double(text: &str) -> Result<f64, Error> {
     // PROJ c_locale_stod: a fast path for short strings, then istringstream
     let bytes = text.as_bytes();
     if !bytes.is_empty() && bytes.len() < 15 {

@@ -1,7 +1,15 @@
 // adapted from PROJ src/iso19111/io.cpp (PROJStringSyntaxParser, PROJStringFormatter::startInversion, stopInversion, toString, getUsedGridNames and requiresPerCoordinateInputTime) (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::collections::BTreeMap;
+
+use super::authority_factory::proj_to_string;
 use super::proj_string::words;
+use super::wkt::as_double;
 use crate::Error;
+
+const UNITCONVERT_HORIZONTAL_KEYS: [&str; 2] = ["xy_in", "xy_out"];
+const UNITCONVERT_VERTICAL_KEYS: [&str; 2] = ["z_in", "z_out"];
+const UNITCONVERT_THREE_DIMENSIONAL_KEYS: [&str; 4] = ["xy_in", "z_in", "xy_out", "z_out"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StepParameter {
@@ -196,11 +204,12 @@ fn without_inversion(step: &mut PipelineStep) {
         step.inverted = false;
         step.parameters[0].value = "-2,1".to_string();
     } else if step.name == "unitconvert"
-        && (keys_are(step, &["xy_in", "xy_out"]) || keys_are(step, &["z_in", "z_out"]))
+        && (keys_are(step, &UNITCONVERT_HORIZONTAL_KEYS)
+            || keys_are(step, &UNITCONVERT_VERTICAL_KEYS))
     {
         swap_values(step, 0, 1);
         step.inverted = false;
-    } else if step.name == "unitconvert" && keys_are(step, &["xy_in", "z_in", "xy_out", "z_out"]) {
+    } else if step.name == "unitconvert" && keys_are(step, &UNITCONVERT_THREE_DIMENSIONAL_KEYS) {
         swap_values(step, 0, 2);
         swap_values(step, 1, 3);
         step.inverted = false;
@@ -209,8 +218,683 @@ fn without_inversion(step: &mut PipelineStep) {
     }
 }
 
-fn written(mut steps: Vec<PipelineStep>) -> String {
-    // io.cpp PROJStringFormatter::toString without its coordinate operation optimizations and its pair rules between unitconvert, axisswap, cart, helmert, krovak, set, push and pop steps
+enum PairRewrite {
+    Unchanged,
+    ResumeAt(usize),
+    StopPass,
+}
+
+type PairRule = fn(&mut Vec<PipelineStep>, usize) -> PairRewrite;
+
+fn removed_previous_and_current(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
+    steps.drain(current - 1..=current);
+    // io.cpp deletePrevAndCurIter resumes one pair before the removed steps, and never before the second step
+    PairRewrite::ResumeAt(current.saturating_sub(2).max(1))
+}
+
+fn removed_previous(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
+    steps.remove(current - 1);
+    // io.cpp deletePrevIter resumes where deletePrevAndCurIter does
+    PairRewrite::ResumeAt(current.saturating_sub(2).max(1))
+}
+
+fn removed_current(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
+    steps.remove(current);
+    PairRewrite::ResumeAt(current)
+}
+
+fn internal_longlat_with_ellipsoid_only(
+    steps: &mut Vec<PipelineStep>,
+    current: usize,
+) -> PairRewrite {
+    let step = &steps[current];
+    if current + 1 < steps.len() && step.name == "longlat" && keys_are(step, &["ellps"]) {
+        return removed_current(steps, current);
+    }
+    PairRewrite::Unchanged
+}
+
+fn push_and_pop_of_one_value(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
+    let (previous, step) = (&steps[current - 1], &steps[current]);
+    let names = [previous.name.as_str(), step.name.as_str()];
+    if (names == ["push", "pop"] || names == ["pop", "push"])
+        && !previous.inverted
+        && !step.inverted
+        && previous.parameters.len() == 1
+        && step.parameters.len() == 1
+        && previous.parameters[0].key == step.parameters[0].key
+    {
+        return removed_previous_and_current(steps, current);
+    }
+    PairRewrite::Unchanged
+}
+
+fn unitconvert_values<'a>(step: &'a PipelineStep, keys: &[&str]) -> Option<Vec<&'a str>> {
+    (step.name == "unitconvert" && !step.inverted && keys_are(step, keys)).then(|| {
+        step.parameters
+            .iter()
+            .map(|parameter| parameter.value.as_str())
+            .collect()
+    })
+}
+
+fn unitconvert_parameters(keys: &[&str], values: &[&str]) -> Vec<StepParameter> {
+    keys.iter()
+        .zip(values)
+        .map(|(key, value)| StepParameter {
+            key: key.to_string(),
+            value: value.to_string(),
+        })
+        .collect()
+}
+
+fn unitconvert_and_its_inverse(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
+    for keys in [
+        &UNITCONVERT_HORIZONTAL_KEYS[..],
+        &UNITCONVERT_VERTICAL_KEYS[..],
+        &UNITCONVERT_THREE_DIMENSIONAL_KEYS[..],
+    ] {
+        let (Some(previous), Some(values)) = (
+            unitconvert_values(&steps[current - 1], keys),
+            unitconvert_values(&steps[current], keys),
+        ) else {
+            continue;
+        };
+        let half = keys.len() / 2;
+        let inverse =
+            (0..keys.len()).all(|index| values[index] == previous[(index + half) % keys.len()]);
+        if inverse {
+            return removed_previous_and_current(steps, current);
+        }
+    }
+    PairRewrite::Unchanged
+}
+
+fn horizontal_and_vertical_unitconvert(
+    steps: &mut Vec<PipelineStep>,
+    current: usize,
+) -> PairRewrite {
+    let (previous, step) = (&steps[current - 1], &steps[current]);
+    let horizontal = unitconvert_values(previous, &UNITCONVERT_HORIZONTAL_KEYS)
+        .or_else(|| unitconvert_values(step, &UNITCONVERT_HORIZONTAL_KEYS));
+    let vertical = unitconvert_values(step, &UNITCONVERT_VERTICAL_KEYS)
+        .or_else(|| unitconvert_values(previous, &UNITCONVERT_VERTICAL_KEYS));
+    let (Some(horizontal), Some(vertical)) = (horizontal, vertical) else {
+        return PairRewrite::Unchanged;
+    };
+    let parameters = unitconvert_parameters(
+        &UNITCONVERT_THREE_DIMENSIONAL_KEYS,
+        &[horizontal[0], vertical[0], horizontal[1], vertical[1]],
+    );
+    steps[current].parameters = parameters;
+    removed_previous(steps, current)
+}
+
+fn horizontal_unitconvert_undoing_three_dimensional(
+    steps: &mut Vec<PipelineStep>,
+    current: usize,
+) -> PairRewrite {
+    let (previous, step) = (&steps[current - 1], &steps[current]);
+    let pair = unitconvert_values(step, &UNITCONVERT_THREE_DIMENSIONAL_KEYS)
+        .zip(unitconvert_values(previous, &UNITCONVERT_HORIZONTAL_KEYS))
+        .or_else(|| {
+            unitconvert_values(previous, &UNITCONVERT_THREE_DIMENSIONAL_KEYS)
+                .zip(unitconvert_values(step, &UNITCONVERT_HORIZONTAL_KEYS))
+        });
+    let Some((three_dimensional, horizontal)) = pair else {
+        return PairRewrite::Unchanged;
+    };
+    if three_dimensional[0] != horizontal[1] || three_dimensional[2] != horizontal[0] {
+        return PairRewrite::Unchanged;
+    }
+    if three_dimensional[1] == three_dimensional[3] {
+        return removed_previous_and_current(steps, current);
+    }
+    let parameters = unitconvert_parameters(
+        &UNITCONVERT_VERTICAL_KEYS,
+        &[three_dimensional[1], three_dimensional[3]],
+    );
+    steps[current].parameters = parameters;
+    removed_previous(steps, current)
+}
+
+struct UnitconvertMerge {
+    previous_keys: &'static [&'static str],
+    current_keys: &'static [&'static str],
+    applies: fn(&[&str], &[&str]) -> bool,
+    merged: for<'a> fn(&[&'a str], &[&'a str]) -> [&'a str; 4],
+}
+
+// io.cpp PROJStringFormatter::toString writes each of these unitconvert pairs as one xy and z unitconvert, in this order
+static UNITCONVERT_MERGES: [UnitconvertMerge; 5] = [
+    UnitconvertMerge {
+        previous_keys: &UNITCONVERT_THREE_DIMENSIONAL_KEYS,
+        current_keys: &UNITCONVERT_VERTICAL_KEYS,
+        applies: |previous, current| previous[3] == current[0],
+        merged: |previous, current| [previous[0], previous[1], previous[2], current[1]],
+    },
+    UnitconvertMerge {
+        previous_keys: &UNITCONVERT_VERTICAL_KEYS,
+        current_keys: &UNITCONVERT_THREE_DIMENSIONAL_KEYS,
+        applies: |previous, current| previous[1] == current[1],
+        merged: |previous, current| [current[0], previous[0], current[2], current[3]],
+    },
+    UnitconvertMerge {
+        previous_keys: &UNITCONVERT_THREE_DIMENSIONAL_KEYS,
+        current_keys: &UNITCONVERT_HORIZONTAL_KEYS,
+        applies: |previous, current| previous[2] == current[0],
+        merged: |previous, current| [previous[0], previous[1], current[1], previous[3]],
+    },
+    UnitconvertMerge {
+        previous_keys: &UNITCONVERT_THREE_DIMENSIONAL_KEYS,
+        current_keys: &UNITCONVERT_THREE_DIMENSIONAL_KEYS,
+        applies: |previous, current| previous[2] == current[0] && current[1] == current[3],
+        merged: |previous, current| [previous[0], previous[1], current[2], previous[3]],
+    },
+    UnitconvertMerge {
+        previous_keys: &UNITCONVERT_THREE_DIMENSIONAL_KEYS,
+        current_keys: &UNITCONVERT_THREE_DIMENSIONAL_KEYS,
+        applies: |previous, current| previous[1] == previous[3] && current[0] == previous[2],
+        merged: |previous, current| [previous[0], current[1], current[2], current[3]],
+    },
+];
+
+fn merged_unitconvert_pair(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
+    for merge in &UNITCONVERT_MERGES {
+        let (Some(previous), Some(values)) = (
+            unitconvert_values(&steps[current - 1], merge.previous_keys),
+            unitconvert_values(&steps[current], merge.current_keys),
+        ) else {
+            continue;
+        };
+        if (merge.applies)(&previous, &values) {
+            let parameters = unitconvert_parameters(
+                &UNITCONVERT_THREE_DIMENSIONAL_KEYS,
+                &(merge.merged)(&previous, &values),
+            );
+            steps[current].parameters = parameters;
+            return removed_previous(steps, current);
+        }
+    }
+    PairRewrite::Unchanged
+}
+
+fn is_first_two_axes_swap(step: &PipelineStep) -> bool {
+    step.name == "axisswap" && step.has_only("order", "2,1")
+}
+
+fn first_two_axes_swap_between_unitconverts(
+    steps: &mut Vec<PipelineStep>,
+    current: usize,
+) -> PairRewrite {
+    let next_is_unitconvert = steps
+        .get(current + 1)
+        .is_some_and(|next| next.name == "unitconvert");
+    if steps[current - 1].name == "unitconvert"
+        && is_first_two_axes_swap(&steps[current])
+        && next_is_unitconvert
+    {
+        let first_two_axes_swap = steps.remove(current);
+        steps.insert(current - 1, first_two_axes_swap);
+        return PairRewrite::ResumeAt(current + 1);
+    }
+    PairRewrite::Unchanged
+}
+
+fn first_two_axes_swapped_twice(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
+    if is_first_two_axes_swap(&steps[current - 1]) && is_first_two_axes_swap(&steps[current]) {
+        return removed_previous_and_current(steps, current);
+    }
+    PairRewrite::Unchanged
+}
+
+struct AxisswapPair {
+    previous_order: &'static str,
+    previous_may_be_inverted: bool,
+    current_order: &'static str,
+    current_may_be_inverted: bool,
+    merged_order: Option<&'static str>,
+}
+
+// io.cpp PROJStringFormatter::toString writes each of these axisswap pairs as one axisswap, or as none
+static AXISSWAP_PAIRS: [AxisswapPair; 4] = [
+    AxisswapPair {
+        previous_order: "2,-1",
+        previous_may_be_inverted: false,
+        current_order: "-2,1",
+        current_may_be_inverted: false,
+        merged_order: None,
+    },
+    AxisswapPair {
+        previous_order: "2,-1",
+        previous_may_be_inverted: false,
+        current_order: "1,-2",
+        current_may_be_inverted: false,
+        merged_order: Some("2,1"),
+    },
+    AxisswapPair {
+        previous_order: "2,1",
+        previous_may_be_inverted: true,
+        current_order: "2,-1",
+        current_may_be_inverted: false,
+        merged_order: Some("1,-2"),
+    },
+    AxisswapPair {
+        previous_order: "-2,1",
+        previous_may_be_inverted: false,
+        current_order: "2,1",
+        current_may_be_inverted: true,
+        merged_order: Some("1,-2"),
+    },
+];
+
+fn merged_axisswap_pair(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
+    let (previous, step) = (&steps[current - 1], &steps[current]);
+    let found = AXISSWAP_PAIRS.iter().find(|pair| {
+        previous.name == "axisswap"
+            && step.name == "axisswap"
+            && previous.has_only("order", pair.previous_order)
+            && step.has_only("order", pair.current_order)
+            && (pair.previous_may_be_inverted || !previous.inverted)
+            && (pair.current_may_be_inverted || !step.inverted)
+    });
+    let Some(pair) = found else {
+        return PairRewrite::Unchanged;
+    };
+    let Some(order) = pair.merged_order else {
+        return removed_previous_and_current(steps, current);
+    };
+    let previous = &mut steps[current - 1];
+    previous.inverted = false;
+    previous.parameters = vec![parameter(&format!("order={order}"))];
+    removed_current(steps, current)
+}
+
+fn unitconvert_between_first_two_axes_swaps(
+    steps: &mut Vec<PipelineStep>,
+    current: usize,
+) -> PairRewrite {
+    let next_is_swap = steps.get(current + 1).is_some_and(is_first_two_axes_swap);
+    if is_first_two_axes_swap(&steps[current - 1])
+        && steps[current].name == "unitconvert"
+        && next_is_swap
+    {
+        steps.remove(current + 1);
+        return removed_previous(steps, current);
+    }
+    PairRewrite::Unchanged
+}
+
+fn same_time_set_twice(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
+    let (previous, step) = (&steps[current - 1], &steps[current]);
+    let forward_sets =
+        previous.name == "set" && step.name == "set" && !previous.inverted && !step.inverted;
+    if forward_sets
+        && keys_are(previous, &["v_4"])
+        && keys_are(step, &["v_4", "omit_fwd"])
+        && previous.parameters[0].value == step.parameters[0].value
+    {
+        return removed_current(steps, current);
+    }
+    if forward_sets
+        && keys_are(previous, &["v_4", "omit_inv"])
+        && keys_are(step, &["v_4"])
+        && previous.parameters[0].value == step.parameters[0].value
+    {
+        return removed_previous(steps, current);
+    }
+    PairRewrite::Unchanged
+}
+
+fn cart_round_trip_between_wgs84_and_grs80(
+    steps: &mut Vec<PipelineStep>,
+    current: usize,
+) -> PairRewrite {
+    let (previous, step) = (&steps[current - 1], &steps[current]);
+    let wgs84_and_grs80 = (previous.has_only("ellps", "GRS80") && step.has_only("ellps", "WGS84"))
+        || (previous.has_only("ellps", "WGS84") && step.has_only("ellps", "GRS80"));
+    if previous.name == "cart"
+        && step.name == "cart"
+        && previous.inverted != step.inverted
+        && wgs84_and_grs80
+    {
+        return removed_previous_and_current(steps, current);
+    }
+    PairRewrite::Unchanged
+}
+
+fn parameter_map(step: &PipelineStep) -> BTreeMap<&str, &str> {
+    // io.cpp fills a std::map, where the last of two parameters of one key wins
+    step.parameters
+        .iter()
+        .map(|parameter| (parameter.key.as_str(), parameter.value.as_str()))
+        .collect()
+}
+
+fn forward_helmert_pair(previous: &PipelineStep, step: &PipelineStep) -> bool {
+    previous.name == "helmert"
+        && step.name == "helmert"
+        && !previous.inverted
+        && !step.inverted
+        && previous.parameters.len() == step.parameters.len()
+}
+
+fn summed_helmert_translations(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
+    let (previous, step) = (&steps[current - 1], &steps[current]);
+    if !forward_helmert_pair(previous, step) || step.parameters.len() != 3 {
+        return PairRewrite::Unchanged;
+    }
+    // io.cpp reads every value into a std::map, where the last of two parameters of one key wins
+    let [left, right] = [previous, step].map(|step| {
+        step.parameters
+            .iter()
+            .map(|parameter| Some((parameter.key.as_str(), as_double(&parameter.value).ok()?)))
+            .collect::<Option<BTreeMap<_, _>>>()
+    });
+    let (Some(left), Some(right)) = (left, right) else {
+        return PairRewrite::StopPass;
+    };
+    let translation = |numbers: &BTreeMap<&str, f64>| -> Option<[f64; 3]> {
+        Some([*numbers.get("x")?, *numbers.get("y")?, *numbers.get("z")?])
+    };
+    let (Some(left), Some(right)) = (translation(&left), translation(&right)) else {
+        return PairRewrite::Unchanged;
+    };
+    let sum = [left[0] + right[0], left[1] + right[1], left[2] + right[2]];
+    if sum == [0.0; 3] {
+        return removed_previous_and_current(steps, current);
+    }
+    steps[current - 1].parameters = ["x", "y", "z"]
+        .iter()
+        .zip(sum)
+        .map(|(key, value)| StepParameter {
+            key: key.to_string(),
+            value: proj_to_string(value),
+        })
+        .collect();
+    removed_current(steps, current)
+}
+
+fn helmert_and_its_negation(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
+    let (previous, step) = (&steps[current - 1], &steps[current]);
+    if !forward_helmert_pair(previous, step) {
+        return PairRewrite::Unchanged;
+    }
+    let (left, right) = (parameter_map(previous), parameter_map(step));
+    if !left.keys().eq(right.keys()) {
+        return PairRewrite::Unchanged;
+    }
+    for ((key, left_value), right_value) in left.iter().zip(right.values()) {
+        if matches!(*key, "convention" | "t_epoch" | "t_obs") {
+            if left_value != right_value {
+                return PairRewrite::Unchanged;
+            }
+            continue;
+        }
+        let (Ok(left_number), Ok(right_number)) = (as_double(left_value), as_double(right_value))
+        else {
+            return PairRewrite::StopPass;
+        };
+        if left_number != -right_number {
+            return PairRewrite::Unchanged;
+        }
+    }
+    removed_previous_and_current(steps, current)
+}
+
+fn helmert_and_its_inverse_in_the_other_convention(
+    steps: &mut Vec<PipelineStep>,
+    current: usize,
+) -> PairRewrite {
+    let (previous, step) = (&steps[current - 1], &steps[current]);
+    if previous.name != "helmert"
+        || step.name != "helmert"
+        || previous.inverted == step.inverted
+        || previous.parameters.len() != step.parameters.len()
+    {
+        return PairRewrite::Unchanged;
+    }
+    let (left, right) = (parameter_map(previous), parameter_map(step));
+    if !left.keys().eq(right.keys()) {
+        return PairRewrite::Unchanged;
+    }
+    for ((key, left_value), right_value) in left.iter().zip(right.values()) {
+        match *key {
+            "convention" if left_value == right_value => return PairRewrite::Unchanged,
+            "convention" => {}
+            "rx" | "ry" | "rz" | "drx" | "dry" | "drz" => {
+                let (Ok(left_number), Ok(right_number)) =
+                    (as_double(left_value), as_double(right_value))
+                else {
+                    return PairRewrite::StopPass;
+                };
+                if left_number != -right_number {
+                    return PairRewrite::Unchanged;
+                }
+            }
+            _ if left_value != right_value => return PairRewrite::Unchanged,
+            _ => {}
+        }
+    }
+    removed_previous_and_current(steps, current)
+}
+
+fn starts_south_west(step: &PipelineStep) -> bool {
+    step.parameters
+        .first()
+        .is_some_and(|parameter| parameter.key == "axis" && parameter.value == "swu")
+}
+
+fn south_west_and_east_north_projection(
+    steps: &mut Vec<PipelineStep>,
+    current: usize,
+) -> PairRewrite {
+    let (previous, step) = (&steps[current - 1], &steps[current]);
+    if previous.inverted == step.inverted || previous.name != step.name {
+        return PairRewrite::Unchanged;
+    }
+    let previous_is_south_west =
+        previous.parameters.len() == step.parameters.len() + 1 && starts_south_west(previous);
+    let step_is_south_west =
+        step.parameters.len() == previous.parameters.len() + 1 && starts_south_west(step);
+    if !previous_is_south_west && !step_is_south_west {
+        return PairRewrite::Unchanged;
+    }
+    let (south_west, east_north) = if previous_is_south_west {
+        (previous, step)
+    } else {
+        (step, previous)
+    };
+    if south_west.parameters[1..] != east_north.parameters[..] {
+        return PairRewrite::Unchanged;
+    }
+    steps[current] = PipelineStep {
+        name: "axisswap".to_string(),
+        inverted: false,
+        parameters: vec![parameter("order=-2,-1")],
+    };
+    removed_previous(steps, current)
+}
+
+fn step_and_its_inverse(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
+    let (previous, step) = (&steps[current - 1], &steps[current]);
+    if previous.inverted != step.inverted
+        && previous.name == step.name
+        && previous.parameters == step.parameters
+    {
+        return removed_previous_and_current(steps, current);
+    }
+    PairRewrite::Unchanged
+}
+
+fn first_two_values_step(name: &str) -> PipelineStep {
+    PipelineStep {
+        name: name.to_string(),
+        inverted: false,
+        parameters: vec![parameter("v_1"), parameter("v_2")],
+    }
+}
+
+fn vertical_grid_shift_between_horizontal_grid_shifts(
+    steps: &mut Vec<PipelineStep>,
+    current: usize,
+) -> PairRewrite {
+    let (previous, step) = (&steps[current - 1], &steps[current]);
+    let Some(next) = steps.get(current + 1) else {
+        return PairRewrite::Unchanged;
+    };
+    if previous.name != "hgridshift"
+        || previous.parameters.len() != 1
+        || step.name != "vgridshift"
+        || next.name != "hgridshift"
+        || next.inverted == previous.inverted
+        || next.parameters.len() != 1
+        || previous.parameters[0] != next.parameters[0]
+    {
+        return PairRewrite::Unchanged;
+    }
+    steps[current - 1].parameters.push(parameter("omit_inv"));
+    steps[current + 1].parameters.push(parameter("omit_fwd"));
+    steps.insert(current + 2, first_two_values_step("pop"));
+    steps.insert(current - 1, first_two_values_step("push"));
+    PairRewrite::ResumeAt(current + 1)
+}
+
+fn is_unitconvert_between(step: &PipelineStep, input: &str, output: &str) -> bool {
+    step.name == "unitconvert"
+        && keys_are(step, &UNITCONVERT_HORIZONTAL_KEYS)
+        && step.parameters[0].value == input
+        && step.parameters[1].value == output
+}
+
+fn is_radians_to_degrees(step: &PipelineStep) -> bool {
+    is_unitconvert_between(step, "rad", "deg")
+}
+
+fn is_degrees_to_radians(step: &PipelineStep) -> bool {
+    is_unitconvert_between(step, "deg", "rad")
+}
+
+fn is_first_two_values_push(step: &PipelineStep) -> bool {
+    step.name == "push" && keys_are(step, &["v_1", "v_2"])
+}
+
+fn is_first_two_values_pop(step: &PipelineStep) -> bool {
+    step.name == "pop" && keys_are(step, &["v_1", "v_2"])
+}
+
+fn is_vertical_grid_shift(step: &PipelineStep) -> bool {
+    step.name == "vgridshift"
+}
+
+fn steps_match(
+    steps: &[PipelineStep],
+    start: usize,
+    pattern: &[fn(&PipelineStep) -> bool],
+) -> bool {
+    steps.len() >= start + pattern.len()
+        && steps[start..]
+            .iter()
+            .zip(pattern)
+            .all(|(step, matches)| matches(step))
+}
+
+fn vertical_grid_shift_inside_geographic_round_trip(
+    steps: &mut Vec<PipelineStep>,
+    current: usize,
+) -> PairRewrite {
+    let pattern: [fn(&PipelineStep) -> bool; 9] = [
+        is_radians_to_degrees,
+        is_first_two_axes_swap,
+        is_first_two_values_push,
+        is_first_two_axes_swap,
+        is_degrees_to_radians,
+        is_vertical_grid_shift,
+        is_radians_to_degrees,
+        is_first_two_axes_swap,
+        is_first_two_values_pop,
+    ];
+    if !steps_match(steps, current - 1, &pattern) {
+        return PairRewrite::Unchanged;
+    }
+    steps.remove(current + 7);
+    steps.drain(current - 1..current + 4);
+    // io.cpp steps back before the first step when this run starts the pipeline, and projinfo then writes what resuming at the second step writes
+    PairRewrite::ResumeAt((current - 1).max(1))
+}
+
+fn vertical_grid_shift_before_geographic_round_trip(
+    steps: &mut Vec<PipelineStep>,
+    current: usize,
+) -> PairRewrite {
+    let pattern: [fn(&PipelineStep) -> bool; 8] = [
+        is_first_two_axes_swap,
+        |step| !step.inverted && is_degrees_to_radians(step),
+        is_vertical_grid_shift,
+        |step| !step.inverted && is_radians_to_degrees(step),
+        is_first_two_axes_swap,
+        is_first_two_values_push,
+        is_first_two_axes_swap,
+        |step| !step.inverted && is_degrees_to_radians(step),
+    ];
+    if !steps_match(steps, current - 1, &pattern) {
+        return PairRewrite::Unchanged;
+    }
+    let vertical_grid_shift = steps.remove(current + 1);
+    steps.drain(current - 1..current + 3);
+    steps.insert(current + 2, vertical_grid_shift);
+    PairRewrite::ResumeAt(current)
+}
+
+// io.cpp PROJStringFormatter::toString's first scan of adjacent steps, in its order
+static FIRST_PASS_RULES: [PairRule; 17] = [
+    internal_longlat_with_ellipsoid_only,
+    push_and_pop_of_one_value,
+    unitconvert_and_its_inverse,
+    horizontal_and_vertical_unitconvert,
+    horizontal_unitconvert_undoing_three_dimensional,
+    merged_unitconvert_pair,
+    first_two_axes_swap_between_unitconverts,
+    first_two_axes_swapped_twice,
+    merged_axisswap_pair,
+    unitconvert_between_first_two_axes_swaps,
+    same_time_set_twice,
+    cart_round_trip_between_wgs84_and_grs80,
+    summed_helmert_translations,
+    helmert_and_its_negation,
+    helmert_and_its_inverse_in_the_other_convention,
+    south_west_and_east_north_projection,
+    step_and_its_inverse,
+];
+
+static SECOND_PASS_RULES: [PairRule; 3] = [
+    vertical_grid_shift_between_horizontal_grid_shifts,
+    vertical_grid_shift_inside_geographic_round_trip,
+    vertical_grid_shift_before_geographic_round_trip,
+];
+
+static THIRD_PASS_RULES: [PairRule; 2] = [first_two_axes_swapped_twice, step_and_its_inverse];
+
+fn rewrite_pairs(steps: &mut Vec<PipelineStep>, rules: &[PairRule]) {
+    let mut current = 1;
+    'scan: while current < steps.len() {
+        for rule in rules {
+            match rule(steps, current) {
+                PairRewrite::Unchanged => {}
+                PairRewrite::ResumeAt(resumed) => {
+                    current = resumed;
+                    continue 'scan;
+                }
+                // io.cpp breaks out of the scan when a helmert value is no number
+                PairRewrite::StopPass => return,
+            }
+        }
+        current += 1;
+    }
+}
+
+pub(crate) fn written(mut steps: Vec<PipelineStep>) -> String {
+    // io.cpp PROJStringFormatter::toString without its coordinate operation optimizations
     steps.retain(|step| !is_zero_helmert(step));
     for step in &mut steps {
         if step.inverted && (step.name == "push" || step.name == "pop") {
@@ -224,23 +908,12 @@ fn written(mut steps: Vec<PipelineStep>) -> String {
     for step in steps.iter_mut().filter(|step| step.inverted) {
         without_inversion(step);
     }
-    let mut current = 1;
-    while current < steps.len() {
-        let (previous_step, current_step) = (&steps[current - 1], &steps[current]);
-        let swaps_back = previous_step.name == "axisswap"
-            && current_step.name == "axisswap"
-            && previous_step.has_only("order", "2,1")
-            && current_step.has_only("order", "2,1");
-        let inverts_back = previous_step.inverted != current_step.inverted
-            && previous_step.name == current_step.name
-            && previous_step.parameters == current_step.parameters;
-        if swaps_back || inverts_back {
-            steps.drain(current - 1..=current);
-            // io.cpp deletePrevAndCurIter resumes one pair before the removed steps, and never before the second step
-            current = current.saturating_sub(2).max(1);
-        } else {
-            current += 1;
-        }
+    for rules in [
+        &FIRST_PASS_RULES[..],
+        &SECOND_PASS_RULES[..],
+        &THIRD_PASS_RULES[..],
+    ] {
+        rewrite_pairs(&mut steps, rules);
     }
     let pipeline = steps.len() > 1
         || steps
@@ -374,6 +1047,130 @@ mod tests {
             "+proj=pipeline +ellps=GRS80 +step +proj=cart",
         ] {
             assert!(parse_pipeline(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn adjacent_steps_merge_or_drop_as_projinfo_writes_them() {
+        // projinfo -o PROJ -q --single-line "<input>" for each input
+        let cases = [
+            (
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=unitconvert +z_in=ft +z_out=m +step +proj=cart +ellps=GRS80 +step +inv +proj=cart +ellps=WGS84 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+                "+proj=unitconvert +z_in=ft +z_out=m",
+            ),
+            (
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=1 +y=2 +z=3 +step +proj=helmert +x=1.5 +y=-2 +z=0.25 +step +inv +proj=cart +ellps=GRS80 +step +proj=unitconvert +xy_in=rad +xy_out=deg",
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=2.5 +y=0 +z=3.25 +step +inv +proj=cart +ellps=GRS80 +step +proj=unitconvert +xy_in=rad +xy_out=deg",
+            ),
+            (
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=1 +y=2 +z=3 +step +proj=helmert +x=-1 +y=-2 +z=-3 +step +inv +proj=cart +ellps=GRS80 +step +proj=unitconvert +xy_in=rad +xy_out=deg",
+                "+proj=noop",
+            ),
+            (
+                "+proj=pipeline +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=25 +y=-141 +z=-78.5 +rx=0 +ry=-0.35 +rz=-0.736 +s=0 +convention=coordinate_frame +step +inv +proj=helmert +x=25 +y=-141 +z=-78.5 +rx=0 +ry=0.35 +rz=0.736 +s=0 +convention=position_vector +step +inv +proj=cart +ellps=GRS80",
+                "+proj=noop",
+            ),
+            (
+                "+proj=pipeline +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=25 +y=-141 +z=-78.5 +rx=1 +ry=-0.35 +rz=-0.736 +s=2 +convention=coordinate_frame +step +proj=helmert +x=-25 +y=141 +z=78.5 +rx=-1 +ry=0.35 +rz=0.736 +s=-2 +convention=coordinate_frame +step +inv +proj=cart +ellps=GRS80",
+                "+proj=noop",
+            ),
+            (
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=1 +y=a +z=3 +step +proj=helmert +x=-1 +y=-2 +z=-3 +step +inv +proj=cart +ellps=GRS80 +step +proj=cart +ellps=WGS84 +step +inv +proj=cart +ellps=WGS84 +step +proj=unitconvert +xy_in=rad +xy_out=deg",
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=1 +y=a +z=3 +step +proj=helmert +x=-1 +y=-2 +z=-3 +step +inv +proj=cart +ellps=GRS80 +step +proj=unitconvert +xy_in=rad +xy_out=deg",
+            ),
+            (
+                "+proj=pipeline +step +inv +proj=krovak +axis=swu +lat_0=49.5 +lon_0=24.8333333333333 +alpha=30.2881397527778 +k=0.9999 +x_0=0 +y_0=0 +ellps=bessel +step +proj=krovak +lat_0=49.5 +lon_0=24.8333333333333 +alpha=30.2881397527778 +k=0.9999 +x_0=0 +y_0=0 +ellps=bessel",
+                "+proj=axisswap +order=-2,-1",
+            ),
+            (
+                "+proj=pipeline +step +proj=axisswap +order=2,-1 +step +proj=axisswap +order=1,-2 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=axisswap +order=2,-1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=axisswap +order=1,-2 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=axisswap +order=-2,1 +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=axisswap +order=1,-2 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=axisswap +order=2,-1 +step +proj=axisswap +order=-2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=push +v_3 +step +proj=pop +v_3 +step +proj=set +v_4=2000 +step +proj=set +v_4=2000 +omit_fwd +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=set +v_4=2000 +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=set +v_4=2000 +omit_inv +step +proj=set +v_4=2000 +step +proj=pop +v_3 +step +proj=push +v_3 +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=set +v_4=2000 +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=longlat +ellps=GRS80 +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +z_in=ft +xy_out=rad +z_out=m +step +proj=unitconvert +z_in=m +z_out=us-ft +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +z_in=ft +xy_out=rad +z_out=us-ft +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=unitconvert +z_in=ft +z_out=m +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=us-ft +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +z_in=ft +xy_out=rad +z_out=us-ft +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=unitconvert +xy_in=grad +z_in=ft +xy_out=deg +z_out=m +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=unitconvert +xy_in=grad +z_in=ft +xy_out=rad +z_out=m +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +z_in=ft +xy_out=rad +z_out=us-ft +step +proj=unitconvert +xy_in=rad +z_in=m +xy_out=grad +z_out=m +step +proj=unitconvert +xy_in=grad +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +z_in=ft +xy_out=rad +z_out=us-ft +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +z_in=ft +xy_out=grad +z_out=ft +step +proj=unitconvert +xy_in=grad +z_in=m +xy_out=rad +z_out=us-ft +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=us-ft +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +z_in=ft +xy_out=rad +z_out=m +step +proj=unitconvert +xy_in=rad +z_in=m +xy_out=deg +z_out=ft +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=rad +xy_out=grad +step +proj=unitconvert +xy_in=grad +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=hgridshift +grids=at_bev_AT_GIS_GRID.tif +step +proj=vgridshift +grids=cz_cuzk_CR-2005.tif +multiplier=1 +step +inv +proj=hgridshift +grids=at_bev_AT_GIS_GRID.tif",
+                "+proj=pipeline +step +proj=push +v_1 +v_2 +step +proj=hgridshift +grids=at_bev_AT_GIS_GRID.tif +omit_inv +step +proj=vgridshift +grids=cz_cuzk_CR-2005.tif +multiplier=1 +step +inv +proj=hgridshift +grids=at_bev_AT_GIS_GRID.tif +omit_fwd +step +proj=pop +v_1 +v_2",
+            ),
+            (
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=vgridshift +grids=cz_cuzk_CR-2005.tif +multiplier=1 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1 +step +proj=push +v_1 +v_2 +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+                "+proj=pipeline +step +proj=push +v_1 +v_2 +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=vgridshift +grids=cz_cuzk_CR-2005.tif +multiplier=1 +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1 +step +proj=push +v_1 +v_2 +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=vgridshift +grids=cz_cuzk_CR-2005.tif +multiplier=1 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1 +step +proj=pop +v_1 +v_2",
+                "+proj=pipeline +step +proj=vgridshift +grids=cz_cuzk_CR-2005.tif +multiplier=1 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+            ),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(written(parse_pipeline(input).unwrap()), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn inverses_merge_or_drop_adjacent_steps_as_projinfo_writes_them() {
+        // projinfo -o PROJ -q --single-line "+proj=pipeline +inv <the input's steps>", whose leading +inv reverses and inverts the steps as stopInversion does
+        let cases = [
+            (
+                "+proj=pipeline +step +inv +proj=krovak +axis=swu +lat_0=49.5 +lon_0=24.8333333333333 +alpha=30.2881397527778 +k=0.9999 +x_0=0 +y_0=0 +ellps=bessel +step +proj=krovak +lat_0=49.5 +lon_0=24.8333333333333 +alpha=30.2881397527778 +k=0.9999 +x_0=0 +y_0=0 +ellps=bessel",
+                "+proj=axisswap +order=-2,-1",
+            ),
+            (
+                "+proj=pipeline +step +proj=hgridshift +grids=at_bev_AT_GIS_GRID.tif +step +proj=vgridshift +grids=cz_cuzk_CR-2005.tif +multiplier=1 +step +inv +proj=hgridshift +grids=at_bev_AT_GIS_GRID.tif",
+                "+proj=pipeline +step +proj=push +v_1 +v_2 +step +proj=hgridshift +grids=at_bev_AT_GIS_GRID.tif +omit_inv +step +inv +proj=vgridshift +grids=cz_cuzk_CR-2005.tif +multiplier=1 +step +inv +proj=hgridshift +grids=at_bev_AT_GIS_GRID.tif +omit_fwd +step +proj=pop +v_1 +v_2",
+            ),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(inverted_pipeline_text(input).unwrap(), expected, "{input}");
         }
     }
 }

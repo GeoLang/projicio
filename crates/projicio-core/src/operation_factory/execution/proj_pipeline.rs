@@ -1,4 +1,4 @@
-// adapted from PROJ src/pipeline.cpp, src/4D_api.cpp (pj_fwd4d, pj_inv4d), src/conversions/axisswap.cpp, src/conversions/unitconvert.cpp, src/conversions/set.cpp, src/conversions/cart.cpp, src/transformations/helmert.cpp, src/transformations/gridshift.cpp, src/transformations/vgridshift.cpp, src/transformations/deformation.cpp and src/projections/krovak.cpp (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/pipeline.cpp, src/4D_api.cpp (pj_fwd4d, pj_inv4d), src/conversions/axisswap.cpp, src/conversions/unitconvert.cpp, src/conversions/set.cpp, src/conversions/cart.cpp, src/transformations/helmert.cpp, src/transformations/gridshift.cpp, src/transformations/vgridshift.cpp, src/transformations/deformation.cpp, src/transformations/xyzgridshift.cpp and src/projections/krovak.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::f64::consts::PI;
 
@@ -7,8 +7,9 @@ use crate::datum_transformation::{
     GeocentricConversion, Helmert, geocentric_transformation_from_epsg_method,
 };
 use crate::horizontal_shift_grid::{
-    DeformationTime, HeightOffset, VelocityGridShift, VerticalGridShift,
-    general_shift_grid_transformation, is_grid_list, proj_vertical_grid_shift, velocity_grid_shift,
+    DeformationTime, GeocentricTranslationGrids, HeightOffset, VelocityGridShift,
+    VerticalGridShift, general_shift_grid_transformation, geocentric_translation_grid,
+    is_grid_list, proj_vertical_grid_shift, velocity_grid_shift,
 };
 use crate::iso19111::proj_named_ellipsoid;
 use crate::iso19111::proj_pipeline::{PipelineStep, parse_pipeline};
@@ -45,6 +46,7 @@ enum StepOperation {
     GridShift(Box<dyn DatumTransformation + Send + Sync>),
     VerticalGridShift(VerticalGridShift),
     Deformation(VelocityGridShift),
+    GeocentricTranslationGrid(GeocentricTranslationGrids),
 }
 
 struct CompiledStep {
@@ -285,6 +287,13 @@ fn deformation(step: &PipelineStep) -> Result<StepOperation, NotExecutable> {
     Ok(StepOperation::Deformation(shift))
 }
 
+fn geocentric_translation(step: &PipelineStep) -> Result<StepOperation, NotExecutable> {
+    // xyzgridshift.cpp without +grid_ref, +multiplier or an ellipsoid reads the grid on GRS80 at the input point
+    check_keys(step, &["grids"])?;
+    let grids = geocentric_translation_grid(single_grid(step)?).map_err(grid_not_executable)?;
+    Ok(StepOperation::GeocentricTranslationGrid(grids))
+}
+
 fn compiled(step: &PipelineStep) -> Result<CompiledStep, NotExecutable> {
     let operation = match step.name.as_str() {
         "axisswap" => axis_swap(step)?,
@@ -299,6 +308,7 @@ fn compiled(step: &PipelineStep) -> Result<CompiledStep, NotExecutable> {
         "gridshift" => grid_shift(step)?,
         "vgridshift" => vertical_grid_shift(step)?,
         "deformation" => deformation(step)?,
+        "xyzgridshift" => geocentric_translation(step)?,
         _ => return Err(unported(step, "the step is not ported")),
     };
     Ok(CompiledStep {
@@ -444,6 +454,15 @@ impl StepOperation {
                     shift.forward(geocentric, epoch)?
                 } else {
                     shift.inverse(geocentric, epoch)?
+                };
+                Ok([shifted.x, shifted.y, shifted.z, t])
+            }
+            StepOperation::GeocentricTranslationGrid(grids) => {
+                let geocentric = GeocentricCoord { x, y, z };
+                let shifted = if forward {
+                    grids.forward_geocentric(geocentric)?
+                } else {
+                    grids.inverse_geocentric(geocentric)?
                 };
                 Ok([shifted.x, shifted.y, shifted.z, t])
             }

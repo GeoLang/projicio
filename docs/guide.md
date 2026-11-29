@@ -99,8 +99,10 @@ CRS definitions, conversions with their method and parameters, Helmert, grid, ot
 concatenated operations with their accuracy and areas of use, which operation supersedes
 which, and PROJ's CDN file for each grid an operation names, geoid grids included. It
 also holds proj.db's own operations between EPSG CRSs (22 Helmert, 62 concatenated, 24
-geoid and vertical grid, 17 Vertical Offset), coded `PROJ:<code>`. An operation is looked up by `OperationCode::Epsg(code)`
-or `OperationCode::Proj(code)`. `registry::coordinate_operation` answers operations between
+geoid and vertical grid, 17 Vertical Offset), coded `PROJ:<code>`, and proj.db's 67 NKG
+operations (14 Helmert, 34 concatenated, 19 PROJ string), coded `NKG:<code>`, with the 2 NKG
+geodetic CRSs (`registry::nkg_geodetic_crs`) and 2 NKG areas of use they reach. An operation is looked up by `OperationCode::Epsg(code)`,
+`OperationCode::Proj(code)` or `OperationCode::Nkg(code)`. `registry::coordinate_operation` answers operations between
 two geodetic CRSs and the steps they chain, and `registry::operations_between(source,
 target)` lists those between two CRSs in either direction. The 838 operations whose source
 or target CRS is not geodetic (797 EPSG and 41 PROJ: geoid models, vertical offsets, compound
@@ -130,8 +132,8 @@ set on its `GeographicCrs`, `GeodeticCrs` or `ProjectedCrs`, which only WKT1 GDA
 projinfo does, by writing ` (deprecated)` after its name. Reading that WKT sets the flag
 again, and PROJJSON carries none. Unknown codes raise
 `Error::NoSuchAuthorityCode` naming the kind and code, and so do the 598 deprecated EPSG
-operations, which projinfo builds and PROJ's operation search never uses. The registry carries no scope text,
-and remarks for coordinate operations only. An object's area of use is proj.db's extent description, as projinfo writes
+operations, which projinfo builds and PROJ's operation search never uses. `create_coordinate_reference_system_of(CrsCode::Nkg(code))` builds an NKG geodetic CRS. The registry carries no scope text,
+and remarks for coordinate operations and NKG CRSs only. An object's area of use is proj.db's extent description, as projinfo writes
 it.
 
 ```rust
@@ -145,8 +147,8 @@ let nad27_to_nad83 = create_coordinate_operation(OperationCode::Epsg(1313)).unwr
 println!("{}\n{}", lambert_93.to_projjson(), nad27_to_nad83.to_projjson().unwrap());
 ```
 
-`examples/authority_factory_report.rs` reads lines of `crs <EPSG code>`,
-`operation <EPSG code>` or `operation PROJ:<code>` on stdin and prints the factory's
+`examples/authority_factory_report.rs` reads lines of `crs <EPSG code>`, `crs NKG:<code>`,
+`operation <EPSG code>`, `operation PROJ:<code>` or `operation NKG:<code>` on stdin and prints the factory's
 PROJJSON for each, or `error <message>`, each record ending in a nul byte. Its output
 equals `projinfo [-k operation] <authority>:<code> -o PROJJSON -q` once the `scope` and
 `area` members, and the `remarks` members of objects other than coordinate operations, are

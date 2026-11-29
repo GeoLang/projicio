@@ -1,16 +1,16 @@
 use projicio_core::Error;
 use projicio_core::iso19111::authority_factory::{
-    create_coordinate_operation, create_coordinate_reference_system, create_coordinate_system,
-    create_datum_ensemble, create_ellipsoid, create_engineering_datum, create_geodetic_datum,
-    create_prime_meridian, create_unit_of_measure, create_vertical_datum,
-    create_vertical_datum_ensemble,
+    create_coordinate_operation, create_coordinate_reference_system,
+    create_coordinate_reference_system_of, create_coordinate_system, create_datum_ensemble,
+    create_ellipsoid, create_engineering_datum, create_geodetic_datum, create_prime_meridian,
+    create_unit_of_measure, create_vertical_datum, create_vertical_datum_ensemble,
 };
 use projicio_core::iso19111::common::UnitType;
 use projicio_core::iso19111::coordinate_system::{AxisDirection, CoordinateSystem};
 use projicio_core::iso19111::datum::{EllipsoidShape, GeodeticDatum, VerticalDatum};
 use projicio_core::iso19111::operation::ParameterValue;
 use projicio_core::iso19111::{CoordinateOperation, Crs};
-use projicio_core::registry::{self, OperationCode};
+use projicio_core::registry::{self, CrsCode, OperationCode};
 
 // projinfo -q -o PROJJSON EPSG:<code>, with the code in the file name
 const CRS_FIXTURES: [(u32, &str); 23] = [
@@ -94,6 +94,36 @@ const OPERATION_FIXTURES: [(OperationCode<'static>, &str); 13] = [
     (
         OperationCode::Proj("S_JTSK_GEOG_TO_S_JTSK05_GEOG"),
         include_str!("data/projjson/operation_proj_s_jtsk_geog_to_s_jtsk05_geog.json"),
+    ),
+];
+
+// projinfo -q -o PROJJSON NKG:<code>, with the code in the file name
+const NKG_CRS_FIXTURES: [(&str, &str); 2] = [
+    ("ETRF00", include_str!("data/projjson/nkg_etrf00.json")),
+    ("ETRF14", include_str!("data/projjson/nkg_etrf14.json")),
+];
+
+// projinfo -q -k operation -o PROJJSON NKG:<code>, with the code in the file name
+const NKG_OPERATION_FIXTURES: [(OperationCode<'static>, &str); 5] = [
+    (
+        OperationCode::Nkg("P1_2008_DK"),
+        include_str!("data/projjson/operation_nkg_p1_2008_dk.json"),
+    ),
+    (
+        OperationCode::Nkg("NKG_ETRF14_ETRF93_2000"),
+        include_str!("data/projjson/operation_nkg_nkg_etrf14_etrf93_2000.json"),
+    ),
+    (
+        OperationCode::Nkg("ITRF2014_TO_NO"),
+        include_str!("data/projjson/operation_nkg_itrf2014_to_no.json"),
+    ),
+    (
+        OperationCode::Nkg("ITRF2000_TO_NKG_ETRF00"),
+        include_str!("data/projjson/operation_nkg_itrf2000_to_nkg_etrf00.json"),
+    ),
+    (
+        OperationCode::Nkg("ETRF14_TO_NO"),
+        include_str!("data/projjson/operation_nkg_etrf14_to_no.json"),
     ),
 ];
 
@@ -247,6 +277,39 @@ fn factory_crs_write_the_projjson_projinfo_writes() {
             without_unstored_text(projjson),
             "EPSG:{code}"
         );
+    }
+}
+
+#[test]
+fn factory_nkg_crs_write_the_projjson_projinfo_writes_remarks_included() {
+    let remarks = |projjson: &str| {
+        serde_json::from_str::<serde_json::Value>(projjson).unwrap()["remarks"].clone()
+    };
+    for (code, projjson) in NKG_CRS_FIXTURES {
+        let written = create_coordinate_reference_system_of(CrsCode::Nkg(code))
+            .unwrap_or_else(|error| panic!("NKG:{code}: {error}"))
+            .to_projjson();
+        assert_eq!(
+            without_unstored_text(&written),
+            without_unstored_text(projjson),
+            "NKG:{code}"
+        );
+        // the registry keeps the remarks of NKG CRSs, which without_unstored_text drops for every CRS
+        assert!(remarks(projjson).is_string());
+        assert_eq!(remarks(&written), remarks(projjson), "NKG:{code}");
+    }
+    assert_eq!(
+        create_coordinate_reference_system_of(CrsCode::Nkg("NO_SUCH_CRS"))
+            .unwrap_err()
+            .to_string(),
+        "CRS NKG:NO_SUCH_CRS is not in the registry"
+    );
+}
+
+#[test]
+fn factory_nkg_operations_write_the_projjson_projinfo_writes() {
+    for (code, projjson) in NKG_OPERATION_FIXTURES {
+        assert_factory_writes_projinfo_projjson(code, projjson);
     }
 }
 

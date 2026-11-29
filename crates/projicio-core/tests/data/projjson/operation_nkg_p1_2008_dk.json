@@ -1,0 +1,191 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "Transformation",
+  "name": "NKG_ETRF00 to ETRF92@2000.0",
+  "source_crs": {
+    "type": "GeodeticCRS",
+    "name": "NKG_ETRF00",
+    "datum": {
+      "type": "DynamicGeodeticReferenceFrame",
+      "name": "NKG_ETRF00",
+      "frame_reference_epoch": 2000,
+      "ellipsoid": {
+        "name": "GRS 1980",
+        "semi_major_axis": 6378137,
+        "inverse_flattening": 298.257222101
+      }
+    },
+    "coordinate_system": {
+      "subtype": "Cartesian",
+      "axis": [
+        {
+          "name": "Geocentric X",
+          "abbreviation": "X",
+          "direction": "geocentricX",
+          "unit": "metre"
+        },
+        {
+          "name": "Geocentric Y",
+          "abbreviation": "Y",
+          "direction": "geocentricY",
+          "unit": "metre"
+        },
+        {
+          "name": "Geocentric Z",
+          "abbreviation": "Z",
+          "direction": "geocentricZ",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "NKG",
+      "code": "ETRF00"
+    },
+    "remarks": "NKG Common reference frame 2000"
+  },
+  "target_crs": {
+    "type": "GeodeticCRS",
+    "name": "ETRF92",
+    "datum": {
+      "type": "DynamicGeodeticReferenceFrame",
+      "name": "European Terrestrial Reference Frame 1992",
+      "frame_reference_epoch": 1989,
+      "ellipsoid": {
+        "name": "GRS 1980",
+        "semi_major_axis": 6378137,
+        "inverse_flattening": 298.257222101
+      }
+    },
+    "coordinate_system": {
+      "subtype": "Cartesian",
+      "axis": [
+        {
+          "name": "Geocentric X",
+          "abbreviation": "X",
+          "direction": "geocentricX",
+          "unit": "metre"
+        },
+        {
+          "name": "Geocentric Y",
+          "abbreviation": "Y",
+          "direction": "geocentricY",
+          "unit": "metre"
+        },
+        {
+          "name": "Geocentric Z",
+          "abbreviation": "Z",
+          "direction": "geocentricZ",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 7920
+    },
+    "remarks": "Replaces ETRF91 (code 7918). Replaced by ETRF93 (code 7922)."
+  },
+  "method": {
+    "name": "Position Vector transformation (geocentric domain)",
+    "id": {
+      "authority": "EPSG",
+      "code": 1033
+    }
+  },
+  "parameters": [
+    {
+      "name": "X-axis translation",
+      "value": 0.03863,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8605
+      }
+    },
+    {
+      "name": "Y-axis translation",
+      "value": 0.147,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8606
+      }
+    },
+    {
+      "name": "Z-axis translation",
+      "value": 0.02776,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8607
+      }
+    },
+    {
+      "name": "X-axis rotation",
+      "value": 0.00617753,
+      "unit": {
+        "type": "AngularUnit",
+        "name": "arc-second",
+        "conversion_factor": 4.84813681109536e-06
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8608
+      }
+    },
+    {
+      "name": "Y-axis rotation",
+      "value": 5.064e-05,
+      "unit": {
+        "type": "AngularUnit",
+        "name": "arc-second",
+        "conversion_factor": 4.84813681109536e-06
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8609
+      }
+    },
+    {
+      "name": "Z-axis rotation",
+      "value": 4.729e-05,
+      "unit": {
+        "type": "AngularUnit",
+        "name": "arc-second",
+        "conversion_factor": 4.84813681109536e-06
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8610
+      }
+    },
+    {
+      "name": "Scale difference",
+      "value": -0.00942,
+      "unit": {
+        "type": "ScaleUnit",
+        "name": "parts per million",
+        "conversion_factor": 1e-06
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8611
+      }
+    }
+  ],
+  "accuracy": "0.005",
+  "scope": "Geodesy. High accuracy ETRS89 transformations",
+  "area": "Denmark - onshore and offshore.",
+  "bbox": {
+    "south_latitude": 54.36,
+    "west_longitude": 3.24,
+    "north_latitude": 58.27,
+    "east_longitude": 16.51
+  },
+  "id": {
+    "authority": "NKG",
+    "code": "P1_2008_DK"
+  },
+  "remarks": "Transformation from NKG_ETRF00 to ETRF92, at transformation reference epoch 2000.0"
+}

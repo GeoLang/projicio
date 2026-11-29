@@ -47,6 +47,8 @@ pub(crate) fn transformation(
     accuracies: Vec<String>,
     area: Option<AreaOfUse>,
 ) -> CandidateOperation {
+    // transformation.cpp Transformation::create marks a transformation whose name holds "ballpark", in any case, as a ballpark one
+    let has_ballpark_transformation = name.to_ascii_lowercase().contains("ballpark");
     CandidateOperation::new(CoordinateOperation::Transformation(Transformation {
         name,
         identifiers: Vec::new(),
@@ -59,6 +61,7 @@ pub(crate) fn transformation(
         parameter_values,
         accuracies,
     }))
+    .with_ballpark(has_ballpark_transformation)
 }
 
 pub(crate) fn geodetic_datum(crs: &Crs) -> Option<&GeodeticDatum> {

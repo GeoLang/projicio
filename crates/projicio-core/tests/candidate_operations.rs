@@ -98,6 +98,11 @@ fn s_jtsk_to_s_jtsk05_candidates_rank_the_proj_string_operation_first_as_projinf
 }
 
 #[test]
+fn itrf2014_to_etrs89_candidates_list_the_nkg_operations_through_nkg_crs_as_projinfo() {
+    assert_candidates_match_projinfo(7789, 4936, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
 fn nad27_to_nad83_candidates_discarding_missing_grids_match_projinfo() {
     assert_candidates_match_projinfo(
         4267,

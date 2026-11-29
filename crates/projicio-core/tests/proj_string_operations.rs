@@ -24,6 +24,13 @@ const NKGRF17_GRID: &str = "eur_nkg_nkgrf17vel.tif";
 const NKGRF03_GRID: &str = "eur_nkg_nkgrf03vel_realigned.tif";
 // printf '58.995 10.955 100 2025\n' | cs2cs -d 9 EPSG:4979 EPSG:7923, through NKG:NO_2020_INTRAPLATE inverted
 const CS2CS_4979_TO_7923_AT_2025: [f64; 3] = [58.994999974, 10.954999928, 100.021088704];
+const NKG_ETRF14_TO_ETRF93_GRID: &str = "no_kv_NKGETRF14_EPSG7922_2000.tif";
+// printf '3233601.0 625912.6 5443734.6 2025\n' | cs2cs -d 9 EPSG:7789 EPSG:4936, through NKG:ITRF2014_TO_NO
+const CS2CS_7789_TO_4936_AT_2025: ([f64; 3], [f64; 3]) = (
+    [3_233_601.0, 625_912.6, 5_443_734.6],
+    [3_233_601.550961913, 625_912.141939646, 5_443_734.162220992],
+);
+const GEOCENTRIC_TOLERANCE: f64 = 1e-6;
 
 struct PipelineCase {
     code: &'static str,
@@ -261,6 +268,81 @@ fn wgs84_3d_to_etrf93_at_an_epoch_runs_the_nkg_velocity_chain_as_cs2cs() {
         (actual[0] - expected[0]).abs() < 1e-9
             && (actual[1] - expected[1]).abs() < 1e-9
             && (actual[2] - expected[2]).abs() < 1e-6,
+        "{actual:?} is not {expected:?}"
+    );
+}
+
+fn assert_nkg_operation_runs_forward_and_inverse_as_cct(code: &str, epoch: Option<f64>) {
+    // cct -d 12 NKG:<code> < <name>.input.txt > <name>.cct_forward.txt, then cct -I -d 12 NKG:<code> on that output
+    let operation = CandidateOperation::from_registry(OperationCode::Nkg(code)).unwrap();
+    let inverse = operation.inverse().unwrap();
+    let (operation, inverse) = match epoch {
+        Some(epoch) => (operation.at_epoch(epoch), inverse.at_epoch(epoch)),
+        None => (operation, inverse),
+    };
+    let file = |kind: &str| format!("nkg_{}.{kind}.txt", code.to_ascii_lowercase());
+    let input = rows(&file("input"));
+    let cct_forward = rows(&file("cct_forward"));
+    let cct_inverse = rows(&file("cct_inverse"));
+    assert!(
+        !input.is_empty() && input.len() == cct_forward.len() && input.len() == cct_inverse.len()
+    );
+    let close = |actual: [f64; 3], expected: [f64; 3]| {
+        assert!(
+            actual
+                .iter()
+                .zip(expected)
+                .all(|(value, expected)| (value - expected).abs() < GEOCENTRIC_TOLERANCE),
+            "NKG:{code}: {actual:?} is not {expected:?}"
+        );
+    };
+    for (given, expected) in input.iter().zip(&cct_forward) {
+        close(operation.convert(*given).unwrap(), *expected);
+    }
+    for (given, expected) in cct_forward.iter().zip(&cct_inverse) {
+        close(inverse.convert(*given).unwrap(), *expected);
+    }
+}
+
+#[test]
+fn nkg_helmert_from_an_nkg_crs_runs_forward_and_inverse_as_cct() {
+    assert_nkg_operation_runs_forward_and_inverse_as_cct("P1_2008_NO", None);
+}
+
+#[test]
+fn nkg_xyz_grid_shift_runs_forward_and_inverse_as_cct() {
+    if !registered_grids(&[NKG_ETRF14_TO_ETRF93_GRID]) {
+        return;
+    }
+    assert_nkg_operation_runs_forward_and_inverse_as_cct("NKG_ETRF14_ETRF93_2000", None);
+}
+
+#[test]
+fn nkg_concatenated_operation_through_an_nkg_crs_runs_forward_and_inverse_as_cct() {
+    if !registered_grids(&[NKG_ETRF14_TO_ETRF93_GRID, NKGRF17_GRID]) {
+        return;
+    }
+    assert_nkg_operation_runs_forward_and_inverse_as_cct("ITRF2014_TO_NO", Some(2025.0));
+}
+
+#[test]
+fn itrf2014_to_etrs89_in_norway_at_an_epoch_runs_through_nkg_etrf14_as_cs2cs() {
+    if !registered_grids(&[NKG_ETRF14_TO_ETRF93_GRID, NKGRF17_GRID]) {
+        return;
+    }
+    let candidates = CandidateOperations::at_epoch(
+        &create_coordinate_reference_system(7789).unwrap(),
+        &create_coordinate_reference_system(4936).unwrap(),
+        2025.0,
+    )
+    .unwrap();
+    let (input, expected) = CS2CS_7789_TO_4936_AT_2025;
+    let actual = candidates.convert(input).unwrap();
+    assert!(
+        actual
+            .iter()
+            .zip(expected)
+            .all(|(value, expected)| (value - expected).abs() < GEOCENTRIC_TOLERANCE),
         "{actual:?} is not {expected:?}"
     );
 }

@@ -11,9 +11,10 @@
 //! (units, ellipsoids, prime meridians, geodetic, vertical and engineering
 //! datums, coordinate systems, CRS definitions of every kind, conversions)
 //! plus every current EPSG coordinate operation, PROJ's own operations
-//! between EPSG CRSs, the NKG PROJ string operations between EPSG CRSs, and
-//! PROJ's PROJ string operations, with the PROJ-authority
-//! compound CRSs these reach. It never carries transform behavior.
+//! between EPSG CRSs, the NKG operations between EPSG and NKG CRSs, and
+//! PROJ's PROJ string operations, with the PROJ-authority compound CRSs and
+//! the NKG geodetic CRSs and areas of use these reach. It never carries
+//! transform behavior.
 //!
 //! # Container
 //!
@@ -38,7 +39,7 @@
 //! Assigned:
 //!
 //! - [`SECTION_CRS`] — one record per EPSG CRS
-//! - [`SECTION_EXTENT`] — one record per referenced area of use
+//! - [`SECTION_EXTENT`] — one record per referenced EPSG area of use
 //! - [`SECTION_DATUM_ALIAS`] — datum code to name or alternative name
 //! - [`SECTION_COORDINATE_OPERATION`] — coordinate operations
 //! - [`SECTION_GRID_RESOURCE`] — PROJ's grid alternatives for the grid files
@@ -57,8 +58,11 @@
 //! - [`SECTION_NON_GEODETIC_OPERATION`] — coordinate operations whose source
 //!   or target CRS is not geodetic
 //! - [`SECTION_PROJ_COMPOUND_CRS`] — proj.db's PROJ-authority compound CRSs
+//! - [`SECTION_NKG_EXTENT`] — proj.db's NKG-authority areas of use
+//! - [`SECTION_NKG_GEODETIC_CRS`] — proj.db's NKG-authority geodetic CRSs with
+//!   their datums
 //!
-//! Tag 15 is reserved and unassigned. Tags 20 and above are free for future
+//! Tag 15 is reserved and unassigned. Tags 22 and above are free for future
 //! use.
 //!
 //! # Records
@@ -99,7 +103,7 @@
 //!
 //! # Compact records
 //!
-//! Tags 4 to 14 and 16 to 19 are encoded and decoded by [`records`]. Their fields follow
+//! Tags 4 to 14 and 16 to 21 are encoded and decoded by [`records`]. Their fields follow
 //! each other with no fixed offsets:
 //!
 //! - `varint` is unsigned LEB128. Codes, counts and string references are
@@ -113,9 +117,10 @@
 //!   optional value.
 //! - `codes` is a varint count then that many varint codes.
 //!
-//! Records are sorted by code, operations by EPSG code and then by PROJ code
-//! string, grid alternatives by original name and supersessions by superseded
-//! code then replacement code.
+//! Records are sorted by code, operations by EPSG code, then by PROJ code
+//! string, then by NKG code string, NKG areas of use and NKG geodetic CRSs by
+//! code string, grid alternatives by original name and supersessions by
+//! superseded code then replacement code.
 //!
 //! ```text
 //! unit of measure  code, name string, kind u8 (1 length 2 angle 3 scale
@@ -145,10 +150,20 @@
 //! conversion       code, name string, method, parameters
 //! operation        operation code, name string, remarks optional string,
 //!                  source CRS code, target CRS code (both encoded as an
-//!                  operation code is, EPSG or PROJ),
-//!                  accuracy optional decimal, extent codes, kind u8, body
+//!                  operation code is, EPSG, PROJ or NKG),
+//!                  accuracy optional decimal, authority extent codes, kind
+//!                  u8, body
 //! PROJ compound CRS  code string, name string, horizontal CRS code,
 //!                  vertical CRS code, extent codes
+//! NKG area of use  code string, description string, west decimal, south
+//!                  decimal, east decimal, north decimal, in degrees
+//! NKG geodetic CRS code string, name string, remarks optional string, kind
+//!                  u8 (1 geographic 2D 2 geographic 3D 3 geocentric),
+//!                  coordinate system code, datum code string, datum name
+//!                  string, ellipsoid code, prime meridian code, frame
+//!                  reference epoch optional decimal, anchor epoch optional
+//!                  decimal, datum authority extent codes, authority extent
+//!                  codes
 //! grid alternative original name string, PROJ grid name optional string,
 //!                  old PROJ grid name optional string, format string,
 //!                  PROJ method string, URL optional string, flags u8
@@ -161,6 +176,8 @@
 //!             value decimal, unit code
 //! operation code  varint `EPSG code << 2`, `string << 2 | 1` for a
 //!             PROJ-authority code or `string << 2 | 2` for an NKG one
+//! authority extent codes  count varint, then per area of use a varint
+//!             `EPSG code << 1`, or `string << 1 | 1` for an NKG one
 //! ```
 //!
 //! Operation bodies by kind:
@@ -195,7 +212,7 @@ pub mod records;
 /// File magic, the first eight bytes of the container.
 pub const MAGIC: [u8; 8] = *b"EPSGMETA";
 /// Container format version. Bump on any layout or semantic change.
-pub const VERSION: u16 = 8;
+pub const VERSION: u16 = 9;
 /// Magic (8) + format version (2) + section count (2).
 pub const HEADER_SIZE: usize = 12;
 /// Tag (4) + record count (4) + byte offset (4) + byte length (4).
@@ -203,7 +220,7 @@ pub const SECTION_ENTRY_SIZE: usize = 16;
 
 /// One record per EPSG CRS, sorted by code.
 pub const SECTION_CRS: u32 = 1;
-/// One record per area of use a record of another section refers to, sorted
+/// One record per EPSG area of use a record of another section refers to, sorted
 /// by code.
 pub const SECTION_EXTENT: u32 = 2;
 /// Datum names and alternative names, sorted by datum code then name.
@@ -223,8 +240,10 @@ pub const SECTION_VERTICAL_DATUM: u32 = 16;
 pub const SECTION_ENGINEERING_DATUM: u32 = 17;
 pub const SECTION_NON_GEODETIC_OPERATION: u32 = 18;
 pub const SECTION_PROJ_COMPOUND_CRS: u32 = 19;
+pub const SECTION_NKG_EXTENT: u32 = 20;
+pub const SECTION_NKG_GEODETIC_CRS: u32 = 21;
 /// Tags below this value are assigned or reserved by this crate.
-pub const FIRST_UNRESERVED_SECTION_TAG: u32 = 20;
+pub const FIRST_UNRESERVED_SECTION_TAG: u32 = 22;
 
 /// A CRS expressed in longitude and latitude.
 pub const CRS_KIND_GEOGRAPHIC: u8 = 1;
@@ -813,6 +832,8 @@ mod tests {
             SECTION_VERTICAL_DATUM,
             SECTION_ENGINEERING_DATUM,
             SECTION_NON_GEODETIC_OPERATION,
+            SECTION_NKG_EXTENT,
+            SECTION_NKG_GEODETIC_CRS,
         ];
         let mut distinct = tags.to_vec();
         distinct.sort_unstable();

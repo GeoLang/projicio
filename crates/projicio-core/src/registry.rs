@@ -5,8 +5,9 @@
 //! aliases, plus the definitions behind EPSG's geodetic, projected, vertical,
 //! compound and engineering CRSs, deprecated ones included, every current EPSG
 //! coordinate operation, PROJ's own operations between EPSG CRSs and its PROJ
-//! string operations with the PROJ-authority compound CRSs they reach, looked
-//! up by code.
+//! string operations with the PROJ-authority compound CRSs they reach, and the
+//! NKG operations with the NKG geodetic CRSs and areas of use they reach,
+//! looked up by code.
 //! Nothing here takes part in transforming a coordinate.
 //!
 //! The blob is parsed once on first use. The provenance file next to it
@@ -20,9 +21,9 @@ use projicio_epsg_format::{
     NO_CODE, SECTION_CONVERSION, SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM,
     SECTION_CRS, SECTION_CRS_DEFINITION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID,
     SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE,
-    SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS,
-    SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION,
-    read,
+    SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS, SECTION_NON_GEODETIC_OPERATION,
+    SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS, SECTION_STRING, SECTION_SUPERSESSION,
+    SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION, read,
 };
 use std::sync::OnceLock;
 use thiserror::Error;
@@ -30,11 +31,12 @@ use thiserror::Error;
 pub use projicio_epsg_format::records::{
     Axis, ConversionRecord, CoordinateSystemKind, CoordinateSystemRecord, CrsCode,
     CrsDefinitionKind, CrsDefinitionRecord, DatumEnsemble, DatumRecord, EllipsoidRecord,
-    EllipsoidShape, EngineeringDatumRecord, GeodeticCrsType, GridAlternativeRecord,
-    GridFileReference, HelmertParameters, Measure, MeasuredVector, OperationCode, OperationKind,
-    OperationMethod, OperationRecord, OperationStep, ParameterValue, PrimeMeridianRecord,
-    ProjCompoundCrsRecord, StepDirection, StepReference, SupersessionRecord,
-    TransformationParameters, UnitKind, UnitRecord, VerticalDatumRecord,
+    EllipsoidShape, EngineeringDatumRecord, ExtentCode, GeodeticCrsType, GridAlternativeRecord,
+    GridFileReference, HelmertParameters, Measure, MeasuredVector, NkgDatum, NkgExtentRecord,
+    NkgGeodeticCrsRecord, OperationCode, OperationKind, OperationMethod, OperationRecord,
+    OperationStep, ParameterValue, PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection,
+    StepReference, SupersessionRecord, TransformationParameters, UnitKind, UnitRecord,
+    VerticalDatumRecord,
 };
 
 static REGISTRY_BYTES: &[u8] = include_bytes!("../data/epsg.bin");
@@ -54,10 +56,10 @@ pub enum CrsKind {
     Other,
 }
 
-/// An EPSG area of use.
+/// An EPSG or NKG area of use.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Extent {
-    pub code: u32,
+    pub code: ExtentCode<'static>,
     pub description: &'static str,
     pub bounds: Option<ExtentBounds>,
 }
@@ -121,7 +123,7 @@ pub fn metadata(code: u32) -> Option<CrsMetadata> {
         deprecated: record.flags & FLAG_DEPRECATED != 0,
         datum_code: optional_code(record.datum_code),
         extent: optional_code(record.extent_code)
-            .and_then(|extent_code| registry.find_extent(extent_code).copied()),
+            .and_then(|extent_code| registry.find_extent(ExtentCode::Epsg(extent_code)).copied()),
     })
 }
 
@@ -129,7 +131,7 @@ pub fn is_current_crs(code: u32) -> bool {
     metadata(code).is_some_and(|metadata| !metadata.deprecated)
 }
 
-pub fn extent(code: u32) -> Option<&'static Extent> {
+pub fn extent(code: ExtentCode<'_>) -> Option<&'static Extent> {
     registry().find_extent(code)
 }
 
@@ -198,6 +200,14 @@ pub fn crs_definitions() -> &'static [CrsDefinitionRecord] {
 
 pub fn proj_compound_crs(code: &str) -> Option<&'static ProjCompoundCrsRecord<'static>> {
     let definitions = &registry().proj_compound_crs;
+    let index = definitions
+        .binary_search_by(|definition| definition.code.cmp(code))
+        .ok()?;
+    Some(&definitions[index])
+}
+
+pub fn nkg_geodetic_crs(code: &str) -> Option<&'static NkgGeodeticCrsRecord<'static>> {
+    let definitions = &registry().nkg_geodetic_crs;
     let index = definitions
         .binary_search_by(|definition| definition.code.cmp(code))
         .ok()?;
@@ -464,6 +474,7 @@ struct OperationEndpoint {
 struct Registry {
     crs: Vec<CrsRecord>,
     extents: Vec<Extent>,
+    nkg_extents: Vec<Extent>,
     datum_aliases: Vec<DatumAlias>,
     units: Vec<UnitRecord<'static>>,
     ellipsoids: Vec<EllipsoidRecord<'static>>,
@@ -474,6 +485,7 @@ struct Registry {
     coordinate_systems: Vec<CoordinateSystemRecord<'static>>,
     crs_definitions: Vec<CrsDefinitionRecord>,
     proj_compound_crs: Vec<ProjCompoundCrsRecord<'static>>,
+    nkg_geodetic_crs: Vec<NkgGeodeticCrsRecord<'static>>,
     conversions: Vec<ConversionRecord<'static>>,
     operations: Vec<OperationRecord<'static>>,
     non_geodetic_operations: Vec<OperationRecord<'static>>,
@@ -492,12 +504,15 @@ impl Registry {
         Some(&self.crs[index])
     }
 
-    fn find_extent(&self, code: u32) -> Option<&Extent> {
-        let index = self
-            .extents
-            .binary_search_by_key(&code, |extent| extent.code)
+    fn find_extent(&self, code: ExtentCode<'_>) -> Option<&Extent> {
+        let extents = match code {
+            ExtentCode::Epsg(_) => &self.extents,
+            ExtentCode::Nkg(_) => &self.nkg_extents,
+        };
+        let index = extents
+            .binary_search_by(|extent| extent.code.cmp(&code))
             .ok()?;
-        Some(&self.extents[index])
+        Some(&extents[index])
     }
 
     fn directed(&'static self, endpoint: &OperationEndpoint) -> DirectedOperation {
@@ -609,6 +624,33 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
     let proj_compound_crs = decode_section(&table, SECTION_PROJ_COMPOUND_CRS, |reader| {
         ProjCompoundCrsRecord::decode(reader, &strings)
     })?;
+    let nkg_extents = decode_section(&table, SECTION_NKG_EXTENT, |reader| {
+        NkgExtentRecord::decode(reader, &strings)
+    })?;
+    let nkg_geodetic_crs = decode_section(&table, SECTION_NKG_GEODETIC_CRS, |reader| {
+        NkgGeodeticCrsRecord::decode(reader, &strings)
+    })?;
+    require_sorted(
+        nkg_extents.iter().map(|extent| extent.code),
+        SECTION_NKG_EXTENT,
+    )?;
+    require_sorted(
+        nkg_geodetic_crs.iter().map(|definition| definition.code),
+        SECTION_NKG_GEODETIC_CRS,
+    )?;
+    let nkg_extents = nkg_extents
+        .into_iter()
+        .map(|extent| Extent {
+            code: ExtentCode::Nkg(extent.code),
+            description: extent.description,
+            bounds: Some(ExtentBounds {
+                west: extent.west,
+                south: extent.south,
+                east: extent.east,
+                north: extent.north,
+            }),
+        })
+        .collect();
 
     require_sorted(units.iter().map(|unit| unit.code), SECTION_UNIT_OF_MEASURE)?;
     require_sorted(
@@ -678,6 +720,7 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
     Ok(Registry {
         crs,
         extents,
+        nkg_extents,
         datum_aliases,
         units,
         ellipsoids,
@@ -688,6 +731,7 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
         coordinate_systems,
         crs_definitions,
         proj_compound_crs,
+        nkg_geodetic_crs,
         conversions,
         operations,
         non_geodetic_operations,
@@ -834,7 +878,7 @@ fn parse_extents(section: &SectionEntry) -> Result<Vec<Extent>, RegistryError> {
             _ => return Err(malformed()),
         };
         extents.push(Extent {
-            code,
+            code: ExtentCode::Epsg(code),
             description,
             bounds,
         });
@@ -885,10 +929,10 @@ fn require_exhausted(offset: usize, section: &SectionEntry) -> Result<(), Regist
 
 /// Lookups binary search, so a section out of order would answer wrongly
 /// rather than fail.
-fn require_sorted(codes: impl Iterator<Item = u32>, tag: u32) -> Result<(), RegistryError> {
+fn require_sorted<T: Ord>(codes: impl Iterator<Item = T>, tag: u32) -> Result<(), RegistryError> {
     let mut previous = None;
     for code in codes {
-        if previous.is_some_and(|earlier| earlier >= code) {
+        if previous.as_ref().is_some_and(|earlier| *earlier >= code) {
             return Err(RegistryError::UnsortedSection { tag });
         }
         previous = Some(code);
@@ -984,6 +1028,11 @@ mod tests {
             registry.supersessions.len(),
             provenance_count("supersessions")
         );
+        assert_eq!(registry.nkg_extents.len(), provenance_count("nkg_extents"));
+        assert_eq!(
+            registry.nkg_geodetic_crs.len(),
+            provenance_count("nkg_geodetic_crs")
+        );
     }
 
     #[test]
@@ -1075,7 +1124,7 @@ mod tests {
     #[test]
     fn extent_carries_the_description_proj_reads() {
         // sqlite3 proj.db "SELECT description FROM extent WHERE code = '2588'"
-        let bali_sea = extent(2588).expect("EPSG:1814 refers to extent 2588");
+        let bali_sea = extent(ExtentCode::Epsg(2588)).expect("EPSG:1814 refers to extent 2588");
         assert_eq!(
             bali_sea.description,
             "Indonesia - offshore Madura Strait and western Bali Sea."
@@ -1313,7 +1362,7 @@ mod tests {
             (CrsCode::Epsg(4269), CrsCode::Epsg(4326))
         );
         assert_eq!(operation.accuracy, Some(4.0));
-        assert_eq!(operation.extent_codes, [1325]);
+        assert_eq!(operation.extent_codes, [ExtentCode::Epsg(1325)]);
 
         assert_eq!(
             *helmert(1188),
@@ -1343,7 +1392,7 @@ mod tests {
             (CrsCode::Epsg(4258), CrsCode::Epsg(4326))
         );
         assert_eq!(operation.accuracy, Some(1.0));
-        assert_eq!(operation.extent_codes, [4755]);
+        assert_eq!(operation.extent_codes, [ExtentCode::Epsg(4755)]);
         assert_eq!(helmert(1149).method.code, 9603);
         assert_eq!(helmert(1149).translation, metres([0.0, 0.0, 0.0]));
         assert_eq!(helmert(1149).epoch, None);
@@ -1357,7 +1406,7 @@ mod tests {
             (operation.source_crs_code, operation.target_crs_code),
             (CrsCode::Epsg(7789), CrsCode::Epsg(8401))
         );
-        assert_eq!(operation.extent_codes, [1298]);
+        assert_eq!(operation.extent_codes, [ExtentCode::Epsg(1298)]);
 
         let zero = |unit_code| MeasuredVector {
             values: [0.0, 0.0, 0.0],
@@ -1405,7 +1454,7 @@ mod tests {
             coordinate_operation(OperationCode::Epsg(1240))
                 .unwrap()
                 .extent_codes,
-            [1262, 4780]
+            [ExtentCode::Epsg(1262), ExtentCode::Epsg(4780)]
         );
     }
 
@@ -1540,7 +1589,7 @@ mod tests {
             (CrsCode::Epsg(4123), CrsCode::Epsg(10690))
         );
         assert_eq!(operation.accuracy, None);
-        assert_eq!(operation.extent_codes, [3333]);
+        assert_eq!(operation.extent_codes, [ExtentCode::Epsg(3333)]);
         let step = |reference, direction| OperationStep {
             reference,
             direction: Some(direction),
@@ -1567,7 +1616,7 @@ mod tests {
             (CrsCode::Epsg(4326), CrsCode::Epsg(9057))
         );
         assert_eq!(operation.accuracy, Some(2.0));
-        assert_eq!(operation.extent_codes, [1262]);
+        assert_eq!(operation.extent_codes, [ExtentCode::Epsg(1262)]);
         assert!(
             operations_between(4326, 9057)
                 .iter()
@@ -1620,6 +1669,74 @@ mod tests {
         assert!(non_geodetic_operations_from(4937).iter().all(|directed| {
             directed.operation.code != OperationCode::Proj("ETRS89_3D_TO_S_JTSK_BALTIC_HEIGHT")
         }));
+    }
+
+    #[test]
+    fn nkg_operations_reach_nkg_geodetic_crs_on_nkg_areas_of_use() {
+        // sqlite3 proj.db "SELECT * FROM concatenated_operation_step WHERE operation_code = 'ITRF2014_TO_NO'"
+        let operation = coordinate_operation(OperationCode::Nkg("ITRF2014_TO_NO")).unwrap();
+        assert_eq!(
+            (operation.source_crs_code, operation.target_crs_code),
+            (CrsCode::Epsg(7789), CrsCode::Epsg(4936))
+        );
+        let step = |reference, direction| OperationStep {
+            reference,
+            direction: Some(direction),
+        };
+        assert_eq!(
+            operation.kind,
+            OperationKind::ConcatenatedOperation(vec![
+                step(
+                    StepReference::Operation(OperationCode::Epsg(8366)),
+                    StepDirection::Forward
+                ),
+                step(
+                    StepReference::Operation(OperationCode::Nkg("NKG_ETRF14_TO_ETRF2014")),
+                    StepDirection::Reverse
+                ),
+                step(
+                    StepReference::Operation(OperationCode::Nkg("NKG_ETRF14_ETRF93_2000")),
+                    StepDirection::Forward
+                ),
+                step(
+                    StepReference::Operation(OperationCode::Nkg("NO_2020_INTRAPLATE")),
+                    StepDirection::Forward
+                ),
+            ])
+        );
+        assert!(
+            operations_between(7789, 4936)
+                .iter()
+                .any(|directed| directed.operation.code == operation.code)
+        );
+
+        let deformation =
+            coordinate_operation(OperationCode::Nkg("NKG_ETRF14_TO_ETRF2014")).unwrap();
+        assert_eq!(deformation.source_crs_code, CrsCode::Nkg("ETRF14"));
+        assert_eq!(deformation.extent_codes, [ExtentCode::Nkg("EXTENT_2020")]);
+        let nkg_etrf14 = nkg_geodetic_crs("ETRF14").unwrap();
+        assert_eq!(nkg_etrf14.name, "NKG_ETRF14");
+        assert_eq!(nkg_etrf14.geodetic_type, GeodeticCrsType::Geocentric);
+        assert_eq!(nkg_etrf14.coordinate_system_code, 6500);
+        assert_eq!(nkg_etrf14.datum.code, "DATUM_NKG_ETRF14");
+        assert_eq!(nkg_etrf14.datum.frame_reference_epoch, Some(2000.0));
+        // sqlite3 proj.db "SELECT * FROM extent WHERE code = 'EXTENT_2020'"
+        let area = extent(ExtentCode::Nkg("EXTENT_2020")).unwrap();
+        assert_eq!(
+            area.description,
+            "Denmark; Estonia; Finland; Latvia; Lithuania; Norway; Sweden"
+        );
+        assert_eq!(
+            area.bounds,
+            Some(ExtentBounds {
+                west: 0.0,
+                south: 50.0,
+                east: 49.0,
+                north: 75.0,
+            })
+        );
+        assert!(nkg_geodetic_crs("ETRF00").is_some());
+        assert!(nkg_geodetic_crs("NO_SUCH_CRS").is_none());
     }
 
     #[test]
@@ -1729,7 +1846,7 @@ mod tests {
             (CrsCode::Epsg(4979), CrsCode::Epsg(5773))
         );
         assert_eq!(operation.accuracy, Some(1.0));
-        assert_eq!(operation.extent_codes, [1262]);
+        assert_eq!(operation.extent_codes, [ExtentCode::Epsg(1262)]);
         assert_eq!(
             operation.kind,
             OperationKind::GridTransformation(TransformationParameters {

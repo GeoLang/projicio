@@ -1,5 +1,5 @@
 use projicio_core::registry::{
-    self, CoordinateSystemKind, CrsCode, CrsDefinitionKind, CrsKind, EllipsoidShape,
+    self, CoordinateSystemKind, CrsCode, CrsDefinitionKind, CrsKind, EllipsoidShape, ExtentCode,
     GeodeticCrsType, GridFileReference, Measure, MeasuredVector, OperationCode, OperationKind,
     ParameterValue, StepDirection, StepReference, TransformationParameters, UnitKind,
 };
@@ -23,8 +23,18 @@ fn vector(value: Option<MeasuredVector>) -> Value {
 fn crs_code(code: CrsCode<'_>) -> Value {
     match code {
         CrsCode::Epsg(code) => json!(code),
-        CrsCode::Proj(_) => json!(code.to_string()),
+        CrsCode::Proj(_) | CrsCode::Nkg(_) => json!(code.to_string()),
     }
+}
+
+fn extent_codes(codes: &[ExtentCode<'_>]) -> Value {
+    codes
+        .iter()
+        .map(|code| match code {
+            ExtentCode::Epsg(code) => json!(code),
+            ExtentCode::Nkg(_) => json!(code.to_string()),
+        })
+        .collect()
 }
 
 fn parameters(values: &[ParameterValue<'_>]) -> Value {
@@ -256,7 +266,7 @@ fn record(kind: &str, key: &str) -> Value {
                         "source_crs_code": crs_code(operation.source_crs_code),
                         "target_crs_code": crs_code(operation.target_crs_code),
                         "accuracy": operation.accuracy,
-                        "extent_codes": operation.extent_codes,
+                        "extent_codes": extent_codes(&operation.extent_codes),
                         "kind": operation_kind(&operation.kind),
                     })
                 })

@@ -1,15 +1,22 @@
 use std::io::{BufRead, Write};
 
 use projicio_core::iso19111::authority_factory::{
-    create_coordinate_operation, create_coordinate_reference_system, create_engineering_datum,
+    create_coordinate_operation, create_coordinate_reference_system_of, create_engineering_datum,
     create_geodetic_datum, create_vertical_datum,
 };
 use projicio_core::iso19111::{WktDialect, WktLayout};
-use projicio_core::registry::OperationCode;
+use projicio_core::registry::{CrsCode, OperationCode};
 
 fn epsg_code(code: &str) -> Result<u32, String> {
     code.parse()
         .map_err(|_| format!("{code:?} is not an EPSG code"))
+}
+
+fn crs_code(code: &str) -> Result<CrsCode<'_>, String> {
+    match code.strip_prefix("NKG:") {
+        Some(code) => Ok(CrsCode::Nkg(code)),
+        None => epsg_code(code).map(CrsCode::Epsg),
+    }
 }
 
 fn report(line: &str) -> Result<String, String> {
@@ -17,7 +24,7 @@ fn report(line: &str) -> Result<String, String> {
         .split_once(' ')
         .ok_or_else(|| format!("{line:?} is not `<kind> <code>`"))?;
     match kind {
-        "crs" => create_coordinate_reference_system(epsg_code(code)?)
+        "crs" => create_coordinate_reference_system_of(crs_code(code)?)
             .map(|crs| crs.to_projjson())
             .map_err(|error| error.to_string()),
         "geodetic_datum" => create_geodetic_datum(epsg_code(code)?)
@@ -29,7 +36,7 @@ fn report(line: &str) -> Result<String, String> {
         "engineering_datum" => create_engineering_datum(epsg_code(code)?)
             .map(|datum| datum.to_projjson())
             .map_err(|error| error.to_string()),
-        "wkt1" => create_coordinate_reference_system(epsg_code(code)?)
+        "wkt1" => create_coordinate_reference_system_of(crs_code(code)?)
             .and_then(|crs| crs.to_wkt(WktDialect::Wkt1Gdal, WktLayout::MultiLine))
             .map_err(|error| error.to_string()),
         "operation" => {

@@ -4,6 +4,7 @@ use crate::Error;
 use crate::iso19111::Crs;
 use crate::iso19111::common::ObjectDomain;
 use crate::iso19111::metadata::{Extent, GeographicBoundingBox};
+use crate::registry::ExtentCode;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoundingBox {
@@ -249,15 +250,15 @@ pub(crate) fn pseudo_area(area: Option<&AreaOfUse>) -> f64 {
     area.map_or(0.0, |area| area.bounding_box.pseudo_area())
 }
 
-pub(crate) fn registry_area(extent_code: u32) -> Result<AreaOfUse, Error> {
+pub(crate) fn registry_area(extent_code: ExtentCode<'_>) -> Result<AreaOfUse, Error> {
     let extent =
         crate::registry::extent(extent_code).ok_or_else(|| Error::NoSuchAuthorityCode {
             kind: "extent",
-            code: format!("EPSG:{extent_code}"),
+            code: extent_code.to_string(),
         })?;
     let bounds = extent.bounds.ok_or_else(|| Error::Factory {
         kind: "extent",
-        code: format!("EPSG:{extent_code}"),
+        code: extent_code.to_string(),
         reason: "proj.db records no bounding box for it".to_string(),
     })?;
     Ok(AreaOfUse {

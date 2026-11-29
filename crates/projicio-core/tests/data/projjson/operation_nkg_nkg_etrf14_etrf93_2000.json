@@ -1,0 +1,93 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "Transformation",
+  "name": "NKG_ETRF14 to ETRF93@2000.0 (Gridshift)",
+  "source_crs": {
+    "type": "GeodeticCRS",
+    "name": "NKG_ETRF14",
+    "datum": {
+      "type": "DynamicGeodeticReferenceFrame",
+      "name": "NKG_ETRF14",
+      "frame_reference_epoch": 2000,
+      "ellipsoid": {
+        "name": "GRS 1980",
+        "semi_major_axis": 6378137,
+        "inverse_flattening": 298.257222101
+      }
+    },
+    "coordinate_system": {
+      "subtype": "Cartesian",
+      "axis": [
+        {
+          "name": "Geocentric X",
+          "abbreviation": "X",
+          "direction": "geocentricX",
+          "unit": "metre"
+        },
+        {
+          "name": "Geocentric Y",
+          "abbreviation": "Y",
+          "direction": "geocentricY",
+          "unit": "metre"
+        },
+        {
+          "name": "Geocentric Z",
+          "abbreviation": "Z",
+          "direction": "geocentricZ",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "NKG",
+      "code": "ETRF14"
+    },
+    "remarks": "NKG Common reference frame 2014"
+  },
+  "target_crs": {
+    "type": "GeodeticCRS",
+    "name": "ETRF93",
+    "datum": {
+      "type": "DynamicGeodeticReferenceFrame",
+      "name": "European Terrestrial Reference Frame 1993",
+      "frame_reference_epoch": 1989,
+      "ellipsoid": {
+        "name": "GRS 1980",
+        "semi_major_axis": 6378137,
+        "inverse_flattening": 298.257222101
+      }
+    },
+    "coordinate_system": {
+      "subtype": "Cartesian",
+      "axis": [
+        {
+          "name": "Geocentric X",
+          "abbreviation": "X",
+          "direction": "geocentricX",
+          "unit": "metre"
+        },
+        {
+          "name": "Geocentric Y",
+          "abbreviation": "Y",
+          "direction": "geocentricY",
+          "unit": "metre"
+        },
+        {
+          "name": "Geocentric Z",
+          "abbreviation": "Z",
+          "direction": "geocentricZ",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 7922
+    },
+    "remarks": "Replaces ETRF92 (code 7920). Replaced by ETRF94 (code 7924)."
+  },
+  "method": {
+    "name": "PROJ-based operation method: +proj=xyzgridshift +grids=no_kv_NKGETRF14_EPSG7922_2000.tif"
+  },
+  "parameters": []
+}

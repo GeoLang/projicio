@@ -1,0 +1,6 @@
+Candidate operations found: 5
+NKG:ITRF2014_TO_NO, ITRF2014 to ETRS89(NO), 0.01 m, Norway - onshore., at least one grid missing, time-dependent operation
+NKG:ITRF2014_TO_FI, ITRF2014 to ETRS89(FI)), 0.01 m, Finland - onshore and offshore., at least one grid missing, time-dependent operation
+NKG:ITRF2014_TO_DK, ITRF2014 to ETRS89(DK), 0.01 m, Denmark - onshore and offshore., at least one grid missing, time-dependent operation
+NKG:ITRF2014_TO_EE, ITRF2014 to ETRS89 (EUREF-EST97), 0.01 m, Estonia - onshore and offshore., at least one grid missing, time-dependent operation
+unknown id, Ballpark geocentric translation from ITRF2014 to ETRS89, unknown accuracy, World, has ballpark transformation

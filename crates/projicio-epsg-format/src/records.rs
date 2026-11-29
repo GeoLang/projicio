@@ -933,6 +933,8 @@ pub enum CrsCode<'a> {
     Epsg(u32),
     // proj.db's own compound crs, such as "S_JTSK_BALTIC_HEIGHT", which only proj's PROJ string operations reach
     Proj(&'a str),
+    // proj.db's Nordic Geodetic Commission geodetic crs, such as "ETRF14", which only NKG operations reach
+    Nkg(&'a str),
 }
 
 impl std::fmt::Display for CrsCode<'_> {
@@ -940,6 +942,7 @@ impl std::fmt::Display for CrsCode<'_> {
         match self {
             CrsCode::Epsg(code) => write!(formatter, "EPSG:{code}"),
             CrsCode::Proj(code) => write!(formatter, "PROJ:{code}"),
+            CrsCode::Nkg(code) => write!(formatter, "NKG:{code}"),
         }
     }
 }
@@ -948,7 +951,7 @@ impl<'a> CrsCode<'a> {
     pub fn epsg(&self) -> Option<u32> {
         match self {
             CrsCode::Epsg(code) => Some(*code),
-            CrsCode::Proj(_) => None,
+            CrsCode::Proj(_) | CrsCode::Nkg(_) => None,
         }
     }
 
@@ -956,6 +959,7 @@ impl<'a> CrsCode<'a> {
         let (payload, kind) = match *self {
             CrsCode::Epsg(code) => (code, 0),
             CrsCode::Proj(code) => (strings(code), OPERATION_CODE_PROJ),
+            CrsCode::Nkg(code) => (strings(code), OPERATION_CODE_NKG),
         };
         write::varint(out, (u64::from(payload) << OPERATION_CODE_KIND_BITS) | kind);
     }
@@ -966,8 +970,154 @@ impl<'a> CrsCode<'a> {
         match value & ((1 << OPERATION_CODE_KIND_BITS) - 1) {
             0 => Some(CrsCode::Epsg(payload)),
             OPERATION_CODE_PROJ => Some(CrsCode::Proj(strings.get(payload)?)),
+            OPERATION_CODE_NKG => Some(CrsCode::Nkg(strings.get(payload)?)),
             _ => None,
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ExtentCode<'a> {
+    Epsg(u32),
+    // proj.db's Nordic Geodetic Commission areas of use, such as "EXTENT_2020"
+    Nkg(&'a str),
+}
+
+impl std::fmt::Display for ExtentCode<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ExtentCode::Epsg(code) => write!(formatter, "EPSG:{code}"),
+            ExtentCode::Nkg(code) => write!(formatter, "NKG:{code}"),
+        }
+    }
+}
+
+const EXTENT_CODE_NKG: u64 = 1;
+const EXTENT_CODE_KIND_BITS: u32 = 1;
+
+fn write_extent_codes<'a>(
+    out: &mut Vec<u8>,
+    codes: &[ExtentCode<'a>],
+    strings: &mut impl FnMut(&'a str) -> u32,
+) {
+    write::varint(out, codes.len() as u64);
+    for code in codes {
+        let (payload, kind) = match *code {
+            ExtentCode::Epsg(code) => (code, 0),
+            ExtentCode::Nkg(code) => (strings(code), EXTENT_CODE_NKG),
+        };
+        write::varint(out, (u64::from(payload) << EXTENT_CODE_KIND_BITS) | kind);
+    }
+}
+
+fn read_extent_codes<'a>(
+    reader: &mut Reader<'a>,
+    strings: &StringTable<'a>,
+) -> Option<Vec<ExtentCode<'a>>> {
+    let count = reader.varint()?;
+    (0..count)
+        .map(|_| {
+            let value = reader.varint()?;
+            let payload = u32::try_from(value >> EXTENT_CODE_KIND_BITS).ok()?;
+            match value & EXTENT_CODE_NKG {
+                0 => Some(ExtentCode::Epsg(payload)),
+                _ => Some(ExtentCode::Nkg(strings.get(payload)?)),
+            }
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NkgExtentRecord<'a> {
+    pub code: &'a str,
+    pub description: &'a str,
+    pub west: f64,
+    pub south: f64,
+    pub east: f64,
+    pub north: f64,
+}
+
+impl<'a> NkgExtentRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        write_string(out, self.code, strings);
+        write_string(out, self.description, strings);
+        for bound in [self.west, self.south, self.east, self.north] {
+            write::decimal(out, bound);
+        }
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            code: strings.string(reader)?,
+            description: strings.string(reader)?,
+            west: reader.decimal()?,
+            south: reader.decimal()?,
+            east: reader.decimal()?,
+            north: reader.decimal()?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NkgDatum<'a> {
+    pub code: &'a str,
+    pub name: &'a str,
+    pub ellipsoid_code: u32,
+    pub prime_meridian_code: u32,
+    // set only for dynamic datums
+    pub frame_reference_epoch: Option<f64>,
+    pub anchor_epoch: Option<f64>,
+    pub extent_codes: Vec<ExtentCode<'a>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NkgGeodeticCrsRecord<'a> {
+    pub code: &'a str,
+    pub name: &'a str,
+    // proj.db's description column, which proj reads as the crs remarks
+    pub remarks: Option<&'a str>,
+    pub geodetic_type: GeodeticCrsType,
+    pub coordinate_system_code: u32,
+    pub datum: NkgDatum<'a>,
+    // in the order proj gives the crs domains
+    pub extent_codes: Vec<ExtentCode<'a>>,
+}
+
+impl<'a> NkgGeodeticCrsRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        write_string(out, self.code, strings);
+        write_string(out, self.name, strings);
+        write_optional_string(out, self.remarks, strings);
+        write::u8(out, self.geodetic_type as u8);
+        write_code(out, self.coordinate_system_code);
+        write_string(out, self.datum.code, strings);
+        write_string(out, self.datum.name, strings);
+        write_code(out, self.datum.ellipsoid_code);
+        write_code(out, self.datum.prime_meridian_code);
+        write::optional_decimal(out, self.datum.frame_reference_epoch);
+        write::optional_decimal(out, self.datum.anchor_epoch);
+        write_extent_codes(out, &self.datum.extent_codes, strings);
+        write_extent_codes(out, &self.extent_codes, strings);
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            code: strings.string(reader)?,
+            name: strings.string(reader)?,
+            remarks: strings.optional_string(reader)?,
+            geodetic_type: find_tagged(&GEODETIC_CRS_TYPES, reader.u8()?, |kind| kind as u8)?,
+            coordinate_system_code: reader.code()?,
+            datum: NkgDatum {
+                code: strings.string(reader)?,
+                name: strings.string(reader)?,
+                ellipsoid_code: reader.code()?,
+                prime_meridian_code: reader.code()?,
+                frame_reference_epoch: reader.optional_decimal()?,
+                anchor_epoch: reader.optional_decimal()?,
+                extent_codes: read_extent_codes(reader, strings)?,
+            },
+            extent_codes: read_extent_codes(reader, strings)?,
+        })
     }
 }
 
@@ -1109,7 +1259,7 @@ pub struct OperationRecord<'a> {
     pub target_crs_code: CrsCode<'a>,
     pub accuracy: Option<f64>,
     // in the order proj gives the operation domains
-    pub extent_codes: Vec<u32>,
+    pub extent_codes: Vec<ExtentCode<'a>>,
     pub kind: OperationKind<'a>,
 }
 
@@ -1121,7 +1271,7 @@ impl<'a> OperationRecord<'a> {
         self.source_crs_code.encode(out, strings);
         self.target_crs_code.encode(out, strings);
         write::optional_decimal(out, self.accuracy);
-        write_codes(out, &self.extent_codes);
+        write_extent_codes(out, &self.extent_codes, strings);
         match &self.kind {
             OperationKind::HelmertTransformation(parameters) => {
                 write::u8(out, OPERATION_HELMERT);
@@ -1156,7 +1306,7 @@ impl<'a> OperationRecord<'a> {
         let source_crs_code = CrsCode::decode(reader, strings)?;
         let target_crs_code = CrsCode::decode(reader, strings)?;
         let accuracy = reader.optional_decimal()?;
-        let extent_codes = read_codes(reader)?;
+        let extent_codes = read_extent_codes(reader, strings)?;
         let kind = match reader.u8()? {
             OPERATION_HELMERT => OperationKind::HelmertTransformation(Box::new(
                 HelmertParameters::decode(reader, strings)?,
@@ -1328,7 +1478,7 @@ mod tests {
             source_crs_code: CrsCode::Epsg(7789),
             target_crs_code: CrsCode::Epsg(8401),
             accuracy: Some(0.0),
-            extent_codes: vec![1298],
+            extent_codes: vec![ExtentCode::Epsg(1298)],
             kind: OperationKind::HelmertTransformation(Box::new(HelmertParameters {
                 method: method(1053, "Time-dependent Position Vector tfm (geocentric)"),
                 translation: MeasuredVector {
@@ -1382,7 +1532,7 @@ mod tests {
             source_crs_code: CrsCode::Epsg(10805),
             target_crs_code: CrsCode::Epsg(10873),
             accuracy: Some(0.005),
-            extent_codes: vec![1352],
+            extent_codes: vec![ExtentCode::Epsg(1352)],
             kind: OperationKind::GridTransformation(TransformationParameters {
                 method: method(
                     1142,
@@ -1424,7 +1574,7 @@ mod tests {
             source_crs_code: CrsCode::Epsg(4123),
             target_crs_code: CrsCode::Epsg(10690),
             accuracy: Some(0.03),
-            extent_codes: vec![3333],
+            extent_codes: vec![ExtentCode::Epsg(3333)],
             kind: OperationKind::ConcatenatedOperation(vec![
                 step(StepReference::Conversion(18193), None),
                 step(StepReference::Operation(OperationCode::Epsg(10703)), None),
@@ -1438,7 +1588,7 @@ mod tests {
             source_crs_code: CrsCode::Epsg(4258),
             target_crs_code: CrsCode::Epsg(5514),
             accuracy: None,
-            extent_codes: vec![1079],
+            extent_codes: vec![ExtentCode::Epsg(1079)],
             kind: OperationKind::ConcatenatedOperation(vec![
                 step(
                     StepReference::Operation(OperationCode::Epsg(5226)),
@@ -1488,7 +1638,7 @@ mod tests {
             source_crs_code: CrsCode::Epsg(4937),
             target_crs_code: CrsCode::Proj("S_JTSK_BALTIC_HEIGHT"),
             accuracy: Some(0.05),
-            extent_codes: vec![1079],
+            extent_codes: vec![ExtentCode::Epsg(1079)],
             kind: OperationKind::ProjStringTransformation(
                 "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=pop +v_3 +omit_fwd ",
             ),
@@ -1500,7 +1650,7 @@ mod tests {
             source_crs_code: CrsCode::Epsg(7922),
             target_crs_code: CrsCode::Epsg(4936),
             accuracy: Some(0.005),
-            extent_codes: vec![1352],
+            extent_codes: vec![ExtentCode::Epsg(1352)],
             kind: OperationKind::ProjStringTransformation(
                 "+proj=deformation +dt=-5 +grids=eur_nkg_nkgrf17vel.tif",
             ),
@@ -1533,6 +1683,71 @@ mod tests {
             compound
         );
         assert!(reader.is_exhausted());
+    }
+
+    #[test]
+    fn nkg_crs_extent_and_an_operation_between_them_roundtrip() {
+        // sqlite3 proj.db "SELECT * FROM geodetic_crs WHERE auth_name = 'NKG'", and the datum, extent and operation it names
+        let extent = NkgExtentRecord {
+            code: "EXTENT_2020",
+            description: "Denmark; Estonia; Finland; Latvia; Lithuania; Norway; Sweden",
+            west: 0.0,
+            south: 50.0,
+            east: 49.0,
+            north: 75.0,
+        };
+        let crs = NkgGeodeticCrsRecord {
+            code: "ETRF14",
+            name: "NKG_ETRF14",
+            remarks: Some("NKG Common reference frame 2014"),
+            geodetic_type: GeodeticCrsType::Geocentric,
+            coordinate_system_code: 6500,
+            datum: NkgDatum {
+                code: "DATUM_NKG_ETRF14",
+                name: "NKG_ETRF14",
+                ellipsoid_code: 7019,
+                prime_meridian_code: 8901,
+                frame_reference_epoch: Some(2000.0),
+                anchor_epoch: None,
+                extent_codes: vec![ExtentCode::Nkg("EXTENT_2020")],
+            },
+            extent_codes: vec![ExtentCode::Nkg("EXTENT_2020")],
+        };
+        let operation = OperationRecord {
+            code: OperationCode::Nkg("NKG_ETRF14_TO_ETRF2014"),
+            name: "NKG_ETRF14 to ETRF2014",
+            remarks: None,
+            source_crs_code: CrsCode::Nkg("ETRF14"),
+            target_crs_code: CrsCode::Epsg(8401),
+            accuracy: Some(0.01),
+            extent_codes: vec![ExtentCode::Nkg("EXTENT_2020")],
+            kind: OperationKind::ProjStringTransformation(
+                "+proj=deformation +t_epoch=2000.0 +grids=eur_nkg_nkgrf17vel.tif",
+            ),
+        };
+
+        let encoded = encode(|out, strings| {
+            extent.encode(out, &mut |text| strings(text));
+            crs.encode(out, &mut |text| strings(text));
+            operation.encode(out, &mut |text| strings(text));
+        });
+        let strings = StringTable::decode(&encoded.strings, encoded.string_count).unwrap();
+        let mut reader = Reader::new(&encoded.payload);
+        assert_eq!(
+            NkgExtentRecord::decode(&mut reader, &strings).unwrap(),
+            extent
+        );
+        assert_eq!(
+            NkgGeodeticCrsRecord::decode(&mut reader, &strings).unwrap(),
+            crs
+        );
+        assert_eq!(
+            OperationRecord::decode(&mut reader, &strings).unwrap(),
+            operation
+        );
+        assert!(reader.is_exhausted());
+        assert_eq!(operation.source_crs_code.to_string(), "NKG:ETRF14");
+        assert_eq!(operation.source_crs_code.epsg(), None);
     }
 
     #[test]

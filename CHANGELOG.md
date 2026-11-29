@@ -6,6 +6,27 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-29: proj.db's two NKG geodetic CRSs (NKG:ETRF00 and NKG:ETRF14) with their datums,
+  the two NKG areas of use, and the 51 NKG operations that run through them: 3 PROJ string
+  operations, 14 Helmerts and 34 concatenated operations. Registry format v9 types operation
+  extents and CRS codes as EPSG or NKG and adds a section for each, and `epsg.bin` grows to
+  1.73 MB (505 KB after gzip). The factory writes their PROJJSON as projinfo does, the PROJ
+  string executor runs `xyzgridshift` as xyzgridshift.cpp does, and ITRF2014 to ETRS89 at an
+  epoch runs through NKG:ETRF14 as cs2cs does. A search toward an NKG CRS takes every
+  authority, and one from an NKG CRS to an EPSG one takes NKG, PROJ and EPSG, as proj.db's
+  `authority_to_authority_preference` gives them.
+- 2026-11-29: `Crs::identify` for vertical and compound CRSs, as VerticalCRS::identify and
+  CompoundCRS::identify do, through their components and a compound built from them when no
+  registered one holds both. A compound CRS with no identifier resolves by name before the
+  search, as `CRS::getResolvedCRS` does, and the direct search takes PROJ compound identifiers,
+  so EPSG:4937 to the four S-JTSK + Baltic 1957 height compound CRSs lists their PROJ string
+  operations as projinfo does. `data/vertical_names.tsv` became
+  `data/vertical_and_compound_names.tsv` and gained proj.db's compound CRS names, written by
+  `tools/gen-vertical-and-compound-names`.
+- 2026-11-29: the inverse of a PROJ string operation is written through
+  `PROJStringFormatter::toString`'s rules for adjacent unitconvert, axisswap, cart, helmert,
+  krovak, set, push, pop and grid steps. The 16 NKG inverses match projinfo, which none of the
+  rules changes, as each is one deformation step.
 - 2026-11-29: registry operations carry proj.db's remarks, so their PROJJSON and WKT write
   `remarks` and `REMARK` as projinfo does. Registry format v8 stores them as an optional
   string on each operation record, 366 KB of text that takes `epsg.bin` from 1.39 MB to
@@ -505,6 +526,17 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-29: EPSG:4979 to EPSG:9464 names "GDA2020 to AHD height (1) using GDA94 to GDA2020
+  (1)" as projinfo does. Comparing two transformations under EQUIVALENT takes their methods
+  and parameter values and no CRS, as `SingleOperation::_isEquivalentTo` does, so WGS 84 to
+  GDA2020 (3) and the inverse of GDA94 to GDA2020 (1) cancel.
+- 2026-11-29: candidates through a projected interpolation CRS, and vertical grid, vertical
+  offset, change of vertical unit and TIN steps, count their PROJ pipeline steps when
+  `FilterResults::sort` breaks a tie, where they counted none, so EPSG:3902 to EPSG:3903
+  ranks its five candidates of unknown accuracy as projinfo does.
+- 2026-11-29: a synthesized transformation whose name holds "ballpark" counts as a ballpark
+  one, as `Transformation::create` sets it, so EPSG:7789 to EPSG:4936 lists the geocentric
+  ballpark projinfo lists.
 - 2026-11-29: RT90 to ETRS89 (EPSG:1437) and NAD83(CSRS)v2 and v3 to v4 (EPSG:10521,
   10522, 10527, 10528, 10708, 10712) match cs2cs, where they were 5 to 16 cm off. When every
   direct operation found has "Replaced by" in its remarks, the search also goes through an

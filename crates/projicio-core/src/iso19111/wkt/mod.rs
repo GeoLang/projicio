@@ -11,6 +11,7 @@ pub(super) use database::{
     canonicalize_name, crs_aliases, geodetic_datum_aliases_of_code, geodetic_datum_aliases_of_name,
     geodetic_datum_official_name, geodetic_datum_rows,
 };
+pub(crate) use methods::{ProjectionByName, projection_by_name};
 pub(super) use methods::{method_epsg_code, parameter_epsg_code};
 pub(super) use other_method::conversion_from_method_code;
 pub(super) use reader::{

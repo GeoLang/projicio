@@ -688,6 +688,7 @@ mod tests {
             identifiers: Vec::new(),
             remarks: String::new(),
             domains: Vec::new(),
+            deprecated: false,
             datum: GeodeticDatum::ReferenceFrame(Box::new(GeodeticReferenceFrame {
                 name: name.to_string(),
                 identifiers: Vec::new(),

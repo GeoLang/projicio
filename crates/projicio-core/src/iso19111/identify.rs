@@ -220,10 +220,6 @@ fn first_epsg_code(identifiers: &[Identifier]) -> Option<u32> {
     identifiers.first().and_then(epsg_code_of)
 }
 
-fn is_current_crs(code: u32) -> bool {
-    registry::metadata(code).is_some_and(|metadata| !metadata.deprecated)
-}
-
 fn is_insignificant_name(name: &str) -> bool {
     name.is_empty() || name.eq_ignore_ascii_case("unknown") || name.eq_ignore_ascii_case("unnamed")
 }
@@ -245,6 +241,7 @@ fn geographic_crs_with_coordinate_system(
         identifiers: Vec::new(),
         remarks: String::new(),
         domains: Vec::new(),
+        deprecated: false,
         datum: crs.datum.clone(),
         coordinate_system,
         coordinate_system_is_implicit: false,
@@ -456,7 +453,7 @@ fn geodetic_crs_from_datum(
                         if candidate_type == geodetic_type
                 )
             });
-            same_type && is_current_crs(code)
+            same_type && registry::is_current_crs(code)
         })
         .map(create_geodetic_crs)
         .collect()
@@ -494,7 +491,7 @@ fn geodetic_crs_from_ellipsoid(
                     && !deprecated_datums.contains(&datum_code)
                     && registry::geodetic_datum(datum_code)
                         .is_some_and(|datum| datum.ellipsoid_code == ellipsoid_code)
-                    && is_current_crs(definition.code)
+                    && registry::is_current_crs(definition.code)
             }
             _ => false,
         })
@@ -541,6 +538,8 @@ fn ellipsoids_from_existing(ellipsoid: &Ellipsoid) -> Result<Vec<Ellipsoid>, Err
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum NameTable {
     GeodeticCrs,
+    Geographic2dCrs,
+    Geographic3dCrs,
     ProjectedCrs,
     GeodeticReferenceFrame,
 }
@@ -576,9 +575,21 @@ fn crs_name_rows(table: NameTable) -> Vec<NameRow> {
                     ..
                 },
             ) => ObjectType::GeocentricCrs,
-            (NameTable::GeodeticCrs, CrsDefinitionKind::Geodetic { .. }) => {
-                ObjectType::GeographicCrs
-            }
+            (NameTable::GeodeticCrs, CrsDefinitionKind::Geodetic { .. })
+            | (
+                NameTable::Geographic2dCrs,
+                CrsDefinitionKind::Geodetic {
+                    geodetic_type: GeodeticCrsType::Geographic2D,
+                    ..
+                },
+            )
+            | (
+                NameTable::Geographic3dCrs,
+                CrsDefinitionKind::Geodetic {
+                    geodetic_type: GeodeticCrsType::Geographic3D,
+                    ..
+                },
+            ) => ObjectType::GeographicCrs,
             (NameTable::ProjectedCrs, CrsDefinitionKind::Projected { .. }) => {
                 ObjectType::ProjectedCrs
             }
@@ -587,10 +598,10 @@ fn crs_name_rows(table: NameTable) -> Vec<NameRow> {
         codes.push(definition.code);
         object_types.insert(definition.code, object_type);
     }
-    let alias_table = if table == NameTable::GeodeticCrs {
-        "geodetic_crs"
-    } else {
+    let alias_table = if table == NameTable::ProjectedCrs {
         "projected_crs"
+    } else {
+        "geodetic_crs"
     };
     let row = |code: u32, name: &'static str| {
         let metadata = registry::metadata(code).expect("every registry CRS definition has a name");
@@ -660,10 +671,14 @@ fn epsg_datum_name_rows() -> Vec<NameRow> {
 
 fn name_rows(table: NameTable) -> &'static [NameRow] {
     static GEODETIC_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
+    static GEOGRAPHIC_2D_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
+    static GEOGRAPHIC_3D_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
     static PROJECTED_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
     static GEODETIC_DATUM: OnceLock<Vec<NameRow>> = OnceLock::new();
     match table {
         NameTable::GeodeticCrs => GEODETIC_CRS.get_or_init(|| crs_name_rows(table)),
+        NameTable::Geographic2dCrs => GEOGRAPHIC_2D_CRS.get_or_init(|| crs_name_rows(table)),
+        NameTable::Geographic3dCrs => GEOGRAPHIC_3D_CRS.get_or_init(|| crs_name_rows(table)),
         NameTable::ProjectedCrs => PROJECTED_CRS.get_or_init(|| crs_name_rows(table)),
         NameTable::GeodeticReferenceFrame => GEODETIC_DATUM.get_or_init(epsg_datum_name_rows),
     }
@@ -743,6 +758,29 @@ fn objects_named(
     found
 }
 
+pub(crate) fn first_epsg_geographic_crs_named(
+    crs: &GeographicCrs,
+    geodetic_type: GeodeticCrsType,
+) -> Option<GeographicCrs> {
+    // the createObjectsFromName lookup of CRS::promoteTo3D and GeographicCRS::demoteTo2D, which keep only its first result
+    let [identifier] = crs.identifiers.as_slice() else {
+        return None;
+    };
+    if !identifier.code_space.eq_ignore_ascii_case(EPSG) {
+        return None;
+    }
+    let table = match geodetic_type {
+        GeodeticCrsType::Geographic2D => NameTable::Geographic2dCrs,
+        GeodeticCrsType::Geographic3D => NameTable::Geographic3dCrs,
+        GeodeticCrsType::Geocentric => return None,
+    };
+    let first = objects_named(table, &crs.name, false).into_iter().next()?;
+    match create_coordinate_reference_system(first.code) {
+        Ok(Crs::Geographic(geographic)) => Some(geographic),
+        _ => None,
+    }
+}
+
 fn identify_projected(this: &ProjectedCrs) -> Result<Vec<(ProjectedCrs, u8)>, Error> {
     // ProjectedCRS::identify
     let this_name = this.name.as_str();
@@ -785,6 +823,7 @@ fn identify_projected(this: &ProjectedCrs) -> Result<Vec<(ProjectedCrs, u8)>, Er
                     identifiers: vec![Identifier::new(EPSG, &found.code.to_string())],
                     remarks: String::new(),
                     domains: Vec::new(),
+                    deprecated: false,
                     base_crs: Box::new(found.base_crs),
                     conversion: identified(this.conversion.clone()),
                     coordinate_system: this.coordinate_system.clone(),
@@ -1097,7 +1136,7 @@ fn projected_crs_from_existing(crs: &ProjectedCrs) -> Result<Vec<ProjectedCrs>, 
         else {
             continue;
         };
-        if !is_current_crs(definition.code)
+        if !registry::is_current_crs(definition.code)
             || (!candidate_bases.is_empty() && !candidate_bases.contains(&base_crs_code))
         {
             continue;

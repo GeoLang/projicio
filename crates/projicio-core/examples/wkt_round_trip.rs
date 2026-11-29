@@ -4,14 +4,15 @@ use projicio_core::iso19111::authority_factory::create_coordinate_reference_syst
 use projicio_core::iso19111::{Crs, WktDialect, WktLayout};
 
 // one record per CRS, every field ended by a nul byte: its EPSG code, projinfo's PROJJSON, then per dialect
-// projinfo's WKT of EPSG:<code>, projinfo's WKT written from that PROJJSON, and projinfo's PROJJSON read from the first
+// projinfo's WKT of EPSG:<code>, projinfo's WKT written from that PROJJSON, and projinfo's PROJJSON read from the first,
+// then projinfo's WKT1 GDAL written from its WKT1 GDAL of EPSG:<code>
 const DIALECTS: [(&str, WktDialect); 4] = [
     ("WKT2_2019", WktDialect::Wkt2_2019),
     ("WKT2_2015", WktDialect::Wkt2_2015),
     ("WKT1_GDAL", WktDialect::Wkt1Gdal),
     ("WKT1_ESRI", WktDialect::Wkt1Esri),
 ];
-const FIELDS_PER_RECORD: usize = 2 + 3 * DIALECTS.len();
+const FIELDS_PER_RECORD: usize = 2 + 3 * DIALECTS.len() + 1;
 
 fn one_line(text: &str) -> String {
     text.replace(['\n', '\t'], " ")
@@ -99,7 +100,8 @@ fn main() -> std::io::Result<()> {
         let code: u32 = record[0].parse().expect("record starts with an EPSG code");
         let projjson = Crs::from_projjson(record[1]).map_err(|e| e.to_string());
         let from_registry = create_coordinate_reference_system(code).map_err(|e| e.to_string());
-        for ((name, dialect), references) in DIALECTS.iter().zip(record[2..].chunks_exact(3)) {
+        let (dialect_fields, wkt1_gdal_reread) = record[2..].split_at(3 * DIALECTS.len());
+        for ((name, dialect), references) in DIALECTS.iter().zip(dialect_fields.chunks_exact(3)) {
             let (wkt_of_code, wkt_of_projjson, projjson_of_wkt) =
                 (references[0], references[1], references[2]);
             // PROJJSON drops the datum identifiers WKT1 uses for AUTHORITY and ESRI names, and the registry has no scope or remarks for WKT2
@@ -115,6 +117,18 @@ fn main() -> std::io::Result<()> {
             let read = read_verdict(wkt_of_code, projjson_of_wkt);
             writeln!(out, "{name}\t{written}\t{read}")?;
         }
+        let wkt1_gdal_position = DIALECTS
+            .iter()
+            .position(|(_, dialect)| *dialect == WktDialect::Wkt1Gdal)
+            .expect("DIALECTS lists WKT1 GDAL");
+        let wkt1_gdal = dialect_fields[3 * wkt1_gdal_position];
+        let reread = Crs::from_wkt(wkt1_gdal).map_err(|e| e.to_string());
+        let written = write_verdict(
+            reread.as_ref().map_err(Clone::clone),
+            WktDialect::Wkt1Gdal,
+            wkt1_gdal_reread[0],
+        );
+        writeln!(out, "WKT1_GDAL_REREAD\t{written}\t-")?;
     }
     out.flush()
 }

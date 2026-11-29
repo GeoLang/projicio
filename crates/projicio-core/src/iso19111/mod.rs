@@ -23,4 +23,6 @@ pub use crs::{
     ProjectedCrs, VerticalCrs,
 };
 pub use identify::IdentifiedCrs;
+pub(crate) use identify::first_epsg_geographic_crs_named;
+pub(crate) use wkt::{ProjectionByName, projection_by_name};
 pub use wkt::{WktDialect, WktLayout};

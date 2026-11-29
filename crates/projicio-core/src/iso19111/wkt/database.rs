@@ -544,9 +544,10 @@ mod registry_objects {
     };
     use crate::iso19111::coordinate_system::{CoordinateSystemAxis, EllipsoidalCs};
     use crate::iso19111::crs::{Crs, GeographicCrs, ProjectedCrs};
-    use crate::iso19111::datum::{GeodeticDatum, GeodeticReferenceFrame};
+    use crate::iso19111::datum::GeodeticReferenceFrame;
+    use crate::iso19111::first_epsg_geographic_crs_named;
     use crate::iso19111::metadata::{EPSG, Identifier};
-    use crate::registry::{self, CrsDefinitionKind, GeodeticCrsType};
+    use crate::registry::{self, GeodeticCrsType};
 
     fn epsg_code(identifier: &Identifier) -> Option<u32> {
         if identifier.code_space != EPSG {
@@ -576,38 +577,16 @@ mod registry_objects {
         crs: &GeographicCrs,
         axes: &[CoordinateSystemAxis],
     ) -> Option<GeographicCrs> {
-        // the same-named CRS that GeographicCRS::demoteTo2D and promoteTo3D take, searched on the datum is2DPartOf3D requires
+        // the same-named CRS that GeographicCRS::demoteTo2D and promoteTo3D take when is2DPartOf3D passes
         let geodetic_type = match axes.len() {
             2 => GeodeticCrsType::Geographic2D,
             3 => GeodeticCrsType::Geographic3D,
             _ => return None,
         };
-        let datum_identifier = match &crs.datum {
-            GeodeticDatum::ReferenceFrame(frame) => frame.identifiers.first(),
-            GeodeticDatum::Ensemble(ensemble) => ensemble.identifiers.first(),
-        }?;
-        let mut candidates: Vec<(bool, &str, u32)> =
-            registry::geodetic_crs_with_datum(epsg_code(datum_identifier)?)
-                .into_iter()
-                .filter_map(|code| {
-                    let same_type = matches!(
-                        registry::crs_definition(code)?.kind,
-                        CrsDefinitionKind::Geodetic { geodetic_type: candidate_type, .. }
-                            if candidate_type == geodetic_type
-                    );
-                    let metadata = registry::metadata(code)?;
-                    (same_type && metadata.name.eq_ignore_ascii_case(&crs.name)).then_some((
-                        metadata.deprecated,
-                        metadata.name,
-                        code,
-                    ))
-                })
-                .collect();
-        candidates.sort();
-        let (_, _, code) = *candidates.first()?;
-        let Ok(Crs::Geographic(candidate)) = create_coordinate_reference_system(code) else {
+        let candidate = first_epsg_geographic_crs_named(crs, geodetic_type)?;
+        if !candidate.datum.is_equivalent_to(&crs.datum) {
             return None;
-        };
+        }
         let expected = EllipsoidalCs {
             axes: axes.to_vec(),
         };

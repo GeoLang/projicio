@@ -684,7 +684,6 @@ struct EpsgTables {
     current_engineering_datum_codes: BTreeSet<u32>,
     coordinate_systems: BTreeMap<u32, CoordinateSystemRecord<'static>>,
     crs_definitions: BTreeMap<u32, CrsDefinitionRecord>,
-    current_crs_codes: BTreeSet<u32>,
     conversions: BTreeMap<u32, ConversionRecord<'static>>,
     current_operations: BTreeMap<OperationCode<'static>, OperationRecord<'static>>,
     grid_alternatives: BTreeMap<&'static str, GridAlternativeRecord<'static>>,
@@ -708,8 +707,7 @@ fn load_epsg_tables(connection: &Connection, extents: &BTreeMap<u32, ExtentRecor
     let proj_usages = |table: &str| load_usages(connection, table, PROJ, extents);
 
     let mut crs_definitions = BTreeMap::new();
-    let mut current_crs_codes = BTreeSet::new();
-    let crs_rows = load_geodetic_crs(connection, &usages("geodetic_crs"))
+    let definitions = load_geodetic_crs(connection, &usages("geodetic_crs"))
         .into_iter()
         .chain(load_projected_crs(connection, &usages("projected_crs")))
         .chain(load_crs_on_datum(
@@ -731,12 +729,8 @@ fn load_epsg_tables(connection: &Connection, extents: &BTreeMap<u32, ExtentRecor
             },
         ))
         .chain(load_compound_crs(connection, &usages("compound_crs")));
-    for crs_row in crs_rows {
-        let code = crs_row.definition.code;
-        if !crs_row.deprecated {
-            current_crs_codes.insert(code);
-        }
-        insert_unique(&mut crs_definitions, code, crs_row.definition, "CRS");
+    for definition in definitions {
+        insert_unique(&mut crs_definitions, definition.code, definition, "CRS");
     }
 
     let mut current_operations = BTreeMap::new();
@@ -771,7 +765,6 @@ fn load_epsg_tables(connection: &Connection, extents: &BTreeMap<u32, ExtentRecor
         current_engineering_datum_codes: current_codes(connection, "engineering_datum"),
         coordinate_systems: load_coordinate_systems(connection),
         crs_definitions,
-        current_crs_codes,
         conversions: load_conversions(connection),
         current_operations,
         grid_alternatives: load_grid_alternatives(connection),
@@ -1079,28 +1072,26 @@ fn load_coordinate_systems(
     coordinate_systems
 }
 
-struct CrsRow {
-    definition: CrsDefinitionRecord,
-    deprecated: bool,
-}
-
 const GEODETIC_CRS_TYPES_BY_NAME: [(&str, GeodeticCrsType); 3] = [
     ("geographic 2D", GeodeticCrsType::Geographic2D),
     ("geographic 3D", GeodeticCrsType::Geographic3D),
     ("geocentric", GeodeticCrsType::Geocentric),
 ];
 
-fn load_geodetic_crs(connection: &Connection, usages: &BTreeMap<String, Vec<u32>>) -> Vec<CrsRow> {
-    let mut rows = Vec::new();
+fn load_geodetic_crs(
+    connection: &Connection,
+    usages: &BTreeMap<String, Vec<u32>>,
+) -> Vec<CrsDefinitionRecord> {
+    let mut definitions = Vec::new();
     for_each_row(
         connection,
         "SELECT code, type, coordinate_system_auth_name, coordinate_system_code,
-                datum_auth_name, datum_code, deprecated
+                datum_auth_name, datum_code
          FROM geodetic_crs
          WHERE auth_name = 'EPSG'",
         |row| {
             let code = column_code(row, 0);
-            let definition = CrsDefinitionRecord {
+            definitions.push(CrsDefinitionRecord {
                 code,
                 kind: CrsDefinitionKind::Geodetic {
                     geodetic_type: named(
@@ -1112,28 +1103,27 @@ fn load_geodetic_crs(connection: &Connection, usages: &BTreeMap<String, Vec<u32>
                     coordinate_system_code: required_epsg_reference(row, 2),
                 },
                 extent_codes: extent_codes_of(usages, &code.to_string()),
-            };
-            rows.push(CrsRow {
-                definition,
-                deprecated: column_flag(row, 6),
             });
         },
     );
-    rows
+    definitions
 }
 
-fn load_projected_crs(connection: &Connection, usages: &BTreeMap<String, Vec<u32>>) -> Vec<CrsRow> {
-    let mut rows = Vec::new();
+fn load_projected_crs(
+    connection: &Connection,
+    usages: &BTreeMap<String, Vec<u32>>,
+) -> Vec<CrsDefinitionRecord> {
+    let mut definitions = Vec::new();
     for_each_row(
         connection,
         "SELECT code, coordinate_system_auth_name, coordinate_system_code,
                 geodetic_crs_auth_name, geodetic_crs_code, conversion_auth_name,
-                conversion_code, deprecated
+                conversion_code
          FROM projected_crs
          WHERE auth_name = 'EPSG'",
         |row| {
             let code = column_code(row, 0);
-            let definition = CrsDefinitionRecord {
+            definitions.push(CrsDefinitionRecord {
                 code,
                 kind: CrsDefinitionKind::Projected {
                     base_crs_code: required_epsg_reference(row, 3),
@@ -1141,14 +1131,10 @@ fn load_projected_crs(connection: &Connection, usages: &BTreeMap<String, Vec<u32
                     coordinate_system_code: required_epsg_reference(row, 1),
                 },
                 extent_codes: extent_codes_of(usages, &code.to_string()),
-            };
-            rows.push(CrsRow {
-                definition,
-                deprecated: column_flag(row, 7),
             });
         },
     );
-    rows
+    definitions
 }
 
 fn load_crs_on_datum(
@@ -1156,61 +1142,56 @@ fn load_crs_on_datum(
     table: &str,
     usages: &BTreeMap<String, Vec<u32>>,
     kind_of: impl Fn(u32, u32) -> CrsDefinitionKind,
-) -> Vec<CrsRow> {
-    let mut rows = Vec::new();
+) -> Vec<CrsDefinitionRecord> {
+    let mut definitions = Vec::new();
     for_each_row(
         connection,
         &format!(
             "SELECT code, coordinate_system_auth_name, coordinate_system_code,
-                    datum_auth_name, datum_code, deprecated
+                    datum_auth_name, datum_code
              FROM {}
              WHERE auth_name = 'EPSG'",
             quote_identifier(table)
         ),
         |row| {
             let code = column_code(row, 0);
-            let definition = CrsDefinitionRecord {
+            definitions.push(CrsDefinitionRecord {
                 code,
                 kind: kind_of(
                     required_epsg_reference(row, 3),
                     required_epsg_reference(row, 1),
                 ),
                 extent_codes: extent_codes_of(usages, &code.to_string()),
-            };
-            rows.push(CrsRow {
-                definition,
-                deprecated: column_flag(row, 5),
             });
         },
     );
-    rows
+    definitions
 }
 
-fn load_compound_crs(connection: &Connection, usages: &BTreeMap<String, Vec<u32>>) -> Vec<CrsRow> {
-    let mut rows = Vec::new();
+fn load_compound_crs(
+    connection: &Connection,
+    usages: &BTreeMap<String, Vec<u32>>,
+) -> Vec<CrsDefinitionRecord> {
+    let mut definitions = Vec::new();
     for_each_row(
         connection,
         "SELECT code, horiz_crs_auth_name, horiz_crs_code, vertical_crs_auth_name,
-                vertical_crs_code, deprecated
+                vertical_crs_code
          FROM compound_crs
          WHERE auth_name = 'EPSG'",
         |row| {
             let code = column_code(row, 0);
-            let definition = CrsDefinitionRecord {
+            definitions.push(CrsDefinitionRecord {
                 code,
                 kind: CrsDefinitionKind::Compound {
                     horizontal_crs_code: required_epsg_reference(row, 1),
                     vertical_crs_code: required_epsg_reference(row, 3),
                 },
                 extent_codes: extent_codes_of(usages, &code.to_string()),
-            };
-            rows.push(CrsRow {
-                definition,
-                deprecated: column_flag(row, 5),
             });
         },
     );
-    rows
+    definitions
 }
 
 const PARAMETER_COLUMN_COUNT: usize = 6;
@@ -1727,40 +1708,16 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
     );
     let all_operations = || operations.iter().chain(&non_geodetic_operations);
 
-    let mut crs_codes = tables.current_crs_codes.clone();
-    for operation in all_operations() {
-        crs_codes.extend([operation.source_crs_code, operation.target_crs_code]);
-        crs_codes.extend(
-            transformation_parameters(operation)
-                .and_then(|parameters| parameters.interpolation_crs_code),
-        );
-    }
-    let mut pending: Vec<u32> = crs_codes.iter().copied().collect();
-    while let Some(code) = pending.pop() {
-        let referenced = match lookup(&tables.crs_definitions, code, "CRS").kind {
-            CrsDefinitionKind::Projected {
-                base_crs_code,
-                conversion_code,
-                ..
-            } => {
-                conversion_codes.insert(conversion_code);
-                vec![base_crs_code]
-            }
-            CrsDefinitionKind::Compound {
-                horizontal_crs_code,
-                vertical_crs_code,
-            } => vec![horizontal_crs_code, vertical_crs_code],
-            CrsDefinitionKind::Geodetic { .. }
-            | CrsDefinitionKind::Vertical { .. }
-            | CrsDefinitionKind::Engineering { .. } => Vec::new(),
-        };
-        for referenced_code in referenced {
-            if crs_codes.insert(referenced_code) {
-                pending.push(referenced_code);
-            }
+    // proj's factory builds deprecated EPSG CRSs too
+    let crs_definitions: Vec<&CrsDefinitionRecord> = tables.crs_definitions.values().collect();
+    for definition in &crs_definitions {
+        if let CrsDefinitionKind::Projected {
+            conversion_code, ..
+        } = definition.kind
+        {
+            conversion_codes.insert(conversion_code);
         }
     }
-    let crs_definitions = lookup_all(&tables.crs_definitions, &crs_codes, "CRS");
 
     let mut datum_codes = tables.current_geodetic_datum_codes.clone();
     let mut vertical_datum_codes = tables.current_vertical_datum_codes.clone();

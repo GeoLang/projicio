@@ -6,7 +6,8 @@
 Pure-Rust coordinate reference system and map projection engine.
 
 Transforms coordinates between the 5956 current EPSG geographic 2D and projected 2D CRSs,
-picking the coordinate operation PROJ 9.8.1 would pick, without linking C PROJ or GDAL.
+and the 440 deprecated ones, picking the coordinate operation PROJ 9.8.1 would pick,
+without linking C PROJ or GDAL.
 
 [Documentation](https://geolang.github.io/projicio/) · [GitHub](https://github.com/GeoLang/projicio)
 

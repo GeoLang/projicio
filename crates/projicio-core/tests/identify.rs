@@ -1,4 +1,5 @@
 use projicio_core::Error;
+use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
 use projicio_core::iso19111::{Criterion, Crs, WktDialect, WktLayout};
 
 fn projinfo_matches(output: &str) -> Vec<String> {
@@ -94,6 +95,44 @@ fn projected_crs_with_an_unregistered_conversion_matches_only_as_weakly_as_proji
         ))
     );
     assert!(matches.iter().all(|found| confidence(found) < 50));
+}
+
+#[test]
+fn deprecated_crs_whose_name_only_deprecated_crs_carry_is_identified_at_100() {
+    let matches = identified(
+        "Cote d'Ivoire without id",
+        include_str!("data/identify/cote_d_ivoire_without_id.json"),
+    );
+    assert_eq!(
+        matches,
+        projinfo_matches(include_str!(
+            "data/identify/cote_d_ivoire_without_id.projinfo.txt"
+        ))
+    );
+    assert_eq!(matches, ["EPSG:4226 100"]);
+}
+
+#[test]
+fn current_crs_with_the_same_name_hides_a_deprecated_one_from_the_name_search() {
+    // proj.db gives three current CRSs the alias NAD83(CSRS98), the name of the deprecated EPSG:4140
+    let matches = identified(
+        "NAD83(CSRS98) without id",
+        include_str!("data/identify/nad83_csrs98_without_id.json"),
+    );
+    assert_eq!(
+        matches,
+        projinfo_matches(include_str!(
+            "data/identify/nad83_csrs98_without_id.projinfo.txt"
+        ))
+    );
+    assert!(!matches.iter().any(|found| found.starts_with("EPSG:4140 ")));
+}
+
+#[test]
+fn deprecated_crs_with_its_identifier_is_identified_at_100() {
+    // projinfo --identify --authority EPSG EPSG:4140 prints EPSG:4140: 100 %
+    let crs = create_coordinate_reference_system(4140).unwrap();
+    assert_eq!(identified_crs("EPSG:4140", &crs), ["EPSG:4140 100"]);
 }
 
 #[test]

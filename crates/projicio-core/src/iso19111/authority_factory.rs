@@ -420,12 +420,6 @@ fn usage_domains(extent_codes: &[u32]) -> Result<Vec<ObjectDomain>, Error> {
     Ok(domains)
 }
 
-fn crs_name(code: u32) -> Result<&'static str, Error> {
-    Ok(registry::metadata(code)
-        .ok_or_else(|| not_found("CRS", code))?
-        .name)
-}
-
 pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
     let definition = registry::crs_definition(code).ok_or_else(|| not_found("CRS", code))?;
     let extent_codes: &[u32] = if code == WGS84_CRS {
@@ -433,7 +427,8 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
     } else {
         &definition.extent_codes
     };
-    let name = crs_name(code)?.to_string();
+    let metadata = registry::metadata(code).ok_or_else(|| not_found("CRS", code))?;
+    let name = metadata.name.to_string();
     let identifiers = epsg_identifiers(code);
     let domains = usage_domains(extent_codes)?;
     let unsupported =
@@ -490,6 +485,7 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
             identifiers,
             remarks: String::new(),
             domains,
+            deprecated: metadata.deprecated,
             datum: create_geodetic_datum_or_ensemble(datum_code)?,
             coordinate_system,
             coordinate_system_is_implicit: false,
@@ -507,6 +503,7 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
             identifiers,
             remarks: String::new(),
             domains,
+            deprecated: metadata.deprecated,
             datum: create_geodetic_datum_or_ensemble(datum_code)?,
             coordinate_system,
         })),
@@ -527,6 +524,7 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
                 identifiers,
                 remarks: String::new(),
                 domains,
+                deprecated: metadata.deprecated,
                 base_crs: Box::new(base_crs),
                 conversion: create_conversion(conversion_code)?,
                 coordinate_system,

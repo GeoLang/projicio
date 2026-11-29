@@ -3,8 +3,9 @@
 //! Reads the blob generated from PROJ's proj.db by `tools/gen-epsg-registry`.
 //! It carries names, kind, deprecation, datum links, areas of use, and datum
 //! aliases, plus the definitions behind EPSG's geodetic, projected, vertical,
-//! compound and engineering CRSs, every current EPSG coordinate operation and
-//! PROJ's own operations between EPSG CRSs, looked up by code.
+//! compound and engineering CRSs, deprecated ones included, every current EPSG
+//! coordinate operation and PROJ's own operations between EPSG CRSs, looked up
+//! by code.
 //! Nothing here takes part in transforming a coordinate.
 //!
 //! The blob is parsed once on first use. The provenance file next to it
@@ -112,6 +113,10 @@ pub fn metadata(code: u32) -> Option<CrsMetadata> {
         extent: optional_code(record.extent_code)
             .and_then(|extent_code| registry.find_extent(extent_code).copied()),
     })
+}
+
+pub fn is_current_crs(code: u32) -> bool {
+    metadata(code).is_some_and(|metadata| !metadata.deprecated)
 }
 
 pub fn extent(code: u32) -> Option<&'static Extent> {
@@ -891,6 +896,38 @@ mod tests {
 
         assert!(retired.deprecated);
         assert!(!metadata(4326).unwrap().deprecated);
+        assert!(!is_current_crs(DEPRECATED_SCOPQ_ZONE_2));
+        assert!(is_current_crs(4326));
+        assert!(!is_current_crs(999_999));
+    }
+
+    #[test]
+    fn deprecated_crs_keeps_the_deprecated_objects_it_references() {
+        // proj.db: EPSG:3785 on EPSG:4055, whose datum 6055, ellipsoid 7059 and conversion 19847 are deprecated
+        assert_eq!(
+            crs_definition(4055).unwrap().kind,
+            CrsDefinitionKind::Geodetic {
+                geodetic_type: GeodeticCrsType::Geographic2D,
+                datum_code: 6055,
+                coordinate_system_code: 6422,
+            }
+        );
+        let datum = geodetic_datum(6055).unwrap();
+        assert_eq!(datum.name, "Popular Visualisation Datum");
+        assert_eq!(
+            ellipsoid(datum.ellipsoid_code).unwrap().name,
+            "Popular Visualisation Sphere"
+        );
+        assert_eq!(
+            crs_definition(3785).unwrap().kind,
+            CrsDefinitionKind::Projected {
+                base_crs_code: 4055,
+                conversion_code: 19847,
+                coordinate_system_code: 4499,
+            }
+        );
+        assert_eq!(conversion(19847).unwrap().method.code, 9841);
+        assert!(!is_current_crs(3785));
     }
 
     #[test]

@@ -238,10 +238,62 @@ fn test_missing_grids_raises_for_a_spec_it_cannot_read() {
 
 #[test]
 fn test_garbage_code_errors_cleanly() {
-    for bad in ["EPSG:99999", "EPSG:0", "EPSG:900913", "EPSG:4294967295"] {
+    for bad in ["EPSG:99999", "EPSG:0", "EPSG:4294967295"] {
         let err = Transform::new("EPSG:4326", bad).unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("not in the registry"), "{bad} gave {msg}");
+    }
+}
+
+#[test]
+fn test_deprecated_google_mercator_900913_converts_as_cs2cs_does() {
+    // echo "40.7128 -74.006" | cs2cs -d 6 EPSG:4326 EPSG:900913 with only proj.db in PROJ_DATA
+    let t = Transform::new("EPSG:4326", "EPSG:900913").unwrap();
+    let (x, y) = t.convert(-74.006, 40.7128).unwrap();
+    assert!((x - (-8_238_310.235_647)).abs() < 1e-5, "{x}");
+    assert!((y - 4_970_071.579_142).abs() < 1e-5, "{y}");
+}
+
+#[test]
+fn test_deprecated_crs_whose_method_proj_finds_by_name_convert_as_cs2cs_does() {
+    // printf '40 -74\n' | cs2cs -d 6 EPSG:<from> EPSG:<to> with only proj.db in PROJ_DATA
+    for (from, to, expected_x, expected_y) in [
+        // cs2cs reaches EPSG:3785 and 3786 from EPSG:4326 only through a ballpark offset
+        (
+            "EPSG:4055",
+            "EPSG:3785",
+            -8_237_642.318_702,
+            4_865_942.279_503,
+        ),
+        (
+            "EPSG:4047",
+            "EPSG:3786",
+            -8_228_433.612_503,
+            4_447_801.952_704,
+        ),
+        (
+            "EPSG:4047",
+            "EPSG:4088",
+            -8_228_433.612_503,
+            4_447_801.952_704,
+        ),
+        (
+            "EPSG:4326",
+            "EPSG:32662",
+            -8_237_642.318_702,
+            4_429_529.030_351,
+        ),
+        (
+            "EPSG:4326",
+            "EPSG:32663",
+            -8_237_642.318_702,
+            4_429_529.030_351,
+        ),
+    ] {
+        let t = Transform::new(from, to).unwrap();
+        let (x, y) = t.convert(-74.0, 40.0).unwrap();
+        assert!((x - expected_x).abs() < 1e-5, "{to}: {x}");
+        assert!((y - expected_y).abs() < 1e-5, "{to}: {y}");
     }
 }
 

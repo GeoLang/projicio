@@ -13,7 +13,7 @@ use projicio_core::iso19111::{CoordinateOperation, Crs};
 use projicio_core::registry::{self, OperationCode};
 
 // projinfo -q -o PROJJSON EPSG:<code>, with the code in the file name
-const CRS_FIXTURES: [(u32, &str); 20] = [
+const CRS_FIXTURES: [(u32, &str); 22] = [
     (4326, include_str!("data/projjson/epsg_4326.json")),
     (4269, include_str!("data/projjson/epsg_4269.json")),
     (4807, include_str!("data/projjson/epsg_4807.json")),
@@ -34,6 +34,9 @@ const CRS_FIXTURES: [(u32, &str); 20] = [
     (7405, include_str!("data/projjson/epsg_7405.json")),
     (9518, include_str!("data/projjson/epsg_9518.json")),
     (5800, include_str!("data/projjson/epsg_5800.json")),
+    // proj.db flags these two deprecated, which projinfo's PROJJSON does not show
+    (4140, include_str!("data/projjson/epsg_4140.json")),
+    (3349, include_str!("data/projjson/epsg_3349.json")),
 ];
 
 // projinfo -q -k operation -o PROJJSON <authority>:<code>, with the code in the file name

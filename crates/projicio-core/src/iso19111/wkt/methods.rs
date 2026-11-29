@@ -1,4 +1,4 @@
-// adapted from PROJ src/iso19111/operation/parammappings.cpp, esriparammappings.cpp, oputils.cpp and singleoperation.cpp (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/iso19111/operation/parammappings.cpp, esriparammappings.cpp, oputils.cpp, singleoperation.cpp and conversion.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::mappings::{
     ESRI_METHOD_MAPPINGS, EsriMethodMapping, METHOD_NAME_CODES, MethodMapping,
@@ -7,7 +7,7 @@ use super::mappings::{
 use crate::iso19111::common::{Measure, UnitOfMeasure, epsg_code};
 use crate::iso19111::metadata::is_equivalent_name;
 use crate::iso19111::operation::{
-    OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
+    Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
 };
 
 pub(super) const METHOD_TRANSVERSE_MERCATOR: i32 = 9807;
@@ -108,6 +108,47 @@ pub(super) fn mapping_for_method(method: &OperationMethod) -> Option<&'static Me
     PROJECTION_METHOD_MAPPINGS.iter().find(|mapping| {
         (code != 0 && mapping.epsg_code == code)
             || is_equivalent_name(mapping.wkt2_name, &method.name)
+    })
+}
+
+pub(crate) enum ProjectionByName {
+    Mapped {
+        method_code: i32,
+        parameters: Vec<(i32, f64)>,
+    },
+    WebMercatorOnWgs84,
+}
+
+pub(crate) fn projection_by_name(conversion: &Conversion) -> Option<ProjectionByName> {
+    // Conversion::_exportToPROJString for a method whose EPSG code getMapping(int) does not know
+    if mapping_by_code(method_epsg_code(&conversion.method)).is_some() {
+        return None;
+    }
+    let Some(mapping) = mapping_for_method(&conversion.method) else {
+        // conversion.cpp writes webmerc for a conversion of this name
+        return conversion
+            .name
+            .eq_ignore_ascii_case("Popular Visualisation Mercator")
+            .then_some(ProjectionByName::WebMercatorOnWgs84);
+    };
+    let values = &conversion.parameter_values;
+    let parameters = mapping
+        .params
+        .iter()
+        .map(|param| {
+            let value =
+                match parameter_value_by_name_or_code(values, param.wkt2_name, param.epsg_code) {
+                    Some(ParameterValue::Measure(measure)) => measure.si_value(),
+                    // conversion.cpp writes a missing scale factor as 1 and any other missing parameter as 0
+                    _ if param.epsg_code == PARAMETER_SCALE_FACTOR_AT_NATURAL_ORIGIN => 1.0,
+                    _ => 0.0,
+                };
+            (param.epsg_code, value)
+        })
+        .collect();
+    Some(ProjectionByName::Mapped {
+        method_code: mapping.epsg_code,
+        parameters,
     })
 }
 

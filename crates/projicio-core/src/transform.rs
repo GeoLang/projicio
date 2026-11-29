@@ -296,6 +296,24 @@ mod tests {
     }
 
     #[test]
+    fn deprecated_geographic_crs_takes_the_operation_of_its_datum_as_cs2cs_does() {
+        // echo "45.4215 -75.6972" | cs2cs -d 12 EPSG:4326 EPSG:4140 with only proj.db in PROJ_DATA, which runs the inverse of EPSG:1946 from NAD83(CSRS)
+        let t = Transform::new("EPSG:4326", "EPSG:4140").unwrap();
+        let (lon, lat) = t.convert(-75.6972, 45.4215).unwrap();
+        assert!((lat - 45.421_490_951_876).abs() < 1e-10, "{lat}");
+        assert!((lon - (-75.697_197_823_854)).abs() < 1e-10, "{lon}");
+    }
+
+    #[test]
+    fn deprecated_projected_crs_converts_as_cs2cs_does() {
+        // echo "21.3069 -157.8583" | cs2cs -d 9 EPSG:4326 EPSG:3349 with only proj.db in PROJ_DATA
+        let t = Transform::new("EPSG:4326", "EPSG:3349").unwrap();
+        let (x, y) = t.convert(-157.8583, 21.3069).unwrap();
+        assert!((x - (-874_781.954_500_783)).abs() < 1e-6, "{x}");
+        assert!((y - 2_412_991.636_293_301).abs() < 1e-6, "{y}");
+    }
+
+    #[test]
     fn null_towgs84_on_grs80_matches_cs2cs() {
         // cs2cs -f %.12f +proj=longlat +datum=WGS84 +no_defs +to the target string
         let t = Transform::new(

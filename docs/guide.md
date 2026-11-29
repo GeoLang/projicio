@@ -9,7 +9,7 @@ candidate operations PROJ 9.8.1's `proj_create_crs_to_crs` builds between the tw
 [choosing an operation](#choosing-an-operation-between-two-crss). A side is one of:
 
 - an EPSG code, `"EPSG:27700"` or `"27700"`, built from the embedded registry, which holds
-  every current EPSG geodetic and projected CRS (6426)
+  every EPSG geodetic and projected CRS, the 6426 current ones and the 513 deprecated ones
 - WKT1 (GDAL or ESRI) or WKT2, such as the content of a `.prj` file
 - PROJJSON
 - a PROJ string, legacy input read as PROJ's `PROJStringParser` reads it
@@ -84,11 +84,11 @@ records no area of use.
 `epsg::datum_aliases(datum_code)` lists every name EPSG records for a datum.
 
 The `projicio_core::registry` module also looks up, by EPSG code, the definitions behind
-every current geodetic, projected, vertical, compound and engineering CRS and every
-current EPSG coordinate operation: units of measure, ellipsoids, prime meridians, every
-current geodetic, vertical and engineering datum and datum ensemble, whether a CRS uses it
-or not (`registry::geodetic_datum`, `registry::vertical_datum`,
-`registry::engineering_datum`), coordinate systems with their axes,
+every geodetic, projected, vertical, compound and engineering CRS, deprecated ones included,
+and every current EPSG coordinate operation: units of measure, ellipsoids, prime meridians,
+every current geodetic, vertical and engineering datum and datum ensemble, whether a CRS
+uses it or not, and the deprecated ones a CRS uses (`registry::geodetic_datum`,
+`registry::vertical_datum`, `registry::engineering_datum`), coordinate systems with their axes,
 CRS definitions, conversions with their method and parameters, Helmert, grid, other and
 concatenated operations with their accuracy and areas of use, which operation supersedes
 which, and PROJ's CDN file for each grid an operation names, geoid grids included. It
@@ -119,8 +119,12 @@ direction of each step of a concatenated operation. It builds every CRS kind abo
 `create_vertical_datum`, `create_vertical_datum_ensemble` and `create_engineering_datum`
 for their datums. `create_coordinate_operation` builds the 838 operations touching a
 non-geodetic CRS too, with PROJ's geoid and vertical offset grid names and the vertical and
-compound steps of concatenated operations. Unknown codes raise
-`Error::NoSuchAuthorityCode` naming the kind and code. The registry carries no scope text
+compound steps of concatenated operations. A deprecated EPSG CRS builds with `deprecated`
+set on its `GeographicCrs`, `GeodeticCrs` or `ProjectedCrs`, which only WKT1 GDAL shows, as
+projinfo does, by writing ` (deprecated)` after its name. Reading that WKT sets the flag
+again, and PROJJSON carries none. Unknown codes raise
+`Error::NoSuchAuthorityCode` naming the kind and code, and so do the 598 deprecated EPSG
+operations, which projinfo builds and PROJ's operation search never uses. The registry carries no scope text
 or remarks. An object's area of use is proj.db's extent description, as projinfo writes
 it.
 
@@ -326,9 +330,18 @@ projicio-wasm:         WebAssembly bindings, built with wasm-pack build --target
 
 ## Supported CRS
 
-Every current EPSG geodetic and projected CRS builds from the registry. A projected CRS
-transforms when `from_epsg_method` implements its conversion method, see below, except
-method 9824 (EPSG:32600 and EPSG:32700), which PROJ 9.8.1 cannot export.
+Every EPSG geodetic and projected CRS, deprecated ones included, builds from the registry.
+A projected CRS transforms when `from_epsg_method` implements its conversion method, see
+below, except method 9824 (EPSG:32600 and EPSG:32700), which PROJ 9.8.1 cannot export. A
+conversion whose EPSG method code PROJ has no mapping for runs the method PROJ
+finds by name, with a missing scale factor taken as 1 and any other missing parameter as 0,
+and a conversion named Popular Visualisation Mercator runs as web Mercator on WGS 84, as
+`Conversion::_exportToPROJString` does. That covers the deprecated EPSG:3785, 3786, 32662
+and 32663. The deprecated projected CRSs that still raise are those PROJ cannot write as a
+PROJ string either: EPSG:2297, 2298, 2300 and 2302 (Lambert Conic Conformal West
+Orientated), 7082 (Polar Stereographic variant C) and 3752 (Mercator variant A with a
+latitude of origin of -41). EPSG:8449 is a geographic 2D CRS with three axes, which
+`Transform` refuses as 3D.
 
 ### Projections by EPSG method
 
@@ -527,9 +540,11 @@ println!("{:?} {}", best.crs.identifiers(), best.confidence);
 `examples/identify_batch.rs` reads one PROJJSON per stdin line and prints its matches as
 `<authority>:<code> <confidence>` separated by spaces, `none`, or `error <message>`.
 
-It differs from projinfo where the answer needs a deprecated CRS the registry holds no
-definition for. The text-definition search for projected CRSs is not ported, and it finds
-no EPSG CRS in PROJ either.
+Deprecated CRSs take part as in PROJ: a name search lists them after the current CRSs and
+stops at the first one when a current CRS matched, so a CRS named only by deprecated EPSG
+CRSs, such as Cote d'Ivoire (EPSG:4226), is identified at 100, and the searches by datum
+and ellipsoid skip them. The text-definition search for projected CRSs is not ported, and
+it finds no EPSG CRS in PROJ either.
 
 ## Choosing an operation between two CRSs
 

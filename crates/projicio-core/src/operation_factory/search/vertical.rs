@@ -21,7 +21,7 @@ use crate::iso19111::method_and_parameter_codes::{
 use crate::iso19111::operation::{Conversion, OperationParameterValue, ParameterValue};
 use crate::iso19111::{
     BoundCrs, CompoundCrs, CoordinateOperation, Criterion, Crs, GeographicCrs, ProjBasedOperation,
-    ProjectedCrs, VerticalCrs, VerticalHorizontalCrs,
+    ProjectedCrs, VerticalCrs, VerticalHorizontalCrs, first_epsg_geographic_crs_named,
 };
 use crate::operation_factory::candidate::{
     CandidateOperation, INVERSE_OF, NULL_GEOGRAPHIC_OFFSET, accuracy_of_steps, accuracy_text,
@@ -34,7 +34,7 @@ use crate::operation_factory::filter::grid_info;
 use crate::operation_factory::synthesized::{
     datum_name, epsg_method, geodetic_datum, measure_value, transformation,
 };
-use crate::registry::{self, CrsDefinitionKind, DirectedOperation, GeodeticCrsType, OperationCode};
+use crate::registry::{self, DirectedOperation, GeodeticCrsType, OperationCode};
 
 const BALLPARK_VERTICAL_TRANSFORMATION: &str = "ballpark vertical transformation";
 const BALLPARK_VERTICAL_TRANSFORMATION_WITHOUT_ELLIPSOIDAL_HEIGHT: &str =
@@ -65,40 +65,6 @@ fn is_2d_part_of_3d(geographic: &GeographicCrs, other: &GeographicCrs) -> bool {
         && axes[0].is_equivalent_to(&other_axes[0])
         && axes[1].is_equivalent_to(&other_axes[1])
         && geographic.datum.is_equivalent_to(&other.datum)
-}
-
-fn registered_geographic_with_same_name(
-    crs: &GeographicCrs,
-    geodetic_type: GeodeticCrsType,
-) -> Option<GeographicCrs> {
-    // proj's createObjectsFromName on the CRS's authority, without the alias table, over the CRSs of its datum
-    let [identifier] = crs.identifiers.as_slice() else {
-        return None;
-    };
-    if !identifier.code_space.eq_ignore_ascii_case("EPSG") {
-        return None;
-    }
-    let code = identifier.code.parse().ok()?;
-    let Some(CrsDefinitionKind::Geodetic { datum_code, .. }) =
-        registry::crs_definition(code).map(|definition| definition.kind)
-    else {
-        return None;
-    };
-    let candidate_code = registry::geodetic_crs_with_datum(datum_code)
-        .into_iter()
-        .find(|candidate| {
-            let same_type = matches!(
-                registry::crs_definition(*candidate).map(|definition| definition.kind),
-                Some(CrsDefinitionKind::Geodetic { geodetic_type: candidate_type, .. }) if candidate_type == geodetic_type
-            );
-            same_type
-                && registry::metadata(*candidate)
-                    .is_some_and(|metadata| metadata.name.eq_ignore_ascii_case(&crs.name))
-        })?;
-    match crate::iso19111::authority_factory::create_coordinate_reference_system(candidate_code) {
-        Ok(Crs::Geographic(geographic)) => Some(geographic),
-        _ => None,
-    }
 }
 
 fn promoted_domains(domains: &[ObjectDomain]) -> Vec<ObjectDomain> {
@@ -143,7 +109,7 @@ fn promote_geographic_to_3d(
     }
     // the EPSG dataset gives a geographic 3D CRS the name of its 2D one
     if let Some(registered) =
-        registered_geographic_with_same_name(geographic, GeodeticCrsType::Geographic3D)
+        first_epsg_geographic_crs_named(geographic, GeodeticCrsType::Geographic3D)
     {
         if registered.coordinate_system.axes[2].is_equivalent_to(vertical_axis)
             && is_2d_part_of_3d(geographic, &registered)
@@ -157,6 +123,7 @@ fn promote_geographic_to_3d(
         identifiers: Vec::new(),
         remarks: promoted_remarks(&crs, &geographic.remarks),
         domains: promoted_domains(&geographic.domains),
+        deprecated: false,
         datum: geographic.datum.clone(),
         coordinate_system: EllipsoidalCs {
             axes: vec![axes[0].clone(), axes[1].clone(), vertical_axis.clone()],
@@ -179,6 +146,7 @@ fn promote_to_3d_with_axis(crs: &Crs, vertical_axis: &CoordinateSystemAxis) -> C
                 identifiers: Vec::new(),
                 remarks: promoted_remarks(crs, &projected.remarks),
                 domains: promoted_domains(&projected.domains),
+                deprecated: false,
                 base_crs: Box::new(promote_geographic_to_3d(
                     &projected.base_crs,
                     &ellipsoidal_height_metre(),
@@ -202,7 +170,7 @@ fn demote_geographic_to_2d(geographic: &GeographicCrs) -> GeographicCrs {
         return geographic.clone();
     }
     if let Some(registered) =
-        registered_geographic_with_same_name(geographic, GeodeticCrsType::Geographic2D)
+        first_epsg_geographic_crs_named(geographic, GeodeticCrsType::Geographic2D)
     {
         if is_2d_part_of_3d(&registered, geographic) {
             return registered;
@@ -213,6 +181,7 @@ fn demote_geographic_to_2d(geographic: &GeographicCrs) -> GeographicCrs {
         identifiers: Vec::new(),
         remarks: String::new(),
         domains: Vec::new(),
+        deprecated: false,
         datum: geographic.datum.clone(),
         coordinate_system: EllipsoidalCs {
             axes: vec![axes[0].clone(), axes[1].clone()],
@@ -233,6 +202,7 @@ fn demote_to_2d(crs: &Crs) -> Crs {
                 identifiers: Vec::new(),
                 remarks: String::new(),
                 domains: Vec::new(),
+                deprecated: false,
                 base_crs: Box::new(demote_geographic_to_2d(&projected.base_crs)),
                 conversion: projected.conversion.clone(),
                 coordinate_system: CartesianCs {
@@ -1190,7 +1160,11 @@ impl Search<'_> {
             let Ok(datum_code) = identifier.code.parse::<u32>() else {
                 continue;
             };
-            for code in registry::vertical_crs_with_datum(datum_code) {
+            // createVerticalCRSFromDatum's query has deprecated = 0
+            for code in registry::vertical_crs_with_datum(datum_code)
+                .into_iter()
+                .filter(|code| registry::is_current_crs(*code))
+            {
                 candidates.push(self.registry_crs(code)?);
             }
         }
@@ -1912,7 +1886,36 @@ fn two_steps(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::iso19111::authority_factory::create_coordinate_operation;
+    use crate::iso19111::authority_factory::{
+        create_coordinate_operation, create_coordinate_reference_system,
+    };
+
+    #[test]
+    fn promote_takes_the_first_same_named_3d_crs_only_when_it_is_on_the_same_datum() {
+        // projinfo -q --3d -o PROJJSON EPSG:<code>: the name search for RRAF 1991 finds the current EPSG:4557 on datum 1047 first, and for RGNC 1991 the deprecated EPSG:4969
+        for (code, expected) in [
+            (
+                4640,
+                include_str!("../../../tests/data/projjson/epsg_4640_promoted_to_3d.json"),
+            ),
+            (
+                4645,
+                include_str!("../../../tests/data/projjson/epsg_4645_promoted_to_3d.json"),
+            ),
+        ] {
+            let expected = Crs::from_projjson(expected).unwrap();
+            let promoted = promote_to_3d(&create_coordinate_reference_system(code).unwrap());
+            assert!(
+                promoted.is_equivalent_to(&expected, Criterion::Strict),
+                "EPSG:{code}: {promoted:?}"
+            );
+            assert_eq!(
+                promoted.identifiers(),
+                expected.identifiers(),
+                "EPSG:{code}"
+            );
+        }
+    }
 
     #[test]
     fn chain_from_vertical_through_geographic_to_vertical_interpolates_in_the_geographic_crs() {

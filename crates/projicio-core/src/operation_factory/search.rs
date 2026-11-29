@@ -954,6 +954,7 @@ impl<'a> Search<'a> {
         };
         registry::geodetic_crs_with_datum(datum_code)
             .into_iter()
+            .filter(|code| registry::is_current_crs(*code))
             .map(|code| self.registry_crs(code))
             .collect()
     }
@@ -1296,9 +1297,12 @@ impl<'a> Search<'a> {
                     _ => None,
                 },
             );
-        let codes = datum_code
+        let codes: Vec<u32> = datum_code
             .map(registry::geodetic_crs_with_datum)
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|code| registry::is_current_crs(*code))
+            .collect();
         if codes.is_empty() {
             return vec![crs_code];
         }

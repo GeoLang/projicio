@@ -669,6 +669,7 @@ struct GeodeticCrsParts<'a> {
     identifiers: &'a [Identifier],
     remarks: &'a str,
     domains: &'a [ObjectDomain],
+    deprecated: bool,
     datum: &'a GeodeticDatum,
     axes: &'a [CoordinateSystemAxis],
     is_geographic: bool,
@@ -681,6 +682,7 @@ impl<'a> GeodeticCrsParts<'a> {
             identifiers: &crs.identifiers,
             remarks: &crs.remarks,
             domains: &crs.domains,
+            deprecated: crs.deprecated,
             datum: &crs.datum,
             axes: &crs.coordinate_system.axes,
             is_geographic: true,
@@ -693,6 +695,7 @@ impl<'a> GeodeticCrsParts<'a> {
             identifiers: &crs.identifiers,
             remarks: &crs.remarks,
             domains: &crs.domains,
+            deprecated: crs.deprecated,
             datum: &crs.datum,
             axes: &crs.coordinate_system.axes,
             is_geographic: false,
@@ -773,6 +776,8 @@ fn write_geodetic_crs(f: &mut Formatter, crs: &GeodeticCrsParts) -> Result<(), E
     f.start_node(keyword, !crs.identifiers.is_empty());
     let name = if esri {
         esri_geodetic_crs_name(crs)
+    } else if !wkt2 && crs.deprecated {
+        format!("{} (deprecated)", crs.name)
     } else {
         crs.name.to_string()
     };
@@ -1404,6 +1409,7 @@ pub(super) fn demoted_geographic_crs(crs: &GeographicCrs) -> GeographicCrs {
         identifiers: Vec::new(),
         remarks: String::new(),
         domains: Vec::new(),
+        deprecated: false,
         datum: crs.datum.clone(),
         coordinate_system: EllipsoidalCs {
             axes: horizontal_axes.to_vec(),
@@ -1420,6 +1426,7 @@ fn demoted_projected_crs(crs: &ProjectedCrs) -> ProjectedCrs {
         identifiers: Vec::new(),
         remarks: String::new(),
         domains: Vec::new(),
+        deprecated: false,
         base_crs: Box::new(demoted_geographic_crs(&crs.base_crs)),
         conversion: crs.conversion.clone(),
         coordinate_system: CartesianCs {
@@ -1533,10 +1540,12 @@ fn write_projected_crs(f: &mut Formatter, crs: &ProjectedCrs) -> Result<(), Erro
         if wkt2 { "PROJCRS" } else { "PROJCS" },
         !crs.identifiers.is_empty(),
     );
-    let name = if !f.use_esri_dialect {
-        crs.name.clone()
-    } else {
+    let name = if f.use_esri_dialect {
         esri_name.unwrap_or_else(|| morph_name_to_esri(&crs.name))
+    } else if !wkt2 && crs.deprecated {
+        format!("{} (deprecated)", crs.name)
+    } else {
+        crs.name.clone()
     };
     f.add_quoted_string(&name);
 

@@ -1,5 +1,5 @@
 use projicio_core::registry::{
-    self, CoordinateSystemKind, CrsDefinitionKind, EllipsoidShape, GeodeticCrsType,
+    self, CoordinateSystemKind, CrsDefinitionKind, CrsKind, EllipsoidShape, GeodeticCrsType,
     GridFileReference, Measure, MeasuredVector, OperationCode, OperationKind, ParameterValue,
     StepDirection, StepReference, TransformationParameters, UnitKind,
 };
@@ -174,6 +174,14 @@ fn record(kind: &str, key: &str) -> Value {
                     "unit_code": axis.unit_code,
                 })).collect::<Vec<_>>(),
             })
+        }),
+        "metadata" => registry::metadata(code()).map_or(Value::Null, |metadata| {
+            let crs_kind = match metadata.kind {
+                CrsKind::Geographic => "geographic",
+                CrsKind::Projected => "projected",
+                CrsKind::Other => "other",
+            };
+            json!({"name": metadata.name, "kind": crs_kind, "deprecated": metadata.deprecated})
         }),
         "crs" => registry::crs_definition(code()).map_or(Value::Null, |crs| {
             let kind = match crs.kind {

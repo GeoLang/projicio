@@ -951,6 +951,91 @@ fn wkt1_written_from_the_registry_keeps_proj_db_precision() {
     }
 }
 
+#[test]
+fn wkt1_gdal_marks_a_deprecated_crs_name_as_projinfo_does() {
+    // projinfo EPSG:<code> -o WKT1_GDAL -q, which projinfo also writes when given that WKT
+    for (code, expected) in [
+        (4140, include_str!("data/wkt/wkt1_gdal/epsg_4140.wkt")),
+        (3349, include_str!("data/wkt/wkt1_gdal/epsg_3349.wkt")),
+    ] {
+        let name = format!("EPSG:{code}");
+        let from_registry =
+            create_coordinate_reference_system(code).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let read = parse_wkt(&name, expected);
+        assert!(!read.name().ends_with("(deprecated)"), "{name}");
+        for crs in [from_registry, read] {
+            assert_eq!(
+                written(&name, &crs, WktDialect::Wkt1Gdal, WktLayout::MultiLine),
+                projinfo_text(expected),
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn deprecated_crs_read_from_projjson_writes_wkt1_without_the_mark() {
+    // projinfo -q -o WKT1_GDAL @epsg_4140.json, the PROJJSON projinfo writes for EPSG:4140, which has no deprecated member
+    let crs = Crs::from_projjson(include_str!("data/projjson/epsg_4140.json")).unwrap();
+    let expected = include_str!("data/wkt/wkt1_gdal/epsg_4140_from_projjson.wkt");
+    assert_eq!(
+        written(
+            "EPSG:4140",
+            &crs,
+            WktDialect::Wkt1Gdal,
+            WktLayout::MultiLine
+        ),
+        projinfo_text(expected)
+    );
+}
+
+#[test]
+fn wkt1_gdal_marks_each_deprecated_crs_inside_a_registry_crs_as_projinfo_does() {
+    // projinfo EPSG:<code> -o WKT1_GDAL -q, for a Popular Visualisation CRS / Mercator, a geocentric and a compound CRS
+    for (code, expected) in [
+        (3785, include_str!("data/wkt/wkt1_gdal/epsg_3785.wkt")),
+        (4328, include_str!("data/wkt/wkt1_gdal/epsg_4328.wkt")),
+        (7401, include_str!("data/wkt/wkt1_gdal/epsg_7401.wkt")),
+    ] {
+        let name = format!("EPSG:{code}");
+        let crs =
+            create_coordinate_reference_system(code).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(
+            written(&name, &crs, WktDialect::Wkt1Gdal, WktLayout::MultiLine),
+            projinfo_text(expected),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn wkt1_esri_and_wkt2_write_no_deprecated_mark() {
+    let crs = create_coordinate_reference_system(3349).unwrap();
+    // projinfo EPSG:3349 -o WKT1_ESRI -q
+    assert_eq!(
+        written(
+            "EPSG:3349",
+            &crs,
+            WktDialect::Wkt1Esri,
+            WktLayout::SingleLine
+        ),
+        projinfo_text(include_str!("data/wkt/wkt1_esri/epsg_3349.wkt"))
+    );
+    // projinfo EPSG:3349 -o WKT2_2019 -q, whose USAGE holds the scope and area text the registry leaves out
+    let wkt2 = written(
+        "EPSG:3349",
+        &crs,
+        WktDialect::Wkt2_2019,
+        WktLayout::MultiLine,
+    );
+    assert_eq!(
+        wkt2.lines().next(),
+        include_str!("data/wkt/wkt2_2019/epsg_3349.wkt")
+            .lines()
+            .next()
+    );
+}
+
 // projinfo EPSG:9895 -o WKT1:ESRI -q, and projinfo given that WKT -o PROJJSON -q
 const EPSG_9895_ESRI: &str = include_str!("data/wkt/wkt1_esri/epsg_9895.wkt");
 const EPSG_9895_FROM_ESRI_PROJJSON: &str =

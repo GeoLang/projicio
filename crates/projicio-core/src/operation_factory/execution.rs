@@ -41,9 +41,11 @@ use crate::iso19111::method_and_parameter_codes::{
     PARAMETER_NORTHING_OFFSET, PARAMETER_UNIT_CONVERSION_SCALAR,
 };
 use crate::iso19111::operation::{
-    OperationMethod, OperationParameterValue, ParameterValue, Transformation,
+    Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
 };
-use crate::iso19111::{CoordinateOperation, Crs, ProjBasedOperation};
+use crate::iso19111::{
+    CoordinateOperation, Crs, ProjBasedOperation, ProjectionByName, projection_by_name,
+};
 use crate::projection::epsg_method::math::adjlon;
 use crate::{Coord, Ellipsoid, Error, GeocentricCoord, Geographic, Projection, from_epsg_method};
 use vertical::{GridPosition, VerticalStep};
@@ -883,8 +885,7 @@ fn compile_step(
             target_crs,
         } => {
             let method = method_code(&conversion.method.identifiers, &conversion.method.name)?;
-            compile_conversion(method, &conversion.parameter_values, source_crs, target_crs)
-                .map(|step| vec![step])
+            compile_conversion(method, conversion, source_crs, target_crs).map(|step| vec![step])
         }
         CoordinateOperation::Transformation(transformation) => {
             compile_transformation(transformation, position)
@@ -1019,13 +1020,50 @@ fn affine(
     })
 }
 
+const METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR: u32 = 1024;
+
+fn conversion_projection(
+    conversion: &Conversion,
+    method: &MethodCode,
+    ellipsoid: &Ellipsoid,
+) -> Result<Box<dyn Projection + Send + Sync>, NotExecutable> {
+    let projection = match projection_by_name(conversion) {
+        Some(ProjectionByName::Mapped {
+            method_code,
+            parameters,
+        }) => {
+            let unsigned = |code: i32| {
+                u32::try_from(code)
+                    .map_err(|_| NotExecutable::unported(format!("EPSG code {code} is negative")))
+            };
+            let parameters = parameters
+                .into_iter()
+                .map(|(code, value)| Ok((unsigned(code)?, value)))
+                .collect::<Result<Vec<_>, NotExecutable>>()?;
+            from_epsg_method(unsigned(method_code)?, &parameters, ellipsoid)
+        }
+        // conversion.cpp writes +proj=webmerc +ellps=WGS84
+        Some(ProjectionByName::WebMercatorOnWgs84) => from_epsg_method(
+            METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR,
+            &si_parameters(&conversion.parameter_values),
+            &Ellipsoid::WGS84,
+        ),
+        None => from_epsg_method(
+            method.unsigned_code()?,
+            &si_parameters(&conversion.parameter_values),
+            ellipsoid,
+        ),
+    };
+    projection.map_err(|error| NotExecutable::unported(error.to_string()))
+}
+
 fn compile_conversion(
     method: MethodCode,
-    parameter_values: &[OperationParameterValue],
+    conversion: &Conversion,
     source: &Crs,
     target: &Crs,
 ) -> Result<ExecutableStep, NotExecutable> {
-    if let Some(step) = compile_generic(&method, parameter_values, source, target)? {
+    if let Some(step) = compile_generic(&method, &conversion.parameter_values, source, target)? {
         return Ok(step);
     }
     match method.code {
@@ -1044,12 +1082,7 @@ fn compile_conversion(
                     projected_crs.name()
                 )));
             };
-            let projection = from_epsg_method(
-                method.unsigned_code()?,
-                &si_parameters(parameter_values),
-                &geographic.ellipsoid,
-            )
-            .map_err(|error| NotExecutable::unported(error.to_string()))?;
+            let projection = conversion_projection(conversion, &method, &geographic.ellipsoid)?;
             Ok(ExecutableStep::Projection {
                 geographic,
                 planar: planar_axes(&projected.coordinate_system.axes),
@@ -1630,12 +1663,7 @@ impl GeographicToCrs {
                 let geographic = geographic_axes(&base)?;
                 let conversion = &projected.conversion;
                 let method = method_code(&conversion.method.identifiers, &conversion.method.name)?;
-                let projection = from_epsg_method(
-                    method.unsigned_code()?,
-                    &si_parameters(&conversion.parameter_values),
-                    &geographic.ellipsoid,
-                )
-                .map_err(|error| NotExecutable::unported(error.to_string()))?;
+                let projection = conversion_projection(conversion, &method, &geographic.ellipsoid)?;
                 GeographicToCrsKind::Projected {
                     geographic,
                     planar: planar_axes(&projected.coordinate_system.axes),

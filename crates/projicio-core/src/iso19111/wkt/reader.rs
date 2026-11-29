@@ -186,6 +186,7 @@ pub(in crate::iso19111) fn wgs84_geographic_crs() -> GeographicCrs {
         identifiers: vec![epsg_identifier(4326)],
         remarks: String::new(),
         domains: Vec::new(),
+        deprecated: false,
         datum: GeodeticDatum::ReferenceFrame(Box::new(wgs84_datum())),
         coordinate_system: EllipsoidalCs::latitude_longitude(&UnitOfMeasure::degree()),
         coordinate_system_is_implicit: false,
@@ -200,6 +201,7 @@ fn wgs84_geocentric_crs() -> GeodeticCrs {
         identifiers: vec![epsg_identifier(4978)],
         remarks: String::new(),
         domains: Vec::new(),
+        deprecated: false,
         datum: GeodeticDatum::ReferenceFrame(Box::new(wgs84_datum())),
         coordinate_system: geocentric(&UnitOfMeasure::metre()),
     }
@@ -293,6 +295,7 @@ fn promoted_geographic_crs(
         identifiers: Vec::new(),
         remarks: promoted_remarks(&crs.identifiers, &crs.remarks),
         domains: promoted_domains(&crs.domains),
+        deprecated: false,
         datum: crs.datum,
         coordinate_system: EllipsoidalCs { axes },
         coordinate_system_is_implicit: false,
@@ -325,6 +328,7 @@ fn promoted_projected_crs(
         identifiers: Vec::new(),
         remarks,
         domains,
+        deprecated: false,
         base_crs: Box::new(promoted_geographic_crs(
             *crs.base_crs,
             base_name,
@@ -367,6 +371,7 @@ impl Crs {
                         identifiers: Vec::new(),
                         remarks: String::new(),
                         domains: Vec::new(),
+                        deprecated: false,
                     };
                     return create_compound_crs_lax(
                         properties,
@@ -384,6 +389,7 @@ struct Properties {
     identifiers: Vec<Identifier>,
     remarks: String,
     domains: Vec<ObjectDomain>,
+    deprecated: bool,
 }
 
 impl Properties {
@@ -933,11 +939,14 @@ impl Parser {
         }
 
         let mut name = String::new();
+        let mut deprecated = false;
         let mut identifier_from_alias: Option<Identifier> = None;
         if let (true, Some(first)) = (has_name, node.children.first()) {
             name = strip_quotes(&first.value).to_string();
-            if name.ends_with(" (deprecated)") {
-                return Err(unsupported("deprecated objects"));
+            // proj's buildProperties strips this suffix, which WKT1 GDAL writes, and sets the deprecated flag
+            if let Some(length) = name.strip_suffix(" (deprecated)").map(str::len) {
+                name.truncate(length);
+                deprecated = true;
             }
             // Oracle WKT names an EPSG object "... (EPSG ID 6171)"
             if identifiers.is_empty() {
@@ -1017,6 +1026,7 @@ impl Parser {
             identifiers,
             remarks,
             domains,
+            deprecated,
         })
     }
 
@@ -1979,6 +1989,7 @@ impl Parser {
                     identifiers,
                     remarks: properties.remarks,
                     domains: properties.domains,
+                    deprecated: properties.deprecated,
                     datum,
                     coordinate_system: ellipsoidal,
                     coordinate_system_is_implicit,
@@ -2000,6 +2011,7 @@ impl Parser {
                     identifiers: properties.identifiers,
                     remarks: properties.remarks,
                     domains: properties.domains,
+                    deprecated: properties.deprecated,
                     datum,
                     coordinate_system: cartesian,
                 }))
@@ -2574,7 +2586,7 @@ impl Parser {
         let cartesian = cartesian.ok_or_else(|| parse_error("CS node is not of type Cartesian"))?;
 
         if cartesian.axes.len() == 3 && base.coordinate_system.axes.len() == 2 {
-            // GeographicCRS::promoteTo3D without a database identifies no 3D CRS, so the identifiers go
+            // TODO: take the same-named registered 3D CRS as promoteTo3D does with a database, through first_epsg_geographic_crs_named
             base.coordinate_system.axes.push(axis(
                 "Ellipsoidal height",
                 "h",
@@ -2582,6 +2594,7 @@ impl Parser {
                 &UnitOfMeasure::metre(),
             ));
             base.identifiers.clear();
+            base.deprecated = false;
         }
         if extension_proj4(node).is_some() && !web_mercator_extension {
             return Err(unsupported("EXTENSION PROJ4 on a projected CRS"));
@@ -2591,6 +2604,7 @@ impl Parser {
             identifiers: properties.identifiers,
             remarks: properties.remarks,
             domains: properties.domains,
+            deprecated: properties.deprecated,
             base_crs: Box::new(base),
             conversion,
             coordinate_system: cartesian,
@@ -2972,6 +2986,7 @@ fn pseudo_mercator(properties: Properties, coordinate_system: CartesianCs) -> Pr
         identifiers: properties.identifiers,
         remarks: properties.remarks,
         domains: properties.domains,
+        deprecated: properties.deprecated,
         base_crs: Box::new(wgs84_geographic_crs()),
         conversion: Conversion {
             name: "unnamed".to_string(),
@@ -3471,6 +3486,7 @@ pub(in crate::iso19111) fn bound_crs_from_nadgrids(
                     identifiers: Vec::new(),
                     remarks: String::new(),
                     domains: Vec::new(),
+                    deprecated: false,
                     datum: GeodeticDatum::ReferenceFrame(Box::new(GeodeticReferenceFrame {
                         name: format!("{}{suffix}", datum.name),
                         identifiers: Vec::new(),

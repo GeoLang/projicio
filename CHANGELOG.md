@@ -178,6 +178,28 @@ All notable changes to this project will be documented in this file.
 - 2026-11-28: an operation through method 9824 (Transverse Mercator Zoned Grid System, the
   UTM grid systems EPSG:32600 and EPSG:32700) raises `OperationNotExecutable`, as PROJ 9.8.1
   writes no PROJ string for it. `from_epsg_method` still builds the projection.
+- 2026-11-28: the registry holds the 525 deprecated EPSG CRSs (151 geodetic, 362 projected,
+  11 compound, 1 vertical) and the deprecated datums, ellipsoids and conversions they use, so
+  `create_coordinate_reference_system` builds them as PROJ 9.8.1 does and `Transform`
+  converts 433 of the 440 deprecated geographic 2D and projected 2D ones, EPSG:900913 and
+  EPSG:4140 included, which raised `NoSuchAuthorityCode` before. It raises for the 6 PROJ cannot write
+  as a PROJ string either (EPSG:2297, 2298, 2300, 2302, 3752 and 7082) and for EPSG:8449,
+  whose coordinate system has three axes. A conversion whose EPSG method has no mapping runs
+  the method PROJ finds by name, with a missing scale factor taken as 1 and any other missing
+  parameter as 0, and one named Popular Visualisation Mercator runs as web Mercator on
+  WGS 84, as `Conversion::_exportToPROJString` does, which converts EPSG:3785, 3786, 32662
+  and 32663. `from_epsg_method` runs method 1029 as 1028. `GeographicCrs`, `GeodeticCrs` and
+  `ProjectedCrs` have a new public field `deprecated`, which breaks struct literals of them
+  outside projicio. The authority factory and a WKT name ending in ` (deprecated)` set it, and
+  WKT1 GDAL writes that suffix after the name of a deprecated CRS, as projinfo does.
+  PROJJSON, WKT2 and WKT1 ESRI write no mark. `registry::is_current_crs` answers whether EPSG
+  still lists a CRS. The searches PROJ runs with `deprecated = 0` (CRSs of a datum or an
+  ellipsoid, the datum pivot lists, the vertical CRSs of a datum) leave deprecated CRSs out,
+  and `promoteTo3D` and `demoteTo2D` find their same-named CRS through the name search of
+  `createObjectsFromName`, keeping its first result only when `is2DPartOf3D` passes, as PROJ
+  does. Operations stay current only, as PROJ never uses a deprecated one, so the 598
+  deprecated EPSG operations raise in `create_coordinate_operation`. The blob grows from
+  1,355,966 to 1,370,860 bytes and the format version stays 4.
 - 2026-11-28: `Transform` runs on the ISO 19111 model and `CandidateOperations`, so it picks
   the operation PROJ 9.8.1's `proj_create_crs_to_crs` picks and NAD83 is no longer WGS 84.
   Each side is an EPSG code, WKT, PROJJSON, or a PROJ string read by a port of io.cpp's

@@ -647,6 +647,7 @@ fn build_geographic_crs(j: &Object) -> Result<GeographicCrs, Error> {
         identifiers: usage.identifiers,
         remarks: usage.remarks,
         domains: usage.domains,
+        deprecated: false,
         datum,
         coordinate_system,
         coordinate_system_is_implicit: false,
@@ -672,6 +673,7 @@ fn build_geodetic_crs(j: &Object) -> Result<GeodeticCrs, Error> {
         identifiers: usage.identifiers,
         remarks: usage.remarks,
         domains: usage.domains,
+        deprecated: false,
         datum,
         coordinate_system,
     })
@@ -698,6 +700,7 @@ fn build_projected_crs(j: &Object) -> Result<ProjectedCrs, Error> {
         identifiers: usage.identifiers,
         remarks: usage.remarks,
         domains: usage.domains,
+        deprecated: false,
         base_crs: Box::new(base_crs),
         conversion,
         coordinate_system,
@@ -931,6 +934,7 @@ pub(crate) fn bound_crs_transformation_source(
         identifiers: Vec::new(),
         remarks: String::new(),
         domains: Vec::new(),
+        deprecated: false,
         datum: GeodeticDatum::ReferenceFrame(Box::new(GeodeticReferenceFrame {
             name: format!("{}{suffix}", frame.name),
             identifiers: Vec::new(),

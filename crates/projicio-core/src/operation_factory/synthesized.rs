@@ -312,6 +312,7 @@ pub(crate) fn intermediate_geographic_crs(
         identifiers: Vec::new(),
         remarks: String::new(),
         domains,
+        deprecated: false,
         datum,
         coordinate_system,
         coordinate_system_is_implicit: false,

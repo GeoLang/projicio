@@ -31,6 +31,7 @@ pub struct GeographicCrs {
     pub identifiers: Vec<Identifier>,
     pub remarks: String,
     pub domains: Vec<ObjectDomain>,
+    pub deprecated: bool,
     pub datum: GeodeticDatum,
     pub coordinate_system: EllipsoidalCs,
     pub coordinate_system_is_implicit: bool,
@@ -84,6 +85,7 @@ pub struct GeodeticCrs {
     pub identifiers: Vec<Identifier>,
     pub remarks: String,
     pub domains: Vec<ObjectDomain>,
+    pub deprecated: bool,
     pub datum: GeodeticDatum,
     pub coordinate_system: CartesianCs,
 }
@@ -111,6 +113,7 @@ pub struct ProjectedCrs {
     pub identifiers: Vec<Identifier>,
     pub remarks: String,
     pub domains: Vec<ObjectDomain>,
+    pub deprecated: bool,
     pub base_crs: Box<GeographicCrs>,
     pub conversion: Conversion,
     pub coordinate_system: CartesianCs,

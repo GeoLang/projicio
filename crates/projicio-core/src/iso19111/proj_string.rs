@@ -1257,6 +1257,7 @@ fn geographic_crs(
         identifiers: Vec::new(),
         remarks: String::new(),
         domains: Vec::new(),
+        deprecated: false,
         datum: GeodeticDatum::ReferenceFrame(Box::new(datum)),
         coordinate_system: EllipsoidalCs { axes },
         coordinate_system_is_implicit: true,
@@ -1277,6 +1278,7 @@ fn geocentric_crs(step: &Step, title: &str) -> Result<GeodeticCrs, Error> {
         identifiers: Vec::new(),
         remarks: String::new(),
         domains: Vec::new(),
+        deprecated: false,
         datum: GeodeticDatum::ReferenceFrame(Box::new(datum)),
         coordinate_system: geocentric(&unit),
     })
@@ -1914,8 +1916,8 @@ fn utm_conversion(step: &Step) -> Result<Conversion, Error> {
     )))
 }
 
-// from_epsg_method has no projection for Mercator (Spherical), Equidistant Cylindrical (Spherical) and Orthographic
-const METHODS_WITHOUT_PROJECTION: [i32; 3] = [1026, 1029, 9840];
+// from_epsg_method has no projection for Mercator (Spherical) and Orthographic
+const METHODS_WITHOUT_PROJECTION: [i32; 2] = [1026, 9840];
 
 fn projected_crs(step: &Step, title: &str) -> Result<(ProjectedCrs, bool), Error> {
     // PROJStringParser::Private::buildProjectedCRS over buildGeodeticCRS of the same step
@@ -1964,6 +1966,7 @@ fn projected_crs(step: &Step, title: &str) -> Result<(ProjectedCrs, bool), Error
             identifiers: Vec::new(),
             remarks: String::new(),
             domains: Vec::new(),
+            deprecated: false,
             base_crs: Box::new(wgs84_geographic_crs()),
             conversion: Conversion {
                 name: "unnamed".to_string(),
@@ -1984,6 +1987,7 @@ fn projected_crs(step: &Step, title: &str) -> Result<(ProjectedCrs, bool), Error
         identifiers: Vec::new(),
         remarks: String::new(),
         domains: Vec::new(),
+        deprecated: false,
         base_crs: Box::new(base),
         conversion,
         coordinate_system,
@@ -2347,15 +2351,10 @@ mod tests {
     }
 
     #[test]
-    fn methods_from_epsg_method_lacks_raise_naming_the_projection() {
-        for text in [
-            "+proj=ortho +lat_0=40 +lon_0=-100 +datum=WGS84",
-            "+proj=eqc +lat_ts=0 +lon_0=0 +R=6371000",
-        ] {
-            let error = Crs::from_proj_string(text).unwrap_err();
-            let projection = &text["+proj=".len()..text.find(' ').unwrap()];
-            assert!(error.to_string().contains(projection), "{text}: {error}");
-        }
+    fn method_from_epsg_method_lacks_raises_naming_the_projection() {
+        let error =
+            Crs::from_proj_string("+proj=ortho +lat_0=40 +lon_0=-100 +datum=WGS84").unwrap_err();
+        assert!(error.to_string().contains("ortho"), "{error}");
     }
 
     #[test]

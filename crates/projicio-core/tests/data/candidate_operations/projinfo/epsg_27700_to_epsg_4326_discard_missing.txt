@@ -1,0 +1,9 @@
+Candidate operations found: 8
+unknown id, Inverse of British National Grid + OSGB36 to WGS 84 (6), 2 m, United Kingdom (UK) - Great Britain - England and Wales onshore, Scotland onshore and Western Isles nearshore including Sea of the Hebrides and The Minch; Isle of Man onshore.
+unknown id, Inverse of British National Grid + OSGB36 to WGS 84 (1), 21 m, United Kingdom (UK) - Great Britain - England and Wales onshore, Scotland onshore and Western Isles nearshore including Sea of the Hebrides and The Minch; Isle of Man onshore.
+unknown id, Inverse of British National Grid + OSGB36 to WGS 84 (2), 10 m, United Kingdom (UK) - England onshore.
+unknown id, Inverse of British National Grid + OSGB36 to WGS 84 (3), 21 m, United Kingdom (UK) - England and Wales; Isle of Man - onshore.
+unknown id, Inverse of British National Grid + OSGB36 to WGS 84 (4), 18 m, United Kingdom (UK) - Scotland (including Orkney and Shetland Islands), onshore and nearshore.
+unknown id, Inverse of British National Grid + OSGB36 to WGS 84 (5), 35 m, United Kingdom (UK) - Wales onshore.
+unknown id, Inverse of British National Grid + OSGB36 to WGS 84 (8), 3 m, United Kingdom (UK) - Wytch Farm area - onshore and offshore.
+unknown id, Inverse of British National Grid + Ballpark geographic offset from OSGB36 to WGS 84, unknown accuracy, World, has ballpark transformation

@@ -45,32 +45,80 @@ fn projinfo_names(file: &str) -> Vec<String> {
         .collect()
 }
 
-fn assert_candidates_match_projinfo(source: u32, target: u32) {
-    // printf the pair through projinfo -s EPSG:a -t EPSG:b --spatial-test intersects --grid-check known_available --summary with PROJ_DATA holding only proj.db
-    let file = format!("projinfo/epsg_{source}_to_epsg_{target}.txt");
-    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+fn assert_candidates_match_projinfo(
+    source: u32,
+    target: u32,
+    grid_availability: GridAvailabilityUse,
+) {
+    // projinfo -s EPSG:a -t EPSG:b --spatial-test intersects --grid-check known_available or discard_missing --summary with PROJ_DATA holding proj.db and proj.ini
+    let file = match grid_availability {
+        GridAvailabilityUse::KnownAvailable => {
+            format!("projinfo/epsg_{source}_to_epsg_{target}.txt")
+        }
+        GridAvailabilityUse::DiscardOperationIfMissingGrid => {
+            format!("projinfo/epsg_{source}_to_epsg_{target}_discard_missing.txt")
+        }
+        other => panic!("no projinfo fixture for {other:?}"),
+    };
+    let context = OperationContext::crs_to_crs(grid_availability);
     let operations = create_operations(&crs(source), &crs(target), &context).unwrap();
     assert_eq!(names(&operations), projinfo_names(&file));
 }
 
 #[test]
 fn nad83_to_wgs84_candidates_match_projinfo() {
-    assert_candidates_match_projinfo(4269, 4326);
+    assert_candidates_match_projinfo(4269, 4326, GridAvailabilityUse::KnownAvailable);
 }
 
 #[test]
 fn nad27_to_wgs84_candidates_match_projinfo() {
-    assert_candidates_match_projinfo(4267, 4326);
+    assert_candidates_match_projinfo(4267, 4326, GridAvailabilityUse::KnownAvailable);
 }
 
 #[test]
 fn ntf_paris_to_wgs84_candidates_match_projinfo() {
-    assert_candidates_match_projinfo(4807, 4326);
+    assert_candidates_match_projinfo(4807, 4326, GridAvailabilityUse::KnownAvailable);
 }
 
 #[test]
 fn lambert_93_to_utm_31n_candidates_match_projinfo() {
-    assert_candidates_match_projinfo(2154, 32631);
+    assert_candidates_match_projinfo(2154, 32631, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
+fn nad27_to_nad83_candidates_discarding_missing_grids_match_projinfo() {
+    assert_candidates_match_projinfo(
+        4267,
+        4269,
+        GridAvailabilityUse::DiscardOperationIfMissingGrid,
+    );
+}
+
+#[test]
+fn osgb_1936_to_etrs89_candidates_discarding_missing_grids_match_projinfo() {
+    assert_candidates_match_projinfo(
+        4277,
+        4258,
+        GridAvailabilityUse::DiscardOperationIfMissingGrid,
+    );
+}
+
+#[test]
+fn nad83_to_wgs84_candidates_discarding_missing_grids_match_projinfo() {
+    assert_candidates_match_projinfo(
+        4269,
+        4326,
+        GridAvailabilityUse::DiscardOperationIfMissingGrid,
+    );
+}
+
+#[test]
+fn british_national_grid_to_wgs84_candidates_discarding_missing_grids_match_projinfo() {
+    assert_candidates_match_projinfo(
+        27700,
+        4326,
+        GridAvailabilityUse::DiscardOperationIfMissingGrid,
+    );
 }
 
 fn assert_vertical_wkt_to_wgs84_3d_lists_as_projinfo(wkt_file: &str) {
@@ -125,7 +173,40 @@ fn vertical_crs_whose_name_finds_an_object_outside_the_registry_raises_naming_it
 #[test]
 fn tokyo_to_wgs84_keeps_helmerts_that_differ_by_name_only_as_projinfo_does() {
     // EPSG:1230 and EPSG:1231 have the same method and parameters, and sort next to each other
-    assert_candidates_match_projinfo(4301, 4326);
+    assert_candidates_match_projinfo(4301, 4326, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
+fn geographic_3d_to_vertical_only_crs_runs_the_ballpark_as_cs2cs_with_proj_ini() {
+    let (source, target) = (crs(4979), crs(5703));
+    // echo 40 -100 100 | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs EPSG:4979 EPSG:5703 prints "40.00 -100.00 100.00"
+    let converted = CandidateOperations::new(&source, &target)
+        .unwrap()
+        .convert([40.0, -100.0, 100.0])
+        .unwrap();
+    assert_close_to(converted, [40.0, -100.0]);
+    assert!(
+        (converted[2] - 100.0).abs() <= METRE_TOLERANCE,
+        "{converted:?}"
+    );
+    // cs2cs --only-best and cs2cs --no-ballpark stop with "cannot initialize transformation"
+    for options in [
+        CrsToCrsOptions {
+            only_best: true,
+            ..CrsToCrsOptions::default()
+        },
+        CrsToCrsOptions {
+            allow_ballpark: false,
+            ..CrsToCrsOptions::default()
+        },
+    ] {
+        assert!(
+            CandidateOperations::with_options(&source, &target, options).is_err(),
+            "only_best {} allow_ballpark {}",
+            options.only_best,
+            options.allow_ballpark
+        );
+    }
 }
 
 #[derive(Debug, Default)]
@@ -462,7 +543,7 @@ struct Cs2csCase {
 }
 
 fn cs2cs_cases(pair: &str) -> Vec<Cs2csCase> {
-    // printf the input | PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:a EPSG:b > the .cs2cs file
+    // printf the input | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:a EPSG:b > the .cs2cs file
     let inputs = read(&format!("cs2cs/{pair}.input"));
     let outputs = read(&format!("cs2cs/{pair}.cs2cs"));
     inputs
@@ -597,7 +678,7 @@ fn itrf2014_to_gda2020_at_an_epoch_matches_cs2cs() {
 
 #[test]
 fn time_specific_helmert_raises_where_cs2cs_refuses() {
-    // printf '-4646854.0 2553300.0 -3534542.0 2025.0\n' | PROJ_DATA=<proj.db only> PROJ_NETWORK=OFF cs2cs -d 6 EPSG:7789 EPSG:8227 prints "*\t* inf 2025.0"
+    // printf '-4646854.0 2553300.0 -3534542.0 2025.0\n' | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 6 EPSG:7789 EPSG:8227 prints "*\t* inf 2025.0"
     let operations = CandidateOperations::at_epoch(&crs(7789), &crs(8227), 2025.0).unwrap();
     let error = operations
         .convert([-4_646_854.0, 2_553_300.0, -3_534_542.0])
@@ -608,7 +689,7 @@ fn time_specific_helmert_raises_where_cs2cs_refuses() {
 
 #[test]
 fn time_specific_helmert_leaves_the_point_to_the_ballpark_candidate_as_cs2cs_does() {
-    // printf '-4646854.0 2553300.0 -3534542.0 2025.0\n' | PROJ_DATA=<proj.db only> PROJ_NETWORK=OFF cs2cs -d 6 EPSG:4922 EPSG:7677 prints the point unchanged from the ballpark candidate PROJ sorts first
+    // printf '-4646854.0 2553300.0 -3534542.0 2025.0\n' | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 6 EPSG:4922 EPSG:7677 prints the point unchanged from the ballpark candidate PROJ sorts first
     let point = [-4_646_854.0, 2_553_300.0, -3_534_542.0];
     let operations = CandidateOperations::at_epoch(&crs(4922), &crs(7677), 2025.0).unwrap();
     let time_specific = operations
@@ -625,7 +706,7 @@ fn time_specific_helmert_leaves_the_point_to_the_ballpark_candidate_as_cs2cs_doe
 
 #[test]
 fn time_dependent_registry_operation_runs_at_its_epoch_as_cct() {
-    // printf '4027894.006 307045.600 4919474.910 2025.0\n' | PROJ_DATA=<proj.db only> PROJ_NETWORK=OFF cct -d 6 $(projinfo -k operation EPSG:8366 -o PROJ -q --single-line)
+    // printf '4027894.006 307045.600 4919474.910 2025.0\n' | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cct -d 6 $(projinfo -k operation EPSG:8366 -o PROJ -q --single-line)
     let expected = [4_027_894.503_186, 307_044.985_708, 4_919_474.541_262];
     let operation = CandidateOperation::from_registry(OperationCode::Epsg(8366))
         .unwrap()
@@ -707,9 +788,15 @@ const NAD27_MONTANA: [f64; 3] = [45.25919444444, -111.5, 0.0];
 const NAD27_GERMANY: [f64; 3] = [50.0, 10.0, 0.0];
 
 #[test]
-fn nad27_to_nad83_without_grids_retries_and_takes_the_ballpark_offset_as_cs2cs() {
-    // printf '45.25919444444 -111.5\n50 10\n' | cs2cs -d 12 EPSG:4267 EPSG:4269, PROJ_DATA holding only proj.db
+fn nad27_to_nad83_without_grids_leaves_out_the_nadcon5_operation_as_cs2cs() {
+    // printf '45.25919444444 -111.5\n50 10\n' | PROJ_DEBUG=2 PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:4267 EPSG:4269 uses NAD27 to WGS 84 (6) + Inverse of NAD83 to WGS 84 (1) in Montana, then the ballpark offset
+    // the same with PROJ_DATA=<proj.db only> first tries NAD27 to NAD83 (7), fails on its missing NADCON5 grid and retries, printing the same coordinates
     let operations = epsg(4267, 4269);
+    assert!(
+        operations
+            .operations()
+            .all(|operation| operation.name() != "NAD27 to NAD83 (7)")
+    );
     assert_close_to(
         operations.convert(NAD27_MONTANA).unwrap(),
         [45.259088880479, -111.500837262785],
@@ -719,7 +806,7 @@ fn nad27_to_nad83_without_grids_retries_and_takes_the_ballpark_offset_as_cs2cs()
 
 #[test]
 fn nad27_to_nad83_without_ballpark_falls_back_on_a_helmert_operation_as_cs2cs() {
-    // printf '45.25919444444 -111.5\n50 10\n' | cs2cs --no-ballpark -d 12 EPSG:4267 EPSG:4269, PROJ_DATA holding only proj.db
+    // printf '45.25919444444 -111.5\n50 10\n' | cs2cs --no-ballpark -d 12 EPSG:4267 EPSG:4269, PROJ_DATA=<proj.db and proj.ini>
     let operations = epsg_with_options(
         4267,
         4269,
@@ -745,7 +832,7 @@ fn nad27_to_nad83_without_ballpark_falls_back_on_a_helmert_operation_as_cs2cs() 
 
 #[test]
 fn nad27_to_nad83_with_only_best_raises_on_the_missing_nadcon5_grid_as_cs2cs() {
-    // printf '45.25919444444 -111.5\n50 10\n' | cs2cs --only-best -d 12 EPSG:4267 EPSG:4269, PROJ_DATA holding only proj.db, refuses Montana naming NAD27 to NAD83 (7)
+    // printf '45.25919444444 -111.5\n50 10\n' | cs2cs --only-best -d 12 EPSG:4267 EPSG:4269, PROJ_DATA=<proj.db and proj.ini>, refuses Montana naming NAD27 to NAD83 (7)
     let operations = epsg_with_options(
         4267,
         4269,
@@ -764,7 +851,7 @@ fn nad27_to_nad83_with_only_best_raises_on_the_missing_nadcon5_grid_as_cs2cs() {
 
 #[test]
 fn nad27_to_etrs89_without_ballpark_raises_at_construction_as_cs2cs() {
-    // echo "50 10" | cs2cs --no-ballpark -d 12 EPSG:4267 EPSG:4258, PROJ_DATA holding only proj.db, exits 3 with "cannot initialize transformation"
+    // echo "50 10" | cs2cs --no-ballpark -d 12 EPSG:4267 EPSG:4258, PROJ_DATA=<proj.db and proj.ini>, exits 3 with "cannot initialize transformation"
     let no_ballpark = CrsToCrsOptions {
         allow_ballpark: false,
         ..CrsToCrsOptions::default()
@@ -772,6 +859,20 @@ fn nad27_to_etrs89_without_ballpark_raises_at_construction_as_cs2cs() {
     let error = CandidateOperations::with_options(&crs(4267), &crs(4258), no_ballpark)
         .err()
         .expect("EPSG:4267 to EPSG:4258 has only a ballpark operation");
+    assert!(matches!(error, Error::NoOperation { .. }), "{error}");
+}
+
+#[test]
+fn nad27_76_to_nad83_without_ballpark_or_grid_raises_at_construction_as_cs2cs() {
+    // echo "45 -80" | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs --no-ballpark -d 12 EPSG:4608 EPSG:4269 exits 3 with "cannot initialize transformation"
+    // the same with PROJ_DATA=<proj.db only> builds NAD27(76) to NAD83 (1) and prints "*\t* inf" for the missing ca_nrc_MAY76V20.tif
+    let no_ballpark = CrsToCrsOptions {
+        allow_ballpark: false,
+        ..CrsToCrsOptions::default()
+    };
+    let error = CandidateOperations::with_options(&crs(4608), &crs(4269), no_ballpark)
+        .err()
+        .expect("EPSG:4608 to EPSG:4269 has only an operation whose grid is missing");
     assert!(matches!(error, Error::NoOperation { .. }), "{error}");
 }
 
@@ -869,7 +970,7 @@ fn proj_based_operation_raises_when_written_to_projjson() {
 
 #[test]
 fn geographic_3d_to_compound_through_coordinate_frame_rotation_matches_projinfo() {
-    assert_candidates_match_projinfo(10283, 10904);
+    assert_candidates_match_projinfo(10283, 10904, GridAvailabilityUse::KnownAvailable);
 }
 
 #[test]
@@ -913,7 +1014,7 @@ fn engineering_crs_to_geographic_has_no_operation_as_in_proj() {
 #[test]
 fn wgs84_to_gda2020_lists_the_null_transformation_first_as_projinfo() {
     // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:4326 -t EPSG:7844 --spatial-test intersects --grid-check known_available --summary
-    assert_candidates_match_projinfo(4326, 7844);
+    assert_candidates_match_projinfo(4326, 7844, GridAvailabilityUse::KnownAvailable);
 }
 
 #[test]

@@ -191,6 +191,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-11-28: `CandidateOperations::operations()` and `Transform` leave out operations whose
+  grid is not registered, as cs2cs with PROJ's shipped proj.ini does. Find the grids to
+  register with `missing_grids` or `operations_with_known_grids_available`.
 - 2026-11-28: `convert` on `Transform` and `CandidateOperations` answers as `proj_trans` and
   `cs2cs` do, ballpark answers and points outside every area of use included, where it used
   to raise `Error::NoOperation`. `convert_allowing_ballpark` and the CLI's `--allow-ballpark`

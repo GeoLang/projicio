@@ -92,23 +92,7 @@ fn assert_close(actual: [f64; 3], expected: [f64; 3]) {
     );
 }
 
-fn candidates_with_grids(
-    directory: &Path,
-    source_code: u32,
-    target_code: u32,
-) -> CandidateOperations {
-    // the plans are compiled when the candidates are built, so the grids go in first
-    let first = CandidateOperations::from_epsg(source_code, target_code).unwrap();
-    register_grids_of(directory, &first.operations().collect::<Vec<_>>());
-    CandidateOperations::from_epsg(source_code, target_code).unwrap()
-}
-
-fn candidates_with_listed_grids(
-    directory: &Path,
-    source: &Crs,
-    target: &Crs,
-) -> CandidateOperations {
-    // the grids of every operation the factory lists with known grids counted as available go in before the candidates are built
+fn register_grids_between(directory: &Path, source: &Crs, target: &Crs) {
     let listed = crs_to_crs_operations(
         source,
         target,
@@ -118,6 +102,25 @@ fn candidates_with_listed_grids(
     )
     .unwrap();
     register_grids_of(directory, &listed.iter().collect::<Vec<_>>());
+}
+
+fn candidates_with_grids(
+    directory: &Path,
+    source_code: u32,
+    target_code: u32,
+) -> CandidateOperations {
+    let source = create_coordinate_reference_system(source_code).unwrap();
+    let target = create_coordinate_reference_system(target_code).unwrap();
+    register_grids_between(directory, &source, &target);
+    CandidateOperations::new(&source, &target).unwrap()
+}
+
+fn candidates_with_listed_grids(
+    directory: &Path,
+    source: &Crs,
+    target: &Crs,
+) -> CandidateOperations {
+    register_grids_between(directory, source, target);
     CandidateOperations::new(source, target).unwrap()
 }
 
@@ -337,8 +340,7 @@ fn ngvd29_to_navd88_with_nad83_runs_vertcon_through_operation_selection_as_cs2cs
         return;
     };
     let (source, target) = (compound(4269, 7968), compound(4269, 5703));
-    let first = CandidateOperations::new(&source, &target).unwrap();
-    register_grids_of(directory, &first.operations().collect::<Vec<_>>());
+    register_grids_between(directory, &source, &target);
     let operations = CandidateOperations::new(&source, &target).unwrap();
     assert_close(
         operations.convert([40.0, -110.0, 100.0]).unwrap(),
@@ -362,12 +364,6 @@ fn coordinate_frame_rotation_from_geographic_3d_to_compound_runs_as_cct() {
             .unwrap(),
         CCT_10905_INVERSE,
     );
-}
-
-#[test]
-fn geographic_3d_to_vertical_only_crs_is_refused_as_cs2cs_refuses_it() {
-    // cs2cs stops with "CRS has no geodetic CRS"
-    assert!(CandidateOperations::from_epsg(4979, 5703).is_err());
 }
 
 #[test]

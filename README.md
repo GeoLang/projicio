@@ -22,9 +22,9 @@ without linking C PROJ or GDAL.
   --identify` does it
 - **Operation selection as `proj_create_crs_to_crs` does it**: registry operations, pivots
   and PROJ's sort order between geodetic, projected, vertical and compound CRSs, picked per
-  point as `proj_trans` picks them. `convert` answers where `cs2cs` answers, ballpark
-  answers included, and `with_options` takes `CrsToCrsOptions` for PROJ's `ALLOW_BALLPARK=NO`
-  and `ONLY_BEST=YES`
+  point as `proj_trans` picks them. `convert` answers where `cs2cs` with PROJ's shipped
+  proj.ini answers, ballpark answers included, and `with_options` takes `CrsToCrsOptions` for
+  PROJ's `ALLOW_BALLPARK=NO` and `ONLY_BEST=YES`
 - **Coordinate epochs**: `Transform::at_epoch(from, to, 2025.0)` runs the time-dependent
   Helmert operations between dynamic CRSs such as ITRF2014 and ITRF2008 at that epoch, as
   `cs2cs` does with an epoch column

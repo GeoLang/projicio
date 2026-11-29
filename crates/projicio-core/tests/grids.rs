@@ -260,7 +260,7 @@ fn test_nad27_codes_before_and_after_registering_conus() {
     for name in conus_names {
         assert!(missing.iter().any(|listed| listed == name), "{missing:?}");
     }
-    // cs2cs -d 9 EPSG:4267 EPSG:4269 with only proj.db in PROJ_DATA prints 35.000081672 -100.000388755
+    // cs2cs -d 9 EPSG:4267 EPSG:4269 with PROJ_DATA holding proj.db and proj.ini prints 35.000081672 -100.000388755
     let (lon, lat) = Transform::new("EPSG:4267", "EPSG:4269")
         .unwrap()
         .convert(-100.0, 35.0)

@@ -1,0 +1,10 @@
+Candidate operations found: 9
+unknown id, OSGB36 to WGS 84 (6) + Inverse of ETRS89 to WGS 84 (1), 3 m, United Kingdom (UK) - Great Britain - England and Wales onshore, Scotland onshore and Western Isles nearshore including Sea of the Hebrides and The Minch; Isle of Man onshore.
+unknown id, OSGB36 to WGS 84 (1) + Inverse of ETRS89 to WGS 84 (1), 22 m, United Kingdom (UK) - Great Britain - England and Wales onshore, Scotland onshore and Western Isles nearshore including Sea of the Hebrides and The Minch; Isle of Man onshore.
+unknown id, OSGB36 to WGS 84 (2) + Inverse of ETRS89 to WGS 84 (1), 11 m, United Kingdom (UK) - England onshore.
+unknown id, OSGB36 to WGS 84 (3) + Inverse of ETRS89 to WGS 84 (1), 22 m, United Kingdom (UK) - England and Wales; Isle of Man - onshore.
+unknown id, OSGB36 to WGS 84 (4) + Inverse of ETRS89 to WGS 84 (1), 19 m, United Kingdom (UK) - Scotland (including Orkney and Shetland Islands), onshore and nearshore.
+unknown id, OSGB36 to ED50 (1) + ED50 to ETRS89 (10), 4 m, unknown domain of validity
+unknown id, OSGB36 to WGS 84 (5) + Inverse of ETRS89 to WGS 84 (1), 36 m, United Kingdom (UK) - Wales onshore.
+unknown id, OSGB36 to WGS 84 (8) + Inverse of ETRS89 to WGS 84 (1), 4 m, United Kingdom (UK) - Wytch Farm area - onshore and offshore.
+unknown id, Ballpark geographic offset from OSGB36 to ETRS89, unknown accuracy, World, has ballpark transformation

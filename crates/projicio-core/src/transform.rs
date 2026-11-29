@@ -4,7 +4,9 @@ use crate::iso19111::Crs;
 use crate::iso19111::authority_factory::create_coordinate_reference_system;
 use crate::iso19111::common::UnitOfMeasure;
 use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystemAxis};
-use crate::operation_factory::{CandidateOperations, CrsToCrsOptions};
+use crate::operation_factory::{
+    CandidateOperations, CrsToCrsOptions, operations_with_known_grids_available,
+};
 
 pub struct Transform {
     operations: CandidateOperations,
@@ -194,9 +196,8 @@ const WGS84_GEOGRAPHIC: u32 = 4326;
 pub fn missing_grids(spec: &str) -> Result<Vec<String>, Error> {
     let crs = crs_from_spec(spec)?;
     let wgs84 = create_coordinate_reference_system(WGS84_GEOGRAPHIC)?;
-    let operations = CandidateOperations::new(&crs, &wgs84)?;
     let mut missing: Vec<String> = Vec::new();
-    for operation in operations.operations() {
+    for operation in operations_with_known_grids_available(&crs, &wgs84, None)? {
         for grid in operation.operation().grids_needed() {
             for entry in grid_list_entries(grid.file_name) {
                 if entry.name == NULL_GRID || is_available(entry.name) {
@@ -250,7 +251,7 @@ mod tests {
 
     #[test]
     fn osgb_1936_takes_the_helmert_operation_cs2cs_takes_without_grids() {
-        // cs2cs -d 9 EPSG:4277 EPSG:4326 with only proj.db in PROJ_DATA, which runs EPSG:1314
+        // cs2cs -d 9 EPSG:4277 EPSG:4326 with PROJ_DATA holding proj.db and proj.ini, which runs EPSG:1314
         let osgb = Transform::new("EPSG:4277", "EPSG:4326").unwrap();
         let (lon, lat) = osgb.convert(-0.1275, 51.5072).unwrap();
         assert!((lat - 51.507_710_348).abs() < 1e-9, "{lat}");
@@ -259,7 +260,7 @@ mod tests {
 
     #[test]
     fn osgb_1936_to_etrs89_through_wgs84_matches_cs2cs_both_ways() {
-        // cs2cs -d 12 with only proj.db in PROJ_DATA, which runs EPSG:1314 and the zero ETRS89 to WGS 84 (1)
+        // cs2cs -d 12 with PROJ_DATA holding proj.db and proj.ini, which runs EPSG:1314 and the zero ETRS89 to WGS 84 (1)
         let to_etrs89 = Transform::new("EPSG:4277", "EPSG:4258").unwrap();
         let (lon, lat) = to_etrs89.convert(-0.1275, 51.5072).unwrap();
         assert!((lat - 51.507_710_349_028).abs() < 1e-10, "{lat}");
@@ -272,7 +273,7 @@ mod tests {
 
     #[test]
     fn itrf2014_to_itrf2008_at_an_epoch_matches_cs2cs() {
-        // printf '50 10 0 2025.0\n-33.85 151.2 0 2025.0\n' | PROJ_DATA=<proj.db only> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:9000 EPSG:8999
+        // printf '50 10 0 2025.0\n-33.85 151.2 0 2025.0\n' | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:9000 EPSG:8999
         let t = Transform::at_epoch("EPSG:9000", "EPSG:8999", 2025.0).unwrap();
         for ((lon, lat), (expected_lon, expected_lat)) in [
             ((10.0, 50.0), (10.000_000_022_223, 49.999_999_991_995)),
@@ -288,7 +289,7 @@ mod tests {
 
     #[test]
     fn wgs72_at_an_epoch_runs_the_static_helmert_cs2cs_runs() {
-        // printf '50 10 0 2025.0\n' | PROJ_DATA=<proj.db only> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:4322 EPSG:4326
+        // printf '50 10 0 2025.0\n' | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 12 EPSG:4322 EPSG:4326
         let t = Transform::at_epoch("EPSG:4322", "EPSG:4326", 2025.0).unwrap();
         let (lon, lat) = t.convert(10.0, 50.0).unwrap();
         assert!((lat - 50.000_027_786_608).abs() < 1e-10, "{lat}");

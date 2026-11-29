@@ -22,19 +22,17 @@ pub fn register_candidate_grids(
     to: &str,
     epoch: Option<f64>,
 ) -> Result<(), String> {
-    // CandidateOperations reads the grids of its candidates when it is built
-    let (source, target) = (epsg_crs(from)?, epsg_crs(to)?);
     let listed = crs_to_crs_operations(
-        &source,
-        &target,
+        &epsg_crs(from)?,
+        &epsg_crs(to)?,
         epoch,
         CrsToCrsOptions::default(),
         GridAvailabilityUse::KnownAvailable,
     )
     .map_err(|e| e.to_string())?;
-    for operation in listed {
+    for operation in &listed {
         for grid in operation.operation().grids_needed() {
-            // cs2cs skips an operation whose grid is not in PROJ_DATA
+            // cs2cs leaves out an operation whose grid is not in PROJ_DATA
             let in_directory = accepted_names(grid.file_name)
                 .iter()
                 .any(|name| directory.join(name).is_file());

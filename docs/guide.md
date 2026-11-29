@@ -201,12 +201,16 @@ grids and PROJ's JSON triangulation (TIN) files read. A grid registers under any
 [horizontal grid transformations by EPSG method](#horizontal-grid-transformations-by-epsg-method).
 Registration is process wide, and a name can be registered once. `Transform::new` reads the
 grids of its candidate operations, so register every grid before `Transform::new`. An
-operation whose grid was not registered then is skipped where a point reaches it, as `cs2cs`
-skips an operation whose grid is missing, and the next one PROJ would try runs.
+operation whose grid was not registered then is left out of the candidates, as `cs2cs` with
+PROJ's shipped proj.ini leaves out an operation whose grid is missing, and the next one PROJ
+would try runs.
 
-`missing_grids(spec)` lists, for the operations PROJ would consider from that CRS to WGS 84,
-every name that satisfies a grid they need and that is not registered, in the order of the
-operations. Any one name of a grid satisfies it.
+`missing_grids(spec)` lists, for the operations PROJ finds from that CRS to WGS 84 when the
+grids proj.db knows on the CDN count as available, every name that satisfies a grid they need
+and that is not registered, in the order of the operations. Any one name of a grid satisfies
+it. `operation_factory::operations_with_known_grids_available(source, target, epoch)` returns
+those operations for any pair of CRSs. It raises `Error::NoOperation` when the pair has none,
+or when none of their areas of use converts to both CRSs.
 
 ### In the browser
 
@@ -571,10 +575,9 @@ compound and engineering CRSs follow `createOperationsVertToVert`, `createOperat
 operations, a vertical CRS through another one of its datum, geographic 2D CRSs promoted to
 3D, and between compound CRSs the vertical operation run at the longitude and latitude of its
 interpolation CRS, which PROJ builds as a PROJ-based operation and projicio holds as
-`CoordinateOperation::ProjBased` with its steps. Registered grids and grids proj.db knows on
-the CDN count as available while the list is built, so an operation whose grid is not
-registered stays a candidate and is skipped when a point reaches it, as `cs2cs` does with a
-missing grid. `Transform` is built on it.
+`CoordinateOperation::ProjBased` with its steps. An operation from proj.db whose grid is not
+registered is left out of the list, as `cs2cs` with PROJ's shipped proj.ini leaves out an
+operation whose grid is missing. `Transform` is built on it.
 
 `convert([x, y, z])` takes and returns coordinates in each CRS's own axis order and units
 (EPSG:4326 is latitude first, EPSG:4807 is in grads). It picks the operation `proj_trans`
@@ -586,14 +589,20 @@ height that a datum shift keeps, as PROJ's push and pop of the height does.
 
 `with_options(source, target, options)` takes a `CrsToCrsOptions`, the two options of
 `proj_create_crs_to_crs_from_pj` that change which answer comes back.
-`CrsToCrsOptions::default()` is PROJ with no option given and no proj.ini.
-`allow_ballpark: false` is `ALLOW_BALLPARK=NO`, `cs2cs --no-ballpark`: every operation that
-is or contains a ballpark transformation is left out of the candidates, so a pair with only
-ballpark operations raises `Error::NoOperation` when it is built. `only_best: true` is
-`ONLY_BEST=YES`, `cs2cs --only-best`: a pair with one candidate raises when it is built if
-that operation cannot run, and `convert` raises with the best operation's error when that
-operation fails at the point, a missing grid included, with no retry and no fallback. The
-fallback on an operation that needs no grid still runs when no area of use holds the point.
+`CrsToCrsOptions::default()` is PROJ with no option given and PROJ's shipped proj.ini, which
+sets `only_best_default = off`. `allow_ballpark: false` is `ALLOW_BALLPARK=NO`,
+`cs2cs --no-ballpark`: every operation that is or contains a ballpark transformation is left
+out of the candidates, so a pair with only ballpark operations, or only operations whose grid
+is missing, raises `Error::NoOperation` when it is built. `only_best: true` is
+`ONLY_BEST=YES`, `cs2cs --only-best`: grids proj.db knows on the CDN count as available while
+the list is built, so an operation whose grid is not registered stays a candidate. When every
+candidate that can run is a ballpark operation, the list is built again leaving out operations
+whose grid is missing. If an area of use in that list converts to both CRSs, the ballpark
+candidates are dropped and the whole list is appended, its own ballpark operation included. A
+pair with one candidate raises when it is built if that operation cannot run, and `convert`
+raises with the best operation's error when that operation fails at the point, a missing grid
+included, with no retry and no fallback. The fallback on an operation that needs no grid still
+runs when no area of use holds the point.
 
 Time-dependent operations are candidates only with `at_epoch(source, target, epoch)`, the
 epoch in decimal years. `at_epoch` takes the default options. Without an epoch they are left

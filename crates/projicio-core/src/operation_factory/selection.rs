@@ -1,4 +1,4 @@
-// adapted from PROJ src/crs_to_crs.cpp (proj_create_crs_to_crs_from_pj, pj_create_prepared_operations), src/coord_operation.cpp and src/trans.cpp (proj_trans, pj_get_suggested_operation) (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/crs_to_crs.cpp (proj_create_crs_to_crs_from_pj, pj_create_prepared_operations), src/coord_operation.cpp, src/trans.cpp (proj_trans, pj_get_suggested_operation) and src/filemanager.cpp (pj_load_ini) (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::candidate::{CandidateOperation, operation_domains};
 use super::context::{GridAvailabilityUse, OperationContext};
@@ -161,7 +161,7 @@ pub struct CrsToCrsOptions {
 
 impl Default for CrsToCrsOptions {
     fn default() -> Self {
-        // proj_create_crs_to_crs_from_pj with no ALLOW_BALLPARK or ONLY_BEST option and no proj.ini
+        // proj_create_crs_to_crs_from_pj with no ALLOW_BALLPARK or ONLY_BEST option and PROJ's shipped proj.ini, whose only_best_default is off
         Self {
             allow_ballpark: true,
             only_best: false,
@@ -245,20 +245,13 @@ impl CandidateOperations {
     }
 
     pub fn convert(&self, point: [f64; 3]) -> Result<[f64; 3], Error> {
-        // proj_trans on a fresh transformation object, whose first failure turns on skipping operations that cannot run
         let Some(prepared_areas) = &self.prepared_areas else {
             return self.candidates[0].run(point, self.epoch);
         };
         let mut excluded: [Option<usize>; ATTEMPTS - 1] = [None; ATTEMPTS - 1];
-        let mut skip_non_executable = false;
         let mut last_error = None;
         for attempt in 0..ATTEMPTS {
-            let Some(best) = prepared_areas.suggested_area(
-                &self.candidates,
-                point,
-                &excluded,
-                skip_non_executable,
-            ) else {
+            let Some(best) = prepared_areas.suggested_area(point, &excluded) else {
                 break;
             };
             let candidate = &self.candidates[prepared_areas.areas[best].candidate];
@@ -266,10 +259,7 @@ impl CandidateOperations {
                 Ok(converted) => return Ok(converted),
                 // proj_trans returns the best operation's failure under ONLY_BEST=YES
                 Err(error) if self.only_best => return Err(error),
-                Err(error) => {
-                    last_error = Some(error);
-                    skip_non_executable = true;
-                }
+                Err(error) => last_error = Some(error),
             }
             if attempt == ATTEMPTS - 1 {
                 break;
@@ -294,7 +284,6 @@ impl CandidateOperations {
         epoch: Option<f64>,
         options: CrsToCrsOptions,
     ) -> Result<Self, Error> {
-        // proj_create_crs_to_crs_from_pj without proj.ini: known grids count as available, and with no runnable non-ballpark operation proj retries discarding missing grids
         let candidates_with = |grid_availability| -> Result<Vec<PreparedCandidate>, Error> {
             Ok(
                 crs_to_crs_operations(source, target, epoch, options, grid_availability)?
@@ -312,16 +301,24 @@ impl CandidateOperations {
                 candidates,
                 prepared_areas,
             };
-        let mut candidates = candidates_with(GridAvailabilityUse::KnownAvailable)?;
+        // proj_create_crs_to_crs_from_pj with the network off: ONLY_BEST=YES counts known grids as available, proj.ini's only_best_default = off leaves out operations whose grid is missing
+        let grid_availability = if options.only_best {
+            GridAvailabilityUse::KnownAvailable
+        } else {
+            GridAvailabilityUse::DiscardOperationIfMissingGrid
+        };
+        let mut candidates = candidates_with(grid_availability)?;
         if candidates.is_empty() {
             return Err(no_operation(source, target));
         }
-        if candidates.len() == 1 && (candidates[0].plan.is_ok() || options.only_best) {
-            // proj_create_crs_to_crs_from_pj returns no object for a single operation that cannot run under ONLY_BEST=YES
-            if let Err(not_executable) = &candidates[0].plan {
-                return Err(not_executable
-                    .clone()
-                    .into_error(candidates[0].operation.name()));
+        if candidates.len() == 1 {
+            if options.only_best {
+                // proj_create_crs_to_crs_from_pj returns no object for a single operation that cannot run under ONLY_BEST=YES
+                if let Err(not_executable) = &candidates[0].plan {
+                    return Err(not_executable
+                        .clone()
+                        .into_error(candidates[0].operation.name()));
+                }
             }
             return Ok(candidate_operations(candidates, None));
         }
@@ -333,11 +330,12 @@ impl CandidateOperations {
         if areas.is_empty() {
             return Err(no_operation(source, target));
         }
-        let found_executable_non_ballpark = areas.iter().any(|area| {
+        let is_executable_non_ballpark = |area: &PreparedArea| {
             let candidate = &candidates[area.candidate];
             !candidate.operation.has_ballpark_transformation && candidate.plan.is_ok()
-        });
-        if !found_executable_non_ballpark {
+        };
+        // proj_create_crs_to_crs_from_pj searches again discarding missing grids only on warn or error for a missing best grid, which only ONLY_BEST=YES turns on here
+        if options.only_best && !areas.iter().any(is_executable_non_ballpark) {
             let discarding = candidates_with(GridAvailabilityUse::DiscardOperationIfMissingGrid)?;
             if !prepare_areas(&discarding, &source_to_bounds, &target_to_bounds).is_empty() {
                 candidates.retain(|candidate| !candidate.operation.has_ballpark_transformation);
@@ -361,6 +359,43 @@ impl CandidateOperations {
                 source_to_bounds,
             }),
         ))
+    }
+}
+
+pub fn operations_with_known_grids_available(
+    source: &Crs,
+    target: &Crs,
+    epoch: Option<f64>,
+) -> Result<Vec<CandidateOperation>, Error> {
+    // proj_create_crs_to_crs_from_pj prepares this list under warn or error for a missing best grid, before its second search
+    let mut candidates: Vec<PreparedCandidate> = crs_to_crs_operations(
+        source,
+        target,
+        epoch,
+        CrsToCrsOptions::default(),
+        GridAvailabilityUse::KnownAvailable,
+    )?
+    .into_iter()
+    .map(PreparedCandidate::new)
+    .collect();
+    if candidates.is_empty() {
+        return Err(no_operation(source, target));
+    }
+    if candidates.len() == 1 && candidates[0].plan.is_ok() {
+        return Ok(vec![candidates.swap_remove(0).operation]);
+    }
+    let source_to_bounds =
+        GeographicToCrs::new(source).map_err(|error| error.into_error(source.name()))?;
+    let target_to_bounds =
+        GeographicToCrs::new(target).map_err(|error| error.into_error(target.name()))?;
+    let areas = prepare_areas(&candidates, &source_to_bounds, &target_to_bounds);
+    match areas.as_slice() {
+        [] => Err(no_operation(source, target)),
+        [only] => Ok(vec![candidates.swap_remove(only.candidate).operation]),
+        _ => Ok(candidates
+            .into_iter()
+            .map(|candidate| candidate.operation)
+            .collect()),
     }
 }
 
@@ -389,13 +424,7 @@ impl PreparedAreas {
         false
     }
 
-    fn suggested_area(
-        &self,
-        candidates: &[PreparedCandidate],
-        point: [f64; 3],
-        excluded: &[Option<usize>],
-        skip_non_executable: bool,
-    ) -> Option<usize> {
+    fn suggested_area(&self, point: [f64; 3], excluded: &[Option<usize>]) -> Option<usize> {
         // pj_get_suggested_operation in the forward direction
         let mut best: Option<usize> = None;
         let mut best_accuracy = f64::MAX;
@@ -417,9 +446,6 @@ impl PreparedAreas {
                 }
             };
             if !better {
-                continue;
-            }
-            if skip_non_executable && candidates[area.candidate].plan.is_err() {
                 continue;
             }
             best = Some(index);

@@ -408,18 +408,18 @@ fn usage_domains(extent_codes: &[u32]) -> Result<Vec<ObjectDomain>, Error> {
     let mut domains = Vec::with_capacity(extent_codes.len());
     for code in extent_codes {
         let extent = registry::extent(*code).ok_or_else(|| not_found("extent", code))?;
-        // proj's createPropertiesSearchUsages drops a usage whose box it cannot build
-        let Ok(bounding_box) =
-            GeographicBoundingBox::new(extent.west, extent.south, extent.east, extent.north)
-        else {
-            continue;
-        };
+        let bounding_box = extent
+            .bounds
+            .map(|bounds| {
+                GeographicBoundingBox::new(bounds.west, bounds.south, bounds.east, bounds.north)
+            })
+            .transpose()?;
         domains.push(ObjectDomain {
             // proj.db's scope text is left out of the registry
             scope: None,
             domain_of_validity: Some(Extent {
                 description: Some(extent.description.to_string()),
-                geographic_bounding_box: Some(bounding_box),
+                geographic_bounding_box: bounding_box,
                 vertical_extent: None,
                 temporal_extent: None,
             }),

@@ -98,6 +98,38 @@ fn projected_crs_with_an_unregistered_conversion_matches_only_as_weakly_as_proji
 }
 
 #[test]
+fn method_without_identifier_is_compared_by_the_epsg_code_of_its_name() {
+    // EPSG:32663 without ids, whose method 9842 and the method 1028 of EPSG:4087 are both named Equidistant Cylindrical
+    let matches = identified(
+        "World Equidistant Cylindrical without id",
+        include_str!("data/identify/world_equidistant_cylindrical_without_id.json"),
+    );
+    assert_eq!(
+        matches,
+        projinfo_matches(include_str!(
+            "data/identify/world_equidistant_cylindrical_without_id.projinfo.txt"
+        ))
+    );
+    assert_eq!(confidence(&matches[0]), 100);
+}
+
+#[test]
+fn parameter_missing_from_the_other_method_with_a_nonzero_value_stays_not_equivalent() {
+    // EPSG:4087 has no Latitude of natural origin parameter
+    let matches = identified(
+        "World Equidistant Cylindrical with latitude of origin 10",
+        include_str!("data/identify/world_equidistant_cylindrical_latitude_of_origin_10.json"),
+    );
+    assert_eq!(
+        matches,
+        projinfo_matches(include_str!(
+            "data/identify/world_equidistant_cylindrical_latitude_of_origin_10.projinfo.txt"
+        ))
+    );
+    assert!(matches.iter().all(|found| confidence(found) < 50));
+}
+
+#[test]
 fn deprecated_crs_whose_name_only_deprecated_crs_carry_is_identified_at_100() {
     let matches = identified(
         "Cote d'Ivoire without id",

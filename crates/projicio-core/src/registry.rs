@@ -51,18 +51,24 @@ pub enum CrsKind {
     Other,
 }
 
-/// An EPSG area of use, in degrees.
+/// An EPSG area of use.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Extent {
     pub code: u32,
     pub description: &'static str,
+    pub bounds: Option<ExtentBounds>,
+}
+
+/// The bounding box of an EPSG area of use, in degrees.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ExtentBounds {
     pub west: f64,
     pub south: f64,
     pub east: f64,
     pub north: f64,
 }
 
-impl Extent {
+impl ExtentBounds {
     /// True when the coordinate falls inside the area of use.
     ///
     /// An extent whose west bound is east of its east bound wraps the
@@ -126,12 +132,12 @@ pub fn extent(code: u32) -> Option<&'static Extent> {
 
 /// Whether a CRS is meant to be used at this coordinate.
 ///
-/// `None` when the code is unknown or EPSG records no area of use for it.
-/// A coordinate outside the area of use still transforms, just with accuracy
-/// EPSG makes no claim about.
+/// `None` when the code is unknown or EPSG records no bounded area of use for
+/// it. A coordinate outside the area of use still transforms, just with
+/// accuracy EPSG makes no claim about.
 pub fn applies_at(code: u32, longitude: f64, latitude: f64) -> Option<bool> {
-    let extent = metadata(code)?.extent?;
-    Some(extent.contains(longitude, latitude))
+    let bounds = metadata(code)?.extent?.bounds?;
+    Some(bounds.contains(longitude, latitude))
 }
 
 /// Every name EPSG records for a geodetic datum, sorted, including the
@@ -763,13 +769,20 @@ fn parse_extents(section: &SectionEntry) -> Result<Vec<Extent>, RegistryError> {
         let (description, description_len) =
             read::string_u16(payload, offset + EXTENT_RECORD_BASE_SIZE).ok_or_else(malformed)?;
         offset += EXTENT_RECORD_BASE_SIZE + description_len;
+        let bounds = match [west, south, east, north].map(f64::is_nan) {
+            [false, false, false, false] => Some(ExtentBounds {
+                west,
+                south,
+                east,
+                north,
+            }),
+            [true, true, true, true] => None,
+            _ => return Err(malformed()),
+        };
         extents.push(Extent {
             code,
             description,
-            west,
-            south,
-            east,
-            north,
+            bounds,
         });
     }
     require_exhausted(offset, section)?;
@@ -935,7 +948,7 @@ mod tests {
 
         assert_eq!(zone.name, "WGS 84 / UTM zone 18N");
         assert_eq!(zone.kind, CrsKind::Projected);
-        assert_eq!(zone.extent.unwrap().west, -78.0);
+        assert_eq!(zone.extent.unwrap().bounds.unwrap().west, -78.0);
     }
 
     #[test]
@@ -992,9 +1005,7 @@ mod tests {
 
     #[test]
     fn extent_wrapping_the_antimeridian_covers_both_sides() {
-        let wrapping = Extent {
-            code: 1,
-            description: "test.",
+        let wrapping = ExtentBounds {
             west: 170.0,
             south: -10.0,
             east: -170.0,

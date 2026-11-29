@@ -83,7 +83,8 @@
 //! 36  description  string
 //! ```
 //!
-//! An extent whose `west` exceeds its `east` crosses the antimeridian.
+//! An extent whose `west` exceeds its `east` crosses the antimeridian. All four
+//! bounds are NaN when proj.db records the extent without a bounding box.
 //!
 //! Datum alias record, [`DATUM_ALIAS_RECORD_BASE_SIZE`] bytes then the name
 //! string:
@@ -186,7 +187,7 @@ pub mod records;
 /// File magic, the first eight bytes of the container.
 pub const MAGIC: [u8; 8] = *b"EPSGMETA";
 /// Container format version. Bump on any layout or semantic change.
-pub const VERSION: u16 = 4;
+pub const VERSION: u16 = 5;
 /// Magic (8) + format version (2) + section count (2).
 pub const HEADER_SIZE: usize = 12;
 /// Tag (4) + record count (4) + byte offset (4) + byte length (4).

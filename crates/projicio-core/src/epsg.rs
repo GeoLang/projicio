@@ -1,5 +1,6 @@
 pub use crate::registry::{
-    CrsKind, CrsMetadata, DatumAlias, Extent, applies_at, datum_aliases, metadata, provenance_json,
+    CrsKind, CrsMetadata, DatumAlias, Extent, ExtentBounds, applies_at, datum_aliases, metadata,
+    provenance_json,
 };
 
 /// Parse a simple WKT CRS string and extract the EPSG code.

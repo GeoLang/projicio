@@ -532,12 +532,6 @@ pub(super) fn registered_projected_crs(identifier: &Identifier) -> Option<Projec
     Some(projected)
 }
 
-pub(super) fn projected_crs_named(name: &str) -> Option<ProjectedCrs> {
-    // AuthorityFactory("EPSG")::createObjectsFromNameEx(name, {PROJECTED_CRS}, false, 0, true), matching the ESRI aliases
-    let official = official_name_from_esri_alias(name, "projected_crs")?;
-    registered_projected_crs(&official.identifier)
-}
-
 mod registry_objects {
     use crate::iso19111::authority_factory::{
         create_coordinate_reference_system, create_geodetic_datum,

@@ -6,7 +6,7 @@
   },
   "registry_format": {
     "magic": "EPSGMETA",
-    "version": 4
+    "version": 5
   },
   "source_database": {
     "kind": "PROJ proj.db",
@@ -17,12 +17,12 @@
   },
   "output": {
     "file_name": "epsg.bin",
-    "byte_len": 1370860,
-    "sha256": "sha256:1dc4c05586e10186f1f050f97adef5eb23e03c077331aad9ce44156431d3b8e7"
+    "byte_len": 1372196,
+    "sha256": "sha256:fc7a631f8f9e699b3629b296e96e1d7c7364d6e750d30147f1efc0486392d08b"
   },
   "counts": {
     "crs": 7724,
-    "extents": 3413,
+    "extents": 3428,
     "datum_aliases": 1882,
     "strings": 8229,
     "units_of_measure": 42,

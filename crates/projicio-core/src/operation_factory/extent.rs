@@ -255,9 +255,14 @@ pub(crate) fn registry_area(extent_code: u32) -> Result<AreaOfUse, Error> {
             kind: "extent",
             code: format!("EPSG:{extent_code}"),
         })?;
+    let bounds = extent.bounds.ok_or_else(|| Error::Factory {
+        kind: "extent",
+        code: format!("EPSG:{extent_code}"),
+        reason: "proj.db records no bounding box for it".to_string(),
+    })?;
     Ok(AreaOfUse {
         description: Some(extent.description.to_string()),
-        bounding_box: BoundingBox::new(extent.west, extent.south, extent.east, extent.north)?,
+        bounding_box: BoundingBox::new(bounds.west, bounds.south, bounds.east, bounds.north)?,
     })
 }
 

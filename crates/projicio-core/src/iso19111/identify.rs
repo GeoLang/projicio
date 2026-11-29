@@ -536,7 +536,7 @@ fn ellipsoids_from_existing(ellipsoid: &Ellipsoid) -> Result<Vec<Ellipsoid>, Err
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum NameTable {
+pub(in crate::iso19111) enum NameTable {
     GeodeticCrs,
     Geographic2dCrs,
     Geographic3dCrs,
@@ -553,10 +553,10 @@ enum ObjectType {
     DynamicReferenceFrame,
 }
 
-struct NameRow {
-    name: &'static str,
+pub(in crate::iso19111) struct NameRow {
+    pub(in crate::iso19111) name: &'static str,
     official_name: &'static str,
-    code: u32,
+    pub(in crate::iso19111) code: u32,
     deprecated: bool,
     object_type: ObjectType,
     canonical_name: String,
@@ -684,7 +684,7 @@ fn name_rows(table: NameTable) -> &'static [NameRow] {
     }
 }
 
-fn objects_named(
+pub(in crate::iso19111) fn objects_named(
     table: NameTable,
     searched_name: &str,
     approximate: bool,

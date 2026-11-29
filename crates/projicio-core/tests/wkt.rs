@@ -1167,6 +1167,21 @@ fn etrf2000_pl_cs92_takes_the_base_crs_of_epsg_2180() {
     }
 }
 
+#[test]
+fn deprecated_etrs89_ntm_zone_takes_the_norwegian_base_through_its_epsg_alias() {
+    // projinfo EPSG:4855 -o WKT2_2019 -q, and projinfo given that WKT -o PROJJSON -q
+    let crs = assert_reads_as_projinfo(
+        "EPSG:4855 WKT2 2019",
+        include_str!("data/wkt/wkt2_2019/epsg_4855.wkt"),
+        include_str!("data/wkt/projjson/epsg_4855_from_wkt2_2019.json"),
+    );
+    let Crs::Projected(projected) = &crs else {
+        panic!("EPSG:4855 is projected");
+    };
+    assert_eq!(projected.name, "ETRS89-NOR [EUREF89] / NTM zone 5");
+    assert_eq!(projected.base_crs.name, "ETRS89-NOR [EUREF89]");
+}
+
 struct VerticalCompoundOrEngineeringFixture {
     code: u32,
     projjson: &'static str,

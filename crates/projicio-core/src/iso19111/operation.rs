@@ -8,6 +8,7 @@ use super::method_and_parameter_codes::{
     METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D,
     METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D, METHOD_POSITION_VECTOR_GEOCENTRIC,
 };
+use super::wkt::method_epsg_code;
 
 const METHOD_LAMBERT_CONIC_CONFORMAL_1SP: i32 = 9801;
 pub(crate) const METHOD_LAMBERT_CONIC_CONFORMAL_2SP: i32 = 9802;
@@ -420,9 +421,8 @@ impl SingleOperation<'_> {
         both_sources_are_spheres: bool,
         in_other_direction: bool,
     ) -> bool {
-        // TODO: PROJ also looks a method name up in its method table when there is no EPSG identifier
-        let method_code = epsg_code(&self.method.identifiers);
-        let other_method_code = epsg_code(&other.method.identifiers);
+        let method_code = method_epsg_code(self.method);
+        let other_method_code = method_epsg_code(other.method);
         let equivalent_methods = (method_code != 0 && method_code == other_method_code)
             || self.methods_are_equivalent(other)
             || (are_spherical_variants(method_code, other_method_code) && both_sources_are_spheres);

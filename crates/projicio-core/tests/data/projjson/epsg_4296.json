@@ -1,0 +1,45 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "GeographicCRS",
+  "name": "Sudan",
+  "datum": {
+    "type": "GeodeticReferenceFrame",
+    "name": "Sudan",
+    "ellipsoid": {
+      "name": "Clarke 1880 (IGN)",
+      "semi_major_axis": 6378249.2,
+      "semi_minor_axis": 6356515
+    }
+  },
+  "coordinate_system": {
+    "subtype": "ellipsoidal",
+    "axis": [
+      {
+        "name": "Geodetic latitude",
+        "abbreviation": "Lat",
+        "direction": "north",
+        "unit": {
+          "type": "AngularUnit",
+          "name": "degree minute second hemisphere",
+          "conversion_factor": 0.0174532925199433
+        }
+      },
+      {
+        "name": "Geodetic longitude",
+        "abbreviation": "Long",
+        "direction": "east",
+        "unit": {
+          "type": "AngularUnit",
+          "name": "degree minute second hemisphere",
+          "conversion_factor": 0.0174532925199433
+        }
+      }
+    ]
+  },
+  "scope": "Geodesy.",
+  "area": "Sudan - south.",
+  "id": {
+    "authority": "EPSG",
+    "code": 4296
+  }
+}

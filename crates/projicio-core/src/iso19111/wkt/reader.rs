@@ -6,8 +6,8 @@ use std::f64::consts::PI;
 use super::WKT1_ELLIPSOIDAL;
 use super::database::{
     geodetic_datum_aliases, geodetic_datums_named, geographic_crs_coordinate_system,
-    is_known_datum_name, official_name_from_esri_alias, projected_crs_named,
-    registered_geodetic_datum, registered_geographic_crs_with_axes, registered_projected_crs,
+    is_known_datum_name, official_name_from_esri_alias, registered_geodetic_datum,
+    registered_geographic_crs_with_axes, registered_projected_crs,
 };
 use super::mappings::{EsriMethodMapping, MethodMapping};
 use super::methods::{
@@ -52,6 +52,7 @@ use crate::iso19111::datum::{
     GeodeticReferenceFrame, PrimeMeridian, UNKNOWN_ENGINEERING_DATUM, VerticalDatum,
     VerticalReferenceFrame, WKT1_GEOID_MODEL_DERIVED, ensemble_name_to_non_ensemble_name,
 };
+use crate::iso19111::identify::{NameTable, objects_named};
 use crate::iso19111::metadata::{
     EPSG, Extent, GeographicBoundingBox, Identifier, TemporalExtent, VerticalExtent,
     is_equivalent_name,
@@ -2479,13 +2480,19 @@ impl Parser {
             }
         } else if national_etrs89 && base.coordinate_system.axes.len() == 2 {
             // EPSG v12.025 moved the Norway projected CRSs from ETRS89 to ETRS89-NOR [EUREF89], and later releases other national realizations
-            let candidate = projected_crs_named(&projected_name).filter(|candidate| {
-                candidate.base_crs.name != base.name
-                    && candidate.base_crs.is_equivalent_to(
-                        &with_datum_alias_resolved(&base, &candidate.base_crs),
-                        Criterion::EquivalentExceptAxisOrderGeogcrs,
-                    )
-            });
+            let candidate = objects_named(NameTable::ProjectedCrs, &projected_name, false)
+                .into_iter()
+                .filter(|row| row.name == projected_name)
+                .filter_map(|row| {
+                    registered_projected_crs(&Identifier::new(EPSG, &row.code.to_string()))
+                })
+                .find(|candidate| {
+                    candidate.base_crs.name != base.name
+                        && candidate.base_crs.is_equivalent_to(
+                            &with_datum_alias_resolved(&base, &candidate.base_crs),
+                            Criterion::EquivalentExceptAxisOrderGeogcrs,
+                        )
+                });
             if let Some(candidate) = candidate {
                 properties.name = candidate.name;
                 base = *candidate.base_crs;

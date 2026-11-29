@@ -70,14 +70,9 @@ fn main() {
     let extent_codes_by_crs = load_extent_codes_by_crs(&connection);
     let datum_codes_by_crs = load_datum_codes_by_crs(&connection);
     let extents = load_extents(&connection);
-    let crs_records = load_crs_records(
-        &connection,
-        &datum_codes_by_crs,
-        &extent_codes_by_crs,
-        &extents,
-    );
+    let crs_records = load_crs_records(&connection, &datum_codes_by_crs, &extent_codes_by_crs);
 
-    let tables = load_epsg_tables(&connection, &extents);
+    let tables = load_epsg_tables(&connection);
     let selection = select_reachable(&tables);
 
     let referenced_extents = referenced_extents(&crs_records, &selection.extent_codes, &extents);
@@ -316,12 +311,17 @@ struct CrsRecord {
 }
 
 #[derive(Clone)]
-struct ExtentRecord {
-    code: u32,
+struct ExtentBoundsRecord {
     west: f64,
     south: f64,
     east: f64,
     north: f64,
+}
+
+#[derive(Clone)]
+struct ExtentRecord {
+    code: u32,
+    bounds: Option<ExtentBoundsRecord>,
     description: String,
 }
 
@@ -329,7 +329,6 @@ fn load_crs_records(
     connection: &Connection,
     datum_codes: &BTreeMap<u32, u32>,
     extent_codes: &BTreeMap<u32, u32>,
-    extents: &BTreeMap<u32, ExtentRecord>,
 ) -> Vec<CrsRecord> {
     let mut statement = prepare(
         connection,
@@ -354,11 +353,7 @@ fn load_crs_records(
             row.unwrap_or_else(|error| fatal(format!("failed to read a crs_view row: {error}")));
         let code = parse_code(&code_text, "CRS");
         let datum_code = datum_codes.get(&code).copied().unwrap_or(NO_CODE);
-        let extent_code = extent_codes
-            .get(&code)
-            .copied()
-            .filter(|extent_code| extents.contains_key(extent_code))
-            .unwrap_or(NO_CODE);
+        let extent_code = extent_codes.get(&code).copied().unwrap_or(NO_CODE);
         let record = CrsRecord {
             code,
             kind: crs_kind(&kind_text),
@@ -444,30 +439,22 @@ fn load_extent_codes_by_crs(connection: &Connection) -> BTreeMap<u32, u32> {
     extent_codes
 }
 
-/// Load every EPSG extent that has a complete bounding box.
-///
-/// An extent missing a bound cannot answer whether a coordinate falls inside
-/// it, so it is dropped and the CRS that referenced it records no area of use.
 fn load_extents(connection: &Connection) -> BTreeMap<u32, ExtentRecord> {
     let mut statement = prepare(
         connection,
         "SELECT CAST(code AS TEXT), description, west_lon, south_lat, east_lon, north_lat
          FROM extent
-         WHERE auth_name = 'EPSG'
-           AND west_lon IS NOT NULL
-           AND south_lat IS NOT NULL
-           AND east_lon IS NOT NULL
-           AND north_lat IS NOT NULL",
+         WHERE auth_name = 'EPSG'",
     );
     let rows = statement
         .query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
-                row.get::<_, f64>(2)?,
-                row.get::<_, f64>(3)?,
-                row.get::<_, f64>(4)?,
-                row.get::<_, f64>(5)?,
+                row.get::<_, Option<f64>>(2)?,
+                row.get::<_, Option<f64>>(3)?,
+                row.get::<_, Option<f64>>(4)?,
+                row.get::<_, Option<f64>>(5)?,
             ))
         })
         .unwrap_or_else(|error| fatal(format!("failed to query extent: {error}")));
@@ -477,14 +464,21 @@ fn load_extents(connection: &Connection) -> BTreeMap<u32, ExtentRecord> {
         let (code_text, description, west, south, east, north) =
             row.unwrap_or_else(|error| fatal(format!("failed to read an extent row: {error}")));
         let code = parse_code(&code_text, "extent");
-        extents.insert(
-            code,
-            ExtentRecord {
-                code,
+        let bounds = match (west, south, east, north) {
+            (Some(west), Some(south), Some(east), Some(north)) => Some(ExtentBoundsRecord {
                 west,
                 south,
                 east,
                 north,
+            }),
+            (None, None, None, None) => None,
+            _ => fatal(format!("extent {code} has some of its bounds null")),
+        };
+        extents.insert(
+            code,
+            ExtentRecord {
+                code,
+                bounds,
                 description,
             },
         );
@@ -702,9 +696,9 @@ fn current_codes(connection: &Connection, table: &str) -> BTreeSet<u32> {
     .collect()
 }
 
-fn load_epsg_tables(connection: &Connection, extents: &BTreeMap<u32, ExtentRecord>) -> EpsgTables {
-    let usages = |table: &str| load_usages(connection, table, EPSG, extents);
-    let proj_usages = |table: &str| load_usages(connection, table, PROJ, extents);
+fn load_epsg_tables(connection: &Connection) -> EpsgTables {
+    let usages = |table: &str| load_usages(connection, table, EPSG);
+    let proj_usages = |table: &str| load_usages(connection, table, PROJ);
 
     let mut crs_definitions = BTreeMap::new();
     let definitions = load_geodetic_crs(connection, &usages("geodetic_crs"))
@@ -780,7 +774,6 @@ fn load_usages(
     connection: &Connection,
     table: &str,
     authority: &str,
-    extents: &BTreeMap<u32, ExtentRecord>,
 ) -> BTreeMap<String, Vec<u32>> {
     // proj orders domains by scope score, then by usage code, which proj.db
     // leaves null, so ties keep row order
@@ -801,13 +794,10 @@ fn load_usages(
     );
     let mut usages = BTreeMap::<String, Vec<u32>>::new();
     for_each_row(connection, &sql, |row| {
-        let extent_code = column_code(row, 1);
-        if extents.contains_key(&extent_code) {
-            usages
-                .entry(column_text(row, 0).to_string())
-                .or_default()
-                .push(extent_code);
-        }
+        usages
+            .entry(column_text(row, 0).to_string())
+            .or_default()
+            .push(column_code(row, 1));
     });
     usages
 }
@@ -2227,10 +2217,13 @@ fn encode_extent_records(records: &[ExtentRecord]) -> Vec<u8> {
     let mut payload = Vec::new();
     for record in records {
         write::u32(&mut payload, record.code);
-        write::f64(&mut payload, finite_f64(record.west));
-        write::f64(&mut payload, finite_f64(record.south));
-        write::f64(&mut payload, finite_f64(record.east));
-        write::f64(&mut payload, finite_f64(record.north));
+        let bounds = match &record.bounds {
+            Some(bounds) => [bounds.west, bounds.south, bounds.east, bounds.north].map(finite_f64),
+            None => [f64::NAN; 4],
+        };
+        for bound in bounds {
+            write::f64(&mut payload, bound);
+        }
         write_string(&mut payload, &record.description);
     }
     payload

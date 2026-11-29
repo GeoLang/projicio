@@ -218,6 +218,10 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-11-29: `epsg::Extent` has its bounds in `bounds: Option<ExtentBounds>`, `None` for the
+  15 extents proj.db records with no bounding box that the registry now holds. Registry
+  format version 5 writes their four bounds as NaN. `applies_at` gives `None` for a CRS whose
+  extent has no bounds.
 - 2026-11-29: an epoch change inside a datum pivot runs as in PROJ 9.8.1, where it raised.
   The point motion operation of the source pivot CRS, or else of the target pivot CRS, runs
   between the two epochs next to the pivot transformation, and the steps after it run at the
@@ -465,6 +469,20 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-29: the 15 deprecated CRSs whose extent proj.db records without a bounding box,
+  such as EPSG:4296, keep that usage with its description and no box, as PROJ's
+  `createExtent` builds it, where the usage was left out. A bounding box `GeographicBoundingBox`
+  refuses now raises, as in PROJ, where the usage was skipped.
+- 2026-11-29: WKT of a projected CRS named "ETRS89 / ..." on an ETRS89 base takes the national
+  base through any alias of the CRS name other than an EPSG_OLD one, as PROJ's WKT parser
+  searches with `createObjectsFromNameEx`, where only ESRI aliases were searched. The WKT2 of the
+  deprecated ETRS89 / NTM zones, EPSG:4855 to 4880, reads as ETRS89-NOR [EUREF89] / NTM zone N.
+- 2026-11-29: comparing two conversions or transformations under EQUIVALENT takes a method
+  without an EPSG identifier at the EPSG code of its name, as `OperationMethod::getEPSGCode`
+  does, where it took 0. EPSG:32663 written as PROJJSON with every id removed identifies as
+  EPSG:4087 at 100 as `projinfo --identify` does, where it gave 25: its method named
+  Equidistant Cylindrical now has code 1028, the code of the EPSG:4087 method, though its
+  parameters differ in name and are all zero.
 - 2026-11-28: operation selection drops a candidate equal to the one before it only under
   PROJ's STRICT comparison, which `filterAndSort`'s `removeUninterestingOps` uses: same names,
   methods and parameter values in order, and for a PROJ-based operation its name and the key

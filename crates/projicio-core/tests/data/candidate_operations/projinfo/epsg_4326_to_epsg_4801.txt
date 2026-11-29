@@ -1,0 +1,3 @@
+Candidate operations found: 2
+unknown id, Inverse of CH1903 to WGS 84 (2) + Inverse of CH1903 (Bern) to CH1903 (1), 1.5 m, Liechtenstein; Switzerland.
+unknown id, Inverse of CH1903 to WGS 84 (3) + Inverse of CH1903 (Bern) to CH1903 (1), 1.5 m, Liechtenstein; Switzerland., at least one grid missing

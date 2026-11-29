@@ -469,6 +469,9 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-29: EPSG:4326 to EPSG:4801, CH1903 (Bern), matches cs2cs, where it was 1.1 m off.
+  The inverse of a Longitude rotation has accuracy 0, as PROJ's `createLongitudeRotation`
+  gives it, where it had none, so the Helmert candidate ranks ahead of the CHENyx06 grid.
 - 2026-11-29: EPSG:4979 to EPSG:9501, 10660 and 7410 match cs2cs, where they were 85 to
   90 m off outside the country grids and up to 29 m in height inside Hungary. A candidate
   holding a PROJ-based compound step counts the steps of its PROJ pipeline when

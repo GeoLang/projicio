@@ -81,6 +81,11 @@ fn ntf_paris_to_wgs84_candidates_match_projinfo() {
 }
 
 #[test]
+fn wgs84_to_ch1903_bern_candidates_match_projinfo() {
+    assert_candidates_match_projinfo(4326, 4801, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
 fn lambert_93_to_utm_31n_candidates_match_projinfo() {
     assert_candidates_match_projinfo(2154, 32631, GridAvailabilityUse::KnownAvailable);
 }

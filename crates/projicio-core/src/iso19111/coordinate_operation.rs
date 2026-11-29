@@ -659,9 +659,9 @@ impl Transformation {
                 interpolation_crs: None,
                 method: self.method.clone(),
                 parameter_values,
-                // proj's createLongitudeRotation takes no accuracy
+                // proj's createLongitudeRotation sets buildAccuracyZero
                 accuracies: if method_code == METHOD_LONGITUDE_ROTATION {
-                    Vec::new()
+                    vec!["0".to_string()]
                 } else {
                     self.accuracies.clone()
                 },

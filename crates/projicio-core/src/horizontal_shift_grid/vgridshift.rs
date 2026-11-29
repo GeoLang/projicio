@@ -60,6 +60,28 @@ impl VerticalGridShift {
     }
 }
 
+pub(crate) fn proj_vertical_grid_shift(
+    file_name: &str,
+    multiplier: f64,
+) -> Result<VerticalGridShift, Error> {
+    // vgridshift.cpp for a vgridshift step written in a PROJ string, which opens the file it names
+    let grid = required_grid(file_name)?;
+    let grids = grid
+        .file
+        .vertical_shift_grids(&grid.name)
+        .map_err(|reason| {
+            Error::GridError(format!(
+                "grid {} cannot serve vgridshift: {reason}",
+                grid.name
+            ))
+        })?;
+    Ok(VerticalGridShift {
+        grids,
+        multiplier,
+        epsg_forward_is_proj_inverse: false,
+    })
+}
+
 enum VerticalGridMethod {
     GeoidModel,
     Vertcon,

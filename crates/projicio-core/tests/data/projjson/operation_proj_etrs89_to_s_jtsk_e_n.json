@@ -1,0 +1,897 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "ConcatenatedOperation",
+  "name": "ETRS89 to S-JTSK / Krovak East North (EPSG:5514)",
+  "source_crs": {
+    "type": "GeographicCRS",
+    "name": "ETRS89",
+    "datum_ensemble": {
+      "name": "European Terrestrial Reference System 1989 ensemble",
+      "members": [
+        {
+          "name": "European Terrestrial Reference Frame 1989",
+          "id": {
+            "authority": "EPSG",
+            "code": 1178
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 1990",
+          "id": {
+            "authority": "EPSG",
+            "code": 1179
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 1991",
+          "id": {
+            "authority": "EPSG",
+            "code": 1180
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 1992",
+          "id": {
+            "authority": "EPSG",
+            "code": 1181
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 1993",
+          "id": {
+            "authority": "EPSG",
+            "code": 1182
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 1994",
+          "id": {
+            "authority": "EPSG",
+            "code": 1183
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 1996",
+          "id": {
+            "authority": "EPSG",
+            "code": 1184
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 1997",
+          "id": {
+            "authority": "EPSG",
+            "code": 1185
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 2000",
+          "id": {
+            "authority": "EPSG",
+            "code": 1186
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 2005",
+          "id": {
+            "authority": "EPSG",
+            "code": 1204
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 2014",
+          "id": {
+            "authority": "EPSG",
+            "code": 1206
+          }
+        },
+        {
+          "name": "European Terrestrial Reference Frame 2020",
+          "id": {
+            "authority": "EPSG",
+            "code": 1382
+          }
+        }
+      ],
+      "ellipsoid": {
+        "name": "GRS 1980",
+        "semi_major_axis": 6378137,
+        "inverse_flattening": 298.257222101
+      },
+      "accuracy": "0.1",
+      "id": {
+        "authority": "EPSG",
+        "code": 6258
+      }
+    },
+    "coordinate_system": {
+      "subtype": "ellipsoidal",
+      "axis": [
+        {
+          "name": "Geodetic latitude",
+          "abbreviation": "Lat",
+          "direction": "north",
+          "unit": "degree"
+        },
+        {
+          "name": "Geodetic longitude",
+          "abbreviation": "Lon",
+          "direction": "east",
+          "unit": "degree"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 4258
+    },
+    "remarks": "Has been realized through ETRF89, ETRF90, ETRF91, ETRF92, ETRF93, ETRF94, ETRF96, ETRF97, ETRF2000, ETRF2005 and ETRF2014. This 'ensemble' covers any or all of these realizations without distinction."
+  },
+  "target_crs": {
+    "type": "ProjectedCRS",
+    "name": "S-JTSK / Krovak East North",
+    "base_crs": {
+      "type": "GeographicCRS",
+      "name": "S-JTSK",
+      "datum": {
+        "type": "GeodeticReferenceFrame",
+        "name": "System of the Unified Trigonometrical Cadastral Network",
+        "ellipsoid": {
+          "name": "Bessel 1841",
+          "semi_major_axis": 6377397.155,
+          "inverse_flattening": 299.1528128
+        }
+      },
+      "coordinate_system": {
+        "subtype": "ellipsoidal",
+        "axis": [
+          {
+            "name": "Geodetic latitude",
+            "abbreviation": "Lat",
+            "direction": "north",
+            "unit": "degree"
+          },
+          {
+            "name": "Geodetic longitude",
+            "abbreviation": "Lon",
+            "direction": "east",
+            "unit": "degree"
+          }
+        ]
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 4156
+      },
+      "remarks": "Greenwich-referenced equivalent to S-JTSK (CRS code 4818). Technically improved and replaced through S-JTSK [JTSK03] in Slovakia, CRS code 8351. Remains the legal system in Czechia but see scientific working system CRSs 5228 and 5229."
+    },
+    "conversion": {
+      "name": "Krovak East North (Greenwich)",
+      "method": {
+        "name": "Krovak (North Orientated)",
+        "id": {
+          "authority": "EPSG",
+          "code": 1041
+        }
+      },
+      "parameters": [
+        {
+          "name": "Latitude of projection centre",
+          "value": 49.5,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8811
+          }
+        },
+        {
+          "name": "Longitude of origin",
+          "value": 24.8333333333333,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8833
+          }
+        },
+        {
+          "name": "Co-latitude of cone axis",
+          "value": 30.2881397527778,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 1036
+          }
+        },
+        {
+          "name": "Latitude of pseudo standard parallel",
+          "value": 78.5,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8818
+          }
+        },
+        {
+          "name": "Scale factor on pseudo standard parallel",
+          "value": 0.9999,
+          "unit": "unity",
+          "id": {
+            "authority": "EPSG",
+            "code": 8819
+          }
+        },
+        {
+          "name": "False easting",
+          "value": 0,
+          "unit": "metre",
+          "id": {
+            "authority": "EPSG",
+            "code": 8806
+          }
+        },
+        {
+          "name": "False northing",
+          "value": 0,
+          "unit": "metre",
+          "id": {
+            "authority": "EPSG",
+            "code": 8807
+          }
+        }
+      ]
+    },
+    "coordinate_system": {
+      "subtype": "Cartesian",
+      "axis": [
+        {
+          "name": "Easting",
+          "abbreviation": "X",
+          "direction": "east",
+          "unit": "metre"
+        },
+        {
+          "name": "Northing",
+          "abbreviation": "Y",
+          "direction": "north",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 5514
+    }
+  },
+  "steps": [
+    {
+      "type": "Transformation",
+      "name": "Inverse of S-JTSK/05 to ETRS89 (1)",
+      "source_crs": {
+        "type": "GeographicCRS",
+        "name": "ETRS89",
+        "datum_ensemble": {
+          "name": "European Terrestrial Reference System 1989 ensemble",
+          "members": [
+            {
+              "name": "European Terrestrial Reference Frame 1989",
+              "id": {
+                "authority": "EPSG",
+                "code": 1178
+              }
+            },
+            {
+              "name": "European Terrestrial Reference Frame 1990",
+              "id": {
+                "authority": "EPSG",
+                "code": 1179
+              }
+            },
+            {
+              "name": "European Terrestrial Reference Frame 1991",
+              "id": {
+                "authority": "EPSG",
+                "code": 1180
+              }
+            },
+            {
+              "name": "European Terrestrial Reference Frame 1992",
+              "id": {
+                "authority": "EPSG",
+                "code": 1181
+              }
+            },
+            {
+              "name": "European Terrestrial Reference Frame 1993",
+              "id": {
+                "authority": "EPSG",
+                "code": 1182
+              }
+            },
+            {
+              "name": "European Terrestrial Reference Frame 1994",
+              "id": {
+                "authority": "EPSG",
+                "code": 1183
+              }
+            },
+            {
+              "name": "European Terrestrial Reference Frame 1996",
+              "id": {
+                "authority": "EPSG",
+                "code": 1184
+              }
+            },
+            {
+              "name": "European Terrestrial Reference Frame 1997",
+              "id": {
+                "authority": "EPSG",
+                "code": 1185
+              }
+            },
+            {
+              "name": "European Terrestrial Reference Frame 2000",
+              "id": {
+                "authority": "EPSG",
+                "code": 1186
+              }
+            },
+            {
+              "name": "European Terrestrial Reference Frame 2005",
+              "id": {
+                "authority": "EPSG",
+                "code": 1204
+              }
+            },
+            {
+              "name": "European Terrestrial Reference Frame 2014",
+              "id": {
+                "authority": "EPSG",
+                "code": 1206
+              }
+            },
+            {
+              "name": "European Terrestrial Reference Frame 2020",
+              "id": {
+                "authority": "EPSG",
+                "code": 1382
+              }
+            }
+          ],
+          "ellipsoid": {
+            "name": "GRS 1980",
+            "semi_major_axis": 6378137,
+            "inverse_flattening": 298.257222101
+          },
+          "accuracy": "0.1",
+          "id": {
+            "authority": "EPSG",
+            "code": 6258
+          }
+        },
+        "coordinate_system": {
+          "subtype": "ellipsoidal",
+          "axis": [
+            {
+              "name": "Geodetic latitude",
+              "abbreviation": "Lat",
+              "direction": "north",
+              "unit": "degree"
+            },
+            {
+              "name": "Geodetic longitude",
+              "abbreviation": "Lon",
+              "direction": "east",
+              "unit": "degree"
+            }
+          ]
+        },
+        "id": {
+          "authority": "EPSG",
+          "code": 4258
+        },
+        "remarks": "Has been realized through ETRF89, ETRF90, ETRF91, ETRF92, ETRF93, ETRF94, ETRF96, ETRF97, ETRF2000, ETRF2005 and ETRF2014. This 'ensemble' covers any or all of these realizations without distinction."
+      },
+      "target_crs": {
+        "type": "GeographicCRS",
+        "name": "S-JTSK/05",
+        "datum": {
+          "type": "GeodeticReferenceFrame",
+          "name": "System of the Unified Trigonometrical Cadastral Network/05",
+          "ellipsoid": {
+            "name": "Bessel 1841",
+            "semi_major_axis": 6377397.155,
+            "inverse_flattening": 299.1528128
+          }
+        },
+        "coordinate_system": {
+          "subtype": "ellipsoidal",
+          "axis": [
+            {
+              "name": "Geodetic latitude",
+              "abbreviation": "Lat",
+              "direction": "north",
+              "unit": "degree"
+            },
+            {
+              "name": "Geodetic longitude",
+              "abbreviation": "Lon",
+              "direction": "east",
+              "unit": "degree"
+            }
+          ]
+        },
+        "id": {
+          "authority": "EPSG",
+          "code": 5228
+        },
+        "remarks": "Derived through projCRS 5515 to improve the scale and homogeneity of CRS 4156 within Czechia as a scientific working system, but CRS 4156 remains the legal system. See CRS code 5229 for Ferro-referenced alternative."
+      },
+      "method": {
+        "name": "Inverse of Coordinate Frame rotation (geog2D domain)",
+        "id": {
+          "authority": "INVERSE(EPSG)",
+          "code": 9607
+        }
+      },
+      "parameters": [
+        {
+          "name": "X-axis translation",
+          "value": 572.213,
+          "unit": "metre",
+          "id": {
+            "authority": "EPSG",
+            "code": 8605
+          }
+        },
+        {
+          "name": "Y-axis translation",
+          "value": 85.334,
+          "unit": "metre",
+          "id": {
+            "authority": "EPSG",
+            "code": 8606
+          }
+        },
+        {
+          "name": "Z-axis translation",
+          "value": 461.94,
+          "unit": "metre",
+          "id": {
+            "authority": "EPSG",
+            "code": 8607
+          }
+        },
+        {
+          "name": "X-axis rotation",
+          "value": -4.9732,
+          "unit": {
+            "type": "AngularUnit",
+            "name": "arc-second",
+            "conversion_factor": 4.84813681109536e-06
+          },
+          "id": {
+            "authority": "EPSG",
+            "code": 8608
+          }
+        },
+        {
+          "name": "Y-axis rotation",
+          "value": -1.529,
+          "unit": {
+            "type": "AngularUnit",
+            "name": "arc-second",
+            "conversion_factor": 4.84813681109536e-06
+          },
+          "id": {
+            "authority": "EPSG",
+            "code": 8609
+          }
+        },
+        {
+          "name": "Z-axis rotation",
+          "value": -5.2484,
+          "unit": {
+            "type": "AngularUnit",
+            "name": "arc-second",
+            "conversion_factor": 4.84813681109536e-06
+          },
+          "id": {
+            "authority": "EPSG",
+            "code": 8610
+          }
+        },
+        {
+          "name": "Scale difference",
+          "value": 3.5378,
+          "unit": {
+            "type": "ScaleUnit",
+            "name": "parts per million",
+            "conversion_factor": 1e-06
+          },
+          "id": {
+            "authority": "EPSG",
+            "code": 8611
+          }
+        }
+      ],
+      "accuracy": "0.0",
+      "id": {
+        "authority": "INVERSE(EPSG)",
+        "code": 5226
+      },
+      "remarks": "Derived from the relationship between the R05 realisation of ETRS89 and the astrogeodetic S-JTSK network. Improves CT code 1622. S-JTSK/05 is a scientific working system, S-JTSK the legal system. May be taken as approx. CT S-JTSK to WGS 84 (code 5227)."
+    },
+    {
+      "type": "Conversion",
+      "name": "Modified Krovak East North (Greenwich)",
+      "method": {
+        "name": "Krovak Modified (North Orientated)",
+        "id": {
+          "authority": "EPSG",
+          "code": 1043
+        }
+      },
+      "parameters": [
+        {
+          "name": "Latitude of projection centre",
+          "value": 49.5,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8811
+          }
+        },
+        {
+          "name": "Longitude of origin",
+          "value": 24.8333333333333,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8833
+          }
+        },
+        {
+          "name": "Co-latitude of cone axis",
+          "value": 30.2881397222222,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 1036
+          }
+        },
+        {
+          "name": "Latitude of pseudo standard parallel",
+          "value": 78.5,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8818
+          }
+        },
+        {
+          "name": "Scale factor on pseudo standard parallel",
+          "value": 0.9999,
+          "unit": "unity",
+          "id": {
+            "authority": "EPSG",
+            "code": 8819
+          }
+        },
+        {
+          "name": "False easting",
+          "value": 5000000,
+          "unit": "metre",
+          "id": {
+            "authority": "EPSG",
+            "code": 8806
+          }
+        },
+        {
+          "name": "False northing",
+          "value": 5000000,
+          "unit": "metre",
+          "id": {
+            "authority": "EPSG",
+            "code": 8807
+          }
+        }
+      ],
+      "id": {
+        "authority": "EPSG",
+        "code": 5512
+      }
+    },
+    {
+      "type": "Transformation",
+      "name": "Inverse of S-JTSK / Krovak East North (EPSG:5514) to S-JTSK/05 / Modified Krovak East North (EPSG:5516)",
+      "source_crs": {
+        "type": "ProjectedCRS",
+        "name": "S-JTSK/05 / Modified Krovak East North",
+        "base_crs": {
+          "type": "GeographicCRS",
+          "name": "S-JTSK/05",
+          "datum": {
+            "type": "GeodeticReferenceFrame",
+            "name": "System of the Unified Trigonometrical Cadastral Network/05",
+            "ellipsoid": {
+              "name": "Bessel 1841",
+              "semi_major_axis": 6377397.155,
+              "inverse_flattening": 299.1528128
+            }
+          },
+          "coordinate_system": {
+            "subtype": "ellipsoidal",
+            "axis": [
+              {
+                "name": "Geodetic latitude",
+                "abbreviation": "Lat",
+                "direction": "north",
+                "unit": "degree"
+              },
+              {
+                "name": "Geodetic longitude",
+                "abbreviation": "Lon",
+                "direction": "east",
+                "unit": "degree"
+              }
+            ]
+          },
+          "id": {
+            "authority": "EPSG",
+            "code": 5228
+          },
+          "remarks": "Derived through projCRS 5515 to improve the scale and homogeneity of CRS 4156 within Czechia as a scientific working system, but CRS 4156 remains the legal system. See CRS code 5229 for Ferro-referenced alternative."
+        },
+        "conversion": {
+          "name": "Modified Krovak East North (Greenwich)",
+          "method": {
+            "name": "Krovak Modified (North Orientated)",
+            "id": {
+              "authority": "EPSG",
+              "code": 1043
+            }
+          },
+          "parameters": [
+            {
+              "name": "Latitude of projection centre",
+              "value": 49.5,
+              "unit": "degree",
+              "id": {
+                "authority": "EPSG",
+                "code": 8811
+              }
+            },
+            {
+              "name": "Longitude of origin",
+              "value": 24.8333333333333,
+              "unit": "degree",
+              "id": {
+                "authority": "EPSG",
+                "code": 8833
+              }
+            },
+            {
+              "name": "Co-latitude of cone axis",
+              "value": 30.2881397222222,
+              "unit": "degree",
+              "id": {
+                "authority": "EPSG",
+                "code": 1036
+              }
+            },
+            {
+              "name": "Latitude of pseudo standard parallel",
+              "value": 78.5,
+              "unit": "degree",
+              "id": {
+                "authority": "EPSG",
+                "code": 8818
+              }
+            },
+            {
+              "name": "Scale factor on pseudo standard parallel",
+              "value": 0.9999,
+              "unit": "unity",
+              "id": {
+                "authority": "EPSG",
+                "code": 8819
+              }
+            },
+            {
+              "name": "False easting",
+              "value": 5000000,
+              "unit": "metre",
+              "id": {
+                "authority": "EPSG",
+                "code": 8806
+              }
+            },
+            {
+              "name": "False northing",
+              "value": 5000000,
+              "unit": "metre",
+              "id": {
+                "authority": "EPSG",
+                "code": 8807
+              }
+            }
+          ]
+        },
+        "coordinate_system": {
+          "subtype": "Cartesian",
+          "axis": [
+            {
+              "name": "Easting",
+              "abbreviation": "X",
+              "direction": "east",
+              "unit": "metre"
+            },
+            {
+              "name": "Northing",
+              "abbreviation": "Y",
+              "direction": "north",
+              "unit": "metre"
+            }
+          ]
+        },
+        "id": {
+          "authority": "EPSG",
+          "code": 5516
+        }
+      },
+      "target_crs": {
+        "type": "ProjectedCRS",
+        "name": "S-JTSK / Krovak East North",
+        "base_crs": {
+          "type": "GeographicCRS",
+          "name": "S-JTSK",
+          "datum": {
+            "type": "GeodeticReferenceFrame",
+            "name": "System of the Unified Trigonometrical Cadastral Network",
+            "ellipsoid": {
+              "name": "Bessel 1841",
+              "semi_major_axis": 6377397.155,
+              "inverse_flattening": 299.1528128
+            }
+          },
+          "coordinate_system": {
+            "subtype": "ellipsoidal",
+            "axis": [
+              {
+                "name": "Geodetic latitude",
+                "abbreviation": "Lat",
+                "direction": "north",
+                "unit": "degree"
+              },
+              {
+                "name": "Geodetic longitude",
+                "abbreviation": "Lon",
+                "direction": "east",
+                "unit": "degree"
+              }
+            ]
+          },
+          "id": {
+            "authority": "EPSG",
+            "code": 4156
+          },
+          "remarks": "Greenwich-referenced equivalent to S-JTSK (CRS code 4818). Technically improved and replaced through S-JTSK [JTSK03] in Slovakia, CRS code 8351. Remains the legal system in Czechia but see scientific working system CRSs 5228 and 5229."
+        },
+        "conversion": {
+          "name": "Krovak East North (Greenwich)",
+          "method": {
+            "name": "Krovak (North Orientated)",
+            "id": {
+              "authority": "EPSG",
+              "code": 1041
+            }
+          },
+          "parameters": [
+            {
+              "name": "Latitude of projection centre",
+              "value": 49.5,
+              "unit": "degree",
+              "id": {
+                "authority": "EPSG",
+                "code": 8811
+              }
+            },
+            {
+              "name": "Longitude of origin",
+              "value": 24.8333333333333,
+              "unit": "degree",
+              "id": {
+                "authority": "EPSG",
+                "code": 8833
+              }
+            },
+            {
+              "name": "Co-latitude of cone axis",
+              "value": 30.2881397527778,
+              "unit": "degree",
+              "id": {
+                "authority": "EPSG",
+                "code": 1036
+              }
+            },
+            {
+              "name": "Latitude of pseudo standard parallel",
+              "value": 78.5,
+              "unit": "degree",
+              "id": {
+                "authority": "EPSG",
+                "code": 8818
+              }
+            },
+            {
+              "name": "Scale factor on pseudo standard parallel",
+              "value": 0.9999,
+              "unit": "unity",
+              "id": {
+                "authority": "EPSG",
+                "code": 8819
+              }
+            },
+            {
+              "name": "False easting",
+              "value": 0,
+              "unit": "metre",
+              "id": {
+                "authority": "EPSG",
+                "code": 8806
+              }
+            },
+            {
+              "name": "False northing",
+              "value": 0,
+              "unit": "metre",
+              "id": {
+                "authority": "EPSG",
+                "code": 8807
+              }
+            }
+          ]
+        },
+        "coordinate_system": {
+          "subtype": "Cartesian",
+          "axis": [
+            {
+              "name": "Easting",
+              "abbreviation": "X",
+              "direction": "east",
+              "unit": "metre"
+            },
+            {
+              "name": "Northing",
+              "abbreviation": "Y",
+              "direction": "north",
+              "unit": "metre"
+            }
+          ]
+        },
+        "id": {
+          "authority": "EPSG",
+          "code": 5514
+        }
+      },
+      "method": {
+        "name": "PROJ-based operation method: +proj=pipeline +step +inv +proj=gridshift +grids=cz_cuzk_table_-y-x_3_v1710.tif"
+      },
+      "parameters": []
+    }
+  ],
+  "accuracy": "0.035",
+  "scope": "GIS.",
+  "area": "Czechia.",
+  "bbox": {
+    "south_latitude": 48.58,
+    "west_longitude": 12.09,
+    "north_latitude": 51.06,
+    "east_longitude": 18.86
+  },
+  "id": {
+    "authority": "PROJ",
+    "code": "ETRS89_TO_S_JTSK_E_N"
+  },
+  "remarks": "Transformation based on grid table_-y-x_3_v1710.tif"
+}

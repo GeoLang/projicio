@@ -4,7 +4,7 @@ use super::streaming_writer::StreamingWriter;
 use crate::Error;
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use crate::iso19111::coordinate_operation::{
-    ConcatenatedOperation, CoordinateOperation, PointMotionOperation,
+    ConcatenatedOperation, CoordinateOperation, PointMotionOperation, ProjStringOperation,
 };
 use crate::iso19111::coordinate_system::{CoordinateSystemAxis, Meridian};
 use crate::iso19111::crs::{
@@ -886,8 +886,30 @@ fn write_coordinate_operation(
                 operation.name
             )));
         }
+        CoordinateOperation::ProjString(operation) => write_proj_string_operation(f, operation),
     }
     Ok(())
+}
+
+fn write_proj_string_operation(f: &mut Formatter, operation: &ProjStringOperation) {
+    // projbasedoperation.cpp PROJBasedOperation::_exportToJSON writes no accuracy, usage or identifier
+    f.object(
+        Some("Transformation"),
+        !operation.identifiers.is_empty(),
+        |f| {
+            f.name_or_unnamed(&operation.name);
+            write_operation_crs(f, "source_crs", &operation.source_crs);
+            write_operation_crs(f, "target_crs", &operation.target_crs);
+            write_operation_method(
+                f,
+                &OperationMethod {
+                    name: operation.method_name(),
+                    identifiers: Vec::new(),
+                },
+            );
+            write_parameter_values(f, &[]);
+        },
+    );
 }
 
 fn write_accuracy(f: &mut Formatter, accuracies: &[String]) {

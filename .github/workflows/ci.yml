@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Fetch the proj-data grids the GeoTIFF, TIN, vertical and deformation operation tests read
+      - name: Fetch the proj-data grids the GeoTIFF, TIN, vertical, deformation and PROJ string operation tests read
         run: |
           mkdir -p "$PROJICIO_PROJ_DATA_DIR"
           cd "$PROJICIO_PROJ_DATA_DIR"
@@ -86,9 +86,12 @@ jobs:
           2894b33c82c168f8619b684d04ce33c03d7308f5991320838b8ddbe0c42e681b nz_linz_nzgd2000-mq20041223-grid016.tif
           1472b55d07ccfa7b205c79e6a4f6fdac8a6e97a8be7ed06301f7ab4b8a9c972d nz_linz_nzgd2000-ndm-grid02.tif
           e4dd4cb4b8742c372b5ad54bec80291b36361b96a422cb617ed21f33c5db767a nz_linz_nzgd2000-si20030821-grid01.tif
+          9f7b519e8928ec9663b916c07708d956821d09a0e25b61c742e31995d183148c cz_cuzk_table_-y-x_3_v1710.tif
+          2fba4e5bcd3e48f737b3655d5a7c196de1c56e199967f7e12311710646d4f0a1 cz_cuzk_CR-2005.tif
+          a646bd863c427c7623eb2b365878351bab9a0a9b67aa6792b2dd31c3ef58e0b9 eur_nkg_nkgrf03vel_realigned.tif
           EOF
-      - name: GeoTIFF grid, TIN, vertical and deformation operation tests
-        run: cargo test -p projicio-core --test horizontal_shift_grid_proj_data_geotiff --test vertical_operations --test tin_and_nadcon5_operations --test deformation_operations
+      - name: GeoTIFF grid, TIN, vertical, deformation and PROJ string operation tests
+        run: cargo test -p projicio-core --test horizontal_shift_grid_proj_data_geotiff --test vertical_operations --test tin_and_nadcon5_operations --test deformation_operations --test proj_string_operations
 
   registry:
     runs-on: ubuntu-latest

@@ -6,6 +6,32 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-29: proj.db's operations whose method is PROJ:PROJString run as PROJ 9.8.1 runs
+  them, where the registry left them out. Registry format v7 keeps the 8 PROJ-authority ones
+  (S-JTSK to S-JTSK/05 between the four Krovak CRSs, and ETRS89 3D to the four S-JTSK +
+  Baltic 1957 height compound CRSs) and the 16 NKG ones between EPSG CRSs with their pipeline
+  text, accuracy and usages, the four PROJ-authority compound CRSs those reach, and the grid
+  alternatives their strings name, so PROJ:S_JTSK_GEOG_TO_S_JTSK05_GEOG and
+  PROJ:ETRS89_TO_S_JTSK_E_N load too. EPSG:4156 to 5228 now answers with
+  S_JTSK_GEOG_TO_S_JTSK05_GEOG, ranked first as projinfo ranks it, where EPSG:5241's noop was
+  36 cm off, and EPSG:4979 to 7923 at an epoch runs the NKG velocity chain cs2cs picks in
+  Norway, where it was 2 cm off. A PROJ string operation is built as factory.cpp builds a
+  PROJBasedOperation, with its inverse written as `PROJBasedOperation::inverse` writes it,
+  and writes the PROJJSON projinfo writes. Its pipeline runs axisswap, unitconvert, push,
+  pop, set, krovak, mod_krovak, cart, helmert, gridshift, vgridshift and deformation steps
+  with +inv, +omit_fwd and +omit_inv, on projicio's own projection, Helmert and grid code,
+  and any other step raises. `gridshift` reads grids in projected coordinates with a
+  constant offset, as the Czech table grid is, where the GeoTIFF reader refused them, and
+  `FilterResults::sort` counts these pipelines' steps as PROJ does. The 3 NKG PROJ string
+  operations to or from an NKG CRS, NKG's Helmert transformations and its concatenated
+  operations stay out, as the registry holds no NKG CRS. `tests/proj_string_operations.rs`
+  compares the 8 PROJ-authority pipelines and NKG:NO_2020_INTRAPLATE with `cct`, both ways,
+  and the two CRS pairs with `cs2cs`, and the proj-data-grids CI job fetches
+  `cz_cuzk_table_-y-x_3_v1710.tif`, `cz_cuzk_CR-2005.tif` and
+  `eur_nkg_nkgrf03vel_realigned.tif`. Caller-visible: `CoordinateOperation` has a new
+  variant `ProjString(ProjStringOperation)`, `OperationCode` a new variant `Nkg`, and
+  `OperationRecord`'s source and target CRS codes are the new `registry::CrsCode`, which
+  breaks exhaustive matches and code reading them as `u32`.
 - 2026-11-28: the velocity grid, point motion and deformation model methods run as PROJ
   9.8.1 runs them, where they raised before: 1114 and 1113 on NTv2_Vel GeoTIFF grids, 1143,
   1144 and 1142 between geocentric CRSs, the New Zealand Deformation Model (1079) on its JSON

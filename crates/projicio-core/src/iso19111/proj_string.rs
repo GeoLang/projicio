@@ -90,7 +90,7 @@ fn merge_greedy_separators(words: Vec<String>) -> Vec<String> {
     merged
 }
 
-fn words(text: &str) -> Result<Vec<String>, Error> {
+pub(crate) fn words(text: &str) -> Result<Vec<String>, Error> {
     // pj_shrink and pj_trim_argc: whitespace and ';' separate words, a leading '+' is dropped and a value may be quoted, "" standing for a quote
     let mut words = Vec::new();
     let mut current = String::new();
@@ -694,6 +694,14 @@ impl ProjEllipsoid {
             }
         }
     }
+}
+
+pub(crate) fn proj_named_ellipsoid(proj_name: &str) -> Option<crate::Ellipsoid> {
+    // ellps.cpp pj_ellps, which an +ellps= parameter names
+    PROJ_ELLIPSOIDS
+        .iter()
+        .find(|known| known.proj_name == proj_name)
+        .map(|known| crate::Ellipsoid::from(&known.ellipsoid()))
 }
 
 fn identified_ellipsoid(mut ellipsoid: Ellipsoid) -> Ellipsoid {

@@ -639,7 +639,8 @@ fn interpolation_geographic_crs(vertical: &CandidateOperation) -> Option<Crs> {
         }
         CoordinateOperation::Conversion { .. }
         | CoordinateOperation::PointMotion(_)
-        | CoordinateOperation::ProjBased(_) => None,
+        | CoordinateOperation::ProjBased(_)
+        | CoordinateOperation::ProjString(_) => None,
     }?;
     if vertical.has_ballpark_transformation {
         return None;
@@ -665,7 +666,8 @@ fn operation_interpolation_crs(operation: &CoordinateOperation) -> Option<&Crs> 
         }
         CoordinateOperation::Conversion { .. }
         | CoordinateOperation::PointMotion(_)
-        | CoordinateOperation::ProjBased(_) => None,
+        | CoordinateOperation::ProjBased(_)
+        | CoordinateOperation::ProjString(_) => None,
     }
 }
 
@@ -1903,7 +1905,9 @@ impl Search<'_> {
                 CoordinateOperation::PointMotion(point_motion) => {
                     !point_motion.method.name.contains(HORIZONTAL_SHIFT_GTIFF)
                 }
-                CoordinateOperation::Concatenated(_) | CoordinateOperation::ProjBased(_) => true,
+                CoordinateOperation::Concatenated(_)
+                | CoordinateOperation::ProjBased(_)
+                | CoordinateOperation::ProjString(_) => true,
             })
             .collect();
         Ok((source_to_interpolation, interpolation_to_target))

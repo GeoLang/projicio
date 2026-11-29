@@ -1,6 +1,7 @@
 // adapted from PROJ src/iso19111/crs.cpp, operation/singleoperation.cpp, operation/conversion.cpp, operation/transformation.cpp, operation/concatenatedoperation.cpp, operation/coordinateoperationfactory.cpp, io.cpp and src/transformations/affine.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 mod deformation;
+mod proj_pipeline;
 mod proj_string_steps;
 mod vertical;
 #[cfg(test)]
@@ -432,6 +433,8 @@ enum ExecutableStep {
     },
     // proj's set +v_4 step after the deformation step of a point motion operation
     SetEpoch(f64),
+    // proj's PROJBasedOperation of proj.db's PROJ:PROJString method, which runs its own pipeline
+    ProjPipeline(proj_pipeline::ProjPipeline),
 }
 
 fn run_steps(
@@ -638,6 +641,7 @@ impl ExecutableStep {
                 *epoch = Some(*set_epoch);
                 Ok(native)
             }
+            ExecutableStep::ProjPipeline(pipeline) => pipeline.run(native, current_epoch),
         }
     }
 }
@@ -903,6 +907,10 @@ fn compile_step(
         ))),
         CoordinateOperation::ProjBased(proj_based) => {
             compile_proj_based(proj_based).map(|step| vec![step])
+        }
+        CoordinateOperation::ProjString(operation) => {
+            proj_pipeline::ProjPipeline::compile(&operation.proj_string)
+                .map(|pipeline| vec![ExecutableStep::ProjPipeline(pipeline)])
         }
     }
 }
@@ -1598,6 +1606,12 @@ fn step_key(step: &CoordinateOperation) -> Option<StepKey> {
         CoordinateOperation::Concatenated(_) => return None,
         CoordinateOperation::ProjBased(proj_based) => {
             return proj_based_key(proj_based).map(StepKey::Written);
+        }
+        CoordinateOperation::ProjString(operation) => {
+            return Some(StepKey::Written(format!(
+                "PROJ string {};",
+                operation.proj_string
+            )));
         }
     };
     let code = method_code(&method.identifiers, &method.name)

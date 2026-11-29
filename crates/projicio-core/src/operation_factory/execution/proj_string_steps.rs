@@ -1,5 +1,7 @@
 // adapted from PROJ src/iso19111/io.cpp (PROJStringFormatter::toString), src/iso19111/operation/singleoperation.cpp (setupPROJGeodeticSourceCRS, setupPROJGeodeticTargetCRS, Transformation::_exportToPROJString), src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString), src/iso19111/crs.cpp (GeodeticCRS::addAngularUnitConvertAndAxisSwap, GeographicCRS::_exportToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap) and src/iso19111/operation/coordinateoperationfactory.cpp (FilterResults::sort) (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::f64::consts::PI;
+
 use super::deformation::{GeocentricShift, GeocentricShifts};
 use super::vertical::VerticalStep;
 use super::{
@@ -20,9 +22,13 @@ use crate::iso19111::method_and_parameter_codes::{
     METHOD_POSITION_VECTOR_GEOCENTRIC_AND_NEU_VELOCITIES_GTG, PARAMETER_GEOID_CORRECTION_FILE,
     PARAMETER_LONGITUDE_OFFSET, is_geographic_3d_to_gravity_related_height,
 };
+use crate::iso19111::proj_pipeline::{PipelineStep, parse_pipeline};
 use crate::iso19111::{
-    Crs, ProjBasedOperation, VerticalHorizontalCrs, proj_well_known_prime_meridian,
+    Crs, ProjBasedOperation, VerticalHorizontalCrs, proj_named_ellipsoid,
+    proj_well_known_prime_meridian,
 };
+
+const DEGREE: f64 = PI / 180.0;
 
 // parammappings.cpp gives these projections an +axis= parameter, after which addUnitConvertAndAxisSwap writes no axisswap
 const PROJECTIONS_WITH_AXIS_PARAMETER: [i32; 3] = [9808, 9819, 1042];
@@ -455,6 +461,7 @@ fn proj_string_steps<'a>(
             | ExecutableStep::CartesianGridOffsets { .. }
             | ExecutableStep::Vertical(_)
             | ExecutableStep::ProjBased { .. }
+            | ExecutableStep::ProjPipeline(_)
             | ExecutableStep::TinShift { .. } => return None,
         }
     }
@@ -855,10 +862,78 @@ fn proj_based_steps<'a>(
     Some(steps)
 }
 
+fn pipeline_unit(unit: &str) -> Option<f64> {
+    // units.cpp pj_angular_units
+    match unit {
+        "rad" => Some(1.0),
+        "deg" => Some(DEGREE),
+        "grad" => Some(PI / 200.0),
+        _ => None,
+    }
+}
+
+fn pipeline_step(step: &PipelineStep) -> ProjStringStep<'_> {
+    // the steps of a PROJ string as io.cpp PROJStringFormatter::toString compares them, other steps never cancelling
+    let alone = |key: &str| step.parameters.len() == 1 && step.has(key);
+    let keys_are = |keys: &[&str]| {
+        step.parameters.len() == keys.len()
+            && step
+                .parameters
+                .iter()
+                .zip(keys)
+                .all(|(parameter, key)| parameter.key == *key)
+    };
+    match step.name.as_str() {
+        "axisswap" if !step.inverted && step.has_only("order", "2,1") => {
+            ProjStringStep::SwapFirstTwoAxes
+        }
+        "unitconvert" if !step.inverted && keys_are(&["xy_in", "xy_out"]) => {
+            let units = step
+                .value("xy_in")
+                .and_then(pipeline_unit)
+                .zip(step.value("xy_out").and_then(pipeline_unit));
+            match units {
+                Some((input, output)) => ProjStringStep::UnitConvert {
+                    horizontal_input_output: Some([input, output]),
+                    height_input_output: None,
+                },
+                None => ProjStringStep::NeverCancelled,
+            }
+        }
+        "push" if !step.inverted && step.has_only("v_3", "") => ProjStringStep::Push,
+        "pop" if !step.inverted && step.has_only("v_3", "") => ProjStringStep::Pop,
+        "cart" if alone("ellps") => step.value("ellps").and_then(proj_named_ellipsoid).map_or(
+            ProjStringStep::NeverCancelled,
+            |ellipsoid| ProjStringStep::Cart {
+                ellipsoid,
+                inverted: step.inverted,
+            },
+        ),
+        "gridshift" => match (step.parameters.as_slice(), step.value("grids")) {
+            ([_], Some(grid)) => ProjStringStep::GridShift {
+                grid,
+                inverted: step.inverted,
+            },
+            _ => ProjStringStep::NeverCancelled,
+        },
+        _ => ProjStringStep::NeverCancelled,
+    }
+}
+
 fn proj_string_step_count(
     operations: &[&CoordinateOperation],
     compiled: &[Result<Vec<ExecutableStep>, NotExecutable>],
 ) -> usize {
+    // FilterResults::sort counts the steps of the PROJ string whether or not its grids are installed, and projbasedoperation.cpp writes a database PROJ string as it is
+    let pipelines: Vec<Option<Vec<PipelineStep>>> = operations
+        .iter()
+        .map(|operation| match operation {
+            CoordinateOperation::ProjString(proj_string) => {
+                parse_pipeline(&proj_string.proj_string).ok()
+            }
+            _ => None,
+        })
+        .collect();
     let parts: Vec<Vec<ProjBasedPart>> = operations
         .iter()
         .map(|operation| match operation {
@@ -867,9 +942,14 @@ fn proj_string_step_count(
         })
         .collect();
     let mut steps = Vec::new();
-    for ((operation, compiled), parts) in operations.iter().zip(compiled).zip(&parts) {
+    for (((operation, compiled), parts), pipeline) in
+        operations.iter().zip(compiled).zip(&parts).zip(&pipelines)
+    {
         let operation_steps = match operation {
             CoordinateOperation::ProjBased(proj_based) => proj_based_steps(proj_based, parts),
+            CoordinateOperation::ProjString(_) => pipeline
+                .as_ref()
+                .map(|steps| steps.iter().map(pipeline_step).collect()),
             _ => operation_steps(operation, compiled),
         };
         let Some(operation_steps) = operation_steps else {
@@ -910,15 +990,12 @@ pub(crate) fn proj_string_export(candidate: &CandidateOperation) -> ProjStringEx
 
 #[cfg(test)]
 mod tests {
-    use std::f64::consts::PI;
-
     use super::*;
     use crate::datum_transformation::geocentric_transformation_from_epsg_method;
     use crate::iso19111::CoordinateEpochs;
     use crate::iso19111::authority_factory::create_coordinate_reference_system;
     use crate::operation_factory::{GridAvailabilityUse, OperationContext, create_operations};
 
-    const DEGREE: f64 = PI / 180.0;
     const GRAD: f64 = PI / 200.0;
     const FOOT: f64 = 0.3048;
 
@@ -1042,6 +1119,22 @@ mod tests {
             &step_counts(4326, 2065),
             "Inverse of S-JTSK to WGS 84 (5) + Inverse of S-JTSK (Ferro) to S-JTSK (1) + Krovak",
             8,
+        );
+    }
+
+    #[test]
+    fn proj_string_operations_count_the_steps_of_their_pipelines() {
+        // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:4156 -t EPSG:5228 --spatial-test intersects --grid-check known_available -o PROJ
+        assert_step_count(
+            &step_counts(4156, 5228),
+            "S-JTSK (EPSG:4156) to S-JTSK/05 (EPSG:5228)",
+            7,
+        );
+        // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:5513 -t EPSG:5515 --spatial-test intersects --grid-check known_available -o PROJ
+        assert_step_count(
+            &step_counts(5513, 5515),
+            "S-JTSK / Krovak (EPSG:5513) to S-JTSK/05 / Modified Krovak (EPSG:5515)",
+            3,
         );
     }
 

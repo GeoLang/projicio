@@ -222,7 +222,6 @@ struct RasterGeometry {
 enum IfdRefusal {
     // grids.cpp GTiffDataset::nextGrid returns no grid
     Unreadable(String),
-    Projected,
 }
 
 fn raster_geometry(directory: &GeoTiffDirectory) -> Result<RasterGeometry, IfdRefusal> {
@@ -242,15 +241,15 @@ fn raster_geometry(directory: &GeoTiffDirectory) -> Result<RasterGeometry, IfdRe
     {
         return Err(unreadable("Unsupported Photometric value"));
     }
-    match directory.geo_keys.short(GT_MODEL_TYPE_KEY) {
-        None | Some(MODEL_TYPE_GEOGRAPHIC) => {}
-        Some(MODEL_TYPE_PROJECTED) => return Err(IfdRefusal::Projected),
+    let is_geographic = match directory.geo_keys.short(GT_MODEL_TYPE_KEY) {
+        None | Some(MODEL_TYPE_GEOGRAPHIC) => true,
+        Some(MODEL_TYPE_PROJECTED) => false,
         Some(_) => {
             return Err(unreadable(
                 "Only GTModelTypeGeoKey = ModelTypeGeographic or ModelTypeProjected are supported",
             ));
         }
-    }
+    };
     let pixel_is_area = directory.geo_keys.short(GT_RASTER_TYPE_KEY) == Some(RASTER_PIXEL_IS_AREA);
 
     let (mut west, mut north, horizontal_resolution, vertical_resolution) =
@@ -285,13 +284,21 @@ fn raster_geometry(directory: &GeoTiffDirectory) -> Result<RasterGeometry, IfdRe
         west += 0.5 * horizontal_resolution;
         north -= 0.5 * vertical_resolution;
     }
+    let in_extent_units = |value: f64| {
+        if is_geographic {
+            value.to_radians()
+        } else {
+            value
+        }
+    };
     let mut extent = Extent {
-        west: west.to_radians(),
-        north: north.to_radians(),
-        resolution_x: horizontal_resolution.to_radians(),
-        resolution_y: vertical_resolution.abs().to_radians(),
-        east: (west + horizontal_resolution * (layout.width - 1) as f64).to_radians(),
-        south: (north - vertical_resolution * (layout.height - 1) as f64).to_radians(),
+        west: in_extent_units(west),
+        north: in_extent_units(north),
+        resolution_x: in_extent_units(horizontal_resolution),
+        resolution_y: in_extent_units(vertical_resolution.abs()),
+        east: in_extent_units(west + horizontal_resolution * (layout.width - 1) as f64),
+        south: in_extent_units(north - vertical_resolution * (layout.height - 1) as f64),
+        is_geographic,
     };
     if vertical_resolution < 0.0 {
         std::mem::swap(&mut extent.north, &mut extent.south);
@@ -366,12 +373,6 @@ pub(super) fn read_geotiff_rasters(
             Err(IfdRefusal::Unreadable(reason)) if ifd == 0 => return Err(in_ifd(reason)),
             // GTiffHGridShiftSet::open, GTiffVGridShiftSet::open and GTiffGenericGridShiftSet::open stop at the first IFD nextGrid cannot read and use the grids before it
             Err(IfdRefusal::Unreadable(_)) => break,
-            Err(IfdRefusal::Projected) => {
-                return Err(in_ifd(
-                    "the grid is in projected coordinates, and projicio reads grids in geographic coordinates only"
-                        .into(),
-                ));
-            }
         };
         // GTiffHGridShiftSet::open, GTiffVGridShiftSet::open and GTiffGenericGridShiftSet::open throw for a first IFD of any other NewSubfileType and skip later ones
         if !matches!(directory.new_subfile_type, 0 | FILETYPE_PAGE) {
@@ -488,6 +489,14 @@ impl GeoTiffShiftBands {
     }
 }
 
+fn refuse_projected(raster: &GeoTiffRaster) -> Result<(), String> {
+    // grids.cpp pj_hgrid_apply and pj_vgrid_value refuse a grid in projected coordinates
+    if raster.extent.is_geographic {
+        return Ok(());
+    }
+    Err("Can only handle grids referenced in a geographic CRS".into())
+}
+
 pub(super) fn horizontal_shift_grids(
     name: &str,
     rasters: &[Arc<GeoTiffRaster>],
@@ -500,6 +509,7 @@ pub(super) fn horizontal_shift_grids(
     let mut grids = Vec::new();
     let mut entries = Vec::new();
     for (position, raster) in rasters.iter().enumerate() {
+        refuse_projected(raster)?;
         let first = position == 0;
         let band_count = raster.band_count();
         if band_count < 2 {
@@ -602,6 +612,7 @@ pub(super) fn vertical_shift_grids(
     let mut grids = Vec::new();
     let mut entries = Vec::new();
     for (position, raster) in rasters.iter().enumerate() {
+        refuse_projected(raster)?;
         let first = position == 0;
         let mut described = false;
         let mut found_shift = false;

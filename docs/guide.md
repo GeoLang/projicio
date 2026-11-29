@@ -711,7 +711,8 @@ name finds a deprecated or non-EPSG object, which the registry does not hold, a 
 without an identifier named after a vertical datum ensemble, and a compound CRS with BoundCRS
 horizontal and vertical components to a geographic CRS of another datum, also when it is a
 step to a hub between two compound CRSs. A compound CRS as a target of a BoundCRS finds no
-operation. Also left out: NKG operations and datum publication dates in the pivot searches.
+operation. Also left out: NKG operations to or from an NKG CRS, NKG's Helmert and
+concatenated operations, and datum publication dates in the pivot searches.
 The sort counts the steps of an operation's PROJ string as PROJ does, velocity grid, point
 motion and deformation model steps included whether or not their grids are registered,
 except for operations with a vertical, PROJ-based, affine or Cartesian grid offset step or an

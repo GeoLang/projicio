@@ -19,6 +19,7 @@ use super::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
     Transformation,
 };
+use super::proj_pipeline::{self, inverted_pipeline_text};
 use crate::Error;
 
 pub(crate) const PARAMETER_X_AXIS_TRANSLATION: i32 = 8605;
@@ -214,6 +215,51 @@ pub struct ProjBasedOperation {
     pub accuracies: Vec<String>,
 }
 
+// proj's PROJBasedOperation as factory.cpp createCoordinateOperation builds it for proj.db's PROJ:PROJString method
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjStringOperation {
+    pub name: String,
+    pub identifiers: Vec<Identifier>,
+    pub remarks: String,
+    pub domains: Vec<ObjectDomain>,
+    pub source_crs: Box<Crs>,
+    pub target_crs: Box<Crs>,
+    pub proj_string: String,
+    pub accuracies: Vec<String>,
+}
+
+impl ProjStringOperation {
+    pub fn method_name(&self) -> String {
+        // projbasedoperation.cpp PROJBasedOperation::create names the method after the PROJ string
+        format!("PROJ-based operation method: {}", self.proj_string)
+    }
+
+    pub fn inverse(&self) -> Result<ProjStringOperation, Error> {
+        // projbasedoperation.cpp PROJBasedOperation::inverse with oputils.cpp createPropertiesForInverse for an operation that is no transformation
+        let operation_type = if self.name.starts_with("Transformation from ") {
+            "Transformation"
+        } else {
+            "Operation"
+        };
+        let built_name = build_operation_name(operation_type, &self.source_crs, &self.target_crs);
+        let name = if self.name.is_empty() || self.name == built_name {
+            build_operation_name(operation_type, &self.target_crs, &self.source_crs)
+        } else {
+            inverse_conversion_name(&self.name)
+        };
+        Ok(ProjStringOperation {
+            name,
+            identifiers: modified_identifiers(&self.identifiers, true, false),
+            remarks: self.remarks.clone(),
+            domains: self.domains.clone(),
+            source_crs: self.target_crs.clone(),
+            target_crs: self.source_crs.clone(),
+            proj_string: inverted_pipeline_text(&self.proj_string)?,
+            accuracies: self.accuracies.clone(),
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum CoordinateOperation {
     // proj gives a conversion the crs it runs between when it chains the conversion
@@ -227,6 +273,7 @@ pub enum CoordinateOperation {
     Concatenated(ConcatenatedOperation),
     // proj's PROJBasedOperation as coordinateoperationfactory.cpp builds it between compound crs, one step to proj's sort
     ProjBased(ProjBasedOperation),
+    ProjString(ProjStringOperation),
 }
 
 impl CoordinateOperation {
@@ -237,6 +284,7 @@ impl CoordinateOperation {
             Self::PointMotion(operation) => &operation.name,
             Self::Concatenated(operation) => &operation.name,
             Self::ProjBased(operation) => &operation.name,
+            Self::ProjString(operation) => &operation.name,
         }
     }
 
@@ -247,6 +295,7 @@ impl CoordinateOperation {
             Self::PointMotion(operation) => &operation.identifiers,
             Self::Concatenated(operation) => &operation.identifiers,
             Self::ProjBased(_) => &[],
+            Self::ProjString(operation) => &operation.identifiers,
         }
     }
 
@@ -258,6 +307,7 @@ impl CoordinateOperation {
             Self::PointMotion(operation) => &operation.remarks,
             Self::Concatenated(operation) => &operation.remarks,
             Self::ProjBased(operation) => &operation.remarks,
+            Self::ProjString(operation) => &operation.remarks,
         }
     }
 
@@ -268,6 +318,7 @@ impl CoordinateOperation {
             Self::PointMotion(operation) => &operation.crs,
             Self::Concatenated(operation) => &operation.source_crs,
             Self::ProjBased(operation) => &operation.source_crs,
+            Self::ProjString(operation) => &operation.source_crs,
         }
     }
 
@@ -278,6 +329,7 @@ impl CoordinateOperation {
             Self::PointMotion(operation) => &operation.crs,
             Self::Concatenated(operation) => &operation.target_crs,
             Self::ProjBased(operation) => &operation.target_crs,
+            Self::ProjString(operation) => &operation.target_crs,
         }
     }
 
@@ -289,6 +341,7 @@ impl CoordinateOperation {
             Self::PointMotion(operation) => &operation.accuracies,
             Self::Concatenated(operation) => &operation.accuracies,
             Self::ProjBased(operation) => &operation.accuracies,
+            Self::ProjString(operation) => &operation.accuracies,
         }
     }
 }
@@ -302,6 +355,10 @@ pub struct GridNeeded<'a> {
 impl CoordinateOperation {
     fn file_names(&self) -> Vec<&str> {
         let parameter_values = match self {
+            // projbasedoperation.cpp PROJBasedOperation::gridsNeeded lists the grids of a string it can parse, and none otherwise
+            Self::ProjString(operation) => {
+                return proj_pipeline::grid_names(&operation.proj_string);
+            }
             Self::Conversion { conversion, .. } => &conversion.parameter_values,
             Self::Transformation(transformation) => &transformation.parameter_values,
             Self::PointMotion(operation) => &operation.parameter_values,

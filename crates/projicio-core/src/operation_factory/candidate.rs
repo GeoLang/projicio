@@ -8,9 +8,10 @@ use crate::iso19111::coordinate_operation::{build_operation_name, modified_ident
 use crate::iso19111::datum::Ellipsoid;
 use crate::iso19111::metadata::Identifier;
 use crate::iso19111::operation::{Conversion, operations_are_strictly_equivalent};
+use crate::iso19111::proj_pipeline::{self, parse_pipeline};
 use crate::iso19111::{
     ConcatenatedOperation, CoordinateEpochs, CoordinateOperation, Criterion, Crs,
-    PointMotionOperation, ProjBasedOperation, rounded_epoch_in_decimal_year,
+    PointMotionOperation, ProjBasedOperation, ProjStringOperation, rounded_epoch_in_decimal_year,
 };
 use crate::registry::OperationCode;
 
@@ -57,6 +58,10 @@ fn retag(operation: &mut CoordinateOperation, source: &Crs, target: &Crs) {
             *proj_based.source_crs = source.clone();
             *proj_based.target_crs = target.clone();
         }
+        CoordinateOperation::ProjString(operation) => {
+            *operation.source_crs = source.clone();
+            *operation.target_crs = target.clone();
+        }
         CoordinateOperation::PointMotion(point_motion) => {
             *point_motion.crs = source.clone();
         }
@@ -77,6 +82,9 @@ fn derive_identifiers(operation: &mut CoordinateOperation) {
         }
         CoordinateOperation::PointMotion(point_motion) => {
             point_motion.identifiers = identifiers;
+        }
+        CoordinateOperation::ProjString(operation) => {
+            operation.identifiers = identifiers;
         }
         // proj's PROJ-based operations carry no identifier to derive
         CoordinateOperation::ProjBased(_) => {}
@@ -200,6 +208,8 @@ impl CandidateOperation {
                 .steps
                 .iter()
                 .any(|step| CandidateOperation::new(step.clone()).requires_coordinate_epoch()),
+            CoordinateOperation::ProjString(operation) => parse_pipeline(&operation.proj_string)
+                .is_ok_and(|steps| proj_pipeline::requires_per_coordinate_input_time(&steps)),
             CoordinateOperation::Conversion { .. } | CoordinateOperation::Concatenated(_) => false,
         })
     }
@@ -432,6 +442,12 @@ fn inverse_step(step: &CoordinateOperation) -> Result<CoordinateOperation, Error
                 accuracies: proj_based.accuracies.clone(),
             }))
         }
+        CoordinateOperation::ProjString(operation) => {
+            Ok(CoordinateOperation::ProjString(ProjStringOperation {
+                name,
+                ..operation.inverse()?
+            }))
+        }
     }
 }
 
@@ -538,6 +554,7 @@ pub(crate) fn operation_domains(
         CoordinateOperation::PointMotion(point_motion) => &point_motion.domains,
         CoordinateOperation::Concatenated(concatenated) => &concatenated.domains,
         CoordinateOperation::ProjBased(proj_based) => &proj_based.domains,
+        CoordinateOperation::ProjString(operation) => &operation.domains,
     }
 }
 
@@ -661,6 +678,9 @@ pub(crate) fn operations_strictly_equivalent(
         (CoordinateOperation::ProjBased(a), CoordinateOperation::ProjBased(b)) => {
             a.name.eq_ignore_ascii_case(&b.name)
                 && pipeline_key(operation).is_some_and(|key| Some(key) == pipeline_key(other))
+        }
+        (CoordinateOperation::ProjString(a), CoordinateOperation::ProjString(b)) => {
+            a.name.eq_ignore_ascii_case(&b.name) && a.proj_string == b.proj_string
         }
         _ => false,
     }

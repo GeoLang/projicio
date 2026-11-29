@@ -13,21 +13,22 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use projicio_epsg_format::checksum::sha256_hex;
 use projicio_epsg_format::records::{
-    Axis, ConversionRecord, CoordinateSystemKind, CoordinateSystemRecord, CrsDefinitionKind,
-    CrsDefinitionRecord, DatumEnsemble, DatumRecord, EllipsoidRecord, EllipsoidShape,
-    EngineeringDatumRecord, GeodeticCrsType, GridAlternativeRecord, GridFileReference,
-    HelmertParameters, Measure, MeasuredVector, OperationCode, OperationKind, OperationMethod,
-    OperationRecord, OperationStep, ParameterValue, PrimeMeridianRecord, StepDirection,
-    StepReference, StringIndex, SupersessionRecord, TransformationParameters, UnitKind, UnitRecord,
-    VerticalDatumRecord,
+    Axis, ConversionRecord, CoordinateSystemKind, CoordinateSystemRecord, CrsCode,
+    CrsDefinitionKind, CrsDefinitionRecord, DatumEnsemble, DatumRecord, EllipsoidRecord,
+    EllipsoidShape, EngineeringDatumRecord, GeodeticCrsType, GridAlternativeRecord,
+    GridFileReference, HelmertParameters, Measure, MeasuredVector, OperationCode, OperationKind,
+    OperationMethod, OperationRecord, OperationStep, ParameterValue, PrimeMeridianRecord,
+    ProjCompoundCrsRecord, StepDirection, StepReference, StringIndex, SupersessionRecord,
+    TransformationParameters, UnitKind, UnitRecord, VerticalDatumRecord,
 };
 use projicio_epsg_format::{
     CRS_KIND_GEOGRAPHIC, CRS_KIND_OTHER, CRS_KIND_PROJECTED, FLAG_DEPRECATED, HEADER_SIZE, MAGIC,
     NO_CODE, SECTION_CONVERSION, SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM,
     SECTION_CRS, SECTION_CRS_DEFINITION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID,
     SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE,
-    SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_STRING, SECTION_SUPERSESSION,
-    SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION, write,
+    SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS,
+    SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION,
+    write,
 };
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, Row};
@@ -161,6 +162,7 @@ fn main() {
         engineering_datums: selection.engineering_datums.len(),
         coordinate_systems: selection.coordinate_systems.len(),
         crs_definitions: selection.crs_definitions.len(),
+        proj_compound_crs: selection.proj_compound_crs.len(),
         conversions: selection.conversions.len(),
         coordinate_operations: selection.operations.len(),
         non_geodetic_operations: selection.non_geodetic_operations.len(),
@@ -678,6 +680,7 @@ struct EpsgTables {
     current_engineering_datum_codes: BTreeSet<u32>,
     coordinate_systems: BTreeMap<u32, CoordinateSystemRecord<'static>>,
     crs_definitions: BTreeMap<u32, CrsDefinitionRecord>,
+    proj_compound_crs: BTreeMap<&'static str, ProjCompoundCrsRecord<'static>>,
     conversions: BTreeMap<u32, ConversionRecord<'static>>,
     current_operations: BTreeMap<OperationCode<'static>, OperationRecord<'static>>,
     grid_alternatives: BTreeMap<&'static str, GridAlternativeRecord<'static>>,
@@ -699,6 +702,7 @@ fn current_codes(connection: &Connection, table: &str) -> BTreeSet<u32> {
 fn load_epsg_tables(connection: &Connection) -> EpsgTables {
     let usages = |table: &str| load_usages(connection, table, EPSG);
     let proj_usages = |table: &str| load_usages(connection, table, PROJ);
+    let nkg_usages = |table: &str| load_usages(connection, table, NKG);
 
     let mut crs_definitions = BTreeMap::new();
     let definitions = load_geodetic_crs(connection, &usages("geodetic_crs"))
@@ -735,6 +739,8 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
         load_grid_transformations(connection, PROJ, &proj_usages("grid_transformation")),
         load_other_transformations(connection, EPSG, &usages("other_transformation")),
         load_other_transformations(connection, PROJ, &proj_usages("other_transformation")),
+        // the registry holds no NKG CRS, so of NKG's operations only its PROJ strings between EPSG crs load
+        load_other_transformations(connection, NKG, &nkg_usages("other_transformation")),
         load_concatenated_operations(connection, EPSG, &usages("concatenated_operation")),
         load_concatenated_operations(connection, PROJ, &proj_usages("concatenated_operation")),
     ];
@@ -759,6 +765,7 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
         current_engineering_datum_codes: current_codes(connection, "engineering_datum"),
         coordinate_systems: load_coordinate_systems(connection),
         crs_definitions,
+        proj_compound_crs: load_proj_compound_crs(connection, &proj_usages("compound_crs")),
         conversions: load_conversions(connection),
         current_operations,
         grid_alternatives: load_grid_alternatives(connection),
@@ -768,6 +775,7 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
 
 const EPSG: &str = "EPSG";
 const PROJ: &str = "PROJ";
+const NKG: &str = "NKG";
 
 // keyed by the object code as proj.db's text, since proj's own codes are not numbers
 fn load_usages(
@@ -1169,6 +1177,32 @@ fn load_crs_on_datum(
     definitions
 }
 
+fn load_proj_compound_crs(
+    connection: &Connection,
+    usages: &BTreeMap<String, Vec<u32>>,
+) -> BTreeMap<&'static str, ProjCompoundCrsRecord<'static>> {
+    let mut definitions = BTreeMap::new();
+    for_each_row(
+        connection,
+        "SELECT code, name, horiz_crs_auth_name, horiz_crs_code, vertical_crs_auth_name,
+                vertical_crs_code
+         FROM compound_crs
+         WHERE auth_name = 'PROJ' AND deprecated = 0",
+        |row| {
+            let code = column_text(row, 0);
+            let definition = ProjCompoundCrsRecord {
+                code,
+                name: column_text(row, 1),
+                horizontal_crs_code: required_epsg_reference(row, 2),
+                vertical_crs_code: required_epsg_reference(row, 4),
+                extent_codes: extent_codes_of(usages, code),
+            };
+            insert_unique(&mut definitions, code, definition, "PROJ compound CRS");
+        },
+    );
+    definitions
+}
+
 fn load_compound_crs(
     connection: &Connection,
     usages: &BTreeMap<String, Vec<u32>>,
@@ -1260,12 +1294,12 @@ fn load_conversions(connection: &Connection) -> BTreeMap<u32, ConversionRecord<'
 const OPERATION_COLUMNS: &str = "code, name, source_crs_auth_name, source_crs_code, \
      target_crs_auth_name, target_crs_code, accuracy";
 
-// the registry keeps proj.db's own operations only between epsg crs
+// the registry keeps proj.db's own and NKG's operations only between epsg crs and proj's own compound crs
 fn current_operations_of(authority: &str) -> String {
     let only_between_epsg_crs = if authority == EPSG {
         ""
     } else {
-        " AND source_crs_auth_name = 'EPSG' AND target_crs_auth_name = 'EPSG'"
+        " AND source_crs_auth_name IN ('EPSG', 'PROJ') AND target_crs_auth_name IN ('EPSG', 'PROJ')"
     };
     format!(
         "auth_name = {} AND deprecated = 0{only_between_epsg_crs}",
@@ -1277,6 +1311,7 @@ fn operation_code(row: &Row<'_>, authority: &str) -> OperationCode<'static> {
     match authority {
         EPSG => OperationCode::Epsg(column_code(row, 0)),
         PROJ => OperationCode::Proj(column_text(row, 0)),
+        NKG => OperationCode::Nkg(column_text(row, 0)),
         other => fatal(format!("the registry holds no {other} operations")),
     }
 }
@@ -1291,11 +1326,22 @@ fn read_operation(
     OperationRecord {
         code,
         name: column_text(row, 1),
-        source_crs_code: required_epsg_reference(row, 2),
-        target_crs_code: required_epsg_reference(row, 4),
+        source_crs_code: operation_crs_code(row, 2),
+        target_crs_code: operation_crs_code(row, 4),
         accuracy: column_optional_number(row, 6),
         extent_codes: extent_codes_of(usages, &code.code_text()),
         kind,
+    }
+}
+
+fn operation_crs_code(row: &Row<'_>, authority_index: usize) -> CrsCode<'static> {
+    match column_text(row, authority_index) {
+        EPSG => CrsCode::Epsg(column_code(row, authority_index + 1)),
+        PROJ => CrsCode::Proj(column_text(row, authority_index + 1)),
+        other => fatal(format!(
+            "proj.db {} is {other}, and the registry holds EPSG and PROJ CRSs only",
+            column_name(row, authority_index)
+        )),
     }
 }
 
@@ -1443,10 +1489,22 @@ fn load_other_transformations(
     let mut operations = Vec::new();
     for_each_row(connection, &sql, |row| {
         if column_text(row, 7) == PROJ && column_text(row, 8) == "PROJString" {
-            eprintln!(
-                "leaving out {}: its method PROJ:PROJString is a PROJ string, which the registry does not hold",
-                operation_code(row, authority)
-            );
+            let has_parameters = !read_parameters(row, 16, OTHER_TRANSFORMATION_PARAMETER_SLOTS)
+                .is_empty()
+                || read_optional_grid(row, 10).is_some()
+                || epsg_reference(row, 14).is_some();
+            if has_parameters {
+                fatal(format!(
+                    "PROJ string operation {} has parameters, grids or an interpolation CRS, which factory.cpp leaves out",
+                    operation_code(row, authority)
+                ));
+            }
+            operations.push(read_operation(
+                row,
+                authority,
+                usages,
+                OperationKind::ProjStringTransformation(column_text(row, 9)),
+            ));
             return;
         }
         let parameters = TransformationParameters {
@@ -1610,6 +1668,7 @@ struct Selection<'t> {
     engineering_datums: Vec<&'t EngineeringDatumRecord<'static>>,
     coordinate_systems: Vec<&'t CoordinateSystemRecord<'static>>,
     crs_definitions: Vec<&'t CrsDefinitionRecord>,
+    proj_compound_crs: Vec<&'t ProjCompoundCrsRecord<'static>>,
     conversions: Vec<&'t ConversionRecord<'static>>,
     operations: Vec<&'t OperationRecord<'static>>,
     non_geodetic_operations: Vec<&'t OperationRecord<'static>>,
@@ -1619,11 +1678,10 @@ struct Selection<'t> {
 }
 
 fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
-    let is_geodetic = |code: u32| {
+    let is_geodetic = |code: CrsCode<'static>| {
         matches!(
-            tables
-                .crs_definitions
-                .get(&code)
+            code.epsg()
+                .and_then(|code| tables.crs_definitions.get(&code))
                 .map(|definition| definition.kind),
             Some(CrsDefinitionKind::Geodetic { .. })
         )
@@ -1708,6 +1766,18 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         "current coordinate operation",
     );
     let all_operations = || operations.iter().chain(&non_geodetic_operations);
+    let proj_compound_crs_codes: BTreeSet<&'static str> = all_operations()
+        .flat_map(|operation| [operation.source_crs_code, operation.target_crs_code])
+        .filter_map(|code| match code {
+            CrsCode::Proj(code) => Some(code),
+            CrsCode::Epsg(_) => None,
+        })
+        .collect();
+    let proj_compound_crs = lookup_all(
+        &tables.proj_compound_crs,
+        &proj_compound_crs_codes,
+        "PROJ compound CRS",
+    );
 
     // proj's factory builds deprecated EPSG CRSs too
     let crs_definitions: Vec<&CrsDefinitionRecord> = tables.crs_definitions.values().collect();
@@ -1808,15 +1878,41 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         .filter_map(|operation| transformation_parameters(operation))
         .flat_map(|parameters| parameters.grids.iter().map(|grid| grid.file_name))
         .collect();
-    let grid_alternatives = grid_file_names
-        .into_iter()
-        .filter_map(|name| tables.grid_alternatives.get(name))
+    // factory.cpp lookForGridInfo finds the grids a PROJ string names by proj_grid_name or old_proj_grid_name
+    let proj_string_grid_names: BTreeSet<&str> = all_operations()
+        .filter_map(|operation| match operation.kind {
+            OperationKind::ProjStringTransformation(proj_string) => Some(proj_string),
+            _ => None,
+        })
+        .flat_map(str::split_whitespace)
+        .filter_map(|word| {
+            let word = word.trim_start_matches('+');
+            word.strip_prefix("grids=")
+                .or_else(|| word.strip_prefix("file="))
+        })
+        .flat_map(|value| value.split(','))
+        .collect();
+    let grid_alternatives = tables
+        .grid_alternatives
+        .values()
+        .filter(|alternative| {
+            grid_file_names.contains(alternative.original_name)
+                || [alternative.proj_grid_name, alternative.old_proj_grid_name]
+                    .into_iter()
+                    .flatten()
+                    .any(|name| proj_string_grid_names.contains(name))
+        })
         .collect();
 
     let extent_codes = crs_definitions
         .iter()
         .flat_map(|definition| definition.extent_codes.iter().copied())
         .chain(all_operations().flat_map(|operation| operation.extent_codes.iter().copied()))
+        .chain(
+            proj_compound_crs
+                .iter()
+                .flat_map(|definition| definition.extent_codes.iter().copied()),
+        )
         .chain(
             datums
                 .iter()
@@ -1853,6 +1949,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         engineering_datums,
         coordinate_systems,
         crs_definitions,
+        proj_compound_crs,
         conversions,
         operations,
         non_geodetic_operations,
@@ -1868,7 +1965,9 @@ fn transformation_parameters<'r>(
     match &operation.kind {
         OperationKind::GridTransformation(parameters)
         | OperationKind::OtherTransformation(parameters) => Some(parameters),
-        OperationKind::HelmertTransformation(_) | OperationKind::ConcatenatedOperation(_) => None,
+        OperationKind::HelmertTransformation(_)
+        | OperationKind::ConcatenatedOperation(_)
+        | OperationKind::ProjStringTransformation(_) => None,
     }
 }
 
@@ -1900,7 +1999,9 @@ fn operation_unit_codes(operation: &OperationRecord<'static>) -> Vec<u32> {
             .iter()
             .map(|parameter| parameter.unit_code)
             .collect(),
-        OperationKind::ConcatenatedOperation(_) => Vec::new(),
+        OperationKind::ConcatenatedOperation(_) | OperationKind::ProjStringTransformation(_) => {
+            Vec::new()
+        }
     }
 }
 
@@ -2029,6 +2130,13 @@ fn encode_string_referencing_sections(
             tag: SECTION_GRID_RESOURCE,
             record_count: selection.grid_alternatives.len(),
             payload: encode_each(&selection.grid_alternatives, |record, out| {
+                record.encode(out, strings)
+            }),
+        },
+        Section {
+            tag: SECTION_PROJ_COMPOUND_CRS,
+            record_count: selection.proj_compound_crs.len(),
+            payload: encode_each(&selection.proj_compound_crs, |record, out| {
                 record.encode(out, strings)
             }),
         },
@@ -2341,6 +2449,7 @@ struct Counts {
     engineering_datums: usize,
     coordinate_systems: usize,
     crs_definitions: usize,
+    proj_compound_crs: usize,
     conversions: usize,
     coordinate_operations: usize,
     non_geodetic_operations: usize,

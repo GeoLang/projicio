@@ -18,7 +18,9 @@ use std::collections::btree_map::Entry;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 
-use crate::iso19111::authority_factory::create_coordinate_reference_system;
+use crate::iso19111::authority_factory::{
+    create_coordinate_reference_system, create_coordinate_reference_system_of,
+};
 use crate::iso19111::{Criterion, Crs};
 use crate::projection::epsg_method::LambdaPhi;
 use crate::projection::epsg_method::math::prepare_angular_input;
@@ -36,6 +38,7 @@ pub use gridshift::HeightOffset;
 use gridshift::HorizontalOffsetGrids;
 pub(crate) use tinshift::TinShift;
 use vertical::VerticalShiftGridSet;
+pub(crate) use vgridshift::proj_vertical_grid_shift;
 pub use vgridshift::{
     VerticalGridShift, is_vertical_grid_method, vertical_grid_transformation_from_epsg_method,
 };
@@ -732,8 +735,8 @@ pub fn epsg_grid_operation(code: u32) -> Result<EpsgGridOperation, Error> {
             "EPSG:{code} is not a grid transformation"
         )));
     };
-    let source = create_coordinate_reference_system(record.source_crs_code)?;
-    let target = create_coordinate_reference_system(record.target_crs_code)?;
+    let source = create_coordinate_reference_system_of(record.source_crs_code)?;
+    let target = create_coordinate_reference_system_of(record.target_crs_code)?;
     let interpolation_crs = parameters
         .interpolation_crs_code
         .map(|interpolation_code| {

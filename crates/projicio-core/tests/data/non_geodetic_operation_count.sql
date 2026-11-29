@@ -1,19 +1,14 @@
 WITH operations AS (
-  SELECT auth_name, code, source_crs_auth_name, source_crs_code, target_crs_auth_name, target_crs_code FROM helmert_transformation WHERE deprecated = 0
-  UNION ALL SELECT auth_name, code, source_crs_auth_name, source_crs_code, target_crs_auth_name, target_crs_code FROM grid_transformation WHERE deprecated = 0
-  UNION ALL SELECT auth_name, code, source_crs_auth_name, source_crs_code, target_crs_auth_name, target_crs_code FROM other_transformation WHERE deprecated = 0 AND method_auth_name = 'EPSG'
-  UNION ALL SELECT auth_name, code, source_crs_auth_name, source_crs_code, target_crs_auth_name, target_crs_code FROM concatenated_operation WHERE deprecated = 0
+  SELECT auth_name, code, source_crs_auth_name, source_crs_code, target_crs_auth_name, target_crs_code, 'helmert' AS kind FROM helmert_transformation WHERE deprecated = 0
+  UNION ALL SELECT auth_name, code, source_crs_auth_name, source_crs_code, target_crs_auth_name, target_crs_code, 'grid' FROM grid_transformation WHERE deprecated = 0
+  UNION ALL SELECT auth_name, code, source_crs_auth_name, source_crs_code, target_crs_auth_name, target_crs_code, 'other' FROM other_transformation WHERE deprecated = 0 AND (method_auth_name = 'EPSG' OR (method_auth_name = 'PROJ' AND method_code = 'PROJString'))
+  UNION ALL SELECT auth_name, code, source_crs_auth_name, source_crs_code, target_crs_auth_name, target_crs_code, 'concatenated' FROM concatenated_operation WHERE deprecated = 0
 ),
 held AS (
   SELECT * FROM operations
   WHERE auth_name = 'EPSG'
-     OR (auth_name = 'PROJ' AND source_crs_auth_name = 'EPSG' AND target_crs_auth_name = 'EPSG'
-         AND NOT EXISTS (
-           SELECT 1 FROM concatenated_operation_step step
-           JOIN other_transformation step_operation ON step_operation.auth_name = step.step_auth_name AND step_operation.code = step.step_code
-           WHERE step.operation_auth_name = operations.auth_name AND step.operation_code = operations.code
-             AND step_operation.method_auth_name <> 'EPSG'
-         ))
+     OR (auth_name = 'PROJ' AND source_crs_auth_name IN ('EPSG', 'PROJ') AND target_crs_auth_name IN ('EPSG', 'PROJ'))
+     OR (auth_name = 'NKG' AND kind = 'other' AND source_crs_auth_name = 'EPSG' AND target_crs_auth_name = 'EPSG')
 ),
 classified AS (
   SELECT held.*,

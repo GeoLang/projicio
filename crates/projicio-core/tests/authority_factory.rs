@@ -42,7 +42,7 @@ const CRS_FIXTURES: [(u32, &str); 23] = [
 ];
 
 // projinfo -q -k operation -o PROJJSON <authority>:<code>, with the code in the file name
-const OPERATION_FIXTURES: [(OperationCode<'static>, &str); 12] = [
+const OPERATION_FIXTURES: [(OperationCode<'static>, &str); 13] = [
     (
         OperationCode::Epsg(1188),
         include_str!("data/projjson/operation_epsg_1188.json"),
@@ -91,10 +91,14 @@ const OPERATION_FIXTURES: [(OperationCode<'static>, &str); 12] = [
         OperationCode::Proj("WGS84_TO_WGS84_G1762"),
         include_str!("data/projjson/operation_proj_wgs84_to_wgs84_g1762.json"),
     ),
+    (
+        OperationCode::Proj("S_JTSK_GEOG_TO_S_JTSK05_GEOG"),
+        include_str!("data/projjson/operation_proj_s_jtsk_geog_to_s_jtsk05_geog.json"),
+    ),
 ];
 
 // projinfo -q -k operation -o PROJJSON <authority>:<code> for operations whose source or target CRS is not geodetic
-const NON_GEODETIC_OPERATION_FIXTURES: [(OperationCode<'static>, &str); 15] = [
+const NON_GEODETIC_OPERATION_FIXTURES: [(OperationCode<'static>, &str); 18] = [
     (
         OperationCode::Epsg(10084),
         include_str!("data/projjson/operation_epsg_10084.json"),
@@ -154,6 +158,18 @@ const NON_GEODETIC_OPERATION_FIXTURES: [(OperationCode<'static>, &str); 15] = [
     (
         OperationCode::Proj("BI_HEIGHT_TO_ODN_HEIGHT"),
         include_str!("data/projjson/operation_proj_bi_height_to_odn_height.json"),
+    ),
+    (
+        OperationCode::Proj("S_JTSK_TO_S_JTSK05"),
+        include_str!("data/projjson/operation_proj_s_jtsk_to_s_jtsk05.json"),
+    ),
+    (
+        OperationCode::Proj("ETRS89_3D_TO_S_JTSK_E_N_BALTIC_HEIGHT"),
+        include_str!("data/projjson/operation_proj_etrs89_3d_to_s_jtsk_e_n_baltic_height.json"),
+    ),
+    (
+        OperationCode::Proj("ETRS89_TO_S_JTSK_E_N"),
+        include_str!("data/projjson/operation_proj_etrs89_to_s_jtsk_e_n.json"),
     ),
 ];
 

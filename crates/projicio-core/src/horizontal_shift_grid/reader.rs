@@ -142,10 +142,11 @@ pub(super) fn read_grid_file(name: &str, bytes: &[u8]) -> Result<GridFile, Strin
 }
 
 pub(super) fn checked_extent(extent: Extent) -> Result<Extent, String> {
-    let consistent = extent.west.abs() <= 4.0 * PI
+    let within_the_world = extent.west.abs() <= 4.0 * PI
         && extent.east.abs() <= 4.0 * PI
         && extent.north.abs() <= PI + 1e-5
-        && extent.south.abs() <= PI + 1e-5
+        && extent.south.abs() <= PI + 1e-5;
+    let consistent = (!extent.is_geographic || within_the_world)
         && extent.west < extent.east
         && extent.south < extent.north
         && extent.resolution_x > 1e-10
@@ -218,6 +219,7 @@ fn read_ntv1(bytes: &[u8]) -> Result<HorizontalShiftGrid, String> {
         north: radians_from_degrees(40)?,
         resolution_x: radians_from_degrees(104)?,
         resolution_y: radians_from_degrees(88)?,
+        is_geographic: true,
     })?;
     let (width, height) = node_count(&extent);
     check_grid_size(bytes, HEADER_SIZE, width, height, 16)?;
@@ -272,6 +274,7 @@ fn read_ctable2(bytes: &[u8]) -> Result<HorizontalShiftGrid, String> {
         north: south + (height - 1) as f64 * resolution_x,
         resolution_x,
         resolution_y,
+        is_geographic: true,
     };
     check_grid_size(bytes, HEADER_SIZE, width, height, 8)?;
     let mut shifts = Vec::with_capacity(width * height);
@@ -334,6 +337,7 @@ fn read_ntv2(name: &str, bytes: &[u8]) -> Result<HorizontalShiftGridSet, String>
             west: -radians_from_arc_seconds(3)?,
             resolution_y: radians_from_arc_seconds(4)?,
             resolution_x: radians_from_arc_seconds(5)?,
+            is_geographic: true,
         })?;
         let (width, height) = node_count(&extent);
         let node_count_in_file = i32_at(bytes, offset + 168, order)? as u32 as usize;
@@ -409,6 +413,7 @@ fn read_gtx(name: &str, bytes: &[u8]) -> Result<VerticalShiftGridSet, String> {
         north: (south + resolution_y * f64::from(rows - 1)).to_radians(),
         resolution_x: resolution_x.to_radians(),
         resolution_y: resolution_y.to_radians(),
+        is_geographic: true,
     };
     let heights = (0..width * height)
         .map(|node| f32_at(bytes, HEADER_SIZE + 4 * node, order))

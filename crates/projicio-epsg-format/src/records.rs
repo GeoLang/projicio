@@ -863,6 +863,8 @@ pub enum OperationCode<'a> {
     Epsg(u32),
     // proj.db's own operations between epsg crs, coded by text such as "WGS84_TO_WGS84_G1762"
     Proj(&'a str),
+    // proj.db's Nordic Geodetic Commission operations between epsg crs, such as "NO_2020_INTRAPLATE"
+    Nkg(&'a str),
 }
 
 impl std::fmt::Display for OperationCode<'_> {
@@ -870,16 +872,22 @@ impl std::fmt::Display for OperationCode<'_> {
         match self {
             OperationCode::Epsg(code) => write!(formatter, "EPSG:{code}"),
             OperationCode::Proj(code) => write!(formatter, "PROJ:{code}"),
+            OperationCode::Nkg(code) => write!(formatter, "NKG:{code}"),
         }
     }
 }
 
 const OPERATION_CODE_PROJ: u64 = 1;
+const OPERATION_CODE_NKG: u64 = 2;
+const OPERATION_CODE_KIND_BITS: u32 = 2;
 
 impl<'a> OperationCode<'a> {
     pub fn parse(text: &'a str) -> Result<Self, std::num::ParseIntError> {
-        match text.strip_prefix("PROJ:") {
-            Some(code) => Ok(OperationCode::Proj(code)),
+        if let Some(code) = text.strip_prefix("PROJ:") {
+            return Ok(OperationCode::Proj(code));
+        }
+        match text.strip_prefix("NKG:") {
+            Some(code) => Ok(OperationCode::Nkg(code)),
             None => text.parse().map(OperationCode::Epsg),
         }
     }
@@ -888,31 +896,107 @@ impl<'a> OperationCode<'a> {
         match self {
             OperationCode::Epsg(_) => "EPSG",
             OperationCode::Proj(_) => "PROJ",
+            OperationCode::Nkg(_) => "NKG",
         }
     }
 
     pub fn code_text(&self) -> String {
         match self {
             OperationCode::Epsg(code) => code.to_string(),
-            OperationCode::Proj(code) => (*code).to_string(),
+            OperationCode::Proj(code) | OperationCode::Nkg(code) => (*code).to_string(),
         }
     }
 
     fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
-        let value = match *self {
-            OperationCode::Epsg(code) => u64::from(code) << 1,
-            OperationCode::Proj(code) => (u64::from(strings(code)) << 1) | OPERATION_CODE_PROJ,
+        let (payload, kind) = match *self {
+            OperationCode::Epsg(code) => (code, 0),
+            OperationCode::Proj(code) => (strings(code), OPERATION_CODE_PROJ),
+            OperationCode::Nkg(code) => (strings(code), OPERATION_CODE_NKG),
         };
-        write::varint(out, value);
+        write::varint(out, (u64::from(payload) << OPERATION_CODE_KIND_BITS) | kind);
     }
 
     fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
         let value = reader.varint()?;
-        let payload = u32::try_from(value >> 1).ok()?;
-        Some(if value & OPERATION_CODE_PROJ == 0 {
-            OperationCode::Epsg(payload)
-        } else {
-            OperationCode::Proj(strings.get(payload)?)
+        let payload = u32::try_from(value >> OPERATION_CODE_KIND_BITS).ok()?;
+        match value & ((1 << OPERATION_CODE_KIND_BITS) - 1) {
+            0 => Some(OperationCode::Epsg(payload)),
+            OPERATION_CODE_PROJ => Some(OperationCode::Proj(strings.get(payload)?)),
+            OPERATION_CODE_NKG => Some(OperationCode::Nkg(strings.get(payload)?)),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CrsCode<'a> {
+    Epsg(u32),
+    // proj.db's own compound crs, such as "S_JTSK_BALTIC_HEIGHT", which only proj's PROJ string operations reach
+    Proj(&'a str),
+}
+
+impl std::fmt::Display for CrsCode<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CrsCode::Epsg(code) => write!(formatter, "EPSG:{code}"),
+            CrsCode::Proj(code) => write!(formatter, "PROJ:{code}"),
+        }
+    }
+}
+
+impl<'a> CrsCode<'a> {
+    pub fn epsg(&self) -> Option<u32> {
+        match self {
+            CrsCode::Epsg(code) => Some(*code),
+            CrsCode::Proj(_) => None,
+        }
+    }
+
+    fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        let (payload, kind) = match *self {
+            CrsCode::Epsg(code) => (code, 0),
+            CrsCode::Proj(code) => (strings(code), OPERATION_CODE_PROJ),
+        };
+        write::varint(out, (u64::from(payload) << OPERATION_CODE_KIND_BITS) | kind);
+    }
+
+    fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        let value = reader.varint()?;
+        let payload = u32::try_from(value >> OPERATION_CODE_KIND_BITS).ok()?;
+        match value & ((1 << OPERATION_CODE_KIND_BITS) - 1) {
+            0 => Some(CrsCode::Epsg(payload)),
+            OPERATION_CODE_PROJ => Some(CrsCode::Proj(strings.get(payload)?)),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjCompoundCrsRecord<'a> {
+    pub code: &'a str,
+    pub name: &'a str,
+    pub horizontal_crs_code: u32,
+    pub vertical_crs_code: u32,
+    // in the order proj gives the crs domains
+    pub extent_codes: Vec<u32>,
+}
+
+impl<'a> ProjCompoundCrsRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        write_string(out, self.code, strings);
+        write_string(out, self.name, strings);
+        write_code(out, self.horizontal_crs_code);
+        write_code(out, self.vertical_crs_code);
+        write_codes(out, &self.extent_codes);
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            code: strings.string(reader)?,
+            name: strings.string(reader)?,
+            horizontal_crs_code: reader.code()?,
+            vertical_crs_code: reader.code()?,
+            extent_codes: read_codes(reader)?,
         })
     }
 }
@@ -939,6 +1023,7 @@ pub struct OperationStep<'a> {
 const STEP_EPSG_OPERATION: u64 = 0;
 const STEP_EPSG_CONVERSION: u64 = 1;
 const STEP_PROJ_OPERATION: u64 = 2;
+const STEP_NKG_OPERATION: u64 = 3;
 const STEP_KIND_BITS: u32 = 2;
 const STEP_DIRECTION_BITS: u32 = 2;
 const STEP_FIELD_MASK: u64 = 3;
@@ -955,6 +1040,9 @@ impl<'a> OperationStep<'a> {
             StepReference::Conversion(code) => (STEP_EPSG_CONVERSION, u64::from(code)),
             StepReference::Operation(OperationCode::Proj(code)) => {
                 (STEP_PROJ_OPERATION, u64::from(strings(code)))
+            }
+            StepReference::Operation(OperationCode::Nkg(code)) => {
+                (STEP_NKG_OPERATION, u64::from(strings(code)))
             }
         };
         let direction = match self.direction {
@@ -983,6 +1071,9 @@ impl<'a> OperationStep<'a> {
             STEP_PROJ_OPERATION => {
                 StepReference::Operation(OperationCode::Proj(strings.get(payload)?))
             }
+            STEP_NKG_OPERATION => {
+                StepReference::Operation(OperationCode::Nkg(strings.get(payload)?))
+            }
             _ => return None,
         };
         Some(Self {
@@ -996,6 +1087,7 @@ const OPERATION_HELMERT: u8 = 1;
 const OPERATION_GRID: u8 = 2;
 const OPERATION_OTHER: u8 = 3;
 const OPERATION_CONCATENATED: u8 = 4;
+const OPERATION_PROJ_STRING: u8 = 5;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum OperationKind<'a> {
@@ -1003,14 +1095,16 @@ pub enum OperationKind<'a> {
     GridTransformation(TransformationParameters<'a>),
     OtherTransformation(TransformationParameters<'a>),
     ConcatenatedOperation(Vec<OperationStep<'a>>),
+    // proj.db's PROJ:PROJString method, whose method name is the PROJ string the operation runs
+    ProjStringTransformation(&'a str),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OperationRecord<'a> {
     pub code: OperationCode<'a>,
     pub name: &'a str,
-    pub source_crs_code: u32,
-    pub target_crs_code: u32,
+    pub source_crs_code: CrsCode<'a>,
+    pub target_crs_code: CrsCode<'a>,
     pub accuracy: Option<f64>,
     // in the order proj gives the operation domains
     pub extent_codes: Vec<u32>,
@@ -1021,8 +1115,8 @@ impl<'a> OperationRecord<'a> {
     pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
         self.code.encode(out, strings);
         write_string(out, self.name, strings);
-        write_code(out, self.source_crs_code);
-        write_code(out, self.target_crs_code);
+        self.source_crs_code.encode(out, strings);
+        self.target_crs_code.encode(out, strings);
         write::optional_decimal(out, self.accuracy);
         write_codes(out, &self.extent_codes);
         match &self.kind {
@@ -1045,14 +1139,18 @@ impl<'a> OperationRecord<'a> {
                     step.encode(out, strings);
                 }
             }
+            OperationKind::ProjStringTransformation(proj_string) => {
+                write::u8(out, OPERATION_PROJ_STRING);
+                write_string(out, proj_string, strings);
+            }
         }
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
         let code = OperationCode::decode(reader, strings)?;
         let name = strings.string(reader)?;
-        let source_crs_code = reader.code()?;
-        let target_crs_code = reader.code()?;
+        let source_crs_code = CrsCode::decode(reader, strings)?;
+        let target_crs_code = CrsCode::decode(reader, strings)?;
         let accuracy = reader.optional_decimal()?;
         let extent_codes = read_codes(reader)?;
         let kind = match reader.u8()? {
@@ -1071,6 +1169,9 @@ impl<'a> OperationRecord<'a> {
                     .map(|_| OperationStep::decode(reader, strings))
                     .collect::<Option<Vec<_>>>()?;
                 OperationKind::ConcatenatedOperation(steps)
+            }
+            OPERATION_PROJ_STRING => {
+                OperationKind::ProjStringTransformation(strings.string(reader)?)
             }
             _ => return None,
         };
@@ -1218,8 +1319,8 @@ mod tests {
         let record = OperationRecord {
             code: OperationCode::Epsg(8366),
             name: "ITRF2014 to ETRF2014 (1)",
-            source_crs_code: 7789,
-            target_crs_code: 8401,
+            source_crs_code: CrsCode::Epsg(7789),
+            target_crs_code: CrsCode::Epsg(8401),
             accuracy: Some(0.0),
             extent_codes: vec![1298],
             kind: OperationKind::HelmertTransformation(Box::new(HelmertParameters {
@@ -1271,8 +1372,8 @@ mod tests {
         let grid = OperationRecord {
             code: OperationCode::Epsg(10811),
             name: "NKG_ETRF14 to ETRS89-NOR [EUREF89] (1)",
-            source_crs_code: 10805,
-            target_crs_code: 10873,
+            source_crs_code: CrsCode::Epsg(10805),
+            target_crs_code: CrsCode::Epsg(10873),
             accuracy: Some(0.005),
             extent_codes: vec![1352],
             kind: OperationKind::GridTransformation(TransformationParameters {
@@ -1312,8 +1413,8 @@ mod tests {
         let concatenated = OperationRecord {
             code: OperationCode::Epsg(10778),
             name: "KKJ to EUREF-FIN (3)",
-            source_crs_code: 4123,
-            target_crs_code: 10690,
+            source_crs_code: CrsCode::Epsg(4123),
+            target_crs_code: CrsCode::Epsg(10690),
             accuracy: Some(0.03),
             extent_codes: vec![3333],
             kind: OperationKind::ConcatenatedOperation(vec![
@@ -1325,8 +1426,8 @@ mod tests {
         let proj_concatenated = OperationRecord {
             code: OperationCode::Proj("ETRS89_TO_S_JTSK_E_N"),
             name: "ETRS89 to S-JTSK / Krovak East North (EPSG:5514)",
-            source_crs_code: 4258,
-            target_crs_code: 5514,
+            source_crs_code: CrsCode::Epsg(4258),
+            target_crs_code: CrsCode::Epsg(5514),
             accuracy: None,
             extent_codes: vec![1079],
             kind: OperationKind::ConcatenatedOperation(vec![
@@ -1370,6 +1471,60 @@ mod tests {
     }
 
     #[test]
+    fn proj_string_operations_and_a_proj_compound_crs_roundtrip() {
+        let operation = OperationRecord {
+            code: OperationCode::Proj("ETRS89_3D_TO_S_JTSK_BALTIC_HEIGHT"),
+            name: "ETRS89 to S-JTSK / Krovak + Baltic 1957 height",
+            source_crs_code: CrsCode::Epsg(4937),
+            target_crs_code: CrsCode::Proj("S_JTSK_BALTIC_HEIGHT"),
+            accuracy: Some(0.05),
+            extent_codes: vec![1079],
+            kind: OperationKind::ProjStringTransformation(
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=pop +v_3 +omit_fwd ",
+            ),
+        };
+        let nkg_operation = OperationRecord {
+            code: OperationCode::Nkg("NO_2020_INTRAPLATE"),
+            name: "ETRF93@2000.0 to ETRF93@1995.0 using nkgrf17vel",
+            source_crs_code: CrsCode::Epsg(7922),
+            target_crs_code: CrsCode::Epsg(4936),
+            accuracy: Some(0.005),
+            extent_codes: vec![1352],
+            kind: OperationKind::ProjStringTransformation(
+                "+proj=deformation +dt=-5 +grids=eur_nkg_nkgrf17vel.tif",
+            ),
+        };
+        let compound = ProjCompoundCrsRecord {
+            code: "S_JTSK_BALTIC_HEIGHT",
+            name: "S-JTSK / Krovak + Baltic 1957 height",
+            horizontal_crs_code: 5513,
+            vertical_crs_code: 8357,
+            extent_codes: vec![1079],
+        };
+
+        let encoded = encode(|out, strings| {
+            operation.encode(out, &mut |text| strings(text));
+            nkg_operation.encode(out, &mut |text| strings(text));
+            compound.encode(out, &mut |text| strings(text));
+        });
+        let strings = StringTable::decode(&encoded.strings, encoded.string_count).unwrap();
+        let mut reader = Reader::new(&encoded.payload);
+        assert_eq!(
+            OperationRecord::decode(&mut reader, &strings).unwrap(),
+            operation
+        );
+        assert_eq!(
+            OperationRecord::decode(&mut reader, &strings).unwrap(),
+            nkg_operation
+        );
+        assert_eq!(
+            ProjCompoundCrsRecord::decode(&mut reader, &strings).unwrap(),
+            compound
+        );
+        assert!(reader.is_exhausted());
+    }
+
+    #[test]
     fn epsg_codes_sort_before_proj_codes() {
         let mut codes = [
             OperationCode::Proj("WGS84_TO_WGS84_G1150"),
@@ -1398,6 +1553,10 @@ mod tests {
             Ok(OperationCode::Proj("BI_HEIGHT_TO_ODN_HEIGHT"))
         );
         assert_eq!(OperationCode::parse("4442"), Ok(OperationCode::Epsg(4442)));
+        assert_eq!(
+            OperationCode::parse("NKG:NO_2020_INTRAPLATE"),
+            Ok(OperationCode::Nkg("NO_2020_INTRAPLATE"))
+        );
         assert!(OperationCode::parse("EPSG:4442").is_err());
     }
 

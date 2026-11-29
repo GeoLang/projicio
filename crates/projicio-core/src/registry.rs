@@ -4,8 +4,9 @@
 //! It carries names, kind, deprecation, datum links, areas of use, and datum
 //! aliases, plus the definitions behind EPSG's geodetic, projected, vertical,
 //! compound and engineering CRSs, deprecated ones included, every current EPSG
-//! coordinate operation and PROJ's own operations between EPSG CRSs, looked up
-//! by code.
+//! coordinate operation, PROJ's own operations between EPSG CRSs and its PROJ
+//! string operations with the PROJ-authority compound CRSs they reach, looked
+//! up by code.
 //! Nothing here takes part in transforming a coordinate.
 //!
 //! The blob is parsed once on first use. The provenance file next to it
@@ -19,20 +20,21 @@ use projicio_epsg_format::{
     NO_CODE, SECTION_CONVERSION, SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM,
     SECTION_CRS, SECTION_CRS_DEFINITION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID,
     SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE,
-    SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_STRING, SECTION_SUPERSESSION,
-    SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION, read,
+    SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS,
+    SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION,
+    read,
 };
 use std::sync::OnceLock;
 use thiserror::Error;
 
 pub use projicio_epsg_format::records::{
-    Axis, ConversionRecord, CoordinateSystemKind, CoordinateSystemRecord, CrsDefinitionKind,
-    CrsDefinitionRecord, DatumEnsemble, DatumRecord, EllipsoidRecord, EllipsoidShape,
-    EngineeringDatumRecord, GeodeticCrsType, GridAlternativeRecord, GridFileReference,
-    HelmertParameters, Measure, MeasuredVector, OperationCode, OperationKind, OperationMethod,
-    OperationRecord, OperationStep, ParameterValue, PrimeMeridianRecord, StepDirection,
-    StepReference, SupersessionRecord, TransformationParameters, UnitKind, UnitRecord,
-    VerticalDatumRecord,
+    Axis, ConversionRecord, CoordinateSystemKind, CoordinateSystemRecord, CrsCode,
+    CrsDefinitionKind, CrsDefinitionRecord, DatumEnsemble, DatumRecord, EllipsoidRecord,
+    EllipsoidShape, EngineeringDatumRecord, GeodeticCrsType, GridAlternativeRecord,
+    GridFileReference, HelmertParameters, Measure, MeasuredVector, OperationCode, OperationKind,
+    OperationMethod, OperationRecord, OperationStep, ParameterValue, PrimeMeridianRecord,
+    ProjCompoundCrsRecord, StepDirection, StepReference, SupersessionRecord,
+    TransformationParameters, UnitKind, UnitRecord, VerticalDatumRecord,
 };
 
 static REGISTRY_BYTES: &[u8] = include_bytes!("../data/epsg.bin");
@@ -191,6 +193,14 @@ pub fn crs_definition(code: u32) -> Option<&'static CrsDefinitionRecord> {
 
 pub fn crs_definitions() -> &'static [CrsDefinitionRecord] {
     &registry().crs_definitions
+}
+
+pub fn proj_compound_crs(code: &str) -> Option<&'static ProjCompoundCrsRecord<'static>> {
+    let definitions = &registry().proj_compound_crs;
+    let index = definitions
+        .binary_search_by(|definition| definition.code.cmp(code))
+        .ok()?;
+    Some(&definitions[index])
 }
 
 pub fn conversion(code: u32) -> Option<&'static ConversionRecord<'static>> {
@@ -436,6 +446,7 @@ struct Registry {
     engineering_datums: Vec<EngineeringDatumRecord<'static>>,
     coordinate_systems: Vec<CoordinateSystemRecord<'static>>,
     crs_definitions: Vec<CrsDefinitionRecord>,
+    proj_compound_crs: Vec<ProjCompoundCrsRecord<'static>>,
     conversions: Vec<ConversionRecord<'static>>,
     operations: Vec<OperationRecord<'static>>,
     non_geodetic_operations: Vec<OperationRecord<'static>>,
@@ -568,6 +579,9 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
         GridAlternativeRecord::decode(reader, &strings)
     })?;
     let supersessions = decode_section(&table, SECTION_SUPERSESSION, SupersessionRecord::decode)?;
+    let proj_compound_crs = decode_section(&table, SECTION_PROJ_COMPOUND_CRS, |reader| {
+        ProjCompoundCrsRecord::decode(reader, &strings)
+    })?;
 
     require_sorted(units.iter().map(|unit| unit.code), SECTION_UNIT_OF_MEASURE)?;
     require_sorted(
@@ -607,6 +621,14 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
             return Err(RegistryError::UnsortedSection { tag });
         }
     }
+    if proj_compound_crs
+        .windows(2)
+        .any(|pair| pair[0].code >= pair[1].code)
+    {
+        return Err(RegistryError::UnsortedSection {
+            tag: SECTION_PROJ_COMPOUND_CRS,
+        });
+    }
     if grid_alternatives
         .windows(2)
         .any(|pair| pair[0].original_name >= pair[1].original_name)
@@ -638,6 +660,7 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
         engineering_datums,
         coordinate_systems,
         crs_definitions,
+        proj_compound_crs,
         conversions,
         operations,
         non_geodetic_operations,
@@ -662,22 +685,26 @@ fn index_operation_endpoints(operations: &[OperationRecord<'static>]) -> Vec<Ope
     let mut endpoints: Vec<OperationEndpoint> = operations
         .iter()
         .enumerate()
-        .flat_map(|(operation_index, operation)| {
-            [
+        .filter_map(|(operation_index, operation)| {
+            // proj's buildCRSIds reaches a PROJ-authority crs only by identifying a crs as it, which is not ported
+            let source = operation.source_crs_code.epsg()?;
+            let target = operation.target_crs_code.epsg()?;
+            Some([
                 OperationEndpoint {
-                    crs_code: operation.source_crs_code,
-                    other_crs_code: operation.target_crs_code,
+                    crs_code: source,
+                    other_crs_code: target,
                     operation_index,
                     inverse: false,
                 },
                 OperationEndpoint {
-                    crs_code: operation.target_crs_code,
-                    other_crs_code: operation.source_crs_code,
+                    crs_code: target,
+                    other_crs_code: source,
                     operation_index,
                     inverse: true,
                 },
-            ]
+            ])
         })
+        .flatten()
         .collect();
     endpoints.sort_by_key(|endpoint| {
         (
@@ -1256,7 +1283,7 @@ mod tests {
         assert_eq!(operation.name, "NAD83 to WGS 84 (1)");
         assert_eq!(
             (operation.source_crs_code, operation.target_crs_code),
-            (4269, 4326)
+            (CrsCode::Epsg(4269), CrsCode::Epsg(4326))
         );
         assert_eq!(operation.accuracy, Some(4.0));
         assert_eq!(operation.extent_codes, [1325]);
@@ -1286,7 +1313,7 @@ mod tests {
         assert_eq!(operation.name, "ETRS89 to WGS 84 (1)");
         assert_eq!(
             (operation.source_crs_code, operation.target_crs_code),
-            (4258, 4326)
+            (CrsCode::Epsg(4258), CrsCode::Epsg(4326))
         );
         assert_eq!(operation.accuracy, Some(1.0));
         assert_eq!(operation.extent_codes, [4755]);
@@ -1301,7 +1328,7 @@ mod tests {
         assert_eq!(operation.name, "ITRF2014 to ETRF2014 (1)");
         assert_eq!(
             (operation.source_crs_code, operation.target_crs_code),
-            (7789, 8401)
+            (CrsCode::Epsg(7789), CrsCode::Epsg(8401))
         );
         assert_eq!(operation.extent_codes, [1298]);
 
@@ -1368,7 +1395,7 @@ mod tests {
         assert_eq!(operation.name, "KKJ to EUREF-FIN (3)");
         assert_eq!(
             (operation.source_crs_code, operation.target_crs_code),
-            (4123, 10690)
+            (CrsCode::Epsg(4123), CrsCode::Epsg(10690))
         );
         assert_eq!(operation.accuracy, Some(0.03));
         assert_eq!(
@@ -1381,7 +1408,10 @@ mod tests {
         );
 
         let tin = coordinate_operation(OperationCode::Epsg(10703)).unwrap();
-        assert_eq!((tin.source_crs_code, tin.target_crs_code), (2393, 3067));
+        assert_eq!(
+            (tin.source_crs_code, tin.target_crs_code),
+            (CrsCode::Epsg(2393), CrsCode::Epsg(3067))
+        );
         assert_eq!(
             conversion(18193).unwrap().name,
             "Finland Uniform Coordinate System"
@@ -1480,7 +1510,7 @@ mod tests {
         assert_eq!(operation.name, "KKJ to EUREF-FIN (using EPSG:10703)");
         assert_eq!(
             (operation.source_crs_code, operation.target_crs_code),
-            (4123, 10690)
+            (CrsCode::Epsg(4123), CrsCode::Epsg(10690))
         );
         assert_eq!(operation.accuracy, None);
         assert_eq!(operation.extent_codes, [3333]);
@@ -1502,12 +1532,12 @@ mod tests {
     }
 
     #[test]
-    fn proj_authority_helmert_sits_after_every_epsg_operation() {
+    fn proj_authority_helmert_sits_between_the_epsg_and_nkg_operations() {
         let operation = coordinate_operation(OperationCode::Proj("WGS84_TO_WGS84_G1762")).unwrap();
         assert_eq!(operation.name, "WGS 84 to WGS 84 (G1762)");
         assert_eq!(
             (operation.source_crs_code, operation.target_crs_code),
-            (4326, 9057)
+            (CrsCode::Epsg(4326), CrsCode::Epsg(9057))
         );
         assert_eq!(operation.accuracy, Some(2.0));
         assert_eq!(operation.extent_codes, [1262]);
@@ -1516,12 +1546,53 @@ mod tests {
                 .iter()
                 .any(|directed| directed.operation.code == operation.code && !directed.inverse)
         );
-        let last = registry().operations.last().unwrap();
-        assert!(matches!(last.code, OperationCode::Proj(_)));
+        let codes: Vec<OperationCode> = registry()
+            .operations
+            .iter()
+            .map(|operation| operation.code)
+            .collect();
+        let first_proj = codes
+            .iter()
+            .position(|code| matches!(code, OperationCode::Proj(_)))
+            .unwrap();
+        let first_nkg = codes
+            .iter()
+            .position(|code| matches!(code, OperationCode::Nkg(_)))
+            .unwrap();
+        assert!(matches!(codes[first_proj - 1], OperationCode::Epsg(_)));
+        assert!(matches!(codes[first_nkg - 1], OperationCode::Proj(_)));
+        assert!(matches!(codes.last(), Some(OperationCode::Nkg(_))));
+    }
+
+    #[test]
+    fn proj_string_operations_keep_their_pipeline_and_reach_proj_compound_crs() {
+        let operation =
+            non_geodetic_operation(OperationCode::Proj("ETRS89_3D_TO_S_JTSK_BALTIC_HEIGHT"))
+                .unwrap();
         assert_eq!(
-            coordinate_operation(OperationCode::Proj("S_JTSK_GEOG_TO_S_JTSK05_GEOG")),
-            None
+            (operation.source_crs_code, operation.target_crs_code),
+            (CrsCode::Epsg(4937), CrsCode::Proj("S_JTSK_BALTIC_HEIGHT"))
         );
+        assert_eq!(operation.accuracy, Some(0.05));
+        assert!(matches!(
+            operation.kind,
+            OperationKind::ProjStringTransformation(proj_string)
+                if proj_string.starts_with("+proj=pipeline +step +proj=axisswap +order=2,1")
+        ));
+        let compound = proj_compound_crs("S_JTSK_BALTIC_HEIGHT").unwrap();
+        assert_eq!(
+            (compound.horizontal_crs_code, compound.vertical_crs_code),
+            (5513, 8357)
+        );
+        let concatenated =
+            coordinate_operation(OperationCode::Proj("S_JTSK_GEOG_TO_S_JTSK05_GEOG")).unwrap();
+        assert_eq!(
+            (concatenated.source_crs_code, concatenated.target_crs_code),
+            (CrsCode::Epsg(4156), CrsCode::Epsg(5228))
+        );
+        assert!(non_geodetic_operations_from(4937).iter().all(|directed| {
+            directed.operation.code != OperationCode::Proj("ETRS89_3D_TO_S_JTSK_BALTIC_HEIGHT")
+        }));
     }
 
     #[test]
@@ -1628,7 +1699,7 @@ mod tests {
         assert_eq!(operation.name, "WGS 84 to EGM96 height (1)");
         assert_eq!(
             (operation.source_crs_code, operation.target_crs_code),
-            (4979, 5773)
+            (CrsCode::Epsg(4979), CrsCode::Epsg(5773))
         );
         assert_eq!(operation.accuracy, Some(1.0));
         assert_eq!(operation.extent_codes, [1262]);
@@ -1677,7 +1748,7 @@ mod tests {
         let operation = non_geodetic_operation(OperationCode::Epsg(9704)).unwrap();
         assert_eq!(
             (operation.source_crs_code, operation.target_crs_code),
-            (4979, 9518)
+            (CrsCode::Epsg(4979), CrsCode::Epsg(9518))
         );
         let OperationKind::GridTransformation(parameters) = &operation.kind else {
             panic!(

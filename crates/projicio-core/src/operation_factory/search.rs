@@ -113,6 +113,7 @@ fn create_operation_without_database(
 enum RegistryAuthority {
     Proj,
     Epsg,
+    Nkg,
 }
 
 impl RegistryAuthority {
@@ -121,6 +122,7 @@ impl RegistryAuthority {
             (self, code),
             (RegistryAuthority::Proj, OperationCode::Proj(_))
                 | (RegistryAuthority::Epsg, OperationCode::Epsg(_))
+                | (RegistryAuthority::Nkg, OperationCode::Nkg(_))
         )
     }
 }
@@ -505,9 +507,13 @@ impl<'a> Search<'a> {
     }
 
     fn registry_authorities(&self) -> &'static [RegistryAuthority] {
-        // proj.db's authority_to_authority_preference gives PROJ,EPSG,NKG from EPSG to EPSG, and the registry holds no NKG operation
+        // proj.db's authority_to_authority_preference gives PROJ,EPSG,NKG from EPSG to EPSG
         match self.context.authority {
-            OperationAuthority::Any => &[RegistryAuthority::Proj, RegistryAuthority::Epsg],
+            OperationAuthority::Any => &[
+                RegistryAuthority::Proj,
+                RegistryAuthority::Epsg,
+                RegistryAuthority::Nkg,
+            ],
             OperationAuthority::Epsg => &[RegistryAuthority::Epsg],
         }
     }
@@ -1270,7 +1276,9 @@ impl<'a> Search<'a> {
                     first.operation.source_crs_code
                 } else {
                     first.operation.target_crs_code
-                };
+                }
+                .epsg()
+                .expect("registry::operations_from indexes operations between EPSG CRSs only");
                 let seconds = if second_from_target {
                     operations_between_any(target_code, intermediate_code)
                 } else {
@@ -1441,7 +1449,9 @@ impl<'a> Search<'a> {
                         operation.source_crs_code
                     } else {
                         operation.target_crs_code
-                    };
+                    }
+                    .epsg()
+                    .expect("registry::operations_from indexes operations between EPSG CRSs only");
                     let Some(CrsDefinitionKind::Geodetic { datum_code, .. }) =
                         registry::crs_definition(other_code).map(|definition| definition.kind)
                     else {

@@ -17,6 +17,8 @@ pub(super) struct Extent {
     pub north: f64,
     pub resolution_x: f64,
     pub resolution_y: f64,
+    // grids.cpp ExtentAndRes::isGeographic, false for a grid in projected metres
+    pub is_geographic: bool,
 }
 
 impl Extent {
@@ -37,13 +39,13 @@ impl Extent {
         if !(point.phi + epsilon >= self.south && point.phi - epsilon <= self.north) {
             return false;
         }
-        if self.east - self.west + self.resolution_x >= 2.0 * PI - 1e-10 {
+        if self.is_geographic && self.east - self.west + self.resolution_x >= 2.0 * PI - 1e-10 {
             return true;
         }
         let mut lambda = point.lambda;
-        if lambda + epsilon < self.west {
+        if self.is_geographic && lambda + epsilon < self.west {
             lambda += 2.0 * PI;
-        } else if lambda - epsilon > self.east {
+        } else if self.is_geographic && lambda - epsilon > self.east {
             lambda -= 2.0 * PI;
         }
         lambda + epsilon >= self.west && lambda - epsilon <= self.east

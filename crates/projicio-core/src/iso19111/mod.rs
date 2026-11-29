@@ -8,16 +8,17 @@ mod identify;
 pub mod metadata;
 pub mod method_and_parameter_codes;
 pub mod operation;
+pub(crate) mod proj_pipeline;
 mod proj_string;
 mod projjson;
 mod wkt;
 
-pub(crate) use proj_string::proj_well_known_prime_meridian;
+pub(crate) use proj_string::{proj_named_ellipsoid, proj_well_known_prime_meridian};
 pub(crate) use projjson::rounded_epoch_in_decimal_year;
 
 pub use coordinate_operation::{
     ConcatenatedOperation, CoordinateEpochs, CoordinateOperation, PointMotionOperation,
-    ProjBasedOperation, VerticalHorizontalCrs,
+    ProjBasedOperation, ProjStringOperation, VerticalHorizontalCrs,
 };
 pub use crs::{
     BoundCrs, CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs, GeoidModel,

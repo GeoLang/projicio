@@ -6,7 +6,7 @@
   },
   "registry_format": {
     "magic": "EPSGMETA",
-    "version": 6
+    "version": 7
   },
   "source_database": {
     "kind": "PROJ proj.db",
@@ -17,14 +17,14 @@
   },
   "output": {
     "file_name": "epsg.bin",
-    "byte_len": 1375046,
-    "sha256": "sha256:7dc26d2016235f8239b906939dd89d1f42f0056b0939e34d05a3af82602773df"
+    "byte_len": 1389351,
+    "sha256": "sha256:45b167904d87db32ec737e506989ddba358f8bbc41cbb6d342004b8cdf021e7a"
   },
   "counts": {
     "crs": 7724,
     "extents": 3428,
     "datum_aliases": 1882,
-    "strings": 8229,
+    "strings": 8315,
     "units_of_measure": 42,
     "ellipsoids": 53,
     "prime_meridians": 14,
@@ -33,10 +33,11 @@
     "engineering_datums": 14,
     "coordinate_systems": 94,
     "crs_definitions": 7724,
+    "proj_compound_crs": 4,
     "conversions": 2506,
-    "coordinate_operations": 2069,
-    "non_geodetic_operations": 838,
-    "grid_alternatives": 391,
+    "coordinate_operations": 2087,
+    "non_geodetic_operations": 846,
+    "grid_alternatives": 394,
     "supersessions": 348
   }
 }

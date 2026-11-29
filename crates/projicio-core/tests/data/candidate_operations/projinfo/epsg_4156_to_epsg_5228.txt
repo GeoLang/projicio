@@ -1,0 +1,3 @@
+Candidate operations found: 2
+PROJ:S_JTSK_GEOG_TO_S_JTSK05_GEOG, S-JTSK (EPSG:4156) to S-JTSK/05 (EPSG:5228), 0.035 m, Czechia., at least one grid missing
+EPSG:5241, S-JTSK to S-JTSK/05 (1), 0.1 m, Czechia.

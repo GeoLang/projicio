@@ -1,7 +1,7 @@
 use projicio_core::registry::{
-    self, CoordinateSystemKind, CrsDefinitionKind, CrsKind, EllipsoidShape, GeodeticCrsType,
-    GridFileReference, Measure, MeasuredVector, OperationCode, OperationKind, ParameterValue,
-    StepDirection, StepReference, TransformationParameters, UnitKind,
+    self, CoordinateSystemKind, CrsCode, CrsDefinitionKind, CrsKind, EllipsoidShape,
+    GeodeticCrsType, GridFileReference, Measure, MeasuredVector, OperationCode, OperationKind,
+    ParameterValue, StepDirection, StepReference, TransformationParameters, UnitKind,
 };
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Write};
@@ -18,6 +18,13 @@ fn vector(value: Option<MeasuredVector>) -> Value {
         Value::Null,
         |vector| json!({"values": vector.values, "unit_code": vector.unit_code}),
     )
+}
+
+fn crs_code(code: CrsCode<'_>) -> Value {
+    match code {
+        CrsCode::Epsg(code) => json!(code),
+        CrsCode::Proj(_) => json!(code.to_string()),
+    }
 }
 
 fn parameters(values: &[ParameterValue<'_>]) -> Value {
@@ -98,6 +105,10 @@ fn operation_kind(kind: &OperationKind<'_>) -> Value {
                     Value::Array(fields)
                 })
                 .collect::<Vec<_>>(),
+        }),
+        OperationKind::ProjStringTransformation(proj_string) => json!({
+            "kind": "proj_string",
+            "proj_string": proj_string,
         }),
     }
 }
@@ -242,8 +253,8 @@ fn record(kind: &str, key: &str) -> Value {
                 .map_or(Value::Null, |operation| {
                     json!({
                         "name": operation.name,
-                        "source_crs_code": operation.source_crs_code,
-                        "target_crs_code": operation.target_crs_code,
+                        "source_crs_code": crs_code(operation.source_crs_code),
+                        "target_crs_code": crs_code(operation.target_crs_code),
                         "accuracy": operation.accuracy,
                         "extent_codes": operation.extent_codes,
                         "kind": operation_kind(&operation.kind),

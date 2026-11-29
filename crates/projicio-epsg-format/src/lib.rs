@@ -10,8 +10,10 @@
 //! links, areas of use and datum aliases, and the definitions behind them
 //! (units, ellipsoids, prime meridians, geodetic, vertical and engineering
 //! datums, coordinate systems, CRS definitions of every kind, conversions)
-//! plus every current EPSG coordinate operation, and PROJ's own operations
-//! between EPSG CRSs. It never carries transform behavior.
+//! plus every current EPSG coordinate operation, PROJ's own operations
+//! between EPSG CRSs, the NKG PROJ string operations between EPSG CRSs, and
+//! PROJ's PROJ string operations, with the PROJ-authority
+//! compound CRSs these reach. It never carries transform behavior.
 //!
 //! # Container
 //!
@@ -54,8 +56,9 @@
 //! - [`SECTION_ENGINEERING_DATUM`] — engineering datums
 //! - [`SECTION_NON_GEODETIC_OPERATION`] — coordinate operations whose source
 //!   or target CRS is not geodetic
+//! - [`SECTION_PROJ_COMPOUND_CRS`] — proj.db's PROJ-authority compound CRSs
 //!
-//! Tag 15 is reserved and unassigned. Tags 19 and above are free for future
+//! Tag 15 is reserved and unassigned. Tags 20 and above are free for future
 //! use.
 //!
 //! # Records
@@ -96,7 +99,7 @@
 //!
 //! # Compact records
 //!
-//! Tags 4 to 14 and 16 to 18 are encoded and decoded by [`records`]. Their fields follow
+//! Tags 4 to 14 and 16 to 19 are encoded and decoded by [`records`]. Their fields follow
 //! each other with no fixed offsets:
 //!
 //! - `varint` is unsigned LEB128. Codes, counts and string references are
@@ -141,8 +144,11 @@
 //!                  vertical CRS code), extent codes
 //! conversion       code, name string, method, parameters
 //! operation        operation code, name string, source CRS code, target
-//!                  CRS code, accuracy optional decimal, extent codes, kind
-//!                  u8, body
+//!                  CRS code (both encoded as an operation code is, EPSG or
+//!                  PROJ),
+//!                  accuracy optional decimal, extent codes, kind u8, body
+//! PROJ compound CRS  code string, name string, horizontal CRS code,
+//!                  vertical CRS code, extent codes
 //! grid alternative original name string, PROJ grid name optional string,
 //!                  old PROJ grid name optional string, format string,
 //!                  PROJ method string, URL optional string, flags u8
@@ -153,8 +159,8 @@
 //! method      code, name string
 //! parameters  count varint, then per parameter: code, name string,
 //!             value decimal, unit code
-//! operation code  varint `EPSG code << 1`, or `string << 1 | 1` for a
-//!             PROJ-authority code
+//! operation code  varint `EPSG code << 2`, `string << 2 | 1` for a
+//!             PROJ-authority code or `string << 2 | 2` for an NKG one
 //! ```
 //!
 //! Operation bodies by kind:
@@ -173,8 +179,10 @@
 //!                 `payload << 4 | direction << 2 | kind`: kind 0 an EPSG
 //!                 operation with the payload its code, 1 an EPSG conversion
 //!                 with the payload its code, 2 a PROJ-authority operation
-//!                 with the payload its code string; direction 0 none (EPSG
+//!                 and 3 an NKG one with the payload its code string; direction 0 none (EPSG
 //!                 steps), 1 forward, 2 reverse
+//! 5 PROJ string   the PROJ string string, proj.db's method name for its
+//!                 PROJ:PROJString method
 //! ```
 //!
 //! Extent codes list every area of use in the order PROJ reads them: scopes
@@ -187,7 +195,7 @@ pub mod records;
 /// File magic, the first eight bytes of the container.
 pub const MAGIC: [u8; 8] = *b"EPSGMETA";
 /// Container format version. Bump on any layout or semantic change.
-pub const VERSION: u16 = 6;
+pub const VERSION: u16 = 7;
 /// Magic (8) + format version (2) + section count (2).
 pub const HEADER_SIZE: usize = 12;
 /// Tag (4) + record count (4) + byte offset (4) + byte length (4).
@@ -214,8 +222,9 @@ pub const SECTION_SUPERSESSION: u32 = 14;
 pub const SECTION_VERTICAL_DATUM: u32 = 16;
 pub const SECTION_ENGINEERING_DATUM: u32 = 17;
 pub const SECTION_NON_GEODETIC_OPERATION: u32 = 18;
+pub const SECTION_PROJ_COMPOUND_CRS: u32 = 19;
 /// Tags below this value are assigned or reserved by this crate.
-pub const FIRST_UNRESERVED_SECTION_TAG: u32 = 19;
+pub const FIRST_UNRESERVED_SECTION_TAG: u32 = 20;
 
 /// A CRS expressed in longitude and latitude.
 pub const CRS_KIND_GEOGRAPHIC: u8 = 1;

@@ -15,7 +15,8 @@ use super::coordinate_operation::{
     PARAMETER_TRANSFORMATION_REFERENCE_EPOCH, PARAMETER_X_AXIS_ROTATION,
     PARAMETER_X_AXIS_TRANSLATION, PARAMETER_Y_AXIS_ROTATION, PARAMETER_Y_AXIS_TRANSLATION,
     PARAMETER_Z_AXIS_ROTATION, PARAMETER_Z_AXIS_TRANSLATION, PointMotionOperation,
-    build_operation_name, epsg_parameter, inverse_transformation_name, modified_identifiers,
+    ProjStringOperation, build_operation_name, epsg_parameter, inverse_transformation_name,
+    modified_identifiers,
 };
 use super::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, Meridian,
@@ -57,12 +58,13 @@ use super::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
     Transformation,
 };
+use super::proj_pipeline::parse_pipeline;
 use super::projjson::format_general;
 use crate::Error;
 use crate::registry::{
-    self, CoordinateSystemKind, CrsDefinitionKind, DatumRecord, GeodeticCrsType, HelmertParameters,
-    OperationCode, OperationKind, OperationRecord, OperationStep, StepDirection, StepReference,
-    TransformationParameters, UnitKind, VerticalDatumRecord,
+    self, CoordinateSystemKind, CrsCode, CrsDefinitionKind, DatumRecord, GeodeticCrsType,
+    HelmertParameters, OperationCode, OperationKind, OperationRecord, OperationStep, StepDirection,
+    StepReference, TransformationParameters, UnitKind, VerticalDatumRecord,
 };
 
 fn epsg_identifiers(code: u32) -> Vec<Identifier> {
@@ -574,6 +576,37 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
     }
 }
 
+fn create_proj_compound_crs(code: &str) -> Result<Crs, Error> {
+    // factory.cpp AuthorityFactory::createCompoundCRS for the PROJ authority
+    let definition = registry::proj_compound_crs(code)
+        .ok_or_else(|| not_found("compound CRS", format!("PROJ:{code}")))?;
+    let horizontal = create_coordinate_reference_system(definition.horizontal_crs_code)?;
+    let vertical = create_coordinate_reference_system(definition.vertical_crs_code)?;
+    if !matches!(vertical, Crs::Vertical(_)) {
+        return Err(cannot_build(
+            "CRS",
+            format!("PROJ:{code}"),
+            "its vertical component is not a vertical CRS".to_string(),
+        ));
+    }
+    let components = vec![horizontal, vertical];
+    CompoundCrs::check_components(&components)?;
+    Ok(Crs::Compound(CompoundCrs {
+        name: definition.name.to_string(),
+        identifiers: vec![Identifier::new("PROJ", code)],
+        remarks: String::new(),
+        domains: usage_domains(&definition.extent_codes)?,
+        components,
+    }))
+}
+
+pub fn create_coordinate_reference_system_of(code: CrsCode<'_>) -> Result<Crs, Error> {
+    match code {
+        CrsCode::Epsg(code) => create_coordinate_reference_system(code),
+        CrsCode::Proj(code) => create_proj_compound_crs(code),
+    }
+}
+
 fn parameter_value(
     code: u32,
     name: &str,
@@ -667,8 +700,12 @@ fn operation_common(record: &OperationRecord<'_>) -> Result<OperationCommon, Err
         name: record.name.to_string(),
         identifiers: operation_identifiers(record.code),
         domains: usage_domains(&record.extent_codes)?,
-        source_crs: Box::new(create_coordinate_reference_system(record.source_crs_code)?),
-        target_crs: Box::new(create_coordinate_reference_system(record.target_crs_code)?),
+        source_crs: Box::new(create_coordinate_reference_system_of(
+            record.source_crs_code,
+        )?),
+        target_crs: Box::new(create_coordinate_reference_system_of(
+            record.target_crs_code,
+        )?),
         accuracies: record_accuracies(record.accuracy),
     })
 }
@@ -942,6 +979,23 @@ fn create_operation_with_known_inverse(
         OperationKind::ConcatenatedOperation(steps) => Ok(KnownInverse::alone(
             CoordinateOperation::Concatenated(concatenated_operation(record, steps)?),
         )),
+        OperationKind::ProjStringTransformation(proj_string) => {
+            let common = operation_common(record)?;
+            // factory.cpp createCoordinateOperation builds the PROJString method through SingleOperation::createPROJBased, which throws for a string it cannot parse
+            parse_pipeline(proj_string)?;
+            Ok(KnownInverse::alone(CoordinateOperation::ProjString(
+                ProjStringOperation {
+                    name: common.name,
+                    identifiers: common.identifiers,
+                    remarks: String::new(),
+                    domains: common.domains,
+                    source_crs: common.source_crs,
+                    target_crs: common.target_crs,
+                    proj_string: proj_string.to_string(),
+                    accuracies: common.accuracies,
+                },
+            )))
+        }
     }
 }
 
@@ -1444,6 +1498,12 @@ impl ChainStep {
                     transformation,
                 ))),
             })),
+            ChainStep::Operation(KnownInverse {
+                operation: CoordinateOperation::ProjString(operation),
+                inverse: None,
+            }) => Ok(ChainStep::Operation(KnownInverse::alone(
+                CoordinateOperation::ProjString(operation.inverse()?),
+            ))),
             ChainStep::Operation(step) => Err(Error::Factory {
                 kind: "concatenated operation step",
                 code: step.operation.name().to_string(),
@@ -1807,8 +1867,8 @@ fn concatenated_operation(
         .iter()
         .map(chain_step)
         .collect::<Result<Vec<_>, Error>>()?;
-    let source_crs = create_coordinate_reference_system(record.source_crs_code)?;
-    let target_crs = create_coordinate_reference_system(record.target_crs_code)?;
+    let source_crs = create_coordinate_reference_system_of(record.source_crs_code)?;
+    let target_crs = create_coordinate_reference_system_of(record.target_crs_code)?;
     fix_steps(
         code,
         &mut chain,

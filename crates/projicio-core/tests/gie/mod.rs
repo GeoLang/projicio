@@ -80,6 +80,7 @@ pub enum Outcome {
 #[derive(Debug)]
 pub enum Failure {
     Outside { error: f64 },
+    TimeOutside { years: f64 },
     Raised(Error),
     DidNotFail,
 }
@@ -88,6 +89,7 @@ impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Failure::Outside { error } => write!(f, "off by {error:.3e}"),
+            Failure::TimeOutside { years } => write!(f, "time off by {years:.3e} years"),
             Failure::Raised(error) => write!(f, "raised {error}"),
             Failure::DidNotFail => write!(f, "returned a coordinate where failure is expected"),
         }
@@ -98,8 +100,6 @@ impl fmt::Display for Failure {
 pub enum SkipReason {
     ProjString,
     RequiredGridNotRegistered,
-    ThirdCoordinate,
-    Time,
     ErrorCode,
 }
 
@@ -108,8 +108,6 @@ impl SkipReason {
         match self {
             SkipReason::ProjString => "PROJ string operation",
             SkipReason::RequiredGridNotRegistered => "require_grid not registered",
-            SkipReason::ThirdCoordinate => "height or geocentric coordinate",
-            SkipReason::Time => "time coordinate",
             SkipReason::ErrorCode => "PROJ error code expected",
         }
     }
@@ -545,7 +543,6 @@ struct Side {
     code: u32,
     swap_axes: bool,
     angular: bool,
-    geocentric: bool,
 }
 
 impl Side {
@@ -553,25 +550,30 @@ impl Side {
         format!("EPSG:{}", self.code)
     }
 
-    fn in_projicio_order(&self, coordinate: &Coordinate) -> (f64, f64) {
-        let [x, y, ..] = coordinate.values;
-        if self.swap_axes { (y, x) } else { (x, y) }
+    fn in_projicio_order(&self, coordinate: &Coordinate) -> Coord3d {
+        let [x, y, z, _] = coordinate.values;
+        if self.swap_axes {
+            Coord3d::new(y, x, z)
+        } else {
+            Coord3d::new(x, y, z)
+        }
     }
 
-    fn distance(&self, a: (f64, f64), b: (f64, f64)) -> f64 {
+    fn distance(&self, a: Coord3d, b: Coord3d) -> f64 {
         // gie counts a NaN result as a match when NaN is expected
-        if a.0.is_nan() && b.0.is_nan() {
+        if a.x.is_nan() && b.x.is_nan() {
             return 0.0;
         }
+        let vertical = a.z - b.z;
         if !self.angular {
-            return (a.0 - b.0).hypot(a.1 - b.1);
+            return (a.x - b.x).hypot(a.y - b.y).hypot(vertical);
         }
         // the chord on GRS80 is within a micrometre of gie's geodesic distance below 1 km
         let grs80 = GeocentricConversion::new(&Ellipsoid::GRS80).expect("GRS80 is an ellipsoid");
-        let geocentric = |(longitude, latitude): (f64, f64)| {
+        let geocentric = |point: Coord3d| {
             grs80.forward(GeodeticCoord {
-                longitude: longitude.to_radians(),
-                latitude: latitude.to_radians(),
+                longitude: point.x.to_radians(),
+                latitude: point.y.to_radians(),
                 height: 0.0,
             })
         };
@@ -579,7 +581,10 @@ impl Side {
         let (Ok(p), Ok(q)) = (geocentric(a), geocentric(b)) else {
             return f64::INFINITY;
         };
-        ((p.x - q.x).powi(2) + (p.y - q.y).powi(2) + (p.z - q.z).powi(2)).sqrt()
+        // proj_lpz_dist is the hypotenuse of the geodesic distance and the height difference
+        ((p.x - q.x).powi(2) + (p.y - q.y).powi(2) + (p.z - q.z).powi(2))
+            .sqrt()
+            .hypot(vertical)
     }
 }
 
@@ -633,7 +638,6 @@ impl AxisTable {
             code,
             swap_axes,
             angular: axis.unit == "degree",
-            geocentric: axis.kind == "GeodeticCRS",
         }
     }
 
@@ -644,24 +648,8 @@ impl AxisTable {
             code,
             swap_axes: false,
             angular: axis.kind == "GeographicCRS",
-            geocentric: axis.kind == "GeodeticCRS",
         }
     }
-}
-
-fn unusable_dimensions(case: &Case, source: &Side, target: &Side) -> Option<SkipReason> {
-    let expected = match &case.check {
-        Check::Coordinate(expected) => Some(expected),
-        _ => None,
-    };
-    let given = || std::iter::once(&case.accept).chain(expected);
-    let height_given = given().any(|c| c.dimensions >= 3 && c.values[2] != 0.0);
-    if source.geocentric || target.geocentric || height_given {
-        return Some(SkipReason::ThirdCoordinate);
-    }
-    given()
-        .any(|c| c.dimensions >= 4 && c.values[3] != 0.0)
-        .then_some(SkipReason::Time)
 }
 
 fn within(error: f64, tolerance: f64) -> Outcome {
@@ -672,22 +660,47 @@ fn within(error: f64, tolerance: f64) -> Outcome {
     }
 }
 
+// gie.cpp's TEMPORAL_THRESHOLD_IN_YEAR
+const TIME_TOLERANCE_IN_YEARS: f64 = 1e-4;
+
+fn compare(
+    target: &Side,
+    output: Coord3d,
+    output_time: f64,
+    expected: &Coordinate,
+    tolerance: f64,
+) -> Outcome {
+    // gie zeroes the output height when the expected coordinate has no height
+    let output = if expected.dimensions < 3 {
+        Coord3d { z: 0.0, ..output }
+    } else {
+        output
+    };
+    let years = (expected.values[3] - output_time).abs();
+    match within(
+        target.distance(output, target.in_projicio_order(expected)),
+        tolerance,
+    ) {
+        Outcome::Passed if expected.dimensions == 4 && years > TIME_TOLERANCE_IN_YEARS => {
+            Outcome::Failed(Failure::TimeOutside { years })
+        }
+        outcome => outcome,
+    }
+}
+
 fn roundtrip_distance(
     forward: &Transform,
     inverse: &Transform,
     source: &Side,
-    start: (f64, f64),
+    start: Coord3d,
     trips: u32,
 ) -> Result<f64, Error> {
-    let horizontal = |point: Coord3d| (point.x, point.y);
-    let there = |(x, y): (f64, f64)| forward.convert(Coord3d::new(x, y, 0.0)).map(horizontal);
-    let back = |(x, y): (f64, f64)| inverse.convert(Coord3d::new(x, y, 0.0)).map(horizontal);
     // proj_roundtrip takes half a step forward, trips - 1 full steps, then half a step back
-    let mut point = there(start)?;
+    let mut point = forward.convert(start)?;
     for _ in 1..trips {
-        point = there(back(point)?)?;
+        point = forward.convert(inverse.convert(point)?)?;
     }
-    Ok(source.distance(start, back(point)?))
+    Ok(source.distance(start, inverse.convert(point)?))
 }
 
 pub fn run(case: &Case, axes: &AxisTable) -> Outcome {
@@ -707,35 +720,37 @@ pub fn run(case: &Case, axes: &AxisTable) -> Outcome {
         Direction::Forward => (source, target),
         Direction::Inverse => (target, source),
     };
-    if let Some(reason) = unusable_dimensions(case, &source, &target) {
-        return Outcome::Skipped(reason);
-    }
     if matches!(case.check, Check::Failure { errno: Some(_) }) {
         return Outcome::Skipped(SkipReason::ErrorCode);
     }
 
-    let forward = match Transform::new(&source.spec(), &target.spec()) {
+    let accepted_time = case.accept.values[3];
+    let transform_between = |from: &Side, to: &Side| {
+        if case.accept.dimensions == 4 {
+            Transform::at_epoch(&from.spec(), &to.spec(), accepted_time)
+        } else {
+            Transform::new(&from.spec(), &to.spec())
+        }
+    };
+    let forward = match transform_between(&source, &target) {
         Ok(transform) => transform,
         Err(_) if matches!(case.check, Check::Failure { .. }) => return Outcome::Passed,
         Err(error) => return Outcome::Failed(Failure::Raised(error)),
     };
-    let (x, y) = source.in_projicio_order(&case.accept);
+    let start = source.in_projicio_order(&case.accept);
     match &case.check {
-        Check::Coordinate(expected) => match forward.convert(Coord3d::new(x, y, 0.0)) {
-            Ok(output) => within(
-                target.distance((output.x, output.y), target.in_projicio_order(expected)),
-                case.tolerance,
-            ),
+        Check::Coordinate(expected) => match forward.convert(start) {
+            // proj_trans returns the time it is given between two CRSs without an epoch, and Coord3d has no time
+            Ok(output) => compare(&target, output, accepted_time, expected, case.tolerance),
             Err(error) => Outcome::Failed(Failure::Raised(error)),
         },
-        Check::Failure { .. } => match forward.convert(Coord3d::new(x, y, 0.0)) {
+        Check::Failure { .. } => match forward.convert(start) {
             Ok(_) => Outcome::Failed(Failure::DidNotFail),
             Err(_) => Outcome::Passed,
         },
         Check::Roundtrip { trips, tolerance } => {
-            let distance = Transform::new(&target.spec(), &source.spec()).and_then(|inverse| {
-                roundtrip_distance(&forward, &inverse, &source, (x, y), *trips)
-            });
+            let distance = transform_between(&target, &source)
+                .and_then(|inverse| roundtrip_distance(&forward, &inverse, &source, start, *trips));
             match distance {
                 Ok(distance) => within(distance, *tolerance),
                 Err(error) => Outcome::Failed(Failure::Raised(error)),

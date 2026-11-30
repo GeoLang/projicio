@@ -358,8 +358,10 @@ pub(super) fn read_geotiff_rasters(
     name: &str,
     bytes: &[u8],
 ) -> Result<Vec<Arc<GeoTiffRaster>>, String> {
-    let directories = GeoTiffDirectories::open(GeoTiffBytes(bytes.to_vec()))
-        .map_err(|error| format!("it is not a readable GeoTIFF: {error}"))?;
+    // grids.cpp GTiffDataset::nextGrid logs the first IFD it or libtiff refuses and keeps the grids before it
+    let directories = GeoTiffDirectories::open_before_refusal(GeoTiffBytes(bytes.to_vec()))
+        .map_err(|error| format!("it is not a readable GeoTIFF: {error}"))?
+        .readable;
     let file = Arc::new(GeoTiffFile {
         name: name.to_string(),
         directories,

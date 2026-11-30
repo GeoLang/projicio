@@ -1,0 +1,1 @@
+# gie cases with a height or time that projicio fails, one per line: a file under tests/data, the line of its expect or roundtrip, then the cause

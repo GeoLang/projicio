@@ -67,6 +67,14 @@ const CS2CS_NAD83_CSRS_CGVD28_COMPD_CS_4955: [f64; 3] =
 // cs2cs -d 9 "$(cat tests/data/vertical_operations/nad83_csrs_utm_14n_cgvd28_compd_cs.json)" EPSG:4955 at 428333.552 5539109.82 100
 const CS2CS_NAD83_CSRS_UTM_14N_CGVD28_COMPD_CS_4955: [f64; 3] =
     [50.000000043, -100.000000008, 76.564999982];
+// PROJ_NETWORK=OFF projinfo -s "$(cat tests/data/vertical_operations/intl_towgs84_auckland_1946_height_compd_cs.json)" -t "$(cat tests/data/vertical_operations/grs80_towgs84_nzvd2009_height_compd_cs.json)" --spatial-test intersects --grid-check known_available --summary
+const PROJINFO_AUCKLAND_1946_TO_NZVD2009_COMPD_CS: [&str; 2] = [
+    "Transformation from unknown to WGS84 + Inverse of NZVD2009 height to Auckland 1946 height (1) + Inverse of Transformation from unknown to WGS84",
+    "Transformation from unknown to WGS84 + Transformation from Auckland 1946 height to NZVD2009 height (ballpark vertical transformation) + Inverse of Transformation from unknown to WGS84",
+];
+// PROJ_NETWORK=OFF cs2cs -d 9 with the same two files at 174.76 -36.85 100
+const CS2CS_AUCKLAND_1946_TO_NZVD2009_COMPD_CS: [f64; 3] =
+    [174.760181153, -36.848198126, 99.660000000];
 // cs2cs refuses EPSG:4979 to EPSG:7651 with "Mismatched units between step 4 and 5", so this is cct -d 9 at -6.5 143.5 100 on projinfo's pipeline with its geogoffset step moved before the steps back to degrees:
 // +proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=vgridshift +grids=us_nga_egm96_15.tif +multiplier=1 +step +proj=geogoffset +dh=-0.87 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1
 const CCT_4979_7651: [f64; 3] = [-6.500000000, 143.500000000, 19.570025330];
@@ -492,6 +500,44 @@ fn compound_crs_pair_with_bound_crs_components_on_other_geoid_grids_goes_through
     assert!(
         matches!(&error, Error::UnsupportedCrs(message) if message.contains("has BoundCRS horizontal and vertical components to a geographic CRS of another datum")),
         "{error}"
+    );
+}
+
+fn candidate_names(source: &Crs, target: &Crs) -> Vec<String> {
+    crs_to_crs_operations(
+        source,
+        target,
+        None,
+        None,
+        CrsToCrsOptions::default(),
+        GridAvailabilityUse::KnownAvailable,
+    )
+    .unwrap()
+    .iter()
+    .map(|operation| operation.name().to_string())
+    .collect()
+}
+
+#[test]
+fn towgs84_compound_pair_with_one_hub_interpolates_the_vertical_offset_in_the_hub_as_cs2cs() {
+    let source = Crs::from_projjson(include_str!(
+        "data/vertical_operations/intl_towgs84_auckland_1946_height_compd_cs.json"
+    ))
+    .unwrap();
+    let target = Crs::from_projjson(include_str!(
+        "data/vertical_operations/grs80_towgs84_nzvd2009_height_compd_cs.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        candidate_names(&source, &target),
+        PROJINFO_AUCKLAND_1946_TO_NZVD2009_COMPD_CS
+    );
+    assert_close(
+        CandidateOperations::new(&source, &target)
+            .unwrap()
+            .convert([174.76, -36.85, 100.0])
+            .unwrap(),
+        CS2CS_AUCKLAND_1946_TO_NZVD2009_COMPD_CS,
     );
 }
 

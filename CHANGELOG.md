@@ -6,6 +6,14 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-29: the gie runner runs cases with a height, a time or a geocentric CRS, which it
+  skipped. The accepted height goes through `Transform`, four accepted values build it with
+  `Transform::at_epoch` at the accepted time, and the height and time are compared as gie
+  compares them, the time to 1e-4 years. Roundtrips compare the height too. The 85 cases
+  this adds, GIGS 5201's geocentric conversions and four in `epsg_no_grid.gie`, are listed
+  in `gie_passing.txt`.
+  `gie_known_failures.txt` lists cases with a height or time that fail, and `proj_gie` fails
+  when one of them stops failing. It is empty.
 - 2026-11-29: the registry searches through an intermediate CRS take PROJ and NKG CRSs at an
   end and in the middle, with the authorities proj.db's `authority_to_authority_preference`
   gives for the two ends, as findsOpsInRegistryWithIntermediate does. The registry's endpoint
@@ -566,6 +574,17 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-29: a GeoTIFF grid keeps the grids before the first IFD geotiff-reader refuses, such
+  as an IFD with no georeferencing or a next IFD offset past the end of the file, where the
+  whole file failed to read. PROJ stops at those IFDs too and logs the reason. A refused first
+  IFD, or a later IFD that PROJ reads and geotiff-reader cannot decode, still fails the file.
+  geotiff-reader is now at 34b82a5 for `GeoTiffDirectories::open_before_refusal`.
+- 2026-11-29: the synthesized longitude rotation between two geographic CRSs on one ellipsoid
+  stores an accuracy of 0, as PROJ's `Transformation::createLongitudeRotation` does, where it
+  had none. A chain through it now stores the sum of its steps' accuracies, so EPSG:2065 to
+  EPSG:4312 reports "Inverse of Krovak + Transformation from S-JTSK (Ferro) to MGI" at 0 m and
+  writes `"accuracy": "0"` in PROJJSON, as projinfo does, and `CandidateOperations::convert`
+  picks that chain over the three 2.5 m Helmert chains, as cs2cs does.
 - 2026-11-29: `tools/gen-epsg-registry` stops on an area of use the registry cannot hold,
   where it dropped every one outside EPSG and NKG. proj.db 9.8.1 has six, the IGNF extents of
   the PROJ Helmerts from IGNF:RGF93, RGF93G, RGF93GDD, RRAF, RRAFG and RRAFGDD to WGS 84, and

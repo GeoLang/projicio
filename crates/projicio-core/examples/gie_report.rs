@@ -59,7 +59,7 @@ impl Tally {
                     self.first_raised = Some(format!("{at}: {failure}"));
                 }
             }
-            Failure::DidNotFail => {}
+            Failure::TimeOutside { .. } | Failure::DidNotFail => {}
         }
     }
 

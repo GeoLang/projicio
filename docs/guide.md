@@ -320,16 +320,18 @@ geocentric coordinates moves latitude by up to 1e-9 degrees between WGS84 and GR
 
 `crates/projicio-core/tests/data` has PROJ's declarative tests: `test/gie` and the IOGP
 GIGS 5100 and 5200 series, whose expected values are IOGP's. Parsing matches PROJ's
-`gie.cpp`, quirks included, and each case goes through `Transform::new` and `convert`.
+`gie.cpp`, quirks included, and each case goes through `Transform::new` and `convert`, or
+`Transform::at_epoch` at the accepted time when `accept` gives four values.
 Cases between two EPSG CRSs run: `crs_src` with `crs_dst`, given in the CRSs' EPSG axis
 order and swapped into longitude, latitude order for `Transform`, and an `operation` of the
 form `proj=pipeline step init=epsg:A inv step init=epsg:B`, in longitude, latitude order.
+The accepted height goes into the conversion. As in gie, the height is compared when
+`expect` gives three or four values, and the time when it gives four. The output time is the
+accepted time, since `Coord3d` has no time, and must be within 1e-4 years of the expected time.
 These cases are skipped with a reason:
 
 - any other `operation`, since a PROJ pipeline is an operation, not a pair of CRSs
 - a `require_grid` that is not registered with `horizontal_shift_grid`
-- a nonzero height in the accepted or expected coordinate, or a geocentric CRS on either side
-- a nonzero time coordinate
 - `expect failure errno`, since projicio errors have no PROJ error code
 
 ```bash
@@ -339,8 +341,10 @@ cargo run --release -p projicio-core --example gie_report -- crates/projicio-cor
 prints, per file and for each suite, the cases passed, failed and skipped, the largest
 error with its tolerance, and the skip reasons. Errors and tolerances are metres for
 geographic output, as the chord between the two points on GRS80, and the CRS's unit
-otherwise. `--manifest` prints the passing cases instead, as `gie_passing.txt` lists them, and
-`cargo test -p projicio-core --test proj_gie` fails when a listed case stops passing. The
+otherwise, combined with the height difference as the hypotenuse, as in `proj_lpz_dist` and
+`proj_xyz_dist`. `--manifest` prints the passing cases instead, as `gie_passing.txt` lists them, and
+`cargo test -p projicio-core --test proj_gie` fails when a listed case stops passing, or
+when a case listed in `gie_known_failures.txt` stops failing. The
 transformation files from 5203 to 5207 state their tolerance as 2.78e-7 m where they mean
 that many degrees, so their cases fail here unless the error is under 0.28 micrometres.
 
@@ -435,9 +439,9 @@ grids, subgrids included. An NTv2, NTv1 or CTable2 file is read whole, and any e
 raises at registration. GeoTIFF grids are read through
 [geotiff-reader](https://github.com/GeoLang/geotiff-reader), every IFD a subgrid, and must
 be in geographic coordinates. Registration reads only their headers and metadata, and
-raises on a file geotiff-reader cannot parse, a first IFD PROJ cannot read or a grid in
-projected coordinates. Reading stops at the first later IFD PROJ cannot read and keeps the
-grids before it, as PROJ does. Pixels are read a block at a time when a point needs them,
+raises on a first IFD geotiff-reader cannot parse or PROJ cannot read, a later IFD PROJ
+reads and geotiff-reader cannot parse, or a grid in projected coordinates. Reading stops at
+the first later IFD PROJ cannot read and keeps the grids before it, as PROJ does. Pixels are read a block at a time when a point needs them,
 with the last 12 blocks cached as in PROJ, so a block that fails to decode raises from
 `forward` or `inverse`. Band roles and units are checked when a method builds its
 transformation. A name registers once and stays for the life of the process.

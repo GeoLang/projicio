@@ -190,7 +190,7 @@ def geotiff_raster_entries(raster, out):
         ]
     if "matrix" in raster:
         entries.append((34264, TIFF_DOUBLE, raster["matrix"]))
-    else:
+    elif "corner" in raster:
         west, north, resolution = raster["corner"]
         entries.append((33550, TIFF_DOUBLE, [resolution, resolution, 0.0]))
         entries.append((33922, TIFF_DOUBLE, [0.0, 0.0, 0.0, west, north, 0.0]))
@@ -303,6 +303,25 @@ def unreadable_second_ifd():
                 PARENT_AREA, parent_shift, named(shift_description("arc-second"), "PARENT")
             ),
             unreadable_ifd(CHILD_AREA),
+            shift_raster(
+                CHILD_AREA,
+                child_shift,
+                named(shift_description("arc-second"), "CHILD", "PARENT"),
+            ),
+        ]
+    )
+
+
+def ungeoreferenced_second_ifd():
+    # geotiff-reader refuses the ifd with no georeferencing, and PROJ stops at it and never reads the named child after it
+    ungeoreferenced = shift_raster(CHILD_AREA, child_shift, shift_description("arc-second"))
+    del ungeoreferenced["corner"]
+    return geotiff(
+        [
+            shift_raster(
+                PARENT_AREA, parent_shift, named(shift_description("arc-second"), "PARENT")
+            ),
+            ungeoreferenced,
             shift_raster(
                 CHILD_AREA,
                 child_shift,
@@ -511,6 +530,7 @@ def main():
     geotiffs = {
         "geotiff_unnamed_subgrid.tif": unnamed_subgrid(),
         "geotiff_unreadable_second_ifd.tif": unreadable_second_ifd(),
+        "geotiff_ungeoreferenced_second_ifd.tif": ungeoreferenced_second_ifd(),
         "geotiff_unreadable_first_ifd.tif": unreadable_first_ifd(),
         "geotiff_pixel_is_area.tif": pixel_is_area(),
         "geotiff_bottom_up.tif": bottom_up(),

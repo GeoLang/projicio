@@ -101,29 +101,66 @@ fn expect_before_its_accept_reuses_the_previous_accept() {
     let cases = cases_of("proj-gie/epsg_no_grid.gie");
     let case = case_at(&cases, 29);
     assert_eq!(case.accept, coordinate(&[55.0, 12.0, 10.0]));
-    assert!(matches!(
-        run(case, &axes()),
-        Outcome::Skipped(SkipReason::ThirdCoordinate)
-    ));
+    let outcome = run(case, &axes());
+    assert!(matches!(outcome, Outcome::Passed), "{outcome:?}");
+}
+
+const HEIGHT_AND_TIME: &str = "\
+<gie>
+crs_src EPSG:4978
+crs_dst EPSG:4979
+accept 3586475.2672 762328.8513 5201391.7147
+expect 55 12 10
+expect 55 12 11
+expect 55 12
+crs_src EPSG:7843
+crs_dst EPSG:7912
+tolerance 0.1 mm
+accept -33.8623 151.2077 0 2026
+expect -33.862297056 151.207701181 -0.00101 2026
+expect -33.862297056 151.207701181 -0.00101 2025
+expect -33.8623 151.2077 0 2026
+</gie>
+";
+
+#[test]
+fn height_is_compared_when_the_expected_coordinate_has_one() {
+    let cases = parse(HEIGHT_AND_TIME).unwrap();
+    let axes = axes();
+    let outcome = |line| run(case_at(&cases, line), &axes);
+
+    let three_values = outcome(5);
+    assert!(matches!(three_values, Outcome::Passed), "{three_values:?}");
+    match outcome(6) {
+        Outcome::Failed(Failure::Outside { error }) => {
+            assert!((error - 1.0).abs() < 1e-3, "{error}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // gie zeroes the output height when the expected coordinate has two values
+    let two_values = outcome(7);
+    assert!(matches!(two_values, Outcome::Passed), "{two_values:?}");
 }
 
 #[test]
-fn nonzero_height_or_time_is_skipped() {
-    let cases = cases_of("proj-gie/epsg_no_grid.gie");
+fn accepted_time_is_the_epoch_and_is_compared_with_the_expected_time() {
+    let cases = parse(HEIGHT_AND_TIME).unwrap();
     let axes = axes();
-    let with_time = case_at(&cases, 41);
-    assert_eq!(
-        with_time.accept,
-        coordinate(&[-33.8623, 151.2077, 0.0, 2020.0])
-    );
-    assert!(matches!(
-        run(with_time, &axes),
-        Outcome::Skipped(SkipReason::Time)
-    ));
-    assert!(matches!(
-        run(case_at(&cases, 47), &axes),
-        Outcome::Skipped(SkipReason::ThirdCoordinate)
-    ));
+    let outcome = |line| run(case_at(&cases, line), &axes);
+
+    let at_2026 = outcome(12);
+    assert!(matches!(at_2026, Outcome::Passed), "{at_2026:?}");
+    match outcome(13) {
+        Outcome::Failed(Failure::TimeOutside { years }) => {
+            assert!((years - 1.0).abs() < 1e-9, "{years}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // cs2cs EPSG:7843 EPSG:7912 moves this point by 34 cm at 2026
+    match outcome(14) {
+        Outcome::Failed(Failure::Outside { error }) => assert!(error > 0.1, "{error}"),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
@@ -163,10 +200,8 @@ fn strict_continuation_lines_join_into_one_init_pipeline() {
         case.check,
         Check::Coordinate(coordinate(&[150.0, 80.0, 1214.137]))
     );
-    assert!(matches!(
-        run(case, &axes()),
-        Outcome::Skipped(SkipReason::ThirdCoordinate)
-    ));
+    let outcome = run(case, &axes());
+    assert!(matches!(outcome, Outcome::Passed), "{outcome:?}");
 
     assert_eq!(
         case_at(&cases, 250).check,
@@ -304,23 +339,30 @@ fn runner_converts_and_compares_in_each_crs_axis_order() {
     }
 }
 
+fn listed_cases(manifest: &str) -> Vec<(String, usize)> {
+    let text = fs::read_to_string(data().join(manifest)).unwrap();
+    text.lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|entry| {
+            let mut fields = entry.splitn(3, ' ');
+            let (Some(file), Some(line)) = (fields.next(), fields.next()) else {
+                panic!("{manifest}: want `file line`, got {entry:?}");
+            };
+            let line: usize = line
+                .parse()
+                .unwrap_or_else(|e| panic!("{manifest}: {entry:?}: {e}"));
+            (file.to_string(), line)
+        })
+        .collect()
+}
+
 #[test]
 fn every_listed_case_still_passes() {
     let axes = axes();
-    let manifest = fs::read_to_string(data().join("gie_passing.txt")).unwrap();
     let mut files: HashMap<String, Vec<Case>> = HashMap::new();
     let mut regressions = Vec::new();
-    for entry in manifest
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-    {
-        let (file, line) = entry
-            .split_once(' ')
-            .unwrap_or_else(|| panic!("want `file line`, got {entry:?}"));
-        let line: usize = line.parse().unwrap_or_else(|e| panic!("{entry:?}: {e}"));
-        let cases = files
-            .entry(file.to_string())
-            .or_insert_with(|| cases_of(file));
+    for (file, line) in listed_cases("gie_passing.txt") {
+        let cases = files.entry(file.clone()).or_insert_with(|| cases_of(&file));
         let case = case_at(cases, line);
         match run(case, &axes) {
             Outcome::Passed => {}
@@ -339,6 +381,30 @@ fn every_listed_case_still_passes() {
         "{} listed cases no longer pass:\n{}",
         regressions.len(),
         regressions.join("\n")
+    );
+}
+
+#[test]
+fn every_known_failure_still_fails() {
+    let axes = axes();
+    let mut files: HashMap<String, Vec<Case>> = HashMap::new();
+    let mut changed = Vec::new();
+    for (file, line) in listed_cases("gie_known_failures.txt") {
+        let cases = files.entry(file.clone()).or_insert_with(|| cases_of(&file));
+        match run(case_at(cases, line), &axes) {
+            Outcome::Failed(_) => {}
+            Outcome::Passed => changed.push(format!("{file} line {line}: passes")),
+            Outcome::Skipped(reason) => changed.push(format!(
+                "{file} line {line}: skipped for {}",
+                reason.label()
+            )),
+        }
+    }
+    assert!(
+        changed.is_empty(),
+        "{} known failures no longer fail:\n{}",
+        changed.len(),
+        changed.join("\n")
     );
 }
 

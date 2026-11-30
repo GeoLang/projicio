@@ -171,14 +171,14 @@ pub(crate) fn longitude_rotation(
     target: &Crs,
     offset: Measure,
 ) -> CandidateOperation {
-    // proj's Transformation::createLongitudeRotation gives it no accuracy
+    // proj's Transformation::createLongitudeRotation stores an accuracy of 0 from buildAccuracyZero
     transformation(
         name,
         source,
         target,
         epsg_method(METHOD_LONGITUDE_ROTATION, "Longitude rotation"),
         vec![measure_value(PARAMETER_LONGITUDE_OFFSET, offset)],
-        Vec::new(),
+        vec!["0".to_string()],
         Some(AreaOfUse::world()),
     )
 }

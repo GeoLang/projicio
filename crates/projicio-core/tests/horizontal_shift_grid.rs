@@ -242,6 +242,12 @@ fn geotiff_reading_stops_at_the_first_ifd_proj_cannot_read() {
 }
 
 #[test]
+fn geotiff_reading_keeps_the_grids_before_an_ifd_geotiff_reader_refuses() {
+    // the second ifd has no georeferencing, and cct logs "No GeoPixelScale tag" and shifts by the first grid alone
+    check_geotiff_hgridshift_against_cct("geotiff_ungeoreferenced_second_ifd");
+}
+
+#[test]
 fn hgridshift_geotiff_nan_shift_gives_nan_both_ways_as_cct_does() {
     check_against_cct(CctCase {
         input: "geotiff_nan_in_strips",
@@ -1265,7 +1271,10 @@ fn geotiff_grids_a_method_cannot_read_raise_naming_the_grid() {
 
     let truncated_name = "projicio-test-truncated.tif";
     let bytes = geotiff_with_a_subgrid();
-    let error = horizontal_shift_grid::register_bytes(truncated_name, &bytes[..bytes.len() / 2])
+    let first_directory_offset = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+    // cct with these bytes cut inside their first IFD prints "Failed to read directory at offset 614" and refuses the hgridshift step
+    let cut_inside_first_directory = &bytes[..first_directory_offset + 2];
+    let error = horizontal_shift_grid::register_bytes(truncated_name, cut_inside_first_directory)
         .unwrap_err()
         .to_string();
     assert!(

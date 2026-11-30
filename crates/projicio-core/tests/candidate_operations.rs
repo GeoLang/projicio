@@ -578,6 +578,25 @@ fn utm_15n_cgvd2013a_2010_to_cgvd2013a_2002_candidates_rank_by_velocity_grid_pip
     assert_candidates_match_projinfo(9715, 20037, GridAvailabilityUse::KnownAvailable);
 }
 
+#[test]
+fn s_jtsk_ferro_krovak_to_mgi_through_a_longitude_rotation_stores_accuracy_zero_as_projinfo() {
+    // PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF projinfo -s EPSG:2065 -t EPSG:4312 --spatial-test intersects --grid-check known_available --summary prints "unknown id, Inverse of Krovak + Transformation from S-JTSK (Ferro) to MGI, 0 m, World, has ballpark transformation", and -o PROJJSON writes "accuracy": "0" on that chain and on its second step
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&crs(2065), &crs(4312), &context).unwrap();
+    let chain = operations
+        .iter()
+        .find(|operation| {
+            operation.name() == "Inverse of Krovak + Transformation from S-JTSK (Ferro) to MGI"
+        })
+        .unwrap_or_else(|| panic!("{:#?}", names(&operations)));
+    assert_eq!(chain.operation().accuracies(), ["0"]);
+    assert_eq!(chain.accuracy(), Some(0.0));
+    let projjson: serde_json::Value =
+        serde_json::from_str(&chain.operation().to_projjson().unwrap()).unwrap();
+    assert_eq!(projjson["accuracy"], "0");
+    assert_eq!(projjson["steps"][1]["accuracy"], "0");
+}
+
 #[derive(Debug, Default)]
 struct Expectations {
     count: Option<usize>,
@@ -971,6 +990,16 @@ fn ntf_paris_in_grads_to_wgs84_matches_cs2cs() {
     assert_matches_cs2cs(
         &epsg(4807, 4326),
         "epsg_4807_to_epsg_4326",
+        DEGREE_TOLERANCE,
+    );
+}
+
+#[test]
+fn s_jtsk_ferro_krovak_to_mgi_runs_the_longitude_rotation_chain_as_cs2cs() {
+    // pj_get_suggested_operation reads the stored accuracies, and the longitude rotation chain's 0 beats the 2.5 m of the three Helmert chains
+    assert_matches_cs2cs(
+        &epsg(2065, 4312),
+        "epsg_2065_to_epsg_4312",
         DEGREE_TOLERANCE,
     );
 }

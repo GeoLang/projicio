@@ -1,4 +1,5 @@
 mod gie;
+mod proj_data;
 
 use std::collections::HashMap;
 use std::fs;
@@ -8,6 +9,24 @@ use gie::{
     AxisTable, Case, Check, Coordinate, Direction, Failure, Outcome, SUITES, Setup, SkipReason,
     gie_files, parse, run,
 };
+use proj_data::proj_data_directory;
+use projicio_core::horizontal_shift_grid;
+
+const EPSG_GRID_HEIGHT_GRIDS: [&str; 3] = [
+    "us_nga_egm08_25.tif",
+    "be_ign_hBG18.tif",
+    "fr_ign_RAF20.tif",
+];
+
+fn register_epsg_grid_height_grids() -> bool {
+    let Some(directory) = proj_data_directory(&EPSG_GRID_HEIGHT_GRIDS) else {
+        return false;
+    };
+    for grid_name in EPSG_GRID_HEIGHT_GRIDS {
+        horizontal_shift_grid::register_from_directory(&directory, grid_name).unwrap();
+    }
+    true
+}
 
 fn data() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data")
@@ -359,6 +378,7 @@ fn listed_cases(manifest: &str) -> Vec<(String, usize)> {
 #[test]
 fn every_listed_case_still_passes() {
     let axes = axes();
+    let grids_registered = register_epsg_grid_height_grids();
     let mut files: HashMap<String, Vec<Case>> = HashMap::new();
     let mut regressions = Vec::new();
     for (file, line) in listed_cases("gie_passing.txt") {
@@ -366,6 +386,7 @@ fn every_listed_case_still_passes() {
         let case = case_at(cases, line);
         match run(case, &axes) {
             Outcome::Passed => {}
+            Outcome::Skipped(SkipReason::RequiredGridNotRegistered) if !grids_registered => {}
             Outcome::Failed(failure) => regressions.push(format!(
                 "{file} line {line}: {failure}, tolerance {:.3e}",
                 case.tolerance
@@ -387,12 +408,14 @@ fn every_listed_case_still_passes() {
 #[test]
 fn every_known_failure_still_fails() {
     let axes = axes();
+    let grids_registered = register_epsg_grid_height_grids();
     let mut files: HashMap<String, Vec<Case>> = HashMap::new();
     let mut changed = Vec::new();
     for (file, line) in listed_cases("gie_known_failures.txt") {
         let cases = files.entry(file.clone()).or_insert_with(|| cases_of(&file));
         match run(case_at(cases, line), &axes) {
             Outcome::Failed(_) => {}
+            Outcome::Skipped(SkipReason::RequiredGridNotRegistered) if !grids_registered => {}
             Outcome::Passed => changed.push(format!("{file} line {line}: passes")),
             Outcome::Skipped(reason) => changed.push(format!(
                 "{file} line {line}: skipped for {}",

@@ -2,7 +2,7 @@
 
 use super::{WktDialect, WktLayout};
 use crate::iso19111::common::UnitOfMeasure;
-use crate::iso19111::projjson::format_general;
+use crate::iso19111::projjson::proj_to_string;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Version {
@@ -199,11 +199,7 @@ impl Formatter {
                 .push_str(if self.use_esri_dialect { "0.0" } else { "0" });
             return;
         }
-        let mut text = format_general(number, precision);
-        // PROJ internal::toString retries with 14 digits when 15 show a run of nines
-        if precision == 15 && text.contains("9999999999") {
-            text = format_general(number, 14);
-        }
+        let text = proj_to_string(number, precision);
         self.result.push_str(&text.replace('e', "E"));
         if self.use_esri_dialect && !text.contains('.') {
             self.result.push_str(".0");

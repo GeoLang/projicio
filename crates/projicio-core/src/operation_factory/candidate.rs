@@ -11,7 +11,8 @@ use crate::iso19111::operation::{Conversion, operations_are_strictly_equivalent}
 use crate::iso19111::proj_pipeline::{self, parse_pipeline};
 use crate::iso19111::{
     ConcatenatedOperation, CoordinateEpochs, CoordinateOperation, Criterion, Crs,
-    PointMotionOperation, ProjBasedOperation, ProjStringOperation, rounded_epoch_in_decimal_year,
+    PointMotionOperation, ProjBasedOperation, ProjStringOperation, proj_to_string,
+    rounded_epoch_in_decimal_year,
 };
 use crate::registry::OperationCode;
 
@@ -396,7 +397,7 @@ fn inverse_name(operation: &CoordinateOperation) -> String {
     build_operation_name(operation_type, target, source)
 }
 
-fn inverse_step(step: &CoordinateOperation) -> Result<CoordinateOperation, Error> {
+pub(crate) fn inverse_step(step: &CoordinateOperation) -> Result<CoordinateOperation, Error> {
     let name = inverse_name(step);
     match step {
         CoordinateOperation::Conversion {
@@ -423,24 +424,13 @@ fn inverse_step(step: &CoordinateOperation) -> Result<CoordinateOperation, Error
             point_motion_inverse(point_motion),
         )),
         CoordinateOperation::ProjBased(proj_based) => {
-            // proj's PROJBasedOperation::inverse runs the same pipeline inverted
-            let steps = proj_based
-                .steps
-                .iter()
-                .rev()
-                .map(inverse_step)
-                .collect::<Result<Vec<_>, Error>>()?;
+            // proj's PROJBasedOperation::inverse keeps the forward steps and flips inverse_
             Ok(CoordinateOperation::ProjBased(ProjBasedOperation {
                 name,
-                remarks: proj_based.remarks.clone(),
-                domains: proj_based.domains.clone(),
                 source_crs: proj_based.target_crs.clone(),
                 target_crs: proj_based.source_crs.clone(),
-                interpolation_crs: proj_based.interpolation_crs.clone(),
-                steps,
-                horizontal_crs: proj_based.horizontal_crs,
-                restores_horizontal: proj_based.restores_horizontal,
-                accuracies: proj_based.accuracies.clone(),
+                inverse: !proj_based.inverse,
+                ..proj_based.clone()
             }))
         }
         CoordinateOperation::ProjString(operation) => {
@@ -457,8 +447,8 @@ pub(super) fn point_motion_name(name: &str, epochs: CoordinateEpochs) -> String 
     let base = name.split(" from epoch ").next().unwrap_or(name);
     format!(
         "{base} from epoch {} to epoch {}",
-        accuracy_text(rounded_epoch_in_decimal_year(epochs.source)),
-        accuracy_text(rounded_epoch_in_decimal_year(epochs.target))
+        proj_to_string(rounded_epoch_in_decimal_year(epochs.source), 15),
+        proj_to_string(rounded_epoch_in_decimal_year(epochs.target), 15)
     )
 }
 
@@ -508,14 +498,6 @@ pub(crate) fn accuracy_of_steps(steps: &[CoordinateOperation]) -> f64 {
         accuracy += step_accuracy;
     }
     accuracy
-}
-
-pub(crate) fn accuracy_text(value: f64) -> String {
-    // proj's toString(double) prints 15 significant digits
-    let rounded: f64 = format!("{value:.14e}")
-        .parse()
-        .expect("scientific notation parses back");
-    format!("{rounded}")
 }
 
 pub(crate) struct OperationExtent {
@@ -751,7 +733,7 @@ pub(crate) fn concatenate(
     }
     let accuracy = accuracy_of_steps(&steps);
     let accuracies = if accuracy >= 0.0 {
-        vec![accuracy_text(accuracy)]
+        vec![proj_to_string(accuracy, 15)]
     } else {
         Vec::new()
     };
@@ -849,13 +831,6 @@ mod tests {
             split_on_plus_outside_quotes("Inverse of A + 'B + C' + D"),
             ["Inverse of A", "'B + C'", "D"]
         );
-    }
-
-    #[test]
-    fn accuracy_text_keeps_fifteen_significant_digits() {
-        assert_eq!(accuracy_text(0.1 + 0.2), "0.3");
-        assert_eq!(accuracy_text(1.0), "1");
-        assert_eq!(accuracy_text(7.5), "7.5");
     }
 
     #[test]

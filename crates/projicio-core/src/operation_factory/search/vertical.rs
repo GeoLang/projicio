@@ -24,14 +24,14 @@ use crate::iso19111::method_and_parameter_codes::{
 };
 use crate::iso19111::operation::{Conversion, OperationParameterValue, ParameterValue};
 use crate::iso19111::{
-    BoundCrs, CompoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs, GeographicCrs,
-    ProjBasedOperation, ProjectedCrs, VerticalCrs, VerticalHorizontalCrs,
-    first_epsg_geographic_crs_named,
+    BoundCrs, CompoundCrs, CoordinateOperation, Criterion, Crs, GeographicCrs, ProjBasedOperation,
+    ProjectedCrs, VerticalCrs, VerticalHorizontalCrs, first_epsg_geographic_crs_named,
+    proj_to_string,
 };
 use crate::operation_factory::candidate::{
     BALLPARK_VERTICAL_TRANSFORMATION, CandidateOperation, INVERSE_OF, NULL_GEOGRAPHIC_OFFSET,
-    accuracy_of_steps, accuracy_text, candidates_equivalent, concatenate, concatenated_name,
-    crs_equivalent, extent_of, extent_of_steps,
+    accuracy_of_steps, candidates_equivalent, concatenate, concatenated_name, crs_equivalent,
+    extent_of, extent_of_steps,
 };
 use crate::operation_factory::context::{GridAvailabilityUse, OperationAuthority};
 use crate::operation_factory::extent::{AreaOfUse, crs_area_of_use};
@@ -40,8 +40,7 @@ use crate::operation_factory::synthesized::{
     datum_name, epsg_method, geodetic_datum, measure_value, transformation,
 };
 use crate::registry::{
-    self, CrsCode, DirectedOperation, GeodeticCrsType, ObjectNameRecord, ObjectNameTable,
-    OperationCode,
+    self, DirectedOperation, GeodeticCrsType, ObjectNameRecord, ObjectNameTable, OperationCode,
 };
 
 const BALLPARK_VERTICAL_TRANSFORMATION_WITHOUT_ELLIPSOIDAL_HEIGHT: &str =
@@ -392,7 +391,7 @@ fn is_noop_horizontal(operation: &CandidateOperation) -> bool {
 fn accuracies_of(operations: &[CoordinateOperation]) -> Vec<String> {
     let accuracy = accuracy_of_steps(operations);
     if accuracy >= 0.0 {
-        vec![accuracy_text(accuracy)]
+        vec![proj_to_string(accuracy, 15)]
     } else {
         Vec::new()
     }
@@ -478,6 +477,7 @@ fn horizontal_vertical_proj_based(
             target_crs: Box::new(target.clone()),
             interpolation_crs: None,
             steps,
+            inverse: false,
             horizontal_crs: VerticalHorizontalCrs::Target,
             restores_horizontal: false,
             accuracies,
@@ -584,6 +584,7 @@ fn horizontal_vertical_horizontal_proj_based(
                 vertical.operation.clone(),
                 interpolation_to_target.operation.clone(),
             ],
+            inverse: false,
             horizontal_crs: VerticalHorizontalCrs::Interpolation,
             restores_horizontal: restores_horizontal(
                 source_to_interpolation,
@@ -615,6 +616,7 @@ fn horizontal_null_vertical_proj_based(
         target_crs: Box::new(target.clone()),
         interpolation_crs: None,
         steps: vec![horizontal.operation.clone()],
+        inverse: false,
         horizontal_crs: VerticalHorizontalCrs::Target,
         restores_horizontal: false,
         accuracies: Vec::new(),
@@ -1559,10 +1561,10 @@ impl Search<'_> {
         target: &Crs,
     ) -> Result<Vec<CandidateOperation>, Error> {
         // proj's findOpsInRegistryDirectTo: every operation from or to the CRS, in the direction proj.db stores it
-        for code in self.crs_codes(target) {
+        for code in self.registry_crs_codes(target)? {
             let mut found = Vec::new();
-            for authority in self.registry_authorities() {
-                let stored: Vec<DirectedOperation> = operations_from_any(CrsCode::Epsg(code))
+            for authority in self.registry_authorities_between(code, code) {
+                let stored: Vec<DirectedOperation> = operations_from_any(code)
                     .into_iter()
                     .map(|directed| DirectedOperation {
                         operation: directed.operation,
@@ -1982,8 +1984,8 @@ impl Search<'_> {
         intermediate: &Crs,
         target: &Crs,
     ) -> Result<Vec<CandidateOperation>, Error> {
-        let firsts = self.operations(source, intermediate)?;
-        let lasts = self.operations(intermediate, target)?;
+        let firsts = self.operations_at_source_epoch(source, intermediate)?;
+        let lasts = self.operations_at_target_epoch(intermediate, target)?;
         let mut found = Vec::new();
         for first in &firsts {
             for last in &lasts {
@@ -1998,20 +2000,11 @@ impl Search<'_> {
         source: &Crs,
         geographic_3d: &Crs,
         target: &Crs,
-        epochs: CoordinateEpochs,
     ) -> Result<Vec<CandidateOperation>, Error> {
         // proj's createOperationsCompoundToCompound moves the points between the epochs in the geographic 3D CRS, leaving out chains with a ballpark step
-        let at_source_epoch = CoordinateEpochs {
-            source: epochs.source,
-            target: epochs.source,
-        };
-        let at_target_epoch = CoordinateEpochs {
-            source: epochs.target,
-            target: epochs.target,
-        };
-        let firsts = self.operations_at_epochs(source, geographic_3d, at_source_epoch)?;
-        let middles = self.operations_at_epochs(geographic_3d, geographic_3d, epochs)?;
-        let lasts = self.operations_at_epochs(geographic_3d, target, at_target_epoch)?;
+        let firsts = self.operations_at_source_epoch(source, geographic_3d)?;
+        let middles = self.operations(geographic_3d, geographic_3d)?;
+        let lasts = self.operations_at_target_epoch(geographic_3d, target)?;
         let without_ballpark = |operations: &[CandidateOperation]| -> Vec<CandidateOperation> {
             operations
                 .iter()
@@ -2065,21 +2058,19 @@ impl Search<'_> {
 
         let epoch_change = self
             .coordinate_epochs
-            .filter(|epochs| epochs.source != epochs.target);
-        if let Some(epochs) = epoch_change {
-            if self.database
-                && same_geographic
-                && self.has_point_motion_operations(&intermediate_source)?
-            {
-                found.extend(self.point_motion_chains_through_geographic_3d(
-                    source,
-                    &intermediate_source,
-                    target,
-                    epochs,
-                )?);
-                if !found.is_empty() {
-                    return Ok(());
-                }
+            .is_some_and(|epochs| epochs.source != epochs.target);
+        if epoch_change
+            && self.database
+            && same_geographic
+            && self.has_point_motion_operations(&intermediate_source)?
+        {
+            found.extend(self.point_motion_chains_through_geographic_3d(
+                source,
+                &intermediate_source,
+                target,
+            )?);
+            if !found.is_empty() {
+                return Ok(());
             }
         }
 
@@ -2150,8 +2141,10 @@ impl Search<'_> {
                 }
             }
 
-            let source_to_geographic = self.operations(source, &intermediate_source)?;
-            let geographic_to_target = self.operations(&intermediate_target, target)?;
+            let source_to_geographic =
+                self.operations_at_source_epoch(source, &intermediate_source)?;
+            let geographic_to_target =
+                self.operations_at_target_epoch(&intermediate_target, target)?;
             let source_non_trivial = is_non_trivial(&source_to_geographic);
             let target_non_trivial = is_non_trivial(&geographic_to_target);
             let mut best = BestAccuracy::default();
@@ -2195,7 +2188,8 @@ impl Search<'_> {
                     && !intermediate_target.identifiers().is_empty()
                     && target_non_trivial
                 {
-                    let firsts = self.operations(source, &intermediate_target)?;
+                    // createOperationsCompoundToCompound searches the two-step chains without epochs
+                    let firsts = self.operations_at_epochs(source, &intermediate_target, None)?;
                     if is_non_trivial(&firsts) {
                         two_steps(&firsts, &geographic_to_target, &mut best, found)?;
                     }
@@ -2204,7 +2198,7 @@ impl Search<'_> {
                     && !intermediate_source.identifiers().is_empty()
                     && source_non_trivial
                 {
-                    let lasts = self.operations(&intermediate_source, target)?;
+                    let lasts = self.operations_at_epochs(&intermediate_source, target, None)?;
                     if is_non_trivial(&lasts) {
                         two_steps(&source_to_geographic, &lasts, &mut best, found)?;
                     }
@@ -2240,8 +2234,11 @@ impl Search<'_> {
             let interpolation = operation_interpolation_crs(&vertical.operation)
                 .cloned()
                 .unwrap_or_else(|| interpolation_without_one.clone());
-            let source_to_interpolation = self.operations(&source_components[0], &interpolation)?;
-            let interpolation_to_target = self.operations(&interpolation, &target_components[0])?;
+            // createOperationsCompoundToCompound searches the horizontal steps around a vertical transform without epochs
+            let source_to_interpolation =
+                self.operations_at_epochs(&source_components[0], &interpolation, None)?;
+            let interpolation_to_target =
+                self.operations_at_epochs(&interpolation, &target_components[0], None)?;
             for first in &source_to_interpolation {
                 for last in &interpolation_to_target {
                     found.extend(horizontal_vertical_horizontal_proj_based(
@@ -2267,11 +2264,14 @@ impl Search<'_> {
             if ballpark_between_projected {
                 // proj's case for EPSG:3912+5779 to EPSG:3794+8690 through the transformations between the projected CRSs
                 let mut horizontal_operations = Vec::new();
-                self.create_operations_from_database(
+                let coordinate_epochs = self.coordinate_epochs.take();
+                let searched = self.create_operations_from_database(
                     &source_components[0],
                     &target_components[0],
                     &mut horizontal_operations,
-                )?;
+                );
+                self.coordinate_epochs = coordinate_epochs;
+                searched?;
                 for horizontal in &horizontal_operations {
                     found.push(horizontal_null_vertical_proj_based(
                         source, target, horizontal, vertical,
@@ -2281,7 +2281,9 @@ impl Search<'_> {
         }
 
         if vertical_transforms.is_empty() {
-            for operation in self.operations(&source_components[0], &target_components[0])? {
+            for operation in
+                self.operations_at_epochs(&source_components[0], &target_components[0], None)?
+            {
                 found.push(operation.with_crs(source, target));
             }
         }

@@ -185,6 +185,15 @@ pub(crate) fn format_general(value: f64, precision: usize) -> String {
     strip_trailing_zeros(&format!("{value:.decimals$}")).to_string()
 }
 
+pub(crate) fn proj_to_string(value: f64, precision: usize) -> String {
+    // proj's internal::toString retries with 14 digits when 15 show ten nines in a row
+    let text = format_general(value, precision);
+    if precision == 15 && text.contains("9999999999") {
+        return format_general(value, 14);
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,5 +206,13 @@ mod tests {
         assert_eq!(format_general(1e-6, 15), "1e-06");
         assert_eq!(format_general(1.5e20, 15), "1.5e+20");
         assert_eq!(format_general(123456.5, 15), "123456.5");
+    }
+
+    #[test]
+    fn proj_to_string_drops_to_fourteen_digits_on_ten_nines() {
+        // projinfo -o PROJ "+proj=tmerc +x_0=0.123999999999996 +y_0=1234.56789999999 +ellps=GRS80 +type=crs" prints +x_0=0.124 +y_0=1234.56789999999
+        assert_eq!(format_general(0.123999999999996, 15), "0.123999999999996");
+        assert_eq!(proj_to_string(0.123999999999996, 15), "0.124");
+        assert_eq!(proj_to_string(1234.56789999999, 15), "1234.56789999999");
     }
 }

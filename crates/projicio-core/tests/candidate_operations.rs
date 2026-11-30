@@ -154,6 +154,58 @@ fn nkg_crs_source_lists_its_nkg_operations_as_projinfo() {
     );
 }
 
+fn assert_registry_crs_candidates_match_projinfo(
+    source: CrsCode<'_>,
+    target: CrsCode<'_>,
+    file: &str,
+) {
+    let source = create_coordinate_reference_system_of(source).unwrap();
+    let target = create_coordinate_reference_system_of(target).unwrap();
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&source, &target, &context).unwrap();
+    assert_eq!(names(&operations), projinfo_names(file));
+}
+
+#[test]
+fn nkg_etrf14_to_etrs89_candidates_match_projinfo() {
+    // PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF projinfo -s NKG:ETRF14 -t EPSG:4258 --spatial-test intersects --grid-check known_available --summary
+    assert_registry_crs_candidates_match_projinfo(
+        CrsCode::Nkg("ETRF14"),
+        CrsCode::Epsg(4258),
+        "projinfo/nkg_etrf14_to_epsg_4258.txt",
+    );
+}
+
+#[test]
+fn nkg_etrf14_to_sweref99_candidates_pivot_through_the_nkg_datum_as_projinfo() {
+    // PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF projinfo -s NKG:ETRF14 -t EPSG:4619 --spatial-test intersects --grid-check known_available --summary lists NKG:ETRF14_TO_SE to SWEREF99 geocentric and the ballpark only
+    assert_registry_crs_candidates_match_projinfo(
+        CrsCode::Nkg("ETRF14"),
+        CrsCode::Epsg(4619),
+        "projinfo/nkg_etrf14_to_epsg_4619.txt",
+    );
+}
+
+#[test]
+fn sweref99_to_nkg_etrf14_candidates_pivot_through_the_nkg_datum_as_projinfo() {
+    // PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF projinfo -s EPSG:4619 -t NKG:ETRF14 --spatial-test intersects --grid-check known_available --summary
+    assert_registry_crs_candidates_match_projinfo(
+        CrsCode::Epsg(4619),
+        CrsCode::Nkg("ETRF14"),
+        "projinfo/epsg_4619_to_nkg_etrf14.txt",
+    );
+}
+
+#[test]
+fn nkg_etrf00_to_sweref99_candidates_pivot_through_the_nkg_datum_as_projinfo() {
+    // PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF projinfo -s NKG:ETRF00 -t EPSG:4619 --spatial-test intersects --grid-check known_available --summary lists NKG:ETRF00_TO_SE to SWEREF99 geocentric and the ballpark only
+    assert_registry_crs_candidates_match_projinfo(
+        CrsCode::Nkg("ETRF00"),
+        CrsCode::Epsg(4619),
+        "projinfo/nkg_etrf00_to_epsg_4619.txt",
+    );
+}
+
 #[test]
 fn nad27_ngvd29_to_nad83_navd88_ranks_the_ballpark_vertical_candidates_after_the_other_ballpark_ones_as_projinfo()
  {
@@ -367,6 +419,24 @@ fn projected_crs_without_identifiers_resolves_to_the_crs_of_its_name_as_projinfo
 }
 
 #[test]
+fn base_crs_without_identifiers_is_looked_up_by_name_in_the_search_as_projinfo_does() {
+    // projinfo -o PROJJSON -q EPSG:5879 without its ids and usage and renamed, so only its base CRS name finds a registry CRS, EPSG:4475
+    // projinfo lists only the ballpark when the base CRS is renamed too, as proj.db gives the datum name Cadastre 1997 to EPSG:1037 and an IGNF datum
+    let source = Crs::from_projjson(&read(
+        "cadastre_1997_utm_38s_renamed_without_identifiers_or_usage.json",
+    ))
+    .unwrap();
+    let Crs::Projected(projected) = &source else {
+        panic!("EPSG:5879 reads as a projected CRS");
+    };
+    assert!(projected.base_crs.identifiers.is_empty());
+    assert_lists_to_wgs84_as_projinfo(
+        &source,
+        "projinfo/cadastre_1997_utm_38s_renamed_without_identifiers_or_usage_to_epsg_4326.txt",
+    );
+}
+
+#[test]
 fn projected_crs_with_its_identifier_and_no_usage_takes_the_registered_extent_as_projinfo_does() {
     // projinfo -o WKT1_GDAL --single-line -q EPSG:23030 has no extent, and projinfo lists 13 candidates from it where --crs-extent-use none lists 36
     let source = Crs::from_wkt(read("ed50_utm_30n_wkt1_gdal.wkt").trim_end()).unwrap();
@@ -560,6 +630,29 @@ fn wgs84_3d_to_gda94_and_ahd_height_names_the_horizontal_pair_that_cancels_as_pr
                 "{ballpark_vertical} + Inverse of Ballpark geographic offset from GDA94 to WGS 84"
             ),
             format!("{ballpark_vertical} + Inverse of GDA94 to WGS 84 (2)"),
+        ]
+    );
+}
+
+#[test]
+fn wgs84_3d_to_and_from_wgs84_and_egm96_height_drops_the_geoid_model_to_the_compound_as_projinfo_does()
+ {
+    // PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF projinfo -s EPSG:4979 -t EPSG:9707 --spatial-test intersects --grid-check known_available --summary, then with -s and -t swapped
+    // projinfo -o PROJ writes the same pipeline for EPSG:9708 and EPSG:10084, so removeDuplicateOps drops EPSG:9708
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let ballpark_vertical = "Transformation from EGM96 height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction)";
+    assert_eq!(
+        names(&create_operations(&crs(4979), &crs(9707), &context).unwrap()),
+        [
+            "WGS 84 to EGM96 height (1)".to_string(),
+            format!("Inverse of {ballpark_vertical}"),
+        ]
+    );
+    assert_eq!(
+        names(&create_operations(&crs(9707), &crs(4979), &context).unwrap()),
+        [
+            "Inverse of WGS 84 to EGM96 height (1)".to_string(),
+            ballpark_vertical.to_string(),
         ]
     );
 }
@@ -1347,6 +1440,58 @@ fn proj_based_operation_raises_when_written_to_projjson() {
     // projbasedoperation.cpp writes the PROJ string, which projicio does not build, as the method name
     let error = proj_based.operation().to_projjson().unwrap_err();
     assert!(matches!(error, Error::UnsupportedProjJson(_)), "{error}");
+}
+
+fn step_names(steps: &[CoordinateOperation]) -> Vec<String> {
+    steps
+        .iter()
+        .flat_map(|step| match step {
+            CoordinateOperation::Concatenated(concatenated) => step_names(&concatenated.steps),
+            CoordinateOperation::ProjBased(proj_based) => step_names(&proj_based.steps),
+            single => vec![single.name().to_string()],
+        })
+        .collect()
+}
+
+#[test]
+fn inverted_proj_based_operation_keeps_its_forward_steps() {
+    // projinfo -s EPSG:4979 -t EPSG:4326+5703 --spatial-test intersects --grid-check known_available --summary lists "NAD83(2011) to NAVD88 height (3) using NAD83(2011) to WGS 84 (1)", the inverse of the PROJ-based operation from the compound CRS whose vertical step is "Inverse of NAD83(2011) to NAVD88 height (3)"
+    let target = Crs::Compound(CompoundCrs {
+        name: "WGS 84 + NAVD88 height".to_string(),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        components: vec![crs(4326), crs(5703)],
+    });
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&crs(4979), &target, &context).unwrap();
+    let proj_based_operations: Vec<_> = operations
+        .iter()
+        .filter_map(|operation| match operation.operation() {
+            CoordinateOperation::ProjBased(proj_based) => Some(proj_based),
+            _ => None,
+        })
+        .collect();
+    let geoid18 = proj_based_operations
+        .iter()
+        .find(|proj_based| {
+            step_names(&proj_based.steps)
+                .iter()
+                .any(|name| name == "Inverse of NAD83(2011) to NAVD88 height (3)")
+        })
+        .expect("a PROJ-based candidate runs GEOID18 inverted");
+    assert!(geoid18.inverse, "{}", geoid18.name);
+    // projbasedoperation.cpp PROJBasedOperation::inverse keeps the exportable of the forward operation
+    for proj_based in &proj_based_operations {
+        let names = step_names(&proj_based.steps);
+        assert!(
+            !names
+                .iter()
+                .any(|name| name.starts_with("Inverse of Inverse of")),
+            "{}: {names:?}",
+            proj_based.name
+        );
+    }
 }
 
 #[test]

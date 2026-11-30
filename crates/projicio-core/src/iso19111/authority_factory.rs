@@ -59,7 +59,7 @@ use super::operation::{
     Transformation,
 };
 use super::proj_pipeline::parse_pipeline;
-use super::projjson::format_general;
+use super::projjson::proj_to_string;
 use crate::Error;
 use crate::registry::{
     self, CoordinateSystemKind, CrsCode, CrsDefinitionKind, DatumRecord, ExtentCode,
@@ -1917,16 +1917,10 @@ fn summed_accuracy(steps: &[CoordinateOperation]) -> Vec<String> {
             _ => return Vec::new(),
         }
     }
-    total.map(proj_to_string).into_iter().collect()
-}
-
-pub(super) fn proj_to_string(value: f64) -> String {
-    // proj's toString(double) prints 15 significant digits unless that shows a run of nines
-    let text = format_general(value, 15);
-    if text.contains("9999999999") {
-        return format_general(value, 14);
-    }
-    text
+    total
+        .map(|total| proj_to_string(total, 15))
+        .into_iter()
+        .collect()
 }
 
 fn concatenated_operation(

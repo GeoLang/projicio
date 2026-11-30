@@ -67,6 +67,20 @@ const CS2CS_NAD83_CSRS_CGVD28_COMPD_CS_4955: [f64; 3] =
 // cs2cs -d 9 "$(cat tests/data/vertical_operations/nad83_csrs_utm_14n_cgvd28_compd_cs.json)" EPSG:4955 at 428333.552 5539109.82 100
 const CS2CS_NAD83_CSRS_UTM_14N_CGVD28_COMPD_CS_4955: [f64; 3] =
     [50.000000043, -100.000000008, 76.564999982];
+// PROJ_NETWORK=OFF projinfo -s "$(cat tests/data/vertical_operations/intl_towgs84_ggm10_geoidgrids.json)" -t EPSG:4326+5773 --spatial-test intersects --grid-check known_available --summary
+const PROJINFO_INTL_GGM10_TO_4326_5773: [&str; 2] = [
+    "Transformation from unknown to WGS84 + unknown to WGS 84 ellipsoidal height + WGS 84 to EGM96 height (1)",
+    "Transformation from unknown to WGS84 + unknown to WGS 84 ellipsoidal height + Inverse of Transformation from EGM96 height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction)",
+];
+// the same projinfo command with -s and -t swapped
+const PROJINFO_4326_5773_TO_INTL_GGM10: [&str; 2] = [
+    "Inverse of WGS 84 to EGM96 height (1) + Inverse of unknown to WGS 84 ellipsoidal height + Inverse of Transformation from unknown to WGS84",
+    "Transformation from EGM96 height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction) + Inverse of unknown to WGS 84 ellipsoidal height + Inverse of Transformation from unknown to WGS84",
+];
+// PROJ_NETWORK=OFF cs2cs -d 9 "$(cat tests/data/vertical_operations/intl_towgs84_ggm10_geoidgrids.json)" EPSG:4326+5773 at -99.13 19.43 100
+const CS2CS_INTL_GGM10_TO_4326_5773: [f64; 3] = [19.428120533, -99.130669809, 98.734271239];
+// PROJ_NETWORK=OFF cs2cs -d 9 EPSG:4326+5773 "$(cat tests/data/vertical_operations/intl_towgs84_ggm10_geoidgrids.json)" at 19.43 -99.13 100
+const CS2CS_4326_5773_TO_INTL_GGM10: [f64; 3] = [-99.129330140, 19.431879615, 101.265766072];
 // PROJ_NETWORK=OFF projinfo -s "$(cat tests/data/vertical_operations/intl_towgs84_auckland_1946_height_compd_cs.json)" -t "$(cat tests/data/vertical_operations/grs80_towgs84_nzvd2009_height_compd_cs.json)" --spatial-test intersects --grid-check known_available --summary
 const PROJINFO_AUCKLAND_1946_TO_NZVD2009_COMPD_CS: [&str; 2] = [
     "Transformation from unknown to WGS84 + Inverse of NZVD2009 height to Auckland 1946 height (1) + Inverse of Transformation from unknown to WGS84",
@@ -75,12 +89,17 @@ const PROJINFO_AUCKLAND_1946_TO_NZVD2009_COMPD_CS: [&str; 2] = [
 // PROJ_NETWORK=OFF cs2cs -d 9 with the same two files at 174.76 -36.85 100
 const CS2CS_AUCKLAND_1946_TO_NZVD2009_COMPD_CS: [f64; 3] =
     [174.760181153, -36.848198126, 99.660000000];
+// PROJ_NETWORK=OFF projinfo -s "$(cat tests/data/vertical_operations/intl_towgs84_egm96_height_compd_cs.json)" -t EPSG:4326+7651 --spatial-test intersects --grid-check known_available --summary
+const PROJINFO_INTL_TOWGS84_EGM96_COMPD_CS_TO_4326_7651: [&str; 1] =
+    ["Transformation from Local to WGS84 + EGM96 height to Kumul 34 height (1)"];
+// printf '143.5 -6.5 100\n' | PROJ_NETWORK=OFF cs2cs -d 9 "$(cat tests/data/vertical_operations/intl_towgs84_egm96_height_compd_cs.wkt)" EPSG:4326+7651
+const CS2CS_INTL_TOWGS84_EGM96_COMPD_CS_TO_4326_7651: [f64; 3] =
+    [-6.499108225, 143.499832843, 99.130000000];
 // cs2cs refuses EPSG:4979 to EPSG:7651 with "Mismatched units between step 4 and 5", so this is cct -d 9 at -6.5 143.5 100 on projinfo's pipeline with its geogoffset step moved before the steps back to degrees:
 // +proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=vgridshift +grids=us_nga_egm96_15.tif +multiplier=1 +step +proj=geogoffset +dh=-0.87 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1
 const CCT_4979_7651: [f64; 3] = [-6.500000000, 143.500000000, 19.570025330];
 
 fn installed_proj_data(grid_names: &[&str]) -> Option<&'static Path> {
-    // CI fetches none of the grids these tests read
     let directory = Path::new(PROJ_DATA);
     grid_names
         .iter()
@@ -519,6 +538,43 @@ fn candidate_names(source: &Crs, target: &Crs) -> Vec<String> {
 }
 
 #[test]
+fn towgs84_geoidgrids_compound_to_and_from_its_hub_compound_goes_through_the_hub_in_3d_as_cs2cs() {
+    let Some(directory) = proj_data_directory(&["mx_inegi_ggm10.tif", "us_nga_egm96_15.tif"])
+    else {
+        return;
+    };
+    // projinfo -q -o PROJJSON --single-line "+proj=longlat +ellps=intl +towgs84=-87,-98,-121 +geoidgrids=mx_inegi_ggm10.tif +type=crs"
+    let bound = Crs::from_projjson(include_str!(
+        "data/vertical_operations/intl_towgs84_ggm10_geoidgrids.json"
+    ))
+    .unwrap();
+    let hub = compound(4326, 5773);
+    register_grids_between(&directory, &bound, &hub);
+    assert_eq!(
+        candidate_names(&bound, &hub),
+        PROJINFO_INTL_GGM10_TO_4326_5773
+    );
+    assert_eq!(
+        candidate_names(&hub, &bound),
+        PROJINFO_4326_5773_TO_INTL_GGM10
+    );
+    assert_close(
+        CandidateOperations::new(&bound, &hub)
+            .unwrap()
+            .convert([-99.13, 19.43, 100.0])
+            .unwrap(),
+        CS2CS_INTL_GGM10_TO_4326_5773,
+    );
+    assert_close(
+        CandidateOperations::new(&hub, &bound)
+            .unwrap()
+            .convert([19.43, -99.13, 100.0])
+            .unwrap(),
+        CS2CS_4326_5773_TO_INTL_GGM10,
+    );
+}
+
+#[test]
 fn towgs84_compound_pair_with_one_hub_interpolates_the_vertical_offset_in_the_hub_as_cs2cs() {
     let source = Crs::from_projjson(include_str!(
         "data/vertical_operations/intl_towgs84_auckland_1946_height_compd_cs.json"
@@ -538,6 +594,28 @@ fn towgs84_compound_pair_with_one_hub_interpolates_the_vertical_offset_in_the_hu
             .convert([174.76, -36.85, 100.0])
             .unwrap(),
         CS2CS_AUCKLAND_1946_TO_NZVD2009_COMPD_CS,
+    );
+}
+
+#[test]
+fn towgs84_compound_to_its_hub_compound_interpolates_the_vertical_offset_in_the_target_geographic_crs_as_cs2cs()
+ {
+    // createOperationsCompoundToCompound takes the target's geographic CRS as interpolation CRS of EPSG:7653, which has none, when the source horizontal CRS is a BoundCRS to it
+    let source = Crs::from_projjson(include_str!(
+        "data/vertical_operations/intl_towgs84_egm96_height_compd_cs.json"
+    ))
+    .unwrap();
+    let target = compound(4326, 7651);
+    assert_eq!(
+        candidate_names(&source, &target),
+        PROJINFO_INTL_TOWGS84_EGM96_COMPD_CS_TO_4326_7651
+    );
+    assert_close(
+        CandidateOperations::new(&source, &target)
+            .unwrap()
+            .convert([143.5, -6.5, 100.0])
+            .unwrap(),
+        CS2CS_INTL_TOWGS84_EGM96_COMPD_CS_TO_4326_7651,
     );
 }
 

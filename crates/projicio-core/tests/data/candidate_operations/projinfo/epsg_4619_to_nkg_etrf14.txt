@@ -1,0 +1,3 @@
+Candidate operations found: 2
+unknown id, Conversion from SWEREF99 (geog2D) to SWEREF99 (geocentric) + Inverse of ETRF97@2000.0 to ETRF97@1999.5 using nkgrf17vel + Inverse of NKG_ETRF14 to ETRF97@2000.0, 0.01 m, Sweden - onshore and offshore., at least one grid missing
+unknown id, Ballpark geographic offset from SWEREF99 to NKG_ETRF14 (geographic) + Conversion from NKG_ETRF14 (geographic) to NKG_ETRF14, unknown accuracy, World, has ballpark transformation

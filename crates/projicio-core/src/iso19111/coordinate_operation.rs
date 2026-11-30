@@ -208,7 +208,9 @@ pub struct ProjBasedOperation {
     pub target_crs: Box<Crs>,
     // the crs at whose longitude and latitude vertical grids are read, which createPROJBased leaves out of proj's interpolationCRS
     pub interpolation_crs: Option<Box<Crs>>,
+    // proj's PROJBasedOperation::inverse keeps the forward operation's steps and runs them inverted when inverse is set
     pub steps: Vec<CoordinateOperation>,
+    pub inverse: bool,
     pub horizontal_crs: VerticalHorizontalCrs,
     // proj's push and pop of v_1 v_2 around a Helmert there and back
     pub restores_horizontal: bool,

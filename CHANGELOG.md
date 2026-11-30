@@ -6,6 +6,28 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-29: the datum pivot (`createOperationsWithDatumPivot`) and the intermediate search
+  from a CRS without registry codes list the candidate CRSs of an NKG datum, as
+  createGeodeticCRSFromDatum does, through every identifier of the datum. NKG:ETRF14 and
+  NKG:ETRF00 to EPSG:4619 list the NKG chain to SWEREF99 geocentric and the ballpark only,
+  EPSG:4619 to NKG:ETRF14 lists its inverse, and NKG:ETRF14 to EPSG:4258 lists the 27
+  candidates projinfo does.
+- 2026-11-29: the gie runner registers `us_nga_egm08_25.tif`, `be_ign_hBG18.tif` and
+  `fr_ign_RAF20.tif` from `PROJICIO_PROJ_DATA_DIR`, or `/usr/share/proj` without it, and runs
+  the four height cases of `epsg_grid.gie` it skipped. Lines 18, 59 and 84 are listed in
+  `gie_passing.txt`. Line 50 is listed in `gie_known_failures.txt`, as EPSG:11214 and 11512
+  are newer than PROJ 9.8.1's proj.db. The cases are skipped when the grids are absent and
+  the variable is unset. CI fetches the three grids and runs `proj_gie` in the grid job.
+- 2026-11-29: the lookup by name `buildCRSIds` does for a CRS reached inside the search with
+  no identifier the registry holds, such as the base CRS of a projected CRS without
+  identifiers. A geographic, projected or vertical CRS whose name finds a single registry CRS
+  equivalent to it gets that CRS's code in the direct, intermediate and to-a-CRS registry
+  searches, and the outcome is kept by table and name for the rest of the search, as PROJ's
+  `cacheNameToCRS` keeps it. A projected CRS without identifiers under a name proj.db does not
+  hold, on a base CRS named Cadastre 1997, lists "Inverse of UTM zone 38S + Cadastre 1997 to
+  WGS 84 (1)" to EPSG:4326 as projinfo does, where it listed the ballpark operation alone.
+  A CRS with an ESRI, IGNF, IAU_2015 or OGC identifier, and a name that finds a CRS of those
+  authorities, still gives no code, where PROJ searches that CRS's operations.
 - 2026-11-29: the gie runner runs cases with a height, a time or a geocentric CRS, which it
   skipped. The accepted height goes through `Transform`, four accepted values build it with
   `Transform::at_epoch` at the accepted time, and the height and time are compared as gie
@@ -323,6 +345,20 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-11-29: one `proj_to_string`, PROJ's `internal::toString(double, precision)`, writes
+  the accuracy and epochs of synthesized operations, the summed accuracy of proj.db's
+  concatenated operations, merged Helmert translations, WKT numbers and the Web Mercator
+  PROJ4 extension. Accuracies and epochs now fall back to 14 digits when 15 show ten nines
+  in a row, and below 1e-4 or from 1e15 they are written with an exponent, `1e-05` in place
+  of `0.00001`, as PROJ writes them.
+- 2026-11-29: the inverse of a PROJ-based operation keeps the steps of the operation it
+  inverts and sets the new `ProjBasedOperation::inverse`, as `PROJBasedOperation::inverse`
+  keeps the forward exportable and flips `inverse_`, where it held each step inverted. A step
+  that was itself an inverse keeps its name, so EPSG:4979 to WGS 84 + NAVD88 height runs
+  "Inverse of NAD83(2011) to NAVD88 height (3)" where `steps` named it "Inverse of Inverse of
+  NAD83(2011) to NAVD88 height (3)". Running the operation, its step count and the key
+  `removeDuplicateOps` compares invert the steps as before. Caller-visible: code building a
+  `ProjBasedOperation` sets `inverse`.
 - 2026-11-29: `epsg::Extent` has its bounds in `bounds: Option<ExtentBounds>`, `None` for the
   15 extents proj.db records with no bounding box that the registry now holds. Registry
   format version 5 writes their four bounds as NaN. `applies_at` gives `None` for a CRS whose
@@ -574,6 +610,33 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-29: the key that removes duplicate candidates follows the PROJ string PROJ exports
+  in two more places. A geoid model transformation is keyed as the vgridshift of its grid
+  between the axis swaps and unit conversions of its geographic CRS, whatever its method and
+  target CRS, as `Transformation::_exportToPROJString` writes it. A PROJ-based operation is
+  keyed as the steps its PROJ string has, so its axis swaps and unit conversions join those
+  beside it, where its interpolation CRS and steps were keyed as one unit. EPSG:4979 to 9707
+  and back now drop EPSG:9708 beside "WGS 84 to EGM96 height (1)", as projinfo does, and so do
+  the other Geog3D to Geog2D+GravityRelatedHeight transformations whose grid the compound's
+  vertical CRS is reached with, such as EPSG:9584 for EPSG:4937 to 9428 and EPSG:9595 and 9596
+  for EPSG:6319 to 6349.
+- 2026-11-29: a chain through an intermediate CRS between two compound CRSs, or to a
+  geocentric CRS, searches its first half at the source epoch alone and its second half at
+  the target epoch alone, as createOperationsCompoundToCompound and createOperationsToGeod
+  do, where both halves ran between the two epochs. The chains through the other compound
+  CRS's geographic 3D CRS, the horizontal steps around a vertical transform and the horizontal
+  fallback between two compound CRSs run without epochs, as in PROJ. `EPSG:8255+20035@1997`
+  to WGS 84 + EGM96 height at 2010 now goes to NAD83(CSRS)v7 3D through NAD83(CSRS)v3 at
+  1997, and to a compound CRS of EPSG:4326 and 5773 under a name proj.db does not hold it
+  lists the two candidates projinfo lists and converts as cs2cs does.
+- 2026-11-29: an affine step beside its inverse with the same parameters counts as no step
+  when `FilterResults::sort` breaks a tie, as `PROJStringFormatter::toString` removes a step
+  next to its inverse, where both counted. No candidate projinfo lists between two of the 33
+  CRSs of proj.db's affine and similarity transformations, their base CRSs and their compound
+  CRSs names an affine operation and its inverse, so no known candidate order changes.
+  EPSG:4979 to EPSG:9351 counts 3 steps for RGNC15 to NGNC08 height (1), whose registered
+  source RGNC15 (lon-lat) needs no axis swap, and 5 for RGNC91-93 to NGNC08 height (1), as
+  projinfo writes them.
 - 2026-11-29: a GeoTIFF grid keeps the grids before the first IFD geotiff-reader refuses, such
   as an IFD with no georeferencing or a next IFD offset past the end of the file, where the
   whole file failed to read. PROJ stops at those IFDs too and logs the reason. A refused first

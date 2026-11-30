@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use super::authority_factory::proj_to_string;
 use super::proj_string::words;
+use super::projjson::proj_to_string;
 use super::wkt::as_double;
 use crate::Error;
 
@@ -609,7 +609,7 @@ fn summed_helmert_translations(steps: &mut Vec<PipelineStep>, current: usize) ->
         .zip(sum)
         .map(|(key, value)| StepParameter {
             key: key.to_string(),
-            value: proj_to_string(value),
+            value: proj_to_string(value, 15),
         })
         .collect();
     removed_current(steps, current)

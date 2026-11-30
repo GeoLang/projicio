@@ -54,7 +54,7 @@ use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS,
     PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS, ParameterValue, Transformation, towgs84_parameters,
 };
-use crate::iso19111::projjson::rounded_epoch_in_decimal_year;
+use crate::iso19111::projjson::{proj_to_string, rounded_epoch_in_decimal_year};
 
 fn formatting_error(message: impl Into<String>) -> Error {
     Error::UnsupportedWkt(message.into())
@@ -1272,16 +1272,6 @@ fn write_conversion(
     Ok(())
 }
 
-fn format_proj_number(value: f64) -> String {
-    // internal::toString with 15 digits, as PROJStringFormatter::addParam writes numbers
-    let text = crate::iso19111::projjson::format_general(value, 15);
-    if text.contains("9999999999") {
-        crate::iso19111::projjson::format_general(value, 14)
-    } else {
-        text
-    }
-}
-
 fn web_mercator_extension(crs: &ProjectedCrs) -> Option<String> {
     // createPROJ4WebMercator
     let values = &crs.conversion.parameter_values;
@@ -1300,10 +1290,10 @@ fn web_mercator_extension(crs: &ProjectedCrs) -> Option<String> {
     let false_northing = parameter_si_value(values, PARAMETER_FALSE_NORTHING);
     Some(format!(
         "+proj=merc +a={a} +b={a} +lat_ts=0 +lon_0={lon_0} +x_0={x_0} +y_0={y_0} +k=1 +units=m +nadgrids=@null +wktext +no_defs",
-        a = format_proj_number(a),
-        lon_0 = format_proj_number(central_meridian),
-        x_0 = format_proj_number(false_easting),
-        y_0 = format_proj_number(false_northing),
+        a = proj_to_string(a, 15),
+        lon_0 = proj_to_string(central_meridian, 15),
+        x_0 = proj_to_string(false_easting, 15),
+        y_0 = proj_to_string(false_northing, 15),
     ))
 }
 

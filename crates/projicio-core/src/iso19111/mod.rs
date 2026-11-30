@@ -16,7 +16,7 @@ mod wkt;
 pub(crate) use proj_string::{
     proj_linear_unit_metres, proj_named_ellipsoid, proj_well_known_prime_meridian,
 };
-pub(crate) use projjson::rounded_epoch_in_decimal_year;
+pub(crate) use projjson::{proj_to_string, rounded_epoch_in_decimal_year};
 
 pub use coordinate_operation::{
     ConcatenatedOperation, CoordinateEpochs, CoordinateOperation, PointMotionOperation,

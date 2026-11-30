@@ -348,7 +348,7 @@ pub fn vertical_crs_with_datum(datum_code: u32) -> Vec<u32> {
         .collect()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ObjectNameTable {
     VerticalCrs,
     VerticalDatum,

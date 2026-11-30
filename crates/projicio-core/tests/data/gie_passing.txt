@@ -705,6 +705,9 @@ gigs/5208.gie 176
 gigs/5208.gie 180
 proj-gie/4D-API_cs2cs-style.gie 210
 proj-gie/4D-API_cs2cs-style.gie 213
+proj-gie/epsg_grid.gie 18
+proj-gie/epsg_grid.gie 59
+proj-gie/epsg_grid.gie 84
 proj-gie/epsg_no_grid.gie 16
 proj-gie/epsg_no_grid.gie 23
 proj-gie/epsg_no_grid.gie 29

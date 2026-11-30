@@ -7,19 +7,20 @@ mod vertical;
 #[cfg(test)]
 mod vertical_tests;
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 pub(crate) use proj_string_steps::proj_string_export;
 
-use super::candidate::{CandidateOperation, INVERSE_OF, steps_of};
+use super::candidate::{CandidateOperation, INVERSE_OF, inverse_step, steps_of};
 use crate::datum_transformation::{
     DatumTransformation, GeocentricConversion, GeodeticCoord, Helmert,
     geocentric_transformation_from_epsg_method, transformation_from_epsg_method,
 };
 use crate::horizontal_shift_grid::{
-    HeightOffset, InterpolationCrs, TinShift, general_shift_grid_transformation,
-    grid_transformation_from_epsg_method, interpolation_crs_side, is_vertical_grid_method,
-    tin_shift,
+    HeightOffset, InterpolationCrs, TinShift, VerticalGridMethod,
+    general_shift_grid_transformation, grid_transformation_from_epsg_method,
+    interpolation_crs_side, is_vertical_grid_method, tin_shift, vertical_method_and_grid_file,
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure};
 use crate::iso19111::coordinate_operation::PARAMETER_TIN_OFFSET_FILE;
@@ -43,7 +44,8 @@ use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
 };
 use crate::iso19111::{
-    CoordinateOperation, Crs, ProjBasedOperation, ProjectionByName, projection_by_name,
+    CoordinateOperation, Crs, ProjBasedOperation, ProjectionByName, VerticalHorizontalCrs,
+    projection_by_name,
 };
 use crate::projection::epsg_method::math::adjlon;
 use crate::{Coord, Ellipsoid, Error, GeocentricCoord, Geographic, Projection, from_epsg_method};
@@ -407,10 +409,11 @@ enum ExecutableStep {
         inverse: bool,
         keep_input_height: bool,
     },
-    // proj's affine step on the native first two coordinates, matrix already inverted when inverse is set
+    // proj's affine step on the native first two coordinates, matrix as singleoperation.cpp writes it and run_matrix inverted when inverse is set
     Affine {
         offsets: [f64; 2],
         matrix: [[f64; 2]; 2],
+        run_matrix: [[f64; 2]; 2],
         inverse: bool,
     },
     CartesianGridOffsets {
@@ -577,8 +580,9 @@ impl ExecutableStep {
             }
             ExecutableStep::Affine {
                 offsets,
-                matrix,
+                run_matrix: matrix,
                 inverse: false,
+                ..
             } => {
                 let [x, y, z] = native;
                 Ok([
@@ -589,8 +593,9 @@ impl ExecutableStep {
             }
             ExecutableStep::Affine {
                 offsets,
-                matrix,
+                run_matrix: matrix,
                 inverse: true,
+                ..
             } => {
                 // affine.cpp reverse_4d takes the offsets off before the inverted matrix
                 let x = native[0] - offsets[0];
@@ -915,9 +920,32 @@ fn compile_step(
     }
 }
 
+fn proj_based_with_run_order_steps(
+    proj_based: &ProjBasedOperation,
+) -> Result<Cow<'_, ProjBasedOperation>, Error> {
+    // projbasedoperation.cpp writes an inverted operation's forward steps between startInversion and stopInversion
+    if !proj_based.inverse {
+        return Ok(Cow::Borrowed(proj_based));
+    }
+    let steps = proj_based
+        .steps
+        .iter()
+        .rev()
+        .map(inverse_step)
+        .collect::<Result<Vec<_>, Error>>()?;
+    Ok(Cow::Owned(ProjBasedOperation {
+        steps,
+        inverse: false,
+        ..proj_based.clone()
+    }))
+}
+
 fn compile_proj_based(proj_based: &ProjBasedOperation) -> Result<ExecutableStep, NotExecutable> {
     // coordinateoperationfactory.cpp MyPROJStringExportableHorizVertical and MyPROJStringExportableHorizVerticalHorizPROJBased
     // pushOmitZUnitConversion leaves out only the height unit conversion, so the interpolation CRS to target step in 3D changes the height
+    let run_order = proj_based_with_run_order_steps(proj_based)
+        .map_err(|error| NotExecutable::unported(error.to_string()))?;
+    let proj_based = &*run_order;
     let mut steps = Vec::new();
     for step in proj_based.steps.iter().flat_map(flattened_steps) {
         steps.extend(compile_step(step, GridPosition::ProjBased(proj_based))?);
@@ -1010,6 +1038,7 @@ fn affine(
         return Ok(ExecutableStep::Affine {
             offsets,
             matrix,
+            run_matrix: matrix,
             inverse,
         });
     }
@@ -1023,7 +1052,8 @@ fn affine(
     }
     Ok(ExecutableStep::Affine {
         offsets,
-        matrix: [
+        matrix,
+        run_matrix: [
             [e / determinant, -b / determinant],
             [-d / determinant, a / determinant],
         ],
@@ -1521,10 +1551,13 @@ fn compile_geodetic_transformation(
 
 pub(crate) fn pipeline_key(operation: &CoordinateOperation) -> Option<String> {
     // stands in for proj's exportToPROJString when removeDuplicateOps compares operations
-    steps_key(flattened_steps(operation))
+    let step_keys = operations_step_keys(&flattened_steps(operation))?;
+    Some(steps_key(step_keys))
 }
 
 type AxisKey = (bool, f64, Option<f64>);
+
+const LONGITUDE_LATITUDE_RADIANS: AxisKey = (false, 1.0, None);
 
 enum StepKey {
     Unchanged {
@@ -1539,15 +1572,15 @@ enum StepKey {
     },
 }
 
-fn steps_key<'a>(steps: impl IntoIterator<Item = &'a CoordinateOperation>) -> Option<String> {
+fn steps_key(step_keys: Vec<StepKey>) -> String {
     // io.cpp PROJStringFormatter merges the axis swaps and unit conversions of adjacent unchanged steps into those of the run's first source and last target
     let unchanged_text =
         |(source, target): (AxisKey, AxisKey)| format!("unchanged|{source:?}|{target:?};");
     let mut key = String::new();
     let mut unchanged_run: Option<(AxisKey, AxisKey)> = None;
     let mut inverse_cart_to_cancel: Option<(usize, Ellipsoid)> = None;
-    for step in steps {
-        let written = match step_key(step)? {
+    for step_key in step_keys {
+        let written = match step_key {
             StepKey::Unchanged { source, target } => {
                 let first_source = unchanged_run.map_or(source, |(first_source, _)| first_source);
                 unchanged_run = Some((first_source, target));
@@ -1589,7 +1622,15 @@ fn steps_key<'a>(steps: impl IntoIterator<Item = &'a CoordinateOperation>) -> Op
         key.push_str(&written);
     }
     key.extend(unchanged_run.map(unchanged_text));
-    Some(key)
+    key
+}
+
+fn operations_step_keys(operations: &[&CoordinateOperation]) -> Option<Vec<StepKey>> {
+    let mut step_keys = Vec::new();
+    for operation in operations {
+        step_keys.extend(operation_step_keys(operation)?);
+    }
+    Some(step_keys)
 }
 
 fn unchanged_coordinates_key(
@@ -1627,21 +1668,61 @@ fn unchanged_coordinates_key(
         }
         _ => false,
     };
-    let axis_key = |axes: GeographicAxes| -> AxisKey {
-        (
-            axes.latitude_first,
-            axes.radians_per_unit,
-            axes.metres_per_height_unit,
-        )
-    };
     unchanged.then(|| StepKey::Unchanged {
-        source: axis_key(source_axes),
-        target: axis_key(target_axes),
+        source: axis_key(&source_axes),
+        target: axis_key(&target_axes),
     })
 }
 
-fn step_key(step: &CoordinateOperation) -> Option<StepKey> {
-    let (method, parameter_values) = match step {
+fn axis_key(axes: &GeographicAxes) -> AxisKey {
+    (
+        axes.latitude_first,
+        axes.radians_per_unit,
+        axes.metres_per_height_unit,
+    )
+}
+
+fn without_height_unit(axis_key: AxisKey) -> AxisKey {
+    let (latitude_first, radians_per_unit, _) = axis_key;
+    (latitude_first, radians_per_unit, None)
+}
+
+struct GeoidModelGridShift<'a> {
+    written: String,
+    geographic_crs: &'a Crs,
+}
+
+fn geoid_model_grid_shift(operation: &CoordinateOperation) -> Option<GeoidModelGridShift<'_>> {
+    // singleoperation.cpp writes every geoid model method as the same vgridshift step, from the grid file, the direction and a depth target alone
+    let CoordinateOperation::Transformation(transformation) = operation else {
+        return None;
+    };
+    let method = transformation_method_code(&transformation.method).ok()?;
+    let method_name = transformation.method.name.as_str();
+    let forward_method_name = method_name.strip_prefix(INVERSE_OF).unwrap_or(method_name);
+    let (grid_method, grid) = vertical_method_and_grid_file(
+        method.code,
+        forward_method_name,
+        &grid_files(&transformation.parameter_values),
+    )
+    .ok()?;
+    if !matches!(grid_method, VerticalGridMethod::GeoidModel) {
+        return None;
+    }
+    let (forward_source, forward_target) =
+        method.forward(&transformation.source_crs, &transformation.target_crs);
+    let target_vertical = forward_target.extract_vertical_crs()?;
+    let depth = target_vertical.coordinate_system.axes[0].direction == AxisDirection::Down;
+    // singleoperation.cpp inverts a geoid model's vgridshift against EPSG's direction
+    let inverted = !method.inverse;
+    Some(GeoidModelGridShift {
+        written: format!("vgridshift|{grid}|{inverted}|{depth};"),
+        geographic_crs: forward_source,
+    })
+}
+
+fn operation_step_keys(operation: &CoordinateOperation) -> Option<Vec<StepKey>> {
+    let (method, parameter_values) = match operation {
         CoordinateOperation::Conversion { conversion, .. } => {
             (&conversion.method, &conversion.parameter_values)
         }
@@ -1652,16 +1733,37 @@ fn step_key(step: &CoordinateOperation) -> Option<StepKey> {
             (&point_motion.method, &point_motion.parameter_values)
         }
         CoordinateOperation::Concatenated(_) => return None,
-        CoordinateOperation::ProjBased(proj_based) => {
-            return proj_based_key(proj_based).map(StepKey::Written);
-        }
+        CoordinateOperation::ProjBased(proj_based) => return proj_based_step_keys(proj_based),
         CoordinateOperation::ProjString(operation) => {
-            return Some(StepKey::Written(format!(
+            return Some(vec![StepKey::Written(format!(
                 "PROJ string {};",
                 operation.proj_string
-            )));
+            ))]);
         }
     };
+    if let Some(grid_shift) = geoid_model_grid_shift(operation) {
+        // singleoperation.cpp converts the geoid model's geographic CRS around the vgridshift under pushOmitZUnitConversion
+        let axes = without_height_unit(axis_key(&geographic_axes(grid_shift.geographic_crs).ok()?));
+        return Some(vec![
+            StepKey::Unchanged {
+                source: axes,
+                target: LONGITUDE_LATITUDE_RADIANS,
+            },
+            StepKey::Written(grid_shift.written),
+            StepKey::Unchanged {
+                source: LONGITUDE_LATITUDE_RADIANS,
+                target: axes,
+            },
+        ]);
+    }
+    single_operation_key(operation, method, parameter_values).map(|step_key| vec![step_key])
+}
+
+fn single_operation_key(
+    operation: &CoordinateOperation,
+    method: &OperationMethod,
+    parameter_values: &[OperationParameterValue],
+) -> Option<StepKey> {
     let code = method_code(&method.identifiers, &method.name)
         .ok()
         .map(|found| found.code);
@@ -1677,13 +1779,16 @@ fn step_key(step: &CoordinateOperation) -> Option<StepKey> {
             si_parameters(parameter_values),
         )));
     }
-    if let Some(key) =
-        unchanged_coordinates_key(code, parameter_values, step.source_crs(), step.target_crs())
-    {
+    if let Some(key) = unchanged_coordinates_key(
+        code,
+        parameter_values,
+        operation.source_crs(),
+        operation.target_crs(),
+    ) {
         return Some(key);
     }
-    let source = crs_key(step.source_crs())?;
-    let target = crs_key(step.target_crs())?;
+    let source = crs_key(operation.source_crs())?;
+    let target = crs_key(operation.target_crs())?;
     let written = format!(
         "{:?}|{:?}|{:?}|{:?}|{source}|{target};",
         method.identifiers,
@@ -1696,8 +1801,8 @@ fn step_key(step: &CoordinateOperation) -> Option<StepKey> {
     }
     // conversion.cpp writes a geographic/geocentric conversion as a cart step, inverted from a geocentric source
     let key = match (
-        crs_coordinates(step.source_crs()).ok()?,
-        crs_coordinates(step.target_crs()).ok()?,
+        crs_coordinates(operation.source_crs()).ok()?,
+        crs_coordinates(operation.target_crs()).ok()?,
     ) {
         (CrsCoordinates::Geographic(axes), CrsCoordinates::Geocentric { .. }) => {
             StepKey::GeographicGeocentric {
@@ -1718,20 +1823,145 @@ fn step_key(step: &CoordinateOperation) -> Option<StepKey> {
     Some(key)
 }
 
-fn proj_based_key(proj_based: &ProjBasedOperation) -> Option<String> {
-    let interpolation = match &proj_based.interpolation_crs {
-        Some(interpolation) => crs_key(interpolation)?,
-        None => String::new(),
+fn proj_based_step_keys(proj_based: &ProjBasedOperation) -> Option<Vec<StepKey>> {
+    let run_order = proj_based_with_run_order_steps(proj_based).ok()?;
+    let proj_based = &*run_order;
+    match (proj_based.horizontal_crs, proj_based.steps.as_slice()) {
+        // coordinateoperationfactory.cpp MyPROJStringExportableHorizNullVertical writes the horizontal operation alone
+        (_, [horizontal]) => operations_step_keys(&flattened_steps(horizontal)),
+        (VerticalHorizontalCrs::Target, [first, second]) => {
+            horizontal_vertical_step_keys(proj_based, first, second)
+        }
+        (
+            VerticalHorizontalCrs::Interpolation,
+            [to_interpolation, vertical, from_interpolation],
+        ) => horizontal_vertical_horizontal_step_keys(
+            proj_based,
+            to_interpolation,
+            vertical,
+            from_interpolation,
+        ),
+        _ => None,
+    }
+}
+
+fn vertical_step_keys(vertical: &CoordinateOperation) -> Option<Vec<StepKey>> {
+    // singleoperation.cpp writes a geoid model's vgridshift without its geographic CRS's axis swaps and unit conversions under pushOmitHorizontalConversionInVertTransformation
+    let mut step_keys = Vec::new();
+    for operation in flattened_steps(vertical) {
+        match geoid_model_grid_shift(operation) {
+            Some(grid_shift) => step_keys.push(StepKey::Written(grid_shift.written)),
+            None => step_keys.extend(operation_step_keys(operation)?),
+        }
+    }
+    Some(step_keys)
+}
+
+fn horizontal_step_keys_without_height_unit(
+    horizontal: &CoordinateOperation,
+) -> Option<Vec<StepKey>> {
+    // crs.cpp GeodeticCRS::addAngularUnitConvertAndAxisSwap writes no z_in or z_out under pushOmitZUnitConversion
+    let step_keys = operations_step_keys(&flattened_steps(horizontal))?;
+    let without_height = step_keys
+        .into_iter()
+        .map(|step_key| match step_key {
+            StepKey::Unchanged { source, target } => StepKey::Unchanged {
+                source: without_height_unit(source),
+                target: without_height_unit(target),
+            },
+            step_key => step_key,
+        })
+        .collect();
+    Some(without_height)
+}
+
+fn horizontal_vertical_horizontal_step_keys(
+    proj_based: &ProjBasedOperation,
+    to_interpolation: &CoordinateOperation,
+    vertical: &CoordinateOperation,
+    from_interpolation: &CoordinateOperation,
+) -> Option<Vec<StepKey>> {
+    // coordinateoperationfactory.cpp MyPROJStringExportableHorizVerticalHorizPROJBased::_exportToPROJString
+    let interpolation = proj_based.interpolation_crs.as_deref()?;
+    let (into_interpolation, out_of_interpolation) = match interpolation {
+        Crs::Geographic(_) => {
+            let axes = without_height_unit(axis_key(&geographic_axes(interpolation).ok()?));
+            (
+                StepKey::Unchanged {
+                    source: axes,
+                    target: LONGITUDE_LATITUDE_RADIANS,
+                },
+                StepKey::Unchanged {
+                    source: LONGITUDE_LATITUDE_RADIANS,
+                    target: axes,
+                },
+            )
+        }
+        Crs::Projected(_) => {
+            let axes = crs_key(interpolation)?;
+            (
+                StepKey::Written(format!("into {axes};")),
+                StepKey::Written(format!("out of {axes};")),
+            )
+        }
+        _ => return None,
     };
-    let mut key = format!(
-        "{:?}|{interpolation}|{}[",
-        proj_based.horizontal_crs, proj_based.restores_horizontal
-    );
-    key.push_str(&steps_key(
-        proj_based.steps.iter().flat_map(flattened_steps),
+    let mut step_keys = Vec::new();
+    if proj_based.restores_horizontal {
+        step_keys.push(StepKey::Written("push v_1 v_2;".to_string()));
+    }
+    step_keys.extend(horizontal_step_keys_without_height_unit(to_interpolation)?);
+    step_keys.push(into_interpolation);
+    step_keys.extend(vertical_step_keys(vertical)?);
+    step_keys.push(out_of_interpolation);
+    step_keys.extend(horizontal_step_keys_without_height_unit(
+        from_interpolation,
     )?);
-    key.push_str("];");
-    Some(key)
+    if proj_based.restores_horizontal {
+        step_keys.push(StepKey::Written("pop v_1 v_2;".to_string()));
+    }
+    Some(step_keys)
+}
+
+fn horizontal_vertical_step_keys(
+    proj_based: &ProjBasedOperation,
+    first: &CoordinateOperation,
+    second: &CoordinateOperation,
+) -> Option<Vec<StepKey>> {
+    // coordinateoperationfactory.cpp MyPROJStringExportableHorizVertical::_exportToPROJString, which PROJBasedOperation::inverse writes backwards from a geographic source
+    let (geographic, inverted) = match (&*proj_based.source_crs, &*proj_based.target_crs) {
+        (_, target @ Crs::Geographic(_)) => (target, false),
+        (source @ Crs::Geographic(_), _) => (source, true),
+        _ => return None,
+    };
+    let axes = axis_key(&geographic_axes(geographic).ok()?);
+    // GeodeticCRS::addAngularUnitConvertAndAxisSwap writes z_in and z_out outside pushOmitZUnitConversion
+    let radians_with_height = (false, 1.0, axes.2.map(|_| 1.0));
+    let mut step_keys = Vec::new();
+    if inverted {
+        step_keys.push(StepKey::Unchanged {
+            source: without_height_unit(axes),
+            target: LONGITUDE_LATITUDE_RADIANS,
+        });
+        step_keys.extend(vertical_step_keys(first)?);
+        step_keys.push(StepKey::Unchanged {
+            source: radians_with_height,
+            target: axes,
+        });
+        step_keys.extend(operations_step_keys(&flattened_steps(second))?);
+    } else {
+        step_keys.extend(operations_step_keys(&flattened_steps(first))?);
+        step_keys.push(StepKey::Unchanged {
+            source: axes,
+            target: radians_with_height,
+        });
+        step_keys.extend(vertical_step_keys(second)?);
+        step_keys.push(StepKey::Unchanged {
+            source: LONGITUDE_LATITUDE_RADIANS,
+            target: without_height_unit(axes),
+        });
+    }
+    Some(step_keys)
 }
 
 fn crs_key(crs: &Crs) -> Option<String> {

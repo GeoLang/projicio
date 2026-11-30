@@ -1,5 +1,6 @@
 // adapted from PROJ src/iso19111/io.cpp (PROJStringFormatter::toString), src/iso19111/operation/singleoperation.cpp (setupPROJGeodeticSourceCRS, setupPROJGeodeticTargetCRS, Transformation::_exportToPROJString), src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString), src/iso19111/crs.cpp (GeodeticCRS::addAngularUnitConvertAndAxisSwap, GeographicCRS::_exportToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap) and src/iso19111/operation/coordinateoperationfactory.cpp (FilterResults::sort) (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::borrow::Cow;
 use std::f64::consts::PI;
 
 use super::deformation::{GeocentricShift, GeocentricShifts};
@@ -11,7 +12,8 @@ use super::{
     METHOD_LONGITUDE_ROTATION, METHOD_NADCON, METHOD_NADCON5_2D, METHOD_NTV1, METHOD_NTV2,
     NotExecutable, NotExecutableKind, PlanarAxes, compile_step, degree_geographic_axis_swap,
     file_names, flattened_steps, general_shift_direction, geographic_axes, grid_files, method_code,
-    planar_axes, proj_cart_pair_cancels, proj_step_back, si_parameters, transformation_method_code,
+    planar_axes, proj_based_with_run_order_steps, proj_cart_pair_cancels, proj_step_back,
+    si_parameters, transformation_method_code,
 };
 use crate::Ellipsoid;
 use crate::datum_transformation::Helmert;
@@ -79,6 +81,11 @@ enum ProjStringStep<'a> {
         method_code: i32,
         parameter_values: &'a [OperationParameterValue],
         ellipsoid: Ellipsoid,
+        inverted: bool,
+    },
+    Affine {
+        offsets: [f64; 2],
+        matrix: [[f64; 2]; 2],
         inverted: bool,
     },
     NeverCancelled,
@@ -523,7 +530,16 @@ fn proj_string_steps<'a>(
             }
             ExecutableStep::SetEpoch(_) => {}
             // singleoperation.cpp exportToPROJStringGeneric writes the affine step without unit conversions or axis swaps
-            ExecutableStep::Affine { .. } => steps.push(ProjStringStep::NeverCancelled),
+            ExecutableStep::Affine {
+                offsets,
+                matrix,
+                inverse,
+                ..
+            } => steps.push(ProjStringStep::Affine {
+                offsets: *offsets,
+                matrix: *matrix,
+                inverted: *inverse,
+            }),
             ExecutableStep::CartesianGridOffsets {
                 source,
                 target,
@@ -629,6 +645,22 @@ fn exact_inverse(previous: &ProjStringStep, current: &ProjStringStep) -> bool {
                 && previous_method == current_method
                 && previous_values == current_values
                 && previous_ellipsoid == current_ellipsoid
+        }
+        (
+            ProjStringStep::Affine {
+                offsets: previous_offsets,
+                matrix: previous_matrix,
+                inverted: previous_inverted,
+            },
+            ProjStringStep::Affine {
+                offsets: current_offsets,
+                matrix: current_matrix,
+                inverted: current_inverted,
+            },
+        ) => {
+            previous_inverted != current_inverted
+                && previous_offsets == current_offsets
+                && previous_matrix == current_matrix
         }
         _ => false,
     }
@@ -1219,19 +1251,34 @@ fn proj_string_step_count(
             _ => None,
         })
         .collect();
-    let parts: Vec<Vec<ProjBasedPart>> = operations
+    let proj_based_operations: Vec<Option<Cow<ProjBasedOperation>>> = operations
         .iter()
         .map(|operation| match operation {
-            CoordinateOperation::ProjBased(proj_based) => proj_based_parts(proj_based),
-            _ => Vec::new(),
+            CoordinateOperation::ProjBased(proj_based) => {
+                proj_based_with_run_order_steps(proj_based).ok()
+            }
+            _ => None,
+        })
+        .collect();
+    let parts: Vec<Vec<ProjBasedPart>> = proj_based_operations
+        .iter()
+        .map(|proj_based| match proj_based {
+            Some(proj_based) => proj_based_parts(proj_based),
+            None => Vec::new(),
         })
         .collect();
     let mut steps = Vec::new();
-    for (((operation, compiled), parts), pipeline) in
-        operations.iter().zip(compiled).zip(&parts).zip(&pipelines)
+    for ((((operation, compiled), parts), pipeline), proj_based) in operations
+        .iter()
+        .zip(compiled)
+        .zip(&parts)
+        .zip(&pipelines)
+        .zip(&proj_based_operations)
     {
         let operation_steps = match operation {
-            CoordinateOperation::ProjBased(proj_based) => proj_based_steps(proj_based, parts),
+            CoordinateOperation::ProjBased(_) => proj_based
+                .as_deref()
+                .and_then(|proj_based| proj_based_steps(proj_based, parts)),
             CoordinateOperation::ProjString(_) => pipeline
                 .as_ref()
                 .map(|steps| steps.iter().map(pipeline_step).collect()),
@@ -1277,9 +1324,12 @@ pub(crate) fn proj_string_export(candidate: &CandidateOperation) -> ProjStringEx
 mod tests {
     use super::*;
     use crate::datum_transformation::geocentric_transformation_from_epsg_method;
-    use crate::iso19111::CoordinateEpochs;
-    use crate::iso19111::authority_factory::create_coordinate_reference_system;
+    use crate::iso19111::authority_factory::{
+        create_coordinate_operation, create_coordinate_reference_system,
+    };
+    use crate::iso19111::{ConcatenatedOperation, CoordinateEpochs};
     use crate::operation_factory::{GridAvailabilityUse, OperationContext, create_operations};
+    use crate::registry::OperationCode;
 
     const GRAD: f64 = PI / 200.0;
     const FOOT: f64 = 0.3048;
@@ -1574,6 +1624,46 @@ mod tests {
             &step_counts(24100, 24200),
             "Jamaica 1875 / Jamaica (Old Grid) to JAD69 / Jamaica National Grid (1)",
             1,
+        );
+    }
+
+    #[test]
+    fn geoid_model_counts_the_axis_order_of_its_registered_source() {
+        // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:4979 -t EPSG:9351 --spatial-test intersects --grid-check known_available -o PROJ writes +proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=vgridshift +grids=nc_dittt_RANC15.tif +multiplier=1 +step +proj=unitconvert +xy_in=rad +xy_out=deg for EPSG:10319 from RGNC15 (lon-lat), and the same between two axisswap +order=2,1 for EPSG:9352 from RGNC91-93
+        let counts = step_counts(4979, 9351);
+        assert_step_count(&counts, "RGNC15 to NGNC08 height (1)", 3);
+        assert_step_count(&counts, "RGNC91-93 to NGNC08 height (1)", 5);
+    }
+
+    #[test]
+    fn affine_beside_its_inverse_is_no_step() {
+        // projinfo "+proj=pipeline +step +proj=affine +xoff=82357.457 +s11=0.304794369 +s12=1.5417425e-05 +yoff=28091.324 +s21=-1.5417425e-05 +s22=0.304794369 +step +inv +proj=affine +xoff=82357.457 +s11=0.304794369 +s12=1.5417425e-05 +yoff=28091.324 +s21=-1.5417425e-05 +s22=0.304794369" -o PROJ --single-line writes +proj=noop
+        let forward = create_coordinate_operation(OperationCode::Epsg(10087)).unwrap();
+        let inverse = CandidateOperation::new(forward.clone())
+            .inverse()
+            .unwrap()
+            .operation;
+        let round_trip =
+            CandidateOperation::new(CoordinateOperation::Concatenated(ConcatenatedOperation {
+                name: format!("{} + {}", forward.name(), inverse.name()),
+                identifiers: Vec::new(),
+                remarks: String::new(),
+                domains: Vec::new(),
+                source_crs: Box::new(forward.source_crs().clone()),
+                target_crs: Box::new(inverse.target_crs().clone()),
+                steps: vec![forward, inverse],
+                accuracies: Vec::new(),
+            }));
+        assert_eq!(proj_string_export(&round_trip).step_count, 1);
+        // projinfo "+proj=pipeline +step +proj=affine +xoff=1 +s11=2 +s12=0 +yoff=3 +s21=0 +s22=2 +step +inv +proj=affine +xoff=1 +s11=2 +s12=0 +yoff=4 +s21=0 +s22=2" -o PROJ --single-line keeps both steps
+        let affine = |yoff: f64, inverted: bool| ProjStringStep::Affine {
+            offsets: [1.0, yoff],
+            matrix: [[2.0, 0.0], [0.0, 2.0]],
+            inverted,
+        };
+        assert_eq!(
+            optimized(vec![affine(3.0, false), affine(4.0, true)]).len(),
+            2
         );
     }
 

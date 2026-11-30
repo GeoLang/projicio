@@ -606,9 +606,10 @@ compound and engineering CRSs follow `createOperationsVertToVert`, `createOperat
 operations, a vertical CRS through another one of its datum, geographic 2D CRSs promoted to
 3D, and between compound CRSs the vertical operation run at the longitude and latitude of its
 interpolation CRS, which PROJ builds as a PROJ-based operation and projicio holds as
-`CoordinateOperation::ProjBased` with its steps. An operation from proj.db whose grid is not
-registered is left out of the list, as `cs2cs` with PROJ's shipped proj.ini leaves out an
-operation whose grid is missing. `Transform` is built on it.
+`CoordinateOperation::ProjBased`. Its inverse keeps the `steps` of the operation as built and
+sets `inverse`, which runs them backwards, as `PROJBasedOperation::inverse` does. An operation
+from proj.db whose grid is not registered is left out of the list, as `cs2cs` with PROJ's
+shipped proj.ini leaves out an operation whose grid is missing. `Transform` is built on it.
 
 `convert([x, y, z])` takes and returns coordinates in each CRS's own axis order and units
 (EPSG:4326 is latitude first, EPSG:4807 is in grads). It picks the operation `proj_trans`
@@ -674,7 +675,12 @@ source and target CRSs, and the ballpark operation. PROJ writes `set +v_4` with 
 source epoch before the steps, so time-dependent operations run at the source epoch:
 `EPSG:9000@2025` to `EPSG:8999@2025` runs the time-dependent Helmert at 2025.0. A point
 motion operation without epochs, and the INADEFORM (1086) and BGN (1120) methods, raise, as
-PROJ writes no pipeline for them.
+PROJ writes no pipeline for them. A chain through an intermediate CRS between two compound
+CRSs, or to a geocentric CRS, searches its first half at the source epoch and its second at
+the target epoch, as PROJ does, so `EPSG:8255+20035@1997` to `EPSG:4326+5773@2010` goes from
+the compound CRS to NAD83(CSRS)v7 3D through NAD83(CSRS)v3 at 1997. The horizontal steps
+around a vertical transform between two compound CRSs, and the chains through the other
+compound CRS's geographic 3D CRS, are searched without epochs, as in PROJ.
 
 `create_operations(source, target, &context)` returns the sorted list for an
 `OperationContext`, the subset of PROJ's `CoordinateOperationContext` its tests use.
@@ -724,7 +730,8 @@ two compound CRSs, BoundCRS components follow `createOperationsCompoundToCompoun
 of BoundCRS components with the same horizontal hub and other vertical components go through
 that hub in 3D, a BoundCRS horizontal component whose hub is the other horizontal component
 goes through that component in 3D, and the hub of BoundCRS horizontal components is the
-interpolation CRS of a vertical transform that has none.
+interpolation CRS of a vertical transform that has none, as is the target's geographic CRS
+when only the source horizontal component is a BoundCRS and its hub is that CRS.
 
 A geographic, projected or compound CRS is resolved as `CRS::getResolvedCRS` does before the
 search: through its first identifier, or by name in the same table when it has none. A match
@@ -738,25 +745,35 @@ candidates by the registered extent. A compound CRS whose name finds a single ob
 the registry raises naming it. A geographic or projected CRS whose name or identifier finds
 an ESRI, IGNF, IAU_2015 or OGC CRS stays as given, where PROJ uses that CRS and its extent.
 
+Inside the search, a geographic, projected or vertical CRS left without an identifier the
+registry holds is looked up by name as `buildCRSIds` does, and a single match equivalent to it
+gives the registry code the database searches use. So a projected CRS without identifiers
+under a name proj.db does not hold, on a base CRS named Cadastre 1997, lists EPSG:4290 to WGS
+84 from EPSG:4475, as projinfo does. A geographic CRS whose datum is named unknown is not looked
+up, and the outcome is kept by table and name for the rest of the search. A CRS with an ESRI,
+IGNF, IAU_2015 or OGC identifier, and a name that finds a CRS of those authorities, gives no
+code, where PROJ searches the operations of that CRS.
+
 The registry searches through an intermediate CRS (`findsOpsInRegistryWithIntermediate`) take
 EPSG, PROJ and NKG CRSs at either end and in the middle, with the authorities
 `authority_to_authority_preference` gives for the two ends. So EPSG:7789 to 7922 goes through
 NKG:ETRF14, EPSG:7789 to 4258 joins NKG:ITRF2014_TO_NKG_ETRF14 and NKG:ETRF14_TO_NO on the
 NKG_ETRF14 datum, and PROJ:S_JTSK_BALTIC_HEIGHT to EPSG:8360 goes through ETRS89 3D, as
-projinfo does.
+projinfo does. The datum pivot (`createOperationsWithDatumPivot`) lists the candidate CRSs of
+NKG datums as well as EPSG ones, so NKG:ETRF14 to EPSG:4619 goes through SWEREF99 geocentric.
 
-Left out: the lookup by name `buildCRSIds` does for a CRS without identifiers inside the
-search, such as the base CRS of a projected CRS, and these, which raise:
+Left out, and raising:
 geoid models without an EPSG identifier, vertical and compound CRSs and vertical datums
 without an identifier whose name finds a deprecated or non-EPSG object, which the registry
 does not hold, a vertical datum
 without an identifier named after a vertical datum ensemble, and a compound CRS with BoundCRS
 horizontal and vertical components to a geographic CRS of another datum, also when it is a
 step to a hub between two compound CRSs. A compound CRS as a target of a BoundCRS finds no
-operation. Also left out: datum publication dates in the pivot searches, and the candidate CRSs
-of an NKG datum in `createOperationsWithDatumPivot`, which finds candidates for EPSG datums only.
+operation. Also left out: datum publication dates in the pivot searches, the lookup by name
+`createGeodeticCRSFromDatum` does for a geodetic datum without an identifier, and the search
+without epochs of the first step `findsOpsInRegistryWithIntermediate` takes to a candidate CRS
+of the source datum.
 The sort counts the steps of an operation's PROJ string as PROJ does, velocity grid, point
-motion and deformation model steps included whether or not their grids are registered,
-except for operations with a vertical, PROJ-based, affine or Cartesian grid offset step or an
-xyzgridshift step, which count as none, so their ties fall back to the name order. PROJ
-counts all but the xyzgridshift ones.
+motion and deformation model steps included whether or not their grids are registered, and
+an affine step beside its inverse counts as none. An operation with an xyzgridshift step
+counts as none in both, so its ties fall back to the name order.

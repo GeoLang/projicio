@@ -7,7 +7,7 @@ use compound_crs::compound;
 use proj_data::proj_data_directory;
 use projicio_core::horizontal_shift_grid;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
-use projicio_core::iso19111::{CoordinateEpochs, CoordinateOperation, Crs};
+use projicio_core::iso19111::{CompoundCrs, CoordinateEpochs, CoordinateOperation, Crs};
 use projicio_core::operation_factory::{
     CandidateOperation, CandidateOperations, CrsToCrsOptions, GridAvailabilityUse,
     crs_to_crs_operations,
@@ -321,6 +321,59 @@ fn nad83_csrs_v7_and_cgvd2013a_1997_height_at_1997_go_through_nad83_csrs_v3_as_p
             "Inverse of NAD83(CSRS)v3 to CGVD2013a(1997) height (1)",
             "Transformation from CGVD2013a(1997) height to NAD83(CSRS)v3 (ballpark vertical transformation, without ellipsoid height to vertical height correction)",
         ]
+    );
+}
+
+fn wgs84_with_egm96_height() -> Crs {
+    // getResolvedCRS takes the name WGS 84 + EGM96 height to EPSG:9707, which adds the EPSG:9708 chains projinfo drops as duplicates of the EPSG:10084 ones
+    Crs::Compound(CompoundCrs {
+        name: "WGS 84 with EGM96 height".to_string(),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        components: vec![crs(4326), crs(5773)],
+    })
+}
+
+#[test]
+fn compound_crs_chain_through_geographic_3d_runs_each_half_at_its_own_epoch_as_cs2cs() {
+    // W=$(projinfo -o WKT2_2019 --single-line -q EPSG:4326+5773 | sed 's/WGS 84 + EGM96 height/WGS 84 with EGM96 height/')
+    // PROJ_NETWORK=OFF projinfo -s EPSG:8255+20035 --s_epoch 1997 -t "$W" --t_epoch 2010 --spatial-test intersects --grid-check discard_missing --summary
+    // printf '60 -100 100\n50 -75 20\n' | PROJ_NETWORK=OFF cs2cs -d 12 --s_epoch 1997 --t_epoch 2010 EPSG:8255+20035 "$W"
+    // printf '60 -100 100.585432052612\n' | PROJ_NETWORK=OFF cs2cs -d 12 --s_epoch 2010 --t_epoch 1997 "$W" EPSG:8255+20035
+    // createOperationsCompoundToCompound searches the half to NAD83(CSRS)v7 3D at 1997 alone, where createOperationsCompoundToGeog goes through NAD83(CSRS)v3
+    let Some(directory) = proj_data_directory(&["ca_nrc_CGG2013an83.tif", "us_nga_egm96_15.tif"])
+    else {
+        return;
+    };
+    let forward = between_epochs_with_grids(
+        &directory,
+        (compound(8255, 20035), 1997.0),
+        (wgs84_with_egm96_height(), 2010.0),
+    );
+    assert_eq!(
+        candidate_names(&forward),
+        [
+            "Inverse of NAD83(CSRS)v3 to CGVD2013a(1997) height (1) + Conversion from NAD83(CSRS)v7 (geog3D) to NAD83(CSRS)v7 (geocentric) + NAD83(CSRS)v7 to NAD83(2011) (1) + Conversion from NAD83(2011) (geocentric) to NAD83(2011) (geog2D) + NAD83(2011) to WGS 84 (1) + Null geographic offset from WGS 84 (geog2D) to WGS 84 (geog3D) + WGS 84 to EGM96 height (1)",
+            "Inverse of NAD83(CSRS)v3 to CGVD2013a(1997) height (1) + Ballpark geographic offset from NAD83(CSRS)v7 to WGS 84 + WGS 84 to EGM96 height (1)",
+        ]
+    );
+    assert_angular_close(
+        forward.convert([60.0, -100.0, 100.0]).unwrap(),
+        [60.0, -100.0, 100.585432052612],
+    );
+    assert_angular_close(
+        forward.convert([50.0, -75.0, 20.0]).unwrap(),
+        [50.0, -75.0, 21.012273788452],
+    );
+    let backward = between_epochs_with_grids(
+        &directory,
+        (wgs84_with_egm96_height(), 2010.0),
+        (compound(8255, 20035), 1997.0),
+    );
+    assert_angular_close(
+        backward.convert([60.0, -100.0, 100.585432052612]).unwrap(),
+        [60.0, -100.0, 100.0],
     );
 }
 

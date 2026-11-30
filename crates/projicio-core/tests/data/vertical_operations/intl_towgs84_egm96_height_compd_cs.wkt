@@ -1,0 +1,1 @@
+COMPD_CS["Local + EGM96 height",GEOGCS["Local",DATUM["Local datum",SPHEROID["International 1924",6378388,297],TOWGS84[-50,60,70,0,0,0,0]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],VERT_CS["EGM96 height",VERT_DATUM["EGM96 geoid",2005,AUTHORITY["EPSG","5171"]],UNIT["metre",1],AXIS["Gravity-related height",UP],AUTHORITY["EPSG","5773"]]]

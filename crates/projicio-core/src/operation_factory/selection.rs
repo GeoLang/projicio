@@ -75,19 +75,26 @@ fn is_priority_operation(name: &str) -> bool {
     .any(|special| name.contains(special))
 }
 
+#[cold]
+#[inline(never)]
+fn wrap_longitude(longitude: f64) -> f64 {
+    // llvm hoists an inlined float remainder out of its branch, which runs fmod on every point
+    (longitude + 180.0) % 360.0 - 180.0
+}
+
 fn normalize_longitude(longitude: f64) -> f64 {
     // pj_get_suggested_operation's normalizeLongitude
     if longitude > 180.0 {
         let shifted = longitude - 360.0;
         if shifted > 180.0 {
-            return (shifted + 180.0) % 360.0 - 180.0;
+            return wrap_longitude(shifted);
         }
         return shifted;
     }
     if longitude < -180.0 {
         let shifted = longitude + 360.0;
         if shifted < -180.0 {
-            return (shifted + 180.0) % 360.0 - 180.0;
+            return wrap_longitude(shifted);
         }
         return shifted;
     }

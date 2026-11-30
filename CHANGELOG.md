@@ -368,6 +368,11 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-11-30: picking among several candidate operations no longer runs four `fmod` calls
+  per point, which the compiler had hoisted out of the branch for longitudes past 540
+  degrees, and the `gridshift` biquadratic interpolation runs as loops in place of closures
+  that were not inlined. In ns per point, NAD27 to NAD83 over CONUS went from 306 to 253
+  and Amersfoort to WGS 84 from 224 to 198, where PROJ 9.8.1 takes 213 and 245.
 - 2026-11-30: GeoTIFF grid interpolation reads the nodes of one point through a
   `BlockReader`, which locks the block cache once per block where every node locked it and
   divided to find its block. `gridshift` keeps its window on the stack. NAD27 to NAD83 over

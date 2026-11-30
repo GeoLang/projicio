@@ -382,22 +382,20 @@ impl HorizontalOffsetGrids {
         let node =
             |window_column: usize, window_row: usize| shifts[window_row * window + window_column];
         let interpolated = if bands.biquadratic {
-            let interpolated_component = |component: usize| {
-                let along_row = |window_row: usize| {
-                    quadratic(
+            let mut interpolated = [0.0; 3];
+            for (component, value) in interpolated.iter_mut().enumerate() {
+                let mut along_rows = [0.0; 3];
+                for (window_row, along_row) in along_rows.iter_mut().enumerate() {
+                    *along_row = quadratic(
                         fraction_x,
                         node(0, window_row)[component],
                         node(1, window_row)[component],
                         node(2, window_row)[component],
-                    )
-                };
-                quadratic(fraction_y, along_row(0), along_row(1), along_row(2))
-            };
-            [
-                interpolated_component(0),
-                interpolated_component(1),
-                interpolated_component(2),
-            ]
+                    );
+                }
+                *value = quadratic(fraction_y, along_rows[0], along_rows[1], along_rows[2]);
+            }
+            interpolated
         } else {
             let south_west = node(0, 0);
             let south_east = node(1, 0);

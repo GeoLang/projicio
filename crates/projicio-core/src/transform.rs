@@ -3,10 +3,13 @@
 use std::sync::Arc;
 
 use crate::horizontal_shift_grid::{NULL_GRID, accepted_names, grid_list_entries, is_available};
-use crate::iso19111::Crs;
 use crate::iso19111::authority_factory::create_coordinate_reference_system;
 use crate::iso19111::common::UnitOfMeasure;
-use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystemAxis};
+use crate::iso19111::coordinate_system::{
+    AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs,
+};
+use crate::iso19111::metadata::Identifier;
+use crate::iso19111::{BoundCrs, CompoundCrs, Crs, GeographicCrs, ProjectedCrs};
 use crate::operation_factory::{
     CandidateOperations, CrsToCrsOptions, operations_with_known_grids_available,
 };
@@ -143,6 +146,116 @@ pub(crate) fn axis_order_must_be_switched(crs: &Crs) -> bool {
             .first()
             .is_some_and(axis_order_must_be_switched),
         Crs::Bound(_) | Crs::Geodetic(_) | Crs::Vertical(_) | Crs::Engineering(_) => false,
+    }
+}
+
+pub(crate) const NORMALIZED_AXIS_ORDER_SUFFIX: &str =
+    " (with axis order normalized for visualization)";
+
+fn axis_order_reversed_name(name: &str) -> String {
+    // crs.cpp CRS::applyAxisOrderReversal drops the suffix an earlier reversal added
+    let earlier_reversal = name
+        .strip_suffix(NORMALIZED_AXIS_ORDER_SUFFIX)
+        .or_else(|| name.strip_suffix(" (with axis order reversed)"));
+    match earlier_reversal {
+        Some(original) => original.to_string(),
+        None => format!("{name}{NORMALIZED_AXIS_ORDER_SUFFIX}"),
+    }
+}
+
+fn axis_order_reversed_remarks(identifiers: &[Identifier], remarks: &str) -> String {
+    // crs.cpp CRS::applyAxisOrderReversal
+    let prefix = "Axis order reversed compared to ";
+    let [identifier] = identifiers else {
+        return remarks.to_string();
+    };
+    if remarks.starts_with(prefix) {
+        return String::new();
+    }
+    let reference = format!("{prefix}{}:{}", identifier.code_space, identifier.code);
+    if remarks.is_empty() {
+        return reference;
+    }
+    format!("{reference}. {remarks}")
+}
+
+fn axis_order_reversed(crs: &Crs) -> Result<Crs, Error> {
+    // crs.cpp CRS::applyAxisOrderReversal
+    match crs {
+        Crs::Compound(compound) if !compound.components.is_empty() => {
+            let mut components = vec![axis_order_reversed(&compound.components[0])?];
+            components.extend(compound.components[1..].iter().cloned());
+            let name = components
+                .iter()
+                .map(Crs::name)
+                .collect::<Vec<_>>()
+                .join(" + ");
+            Ok(Crs::Compound(CompoundCrs {
+                name,
+                identifiers: Vec::new(),
+                remarks: axis_order_reversed_remarks(&compound.identifiers, &compound.remarks),
+                domains: compound.domains.clone(),
+                components,
+            }))
+        }
+        Crs::Geographic(geographic) => {
+            let mut axes = geographic.coordinate_system.axes.clone();
+            axes.swap(0, 1);
+            Ok(Crs::Geographic(GeographicCrs {
+                name: axis_order_reversed_name(&geographic.name),
+                identifiers: Vec::new(),
+                remarks: axis_order_reversed_remarks(&geographic.identifiers, &geographic.remarks),
+                domains: geographic.domains.clone(),
+                deprecated: false,
+                datum: geographic.datum.clone(),
+                coordinate_system: EllipsoidalCs { axes },
+                coordinate_system_is_implicit: false,
+                wkt1_compound_form: None,
+            }))
+        }
+        Crs::Projected(projected) => {
+            let mut axes = projected.coordinate_system.axes.clone();
+            axes.swap(0, 1);
+            Ok(Crs::Projected(ProjectedCrs {
+                name: axis_order_reversed_name(&projected.name),
+                identifiers: Vec::new(),
+                remarks: axis_order_reversed_remarks(&projected.identifiers, &projected.remarks),
+                domains: projected.domains.clone(),
+                deprecated: false,
+                base_crs: projected.base_crs.clone(),
+                conversion: projected.conversion.clone(),
+                coordinate_system: CartesianCs { axes },
+                coordinate_system_is_implicit: false,
+                wkt1_compound_form: None,
+            }))
+        }
+        _ => Err(Error::UnsupportedCrs(format!(
+            "axis order reversal not supported on {}, which is not a geographic, projected or compound CRS",
+            crs.name()
+        ))),
+    }
+}
+
+impl Crs {
+    pub fn normalized_for_visualization(&self) -> Result<Crs, Error> {
+        // crs.cpp CRS::normalizeForVisualization
+        match self {
+            Crs::Bound(bound) => {
+                let base = bound.source_crs.normalized_for_visualization()?;
+                // BoundCRS::create names the BoundCRS after its base CRS
+                Ok(Crs::Bound(BoundCrs {
+                    name: base.name().to_string(),
+                    identifiers: Vec::new(),
+                    remarks: String::new(),
+                    domains: Vec::new(),
+                    source_crs: Arc::new(base),
+                    target_crs: Arc::clone(&bound.target_crs),
+                    transformation: bound.transformation.clone(),
+                }))
+            }
+            crs if axis_order_must_be_switched(crs) => axis_order_reversed(crs),
+            crs => Ok(crs.clone()),
+        }
     }
 }
 

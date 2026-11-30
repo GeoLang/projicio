@@ -1,0 +1,168 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "BoundCRS",
+  "source_crs": {
+    "type": "GeographicCRS",
+    "name": "NTF (Paris)",
+    "datum": {
+      "type": "GeodeticReferenceFrame",
+      "name": "Nouvelle Triangulation Francaise (Paris)",
+      "ellipsoid": {
+        "name": "Clarke 1880 (IGN)",
+        "semi_major_axis": 6378249.2,
+        "semi_minor_axis": 6356515
+      },
+      "prime_meridian": {
+        "name": "Paris",
+        "longitude": {
+          "value": 2.5969213,
+          "unit": {
+            "type": "AngularUnit",
+            "name": "grad",
+            "conversion_factor": 0.0157079632679489
+          }
+        }
+      }
+    },
+    "coordinate_system": {
+      "subtype": "ellipsoidal",
+      "axis": [
+        {
+          "name": "Geodetic latitude",
+          "abbreviation": "Lat",
+          "direction": "north",
+          "unit": {
+            "type": "AngularUnit",
+            "name": "grad",
+            "conversion_factor": 0.0157079632679489
+          }
+        },
+        {
+          "name": "Geodetic longitude",
+          "abbreviation": "Lon",
+          "direction": "east",
+          "unit": {
+            "type": "AngularUnit",
+            "name": "grad",
+            "conversion_factor": 0.0157079632679489
+          }
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 4807
+    }
+  },
+  "target_crs": {
+    "type": "GeographicCRS",
+    "name": "WGS 84",
+    "datum": {
+      "type": "GeodeticReferenceFrame",
+      "name": "World Geodetic System 1984",
+      "ellipsoid": {
+        "name": "WGS 84",
+        "semi_major_axis": 6378137,
+        "inverse_flattening": 298.257223563
+      }
+    },
+    "coordinate_system": {
+      "subtype": "ellipsoidal",
+      "axis": [
+        {
+          "name": "Latitude",
+          "abbreviation": "lat",
+          "direction": "north",
+          "unit": "degree"
+        },
+        {
+          "name": "Longitude",
+          "abbreviation": "lon",
+          "direction": "east",
+          "unit": "degree"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 4326
+    }
+  },
+  "transformation": {
+    "name": "NTF to WGS 84 (1)",
+    "source_crs": {
+      "type": "GeographicCRS",
+      "name": "NTF",
+      "datum": {
+        "type": "GeodeticReferenceFrame",
+        "name": "Nouvelle Triangulation Francaise",
+        "ellipsoid": {
+          "name": "Clarke 1880 (IGN)",
+          "semi_major_axis": 6378249.2,
+          "semi_minor_axis": 6356515
+        }
+      },
+      "coordinate_system": {
+        "subtype": "ellipsoidal",
+        "axis": [
+          {
+            "name": "Geodetic latitude",
+            "abbreviation": "Lat",
+            "direction": "north",
+            "unit": "degree"
+          },
+          {
+            "name": "Geodetic longitude",
+            "abbreviation": "Lon",
+            "direction": "east",
+            "unit": "degree"
+          }
+        ]
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 4275
+      }
+    },
+    "method": {
+      "name": "Geocentric translations (geog2D domain)",
+      "id": {
+        "authority": "EPSG",
+        "code": 9603
+      }
+    },
+    "parameters": [
+      {
+        "name": "X-axis translation",
+        "value": -168,
+        "unit": "metre",
+        "id": {
+          "authority": "EPSG",
+          "code": 8605
+        }
+      },
+      {
+        "name": "Y-axis translation",
+        "value": -60,
+        "unit": "metre",
+        "id": {
+          "authority": "EPSG",
+          "code": 8606
+        }
+      },
+      {
+        "name": "Z-axis translation",
+        "value": 320,
+        "unit": "metre",
+        "id": {
+          "authority": "EPSG",
+          "code": 8607
+        }
+      }
+    ],
+    "id": {
+      "authority": "EPSG",
+      "code": 1193
+    }
+  }
+}

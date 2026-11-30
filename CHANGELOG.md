@@ -6,6 +6,17 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-30: `Crs::normalized_for_visualization` as PROJ's `CRS::normalizeForVisualization`
+  does, for a geographic, projected, compound and bound CRS, where a projected or compound CRS
+  whose axis order PROJ switches raised. The normalized CRS has its first two axes swapped,
+  the name suffix " (with axis order normalized for visualization)", no identifier, and the
+  remark "Axis order reversed compared to EPSG:<code>" before the CRS's own remarks. A
+  compound CRS is named after its normalized components, and a BoundCRS keeps its hub and
+  transformation and takes the name of its normalized base. For the 7199 current EPSG CRSs and
+  the 3813 BoundCRSs to WGS 84 projinfo builds for them, 3672 of them with axes switched, the
+  normalized PROJJSON equals what `projinfo --normalize-axis-order` writes for the same
+  PROJJSON byte for byte. `examples/normalize_visualization_batch.rs` normalizes one PROJJSON
+  per nul-separated record.
 - 2026-11-30: `tools/proj-bench` times `Transform::new` and `convert_batch` against
   `proj_create_crs_to_crs` and `proj_trans_generic` of the system PROJ, over 250,000 points
   for a Helmert, a grid, a projected and a WKT pair, and reports the largest output

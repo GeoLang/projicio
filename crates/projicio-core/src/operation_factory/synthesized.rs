@@ -1,4 +1,4 @@
-// adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp, transformation.cpp, conversion.cpp and singleoperation.cpp (CoordinateOperation::normalizeForVisualization) and src/iso19111/crs.cpp (CRS::applyAxisOrderReversal) (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp, transformation.cpp, conversion.cpp and singleoperation.cpp (CoordinateOperation::normalizeForVisualization) (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::sync::Arc;
 
@@ -26,7 +26,7 @@ use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
 };
 use crate::iso19111::{ConcatenatedOperation, CoordinateOperation, Crs, GeographicCrs};
-use crate::transform::axis_order_must_be_switched;
+use crate::transform::{NORMALIZED_AXIS_ORDER_SUFFIX, axis_order_must_be_switched};
 
 pub(crate) fn epsg_method(code: i32, name: &str) -> OperationMethod {
     OperationMethod {
@@ -270,28 +270,6 @@ pub(crate) fn axis_order_reversal(
     )
 }
 
-const NORMALIZED_AXIS_ORDER_SUFFIX: &str = " (with axis order normalized for visualization)";
-
-fn crs_normalized_for_visualization(crs: &Crs) -> Result<Crs, Error> {
-    // CRS::normalizeForVisualization through CRS::applyAxisOrderReversal
-    let Crs::Geographic(geographic) = crs else {
-        return Err(Error::UnsupportedCrs(format!(
-            "normalizing the axis order of {} for visualization is ported only for a geographic CRS",
-            crs.name()
-        )));
-    };
-    let mut axes = geographic.coordinate_system.axes.clone();
-    axes.swap(0, 1);
-    Ok(Crs::Geographic(GeographicCrs {
-        name: format!("{}{NORMALIZED_AXIS_ORDER_SUFFIX}", geographic.name),
-        identifiers: Vec::new(),
-        coordinate_system: EllipsoidalCs { axes },
-        coordinate_system_is_implicit: false,
-        wkt1_compound_form: None,
-        ..geographic.clone()
-    }))
-}
-
 pub(crate) fn normalized_for_visualization(
     operation: &CoordinateOperation,
 ) -> Result<CoordinateOperation, Error> {
@@ -304,7 +282,7 @@ pub(crate) fn normalized_for_visualization(
     }
     let mut steps = Vec::new();
     let normalized_source = if swap_source {
-        let normalized = crs_normalized_for_visualization(source)?;
+        let normalized = source.normalized_for_visualization()?;
         steps.push(axis_order_reversal(false, &normalized, source).operation);
         normalized
     } else {
@@ -317,7 +295,7 @@ pub(crate) fn normalized_for_visualization(
         single => steps.push(single.clone()),
     }
     let normalized_target = if swap_target {
-        let normalized = crs_normalized_for_visualization(target)?;
+        let normalized = target.normalized_for_visualization()?;
         steps.push(axis_order_reversal(false, target, &normalized).operation);
         normalized
     } else {

@@ -6,6 +6,37 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-29: the registry searches through an intermediate CRS take PROJ and NKG CRSs at an
+  end and in the middle, with the authorities proj.db's `authority_to_authority_preference`
+  gives for the two ends, as findsOpsInRegistryWithIntermediate does. The registry's endpoint
+  index, built when `epsg.bin` is read, now holds operations with a PROJ or NKG CRS end, so
+  `registry::operations_between` and `operations_from` take a `CrsCode` and
+  `operations_between_crs_codes` is gone. The registry format is unchanged. EPSG:7789 to 7922,
+  8401 to 7922 and 7789 to 7920 list the chains through NKG:ETRF14, EPSG:9000 and 7789 to 4258
+  list the "(Helmert)" chain that joins NKG:ITRF2014_TO_NKG_ETRF14 and NKG:ETRF14_TO_NO on the
+  NKG_ETRF14 datum, PROJ:S_JTSK_BALTIC_HEIGHT to EPSG:8360 lists the two chains through ETRS89
+  3D, and NKG:ETRF14 to EPSG:7922 lists its two NKG operations, as projinfo does.
+- 2026-11-29: `CRS::getResolvedCRS`'s identifier branch and its geographic and projected name
+  branches. Before the search, a geographic, projected or compound CRS with an EPSG
+  identifier, and a geographic or projected CRS without one whose name finds a single
+  registry CRS, is replaced by the registry CRS when equivalent, and a CRS without usage
+  takes the match's extent either way. A compound CRS without usage takes the intersection
+  of its components' extents, as `getExtentPossiblySynthetized` gives it, and of its resolved
+  components' extents when its name finds no equivalent CRS. NAD27 without identifiers, ED50
+  / UTM zone 30N without identifiers, its WKT1 GDAL, which has no extent, and
+  EPSG:23030+5782 list the candidates to EPSG:4326 that projinfo lists. A name or identifier
+  that finds an ESRI, IGNF, IAU_2015 or OGC CRS leaves the CRS as given, where PROJ uses that
+  CRS. `data/vertical_and_compound_names.tsv` became `data/crs_and_vertical_datum_names.tsv`
+  and gained proj.db's geographic 2D, geographic 3D and projected CRS names of every
+  authority, written by `tools/gen-crs-and-vertical-datum-names`, which takes it from 219 KB
+  to 1.74 MB, 219 KB after gzip.
+- 2026-11-29: `Crs::identify` for engineering CRSs, which finds nothing as PROJ's
+  `CRS::_identify` does, and for BoundCRSs whose hub is not WGS 84 or whose base CRS
+  identifies as no geodetic or projected CRS, which find nothing as in `BoundCRS::_identify`.
+  A compound CRS with such a component is identified through its other component, so Site
+  grid + ODN height lists the 33 compound CRSs on ODN height at 25 as projinfo does. A BoundCRS
+  to WGS 84 of a geodetic or projected CRS still raises, naming the comparison of operations
+  to WGS 84 that is not ported.
 - 2026-11-29: point motion between two epochs of one compound CRS runs in its geographic 3D
   CRS, as createOperationsCompoundToCompound does, so EPSG:8255+9245 from 2010 to 2020 lists
   the one candidate projinfo lists and converts as cs2cs does. NAD83(CSRS)v7 with a
@@ -535,6 +566,32 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-29: `tools/gen-epsg-registry` stops on an area of use the registry cannot hold,
+  where it dropped every one outside EPSG and NKG. proj.db 9.8.1 has six, the IGNF extents of
+  the PROJ Helmerts from IGNF:RGF93, RGF93G, RGF93GDD, RRAF, RRAFG and RRAFGDD to WGS 84, and
+  the registry holds none of those operations, as it holds no IGNF CRS. `epsg.bin` is
+  unchanged.
+- 2026-11-29: Vertical Offset using NEU velocity grid (NTv2_Vel), geographic TIN (method
+  1145), Cartesian grid offsets, affine and vertical steps outside a PROJ-based operation
+  count their PROJ pipeline steps when `FilterResults::sort` breaks a tie, where they counted
+  none, so EPSG:9715 to EPSG:20037 ranks its four candidates through NAD83(CSRS)v7 as
+  projinfo does. A geoid model outside a PROJ-based operation counts the unit conversions and
+  axis swaps of its geographic CRS, and the `axisswap +order=1,2,-3` of a depth target, as
+  in EPSG:4937 to EPSG:10547. A non-metre projected CRS's unitconvert cancels beside its
+  inverse, so EPSG:10516 to EPSG:8162's Cartesian grid offsets of zero count one step, the
+  `+proj=noop` projinfo writes.
+- 2026-11-29: the inverse of a PROJ string operation keeps its last noop step as
+  `PROJStringFormatter::toString` does, so two inverted noops write
+  `+proj=pipeline +step +inv +proj=noop` where projicio wrote `+proj=noop`.
+- 2026-11-29: EPSG:7789 to EPSG:4258 leaves out the candidates starting "Conversion from
+  ITRF2014 to ITRF2014 (geographic) + axis order change", as projinfo does. The key
+  `removeDuplicateOps` compares drops an inverse cart step and a later cart step on the same
+  ellipsoid when only axis swaps and unit conversions lie between them, as
+  `PROJStringFormatter::toString` does, and an axis order reversal counts as an axis swap.
+- 2026-11-29: `FilterResults::sort` puts candidates holding a ballpark vertical transformation
+  after the other ballpark ones, as PROJ's `SortFunction` does, so EPSG:7406 to EPSG:5498
+  lists the three "+ Ballpark geographic offset from NAD27 to NAD83" candidates before the six
+  ballpark vertical ones, as projinfo does.
 - 2026-11-29: EPSG:4979 to EPSG:9464 names "GDA2020 to AHD height (1) using GDA94 to GDA2020
   (1)" as projinfo does. Comparing two transformations under EQUIVALENT takes their methods
   and parameter values and no CRS, as `SingleOperation::_isEquivalentTo` does, so WGS 84 to

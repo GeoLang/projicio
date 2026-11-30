@@ -19,6 +19,7 @@ pub(crate) const BALLPARK_GEOCENTRIC_TRANSLATION: &str = "Ballpark geocentric tr
 pub(crate) const NULL_GEOGRAPHIC_OFFSET: &str = "Null geographic offset";
 pub(crate) const NULL_GEOCENTRIC_TRANSLATION: &str = "Null geocentric translation";
 pub(crate) const BALLPARK_GEOGRAPHIC_OFFSET: &str = "Ballpark geographic offset";
+pub(crate) const BALLPARK_VERTICAL_TRANSFORMATION: &str = "ballpark vertical transformation";
 pub(crate) const INVERSE_OF: &str = "Inverse of ";
 const AXIS_ORDER_CHANGE_2D_NAME: &str = "axis order change (2D)";
 const AXIS_ORDER_CHANGE_3D_NAME: &str = "axis order change (geographic3D horizontal)";

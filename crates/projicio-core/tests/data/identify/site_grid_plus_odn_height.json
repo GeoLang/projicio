@@ -1,0 +1,50 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "CompoundCRS",
+  "name": "Site grid + ODN height",
+  "components": [
+    {
+      "type": "EngineeringCRS",
+      "name": "Site grid",
+      "datum": {
+        "name": "Site datum"
+      },
+      "coordinate_system": {
+        "subtype": "Cartesian",
+        "axis": [
+          {
+            "name": "Easting",
+            "abbreviation": "x",
+            "direction": "east",
+            "unit": "metre"
+          },
+          {
+            "name": "Northing",
+            "abbreviation": "y",
+            "direction": "north",
+            "unit": "metre"
+          }
+        ]
+      }
+    },
+    {
+      "type": "VerticalCRS",
+      "name": "ODN height",
+      "datum": {
+        "type": "VerticalReferenceFrame",
+        "name": "Ordnance Datum Newlyn"
+      },
+      "coordinate_system": {
+        "subtype": "vertical",
+        "axis": [
+          {
+            "name": "Gravity-related height",
+            "abbreviation": "H",
+            "direction": "up",
+            "unit": "metre"
+          }
+        ]
+      }
+    }
+  ]
+}

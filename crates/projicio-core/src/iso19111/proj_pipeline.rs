@@ -895,15 +895,21 @@ fn rewrite_pairs(steps: &mut Vec<PipelineStep>, rules: &[PairRule]) {
 
 pub(crate) fn written(mut steps: Vec<PipelineStep>) -> String {
     // io.cpp PROJStringFormatter::toString without its coordinate operation optimizations
-    steps.retain(|step| !is_zero_helmert(step));
-    for step in &mut steps {
+    let mut index = 0;
+    while index < steps.len() {
+        // io.cpp removes noops in the same pass as zero helmerts while more than one step is left
+        let removed =
+            is_zero_helmert(&steps[index]) || (steps[index].name == "noop" && steps.len() > 1);
+        if removed {
+            steps.remove(index);
+            continue;
+        }
+        let step = &mut steps[index];
         if step.inverted && (step.name == "push" || step.name == "pop") {
             step.name = if step.name == "push" { "pop" } else { "push" }.to_string();
             step.inverted = false;
         }
-    }
-    if steps.len() > 1 {
-        steps.retain(|step| step.name != "noop");
+        index += 1;
     }
     for step in steps.iter_mut().filter(|step| step.inverted) {
         without_inversion(step);
@@ -1097,6 +1103,14 @@ mod tests {
             (
                 "+proj=pipeline +step +proj=axisswap +order=2,-1 +step +proj=axisswap +order=-2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
                 "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +inv +proj=noop +step +inv +proj=noop",
+                "+proj=pipeline +step +inv +proj=noop",
+            ),
+            (
+                "+proj=pipeline +step +inv +proj=noop +step +proj=helmert +x=0 +y=0 +z=0",
+                "+proj=noop",
             ),
             (
                 "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=push +v_3 +step +proj=pop +v_3 +step +proj=set +v_4=2000 +step +proj=set +v_4=2000 +omit_fwd +step +proj=tmerc +ellps=GRS80",

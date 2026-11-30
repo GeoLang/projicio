@@ -5,7 +5,7 @@ use projicio_core::Error;
 use projicio_core::iso19111::authority_factory::{
     create_coordinate_reference_system, create_coordinate_reference_system_of,
 };
-use projicio_core::iso19111::{CoordinateOperation, Crs};
+use projicio_core::iso19111::{CompoundCrs, CoordinateOperation, Crs};
 use projicio_core::operation_factory::{
     AreaOfUse, CandidateOperation, CandidateOperations, CrsToCrsOptions, GridAvailabilityUse,
     IntermediateCrsUse, OperationAuthority, OperationContext, SpatialCriterion, create_operations,
@@ -100,6 +100,78 @@ fn s_jtsk_to_s_jtsk05_candidates_rank_the_proj_string_operation_first_as_projinf
 #[test]
 fn itrf2014_to_etrs89_candidates_list_the_nkg_operations_through_nkg_crs_as_projinfo() {
     assert_candidates_match_projinfo(7789, 4936, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
+fn itrf2014_geocentric_to_etrs89_drops_the_round_trips_through_itrf2014_geographic_as_projinfo() {
+    // PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF projinfo -s EPSG:7789 -t EPSG:4258 --spatial-test intersects --grid-check discard_missing --summary lists the four ETRF chains and none starting "Conversion from ITRF2014 to ITRF2014 (geographic)", whose PROJ strings equal theirs
+    assert_candidates_match_projinfo(
+        7789,
+        4258,
+        GridAvailabilityUse::DiscardOperationIfMissingGrid,
+    );
+}
+
+#[test]
+fn itrf2014_to_etrf93_candidates_pivot_through_nkg_etrf14_as_projinfo() {
+    // projinfo -s EPSG:7789 -t EPSG:7922 --spatial-test intersects --grid-check known_available --summary lists "ITRF2014 to ETRF2014 (1) + Inverse of NKG_ETRF14 to ETRF2014 + NKG_ETRF14 to ETRF93@2000.0 (Gridshift)" and its "(Helmert)" twin
+    assert_candidates_match_projinfo(7789, 7922, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
+fn etrf2014_to_etrf93_candidates_pivot_through_nkg_etrf14_as_projinfo() {
+    // projinfo -s EPSG:8401 -t EPSG:7922 --spatial-test intersects --grid-check known_available --summary lists "Inverse of NKG_ETRF14 to ETRF2014 + NKG_ETRF14 to ETRF93@2000.0 (Gridshift)" and its "(Helmert)" twin
+    assert_candidates_match_projinfo(8401, 7922, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
+fn itrf2014_to_etrf92_candidates_pivot_through_nkg_etrf14_as_projinfo() {
+    // projinfo -s EPSG:7789 -t EPSG:7920 --spatial-test intersects --grid-check known_available --summary lists "ITRF2014 to ETRF2014 (1) + Inverse of NKG_ETRF14 to ETRF2014 + NKG_ETRF14 to ETRF92@2000.0"
+    assert_candidates_match_projinfo(7789, 7920, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
+fn itrf2014_geographic_to_etrs89_candidates_share_the_nkg_etrf14_datum_as_projinfo() {
+    // projinfo -s EPSG:9000 -t EPSG:4258 --spatial-test intersects --grid-check known_available --summary lists the "NKG_ETRF14 to ETRF93@2000.0 (Helmert)" chain, which joins NKG:ITRF2014_TO_NKG_ETRF14 and NKG:ETRF14_TO_NO on the NKG_ETRF14 datum
+    assert_candidates_match_projinfo(9000, 4258, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
+fn itrf2014_geocentric_to_etrs89_candidates_share_the_nkg_etrf14_datum_as_projinfo() {
+    // projinfo -s EPSG:7789 -t EPSG:4258 --spatial-test intersects --grid-check known_available --summary lists the "NKG_ETRF14 to ETRF93@2000.0 (Helmert)" chain, which joins NKG:ITRF2014_TO_NKG_ETRF14 and NKG:ETRF14_TO_NO on the NKG_ETRF14 datum
+    assert_candidates_match_projinfo(7789, 4258, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
+fn nkg_crs_source_lists_its_nkg_operations_as_projinfo() {
+    // projinfo -s NKG:ETRF14 -t EPSG:7922 --spatial-test intersects --grid-check known_available --summary with PROJ_DATA holding proj.db and proj.ini
+    let source = create_coordinate_reference_system_of(CrsCode::Nkg("ETRF14")).unwrap();
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&source, &crs(7922), &context).unwrap();
+    assert_eq!(
+        names(&operations),
+        projinfo_names("projinfo/nkg_etrf14_to_epsg_7922.txt")
+    );
+}
+
+#[test]
+fn nad27_ngvd29_to_nad83_navd88_ranks_the_ballpark_vertical_candidates_after_the_other_ballpark_ones_as_projinfo()
+ {
+    // PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF projinfo -s EPSG:7406 -t EPSG:5498 --spatial-test intersects --grid-check known_available --summary lists the three "+ Ballpark geographic offset from NAD27 to NAD83" candidates before the six ballpark vertical ones
+    assert_candidates_match_projinfo(7406, 5498, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
+fn proj_compound_crs_with_no_direct_operation_pivots_through_etrs89_3d_as_projinfo() {
+    // projinfo -s PROJ:S_JTSK_BALTIC_HEIGHT -t EPSG:8360 --spatial-test intersects --grid-check known_available --summary with PROJ_DATA holding proj.db and proj.ini lists two chains through EPSG:4937
+    let source =
+        create_coordinate_reference_system_of(CrsCode::Proj("S_JTSK_BALTIC_HEIGHT")).unwrap();
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&source, &crs(8360), &context).unwrap();
+    assert_eq!(
+        names(&operations),
+        projinfo_names("projinfo/proj_s_jtsk_baltic_height_to_epsg_8360.txt")
+    );
 }
 
 #[test]
@@ -262,6 +334,62 @@ fn compound_crs_whose_name_finds_an_object_outside_the_registry_raises_naming_it
     assert!(
         matches!(&error, Error::UnsupportedCrs(message) if message.contains("its name finds IGNF:ATIGBONNE.BOURD")),
         "{error}"
+    );
+}
+
+fn assert_lists_to_wgs84_as_projinfo(source: &Crs, projinfo_file: &str) {
+    // PROJ_DATA=<proj.db and proj.ini> projinfo -s <source> -t EPSG:4326 --spatial-test intersects --grid-check known_available --summary
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(source, &crs(4326), &context).unwrap();
+    assert_eq!(names(&operations), projinfo_names(projinfo_file));
+}
+
+#[test]
+fn geographic_crs_without_identifiers_resolves_to_the_crs_of_its_name_as_projinfo_does() {
+    // projinfo -o PROJJSON -q EPSG:4267 without its ids and usage, whose name only EPSG:4267 holds
+    let source = Crs::from_projjson(&read("nad27_without_identifiers_or_usage.json")).unwrap();
+    assert!(source.identifiers().is_empty());
+    assert_lists_to_wgs84_as_projinfo(
+        &source,
+        "projinfo/nad27_without_identifiers_or_usage_to_epsg_4326.txt",
+    );
+}
+
+#[test]
+fn projected_crs_without_identifiers_resolves_to_the_crs_of_its_name_as_projinfo_does() {
+    // projinfo -o PROJJSON -q EPSG:23030 without its ids and usage, whose name only EPSG:23030 holds, lists the 13 candidates that intersect its extent
+    let source =
+        Crs::from_projjson(&read("ed50_utm_30n_without_identifiers_or_usage.json")).unwrap();
+    assert_lists_to_wgs84_as_projinfo(
+        &source,
+        "projinfo/ed50_utm_30n_without_identifiers_or_usage_to_epsg_4326.txt",
+    );
+}
+
+#[test]
+fn projected_crs_with_its_identifier_and_no_usage_takes_the_registered_extent_as_projinfo_does() {
+    // projinfo -o WKT1_GDAL --single-line -q EPSG:23030 has no extent, and projinfo lists 13 candidates from it where --crs-extent-use none lists 36
+    let source = Crs::from_wkt(read("ed50_utm_30n_wkt1_gdal.wkt").trim_end()).unwrap();
+    assert_lists_to_wgs84_as_projinfo(&source, "projinfo/ed50_utm_30n_wkt1_gdal_to_epsg_4326.txt");
+}
+
+#[test]
+fn compound_crs_without_usage_takes_the_intersection_of_its_component_extents_as_projinfo_does() {
+    // projinfo -s EPSG:23030+5782 builds the compound CRS from the two registered CRSs with their usages and none of its own
+    let built = Crs::Compound(CompoundCrs {
+        name: "ED50 / UTM zone 30N + Alicante height".to_string(),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        components: vec![crs(23030), crs(5782)],
+    });
+    assert_lists_to_wgs84_as_projinfo(&built, "projinfo/epsg_23030_plus_5782_to_epsg_4326.txt");
+    // projinfo -o PROJJSON -q EPSG:23030+5782 writes the components without usage, so only the identifier of EPSG:23030 gives an extent
+    let from_projjson =
+        Crs::from_projjson(&read("ed50_utm_30n_plus_alicante_height.json")).unwrap();
+    assert_lists_to_wgs84_as_projinfo(
+        &from_projjson,
+        "projinfo/ed50_utm_30n_plus_alicante_height_to_epsg_4326.txt",
     );
 }
 
@@ -441,6 +569,13 @@ fn tm35fin_n60_to_n2000_candidates_through_a_projected_interpolation_crs_rank_by
  {
     // FilterResults::sort ranks the operations of unknown accuracy by the 6, 7 and 12 steps of their PROJ strings, which read the N60 to N2000 TIN in KKJ / Finland Uniform Coordinate System
     assert_candidates_match_projinfo(3902, 3903, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
+fn utm_15n_cgvd2013a_2010_to_cgvd2013a_2002_candidates_rank_by_velocity_grid_pipeline_steps_as_projinfo()
+ {
+    // FilterResults::sort ranks the second candidate, whose PROJ string has 8 steps, before the 13 step third and fourth, which share its area and unknown accuracy and have shorter names
+    assert_candidates_match_projinfo(9715, 20037, GridAvailabilityUse::KnownAvailable);
 }
 
 #[derive(Debug, Default)]

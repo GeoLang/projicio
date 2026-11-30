@@ -1,0 +1,5 @@
+Candidate operations found: 4
+unknown id, Inverse of ITRF92 to ITRF2014 (1) + ITRF92 to ETRF92 (1), 0.01 m, Europe - onshore and offshore - ETRF extent - approximately 16°W to 33°E and 33°N to 84°N., time-dependent operation
+unknown id, ITRF2014 to ETRF2014 (1) + Inverse of NKG_ETRF14 to ETRF2014 + NKG_ETRF14 to ETRF92@2000.0, 0.015 m, Denmark - onshore and offshore., at least one grid missing, time-dependent operation
+unknown id, ITRF2014 to ETRF2014 (1) + Inverse of NKG_ETRF14 to ETRF2014 + NKG_ETRF14 to ETRF93@2000.0 (Gridshift) + ETRF93@2000.0 to ETRF93@1995.0 using nkgrf17vel + Inverse of ETRF92@2000.0 to ETRF92@1994.704 using nkgrf17vel, 0.025 m, unknown domain of validity, at least one grid missing, time-dependent operation
+unknown id, ITRF2014 to ETRF2014 (1) + Inverse of NKG_ETRF14 to ETRF2014 + NKG_ETRF14 to ETRF93@2000.0 (Gridshift) + ETRF93@2000.0 to ETRF93@1995.0 using nkgrf17vel + Inverse of ETRF92@2000.0 to ETRF92@1994.704 using nkgrf03vel_realigned, 0.025 m, unknown domain of validity, at least one grid missing, time-dependent operation

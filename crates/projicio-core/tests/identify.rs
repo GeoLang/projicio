@@ -378,3 +378,31 @@ fn compound_crs_whose_parts_no_registered_compound_crs_holds_is_built_from_its_i
     assert_eq!(matches, projinfo);
     assert_eq!(matches, ["EPSG:32631+5773 100"]);
 }
+
+#[test]
+fn compound_crs_with_an_engineering_component_is_found_through_its_vertical_crs_at_25() {
+    let (matches, projinfo) = projinfo_identified("site_grid_plus_odn_height");
+    assert_eq!(matches, projinfo);
+    assert_eq!(matches.len(), 33);
+    assert!(matches.iter().all(|found| confidence(found) == 25));
+
+    let crs =
+        Crs::from_projjson(include_str!("data/identify/site_grid_plus_odn_height.json")).unwrap();
+    let Crs::Compound(compound) = &crs else {
+        panic!("a CompoundCRS reads as a compound CRS");
+    };
+    // projinfo --identify -q 'ENGCRS["Site grid",EDATUM["Site datum"],CS[Cartesian,2],AXIS["easting (x)",east,LENGTHUNIT["metre",1]],AXIS["northing (y)",north,LENGTHUNIT["metre",1]]]' prints "Identification match count: 0"
+    assert!(compound.components[0].identify().unwrap().is_empty());
+}
+
+#[test]
+fn compound_crs_with_a_bound_vertical_component_is_found_through_its_horizontal_crs_at_25() {
+    let (matches, projinfo) = projinfo_identified("wgs84_plus_egm96_height_with_geoid_grid");
+    assert_eq!(matches, projinfo);
+    assert_eq!(matches, ["EPSG:9518 25", "EPSG:9707 25", "EPSG:9705 25"]);
+
+    // projinfo --identify -o PROJJSON -q "$(cat egm2008_height_bound_crs.json)" prints "Identification match count: 0"
+    let bound =
+        Crs::from_projjson(include_str!("data/identify/egm2008_height_bound_crs.json")).unwrap();
+    assert!(bound.identify().unwrap().is_empty());
+}

@@ -948,13 +948,6 @@ impl std::fmt::Display for CrsCode<'_> {
 }
 
 impl<'a> CrsCode<'a> {
-    pub fn epsg(&self) -> Option<u32> {
-        match self {
-            CrsCode::Epsg(code) => Some(*code),
-            CrsCode::Proj(_) | CrsCode::Nkg(_) => None,
-        }
-    }
-
     fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
         let (payload, kind) = match *self {
             CrsCode::Epsg(code) => (code, 0),
@@ -1747,7 +1740,6 @@ mod tests {
         );
         assert!(reader.is_exhausted());
         assert_eq!(operation.source_crs_code.to_string(), "NKG:ETRF14");
-        assert_eq!(operation.source_crs_code.epsg(), None);
     }
 
     #[test]

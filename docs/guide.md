@@ -179,12 +179,13 @@ PROJ 9.8.1 source checkout and its proj.db:
 uv run tools/gen-wkt-tables/generate.py <PROJ 9.8.1 source> /usr/share/proj/proj.db
 ```
 
-The vertical and compound name table (`data/vertical_and_compound_names.tsv`, embedded), every
-vertical CRS, vertical datum and compound CRS name proj.db holds with its authority, code,
-deprecated flag and whether it is an alias, comes from proj.db alone:
+The CRS and vertical datum name table (`data/crs_and_vertical_datum_names.tsv`, 1.7 MB,
+embedded), every geographic 2D, geographic 3D, projected, vertical and compound CRS name and
+vertical datum name proj.db holds with its authority, code, deprecated flag and whether it
+is an alias, comes from proj.db alone:
 
 ```bash
-uv run tools/gen-vertical-and-compound-names/generate.py /usr/share/proj/proj.db
+uv run tools/gen-crs-and-vertical-datum-names/generate.py /usr/share/proj/proj.db
 ```
 
 The blob and the ESRI table are embedded in every build, the wasm bindings included.
@@ -560,8 +561,14 @@ registered compound CRS holds both, the match is an unregistered compound CRS of
 It is ported from `GeodeticCRS::identify`, `ProjectedCRS::identify`, `VerticalCRS::identify`
 and `CompoundCRS::identify` with an EPSG authority factory, which is
 `projinfo --identify --authority EPSG`. Run on 14368 PROJJSON inputs built from 7184 current
-registry CRSs, it returns the codes, order and confidences projinfo prints for each. Bound
-and engineering CRSs raise `Error::UnsupportedCrs`.
+registry CRSs, it returns the codes, order and confidences projinfo prints for each. It
+returns no match for an engineering CRS, as PROJ's `CRS::_identify` returns none, nor for a
+BoundCRS whose hub is not WGS 84 or whose base CRS identifies as no geodetic or projected
+CRS, as in `BoundCRS::_identify`, so a compound CRS with such a component is matched through
+its other component. A BoundCRS to WGS 84 of a geodetic or projected CRS raises
+`Error::UnsupportedCrs`, as PROJ compares its transformation with the base CRS candidates'
+operations to WGS 84. The search of `createProjectedCRSFromExisting` through proj.db's
+text definitions finds nothing with the EPSG authority, as only ESRI projected CRSs have one.
 
 ```rust
 use projicio_core::iso19111::Crs;
@@ -700,7 +707,7 @@ its PROJ string.
 A vertical CRS or datum without an identifier is looked up by name as
 `createOperationsVertToGeog` and `findCandidateVertCRSForDatum` do, through
 `createObjectsFromNameEx`'s search of proj.db's vertical CRS and vertical datum names of every
-authority, deprecated rows and aliases included (`data/vertical_and_compound_names.tsv`, embedded),
+authority, deprecated rows and aliases included (`data/crs_and_vertical_datum_names.tsv`, embedded),
 where a deprecated row after a current one ends the search. A single match that is a current
 EPSG object goes on as in PROJ, no match or two fall through to the database results and the
 ballpark operation, and a single match outside the registry raises naming it. A BoundCRS of
@@ -715,22 +722,35 @@ that hub in 3D, a BoundCRS horizontal component whose hub is the other horizonta
 goes through that component in 3D, and the hub of BoundCRS horizontal components is the
 interpolation CRS of a vertical transform that has none.
 
-A compound CRS without an identifier is looked up by name as `CRS::getResolvedCRS` does, in
-the same table. A single match equivalent to it replaces it in the search, so
-`EPSG:5513+8357` resolves to `PROJ:S_JTSK_BALTIC_HEIGHT` and finds its PROJ string operation
-from ETRS89 3D, as a compound CRS carrying the PROJ identifier does.
+A geographic, projected or compound CRS is resolved as `CRS::getResolvedCRS` does before the
+search: through its first identifier, or by name in the same table when it has none. A match
+equivalent to it replaces it in the search, so a WKT or PROJJSON CRS without identifiers
+named NAD27 lists the operations of EPSG:4267, and `EPSG:5513+8357` resolves to
+`PROJ:S_JTSK_BALTIC_HEIGHT` and finds its PROJ string operation from ETRS89 3D, as a
+compound CRS carrying the PROJ identifier does. A CRS without usage takes the extent of the
+match, equivalent or not, and a compound CRS without usage takes the intersection of its
+components' extents, so a WKT1 PROJCS with an EPSG identifier and no extent filters the
+candidates by the registered extent. A compound CRS whose name finds a single object outside
+the registry raises naming it. A geographic or projected CRS whose name or identifier finds
+an ESRI, IGNF, IAU_2015 or OGC CRS stays as given, where PROJ uses that CRS and its extent.
 
-Left out: the epoch change between compound CRSs, geographic and projected CRSs identified by
-name only, the search through an intermediate CRS from or to a PROJ compound CRS, and these,
-which raise:
+The registry searches through an intermediate CRS (`findsOpsInRegistryWithIntermediate`) take
+EPSG, PROJ and NKG CRSs at either end and in the middle, with the authorities
+`authority_to_authority_preference` gives for the two ends. So EPSG:7789 to 7922 goes through
+NKG:ETRF14, EPSG:7789 to 4258 joins NKG:ITRF2014_TO_NKG_ETRF14 and NKG:ETRF14_TO_NO on the
+NKG_ETRF14 datum, and PROJ:S_JTSK_BALTIC_HEIGHT to EPSG:8360 goes through ETRS89 3D, as
+projinfo does.
+
+Left out: the lookup by name `buildCRSIds` does for a CRS without identifiers inside the
+search, such as the base CRS of a projected CRS, and these, which raise:
 geoid models without an EPSG identifier, vertical and compound CRSs and vertical datums
 without an identifier whose name finds a deprecated or non-EPSG object, which the registry
 does not hold, a vertical datum
 without an identifier named after a vertical datum ensemble, and a compound CRS with BoundCRS
 horizontal and vertical components to a geographic CRS of another datum, also when it is a
 step to a hub between two compound CRSs. A compound CRS as a target of a BoundCRS finds no
-operation. Also left out: NKG operations to or from an NKG CRS, NKG's Helmert and
-concatenated operations, and datum publication dates in the pivot searches.
+operation. Also left out: datum publication dates in the pivot searches, and the candidate CRSs
+of an NKG datum in `createOperationsWithDatumPivot`, which finds candidates for EPSG datums only.
 The sort counts the steps of an operation's PROJ string as PROJ does, velocity grid, point
 motion and deformation model steps included whether or not their grids are registered,
 except for operations with a vertical, PROJ-based, affine or Cartesian grid offset step or an

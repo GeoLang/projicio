@@ -41,8 +41,8 @@ pub use projicio_epsg_format::records::{
 
 static REGISTRY_BYTES: &[u8] = include_bytes!("../data/epsg.bin");
 static PROVENANCE_JSON: &str = include_str!("../data/epsg.provenance.json");
-static VERTICAL_AND_COMPOUND_NAMES_TSV: &str =
-    include_str!("../data/vertical_and_compound_names.tsv");
+static CRS_AND_VERTICAL_DATUM_NAMES_TSV: &str =
+    include_str!("../data/crs_and_vertical_datum_names.tsv");
 
 /// What a CRS measures in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -278,7 +278,10 @@ pub struct DirectedOperation {
     pub inverse: bool,
 }
 
-pub fn operations_between(source_crs_code: u32, target_crs_code: u32) -> Vec<DirectedOperation> {
+pub fn operations_between(
+    source_crs_code: CrsCode<'_>,
+    target_crs_code: CrsCode<'_>,
+) -> Vec<DirectedOperation> {
     let registry = registry();
     equal_range(
         &registry.operation_endpoints,
@@ -290,31 +293,7 @@ pub fn operations_between(source_crs_code: u32, target_crs_code: u32) -> Vec<Dir
     .collect()
 }
 
-pub fn operations_between_crs_codes(
-    source_crs_code: CrsCode<'_>,
-    target_crs_code: CrsCode<'_>,
-) -> Vec<DirectedOperation> {
-    // the endpoint index leaves out proj.db's PROJ compound CRSs, which few operations reach
-    let registry = registry();
-    registry
-        .operations
-        .iter()
-        .chain(&registry.non_geodetic_operations)
-        .filter_map(|operation| {
-            let ends = (operation.source_crs_code, operation.target_crs_code);
-            let inverse = if ends == (source_crs_code, target_crs_code) {
-                false
-            } else if ends == (target_crs_code, source_crs_code) {
-                true
-            } else {
-                return None;
-            };
-            Some(DirectedOperation { operation, inverse })
-        })
-        .collect()
-}
-
-pub fn operations_from(crs_code: u32) -> Vec<DirectedOperation> {
+pub fn operations_from(crs_code: CrsCode<'_>) -> Vec<DirectedOperation> {
     let registry = registry();
     equal_range(&registry.operation_endpoints, crs_code, |endpoint| {
         endpoint.crs_code
@@ -325,8 +304,8 @@ pub fn operations_from(crs_code: u32) -> Vec<DirectedOperation> {
 }
 
 pub fn non_geodetic_operations_between(
-    source_crs_code: u32,
-    target_crs_code: u32,
+    source_crs_code: CrsCode<'_>,
+    target_crs_code: CrsCode<'_>,
 ) -> Vec<DirectedOperation> {
     let registry = registry();
     equal_range(
@@ -339,7 +318,7 @@ pub fn non_geodetic_operations_between(
     .collect()
 }
 
-pub fn non_geodetic_operations_from(crs_code: u32) -> Vec<DirectedOperation> {
+pub fn non_geodetic_operations_from(crs_code: CrsCode<'_>) -> Vec<DirectedOperation> {
     let registry = registry();
     equal_range(
         &registry.non_geodetic_operation_endpoints,
@@ -374,6 +353,9 @@ pub enum ObjectNameTable {
     VerticalCrs,
     VerticalDatum,
     CompoundCrs,
+    Geographic2dCrs,
+    Geographic3dCrs,
+    ProjectedCrs,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -387,13 +369,13 @@ pub struct ObjectNameRecord {
 }
 
 fn malformed_name_line(line: &str) -> ! {
-    panic!("vertical_and_compound_names.tsv has a malformed line: {line}")
+    panic!("crs_and_vertical_datum_names.tsv has a malformed line: {line}")
 }
 
-pub fn vertical_and_compound_names() -> &'static [ObjectNameRecord] {
+pub fn crs_and_vertical_datum_names() -> &'static [ObjectNameRecord] {
     static PARSED: OnceLock<Vec<ObjectNameRecord>> = OnceLock::new();
     PARSED.get_or_init(|| {
-        VERTICAL_AND_COMPOUND_NAMES_TSV
+        CRS_AND_VERTICAL_DATUM_NAMES_TSV
             .lines()
             .map(|line| {
                 let fields: Vec<&'static str> = line.split('\t').collect();
@@ -405,6 +387,9 @@ pub fn vertical_and_compound_names() -> &'static [ObjectNameRecord] {
                         "vertical_crs" => ObjectNameTable::VerticalCrs,
                         "vertical_datum" => ObjectNameTable::VerticalDatum,
                         "compound_crs" => ObjectNameTable::CompoundCrs,
+                        "geographic_2D_crs" => ObjectNameTable::Geographic2dCrs,
+                        "geographic_3D_crs" => ObjectNameTable::Geographic3dCrs,
+                        "projected_crs" => ObjectNameTable::ProjectedCrs,
                         _ => malformed_name_line(line),
                     },
                     auth_name,
@@ -428,6 +413,15 @@ pub fn geodetic_crs_with_datum(datum_code: u32) -> Vec<u32> {
                 CrsDefinitionKind::Geodetic { datum_code: code, .. } if code == datum_code
             )
         })
+        .map(|definition| definition.code)
+        .collect()
+}
+
+pub fn nkg_geodetic_crs_with_datum(datum_code: &str) -> Vec<&'static str> {
+    registry()
+        .nkg_geodetic_crs
+        .iter()
+        .filter(|definition| definition.datum.code == datum_code)
         .map(|definition| definition.code)
         .collect()
 }
@@ -465,8 +459,8 @@ struct CrsRecord {
 }
 
 struct OperationEndpoint {
-    crs_code: u32,
-    other_crs_code: u32,
+    crs_code: CrsCode<'static>,
+    other_crs_code: CrsCode<'static>,
     operation_index: usize,
     inverse: bool,
 }
@@ -756,11 +750,10 @@ fn index_operation_endpoints(operations: &[OperationRecord<'static>]) -> Vec<Ope
     let mut endpoints: Vec<OperationEndpoint> = operations
         .iter()
         .enumerate()
-        .filter_map(|(operation_index, operation)| {
-            // operations_between_crs_codes finds the operations with a PROJ-authority crs end
-            let source = operation.source_crs_code.epsg()?;
-            let target = operation.target_crs_code.epsg()?;
-            Some([
+        .flat_map(|(operation_index, operation)| {
+            let source = operation.source_crs_code;
+            let target = operation.target_crs_code;
+            [
                 OperationEndpoint {
                     crs_code: source,
                     other_crs_code: target,
@@ -773,9 +766,8 @@ fn index_operation_endpoints(operations: &[OperationRecord<'static>]) -> Vec<Ope
                     operation_index,
                     inverse: true,
                 },
-            ])
+            ]
         })
-        .flatten()
         .collect();
     endpoints.sort_by_key(|endpoint| {
         (
@@ -1542,7 +1534,7 @@ mod tests {
             .chain([15835, 15837, 15839])
             .collect();
         let codes_and_directions = |source, target| -> Vec<(OperationCode<'static>, bool)> {
-            operations_between(source, target)
+            operations_between(CrsCode::Epsg(source), CrsCode::Epsg(target))
                 .iter()
                 .map(|directed| (directed.operation.code, directed.inverse))
                 .collect()
@@ -1562,10 +1554,10 @@ mod tests {
                 .map(|code| (OperationCode::Epsg(*code), true))
                 .collect::<Vec<_>>()
         );
-        assert!(operations_from(4269).iter().any(|directed| {
+        assert!(operations_from(CrsCode::Epsg(4269)).iter().any(|directed| {
             directed.operation.code == OperationCode::Epsg(1313) && directed.inverse
         }));
-        assert!(operations_between(4269, 999_999).is_empty());
+        assert!(operations_between(CrsCode::Epsg(4269), CrsCode::Epsg(999_999)).is_empty());
     }
 
     #[test]
@@ -1618,7 +1610,7 @@ mod tests {
         assert_eq!(operation.accuracy, Some(2.0));
         assert_eq!(operation.extent_codes, [ExtentCode::Epsg(1262)]);
         assert!(
-            operations_between(4326, 9057)
+            operations_between(CrsCode::Epsg(4326), CrsCode::Epsg(9057))
                 .iter()
                 .any(|directed| directed.operation.code == operation.code && !directed.inverse)
         );
@@ -1666,9 +1658,16 @@ mod tests {
             (concatenated.source_crs_code, concatenated.target_crs_code),
             (CrsCode::Epsg(4156), CrsCode::Epsg(5228))
         );
-        assert!(non_geodetic_operations_from(4937).iter().all(|directed| {
-            directed.operation.code != OperationCode::Proj("ETRS89_3D_TO_S_JTSK_BALTIC_HEIGHT")
-        }));
+        assert!(
+            non_geodetic_operations_from(CrsCode::Epsg(4937))
+                .iter()
+                .any(|directed| directed.operation.code == operation.code && !directed.inverse)
+        );
+        assert!(
+            non_geodetic_operations_from(CrsCode::Proj("S_JTSK_BALTIC_HEIGHT"))
+                .iter()
+                .any(|directed| directed.operation.code == operation.code && directed.inverse)
+        );
     }
 
     #[test]
@@ -1705,7 +1704,7 @@ mod tests {
             ])
         );
         assert!(
-            operations_between(7789, 4936)
+            operations_between(CrsCode::Epsg(7789), CrsCode::Epsg(4936))
                 .iter()
                 .any(|directed| directed.operation.code == operation.code)
         );
@@ -1720,6 +1719,12 @@ mod tests {
         assert_eq!(nkg_etrf14.coordinate_system_code, 6500);
         assert_eq!(nkg_etrf14.datum.code, "DATUM_NKG_ETRF14");
         assert_eq!(nkg_etrf14.datum.frame_reference_epoch, Some(2000.0));
+        assert_eq!(nkg_geodetic_crs_with_datum("DATUM_NKG_ETRF14"), ["ETRF14"]);
+        assert!(
+            operations_between(CrsCode::Epsg(8401), CrsCode::Nkg("ETRF14"))
+                .iter()
+                .any(|directed| directed.operation.code == deformation.code && directed.inverse)
+        );
         // sqlite3 proj.db "SELECT * FROM extent WHERE code = 'EXTENT_2020'"
         let area = extent(ExtentCode::Nkg("EXTENT_2020")).unwrap();
         assert_eq!(
@@ -1878,7 +1883,7 @@ mod tests {
             })
         );
         assert_eq!(coordinate_operation(code), None);
-        assert!(operations_between(4979, 5773).is_empty());
+        assert!(operations_between(CrsCode::Epsg(4979), CrsCode::Epsg(5773)).is_empty());
         assert!(
             registry()
                 .non_geodetic_operations

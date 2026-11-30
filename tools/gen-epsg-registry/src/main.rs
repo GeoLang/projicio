@@ -423,19 +423,25 @@ fn load_datum_codes_by_crs(connection: &Connection) -> BTreeMap<u32, u32> {
 fn load_extent_codes_by_crs(connection: &Connection) -> BTreeMap<u32, u32> {
     let pairs = query_code_pairs(
         connection,
-        "SELECT CAST(usage.object_code AS TEXT), CAST(usage.extent_code AS TEXT)
+        "SELECT CAST(usage.object_code AS TEXT),
+                usage.extent_auth_name || ':' || CAST(usage.extent_code AS TEXT)
          FROM usage
          JOIN crs_view
            ON crs_view.table_name = usage.object_table_name
           AND crs_view.auth_name = usage.object_auth_name
           AND crs_view.code = usage.object_code
-         WHERE usage.object_auth_name = 'EPSG' AND usage.extent_auth_name = 'EPSG'",
+         WHERE usage.object_auth_name = 'EPSG'",
     );
 
     let mut extent_codes = BTreeMap::<u32, u32>::new();
-    for (crs_text, extent_text) in pairs {
+    for (crs_text, extent_reference) in pairs {
         let crs_code = parse_code(&crs_text, "CRS");
-        let extent_code = parse_code(&extent_text, "extent");
+        let Some(extent_text) = extent_reference.strip_prefix("EPSG:") else {
+            fatal(format!(
+                "proj.db gives EPSG:{crs_code} the area of use {extent_reference}, and the registry holds EPSG areas of use only for EPSG CRSs"
+            ))
+        };
+        let extent_code = parse_code(extent_text, "extent");
         extent_codes
             .entry(crs_code)
             .and_modify(|current| *current = (*current).min(extent_code))
@@ -789,7 +795,13 @@ const EPSG: &str = "EPSG";
 const PROJ: &str = "PROJ";
 const NKG: &str = "NKG";
 
-type Usages = BTreeMap<String, Vec<ExtentCode<'static>>>;
+#[derive(Debug, PartialEq)]
+struct UsageExtent {
+    authority: &'static str,
+    code: &'static str,
+}
+
+type Usages = BTreeMap<String, Vec<UsageExtent>>;
 
 // keyed by the object code as proj.db's text, since proj's own codes are not numbers
 fn load_usages(connection: &Connection, table: &str, authority: &str) -> Usages {
@@ -804,7 +816,6 @@ fn load_usages(connection: &Connection, table: &str, authority: &str) -> Usages 
           AND scope.code = usage.scope_code
          WHERE usage.object_table_name = {}
            AND usage.object_auth_name = {}
-           AND usage.extent_auth_name IN ('EPSG', 'NKG')
          ORDER BY usage.object_code,
                   CASE WHEN scope.scope LIKE '%large scale%' THEN 0 ELSE 1 END,
                   usage.rowid",
@@ -813,20 +824,31 @@ fn load_usages(connection: &Connection, table: &str, authority: &str) -> Usages 
     );
     let mut usages = Usages::new();
     for_each_row(connection, &sql, |row| {
-        let extent_code = match column_text(row, 1) {
-            EPSG => ExtentCode::Epsg(column_code(row, 2)),
-            _ => ExtentCode::Nkg(column_text(row, 2)),
-        };
         usages
             .entry(column_text(row, 0).to_string())
             .or_default()
-            .push(extent_code);
+            .push(UsageExtent {
+                authority: column_text(row, 1),
+                code: column_text(row, 2),
+            });
     });
     usages
 }
 
 fn epsg_or_nkg_extent_codes_of(usages: &Usages, code: &str) -> Vec<ExtentCode<'static>> {
-    usages.get(code).cloned().unwrap_or_default()
+    usages
+        .get(code)
+        .into_iter()
+        .flatten()
+        .map(|extent| match extent.authority {
+            EPSG => ExtentCode::Epsg(parse_code(extent.code, "extent")),
+            NKG => ExtentCode::Nkg(extent.code),
+            other => fatal(format!(
+                "proj.db gives {code} the area of use {other}:{}, and the registry holds EPSG and NKG areas of use only",
+                extent.code
+            )),
+        })
+        .collect()
 }
 
 fn extent_codes_of(usages: &Usages, code: &str) -> Vec<u32> {
@@ -2719,6 +2741,32 @@ mod tests {
     fn identifiers_and_strings_are_quoted() {
         assert_eq!(quote_identifier(r#"od"d"#), r#""od""d""#);
         assert_eq!(quote_string("it's"), "'it''s'");
+    }
+
+    #[test]
+    fn usages_keep_areas_of_use_of_other_authorities() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE scope(auth_name TEXT, code TEXT, scope TEXT);
+                 CREATE TABLE usage(object_table_name TEXT, object_auth_name TEXT,
+                     object_code TEXT, extent_auth_name TEXT, extent_code TEXT,
+                     scope_auth_name TEXT, scope_code TEXT);
+                 INSERT INTO scope VALUES ('EPSG', '1024', 'Not known.');
+                 INSERT INTO usage VALUES ('helmert_transformation', 'PROJ',
+                     'IGNF_RGF93G_TO_EPSG_4326', 'IGNF', '4', 'EPSG', '1024');",
+            )
+            .unwrap();
+
+        let usages = load_usages(&connection, "helmert_transformation", PROJ);
+
+        assert_eq!(
+            usages["IGNF_RGF93G_TO_EPSG_4326"],
+            [UsageExtent {
+                authority: "IGNF",
+                code: "4",
+            }]
+        );
     }
 
     #[test]

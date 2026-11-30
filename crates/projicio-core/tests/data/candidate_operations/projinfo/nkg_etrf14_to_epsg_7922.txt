@@ -1,0 +1,4 @@
+Candidate operations found: 3
+NKG:NKG_ETRF14_ETRF93_2000, NKG_ETRF14 to ETRF93@2000.0 (Gridshift), 0.005 m, Norway - onshore., at least one grid missing
+NKG:PAR_2020_NO, NKG_ETRF14 to ETRF93@2000.0 (Helmert), 0.01 m, Norway - onshore.
+unknown id, Ballpark geocentric translation from NKG_ETRF14 to ETRF93, unknown accuracy, World, has ballpark transformation

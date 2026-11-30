@@ -29,9 +29,9 @@ use crate::iso19111::{
     first_epsg_geographic_crs_named,
 };
 use crate::operation_factory::candidate::{
-    CandidateOperation, INVERSE_OF, NULL_GEOGRAPHIC_OFFSET, accuracy_of_steps, accuracy_text,
-    candidates_equivalent, concatenate, concatenated_name, crs_equivalent, extent_of,
-    extent_of_steps,
+    BALLPARK_VERTICAL_TRANSFORMATION, CandidateOperation, INVERSE_OF, NULL_GEOGRAPHIC_OFFSET,
+    accuracy_of_steps, accuracy_text, candidates_equivalent, concatenate, concatenated_name,
+    crs_equivalent, extent_of, extent_of_steps,
 };
 use crate::operation_factory::context::{GridAvailabilityUse, OperationAuthority};
 use crate::operation_factory::extent::{AreaOfUse, crs_area_of_use};
@@ -40,10 +40,10 @@ use crate::operation_factory::synthesized::{
     datum_name, epsg_method, geodetic_datum, measure_value, transformation,
 };
 use crate::registry::{
-    self, DirectedOperation, GeodeticCrsType, ObjectNameRecord, ObjectNameTable, OperationCode,
+    self, CrsCode, DirectedOperation, GeodeticCrsType, ObjectNameRecord, ObjectNameTable,
+    OperationCode,
 };
 
-const BALLPARK_VERTICAL_TRANSFORMATION: &str = "ballpark vertical transformation";
 const BALLPARK_VERTICAL_TRANSFORMATION_WITHOUT_ELLIPSOIDAL_HEIGHT: &str =
     "ballpark vertical transformation, without ellipsoid height to vertical height correction";
 const PROMOTED_TO_3D_PRELUDE: &str = "Promoted to 3D from ";
@@ -895,7 +895,7 @@ pub(super) fn objects_named_up_to_two(
         None => (searched_name, false),
     };
     let epsg_only = authority == OperationAuthority::Epsg;
-    let records = registry::vertical_and_compound_names();
+    let records = registry::crs_and_vertical_datum_names();
     // proj.db compares names with COLLATE NOCASE, which folds ASCII letters only
     let mut rows: Vec<&'static ObjectNameRecord> = records
         .iter()
@@ -1562,7 +1562,7 @@ impl Search<'_> {
         for code in self.crs_codes(target) {
             let mut found = Vec::new();
             for authority in self.registry_authorities() {
-                let stored: Vec<DirectedOperation> = operations_from_any(code)
+                let stored: Vec<DirectedOperation> = operations_from_any(CrsCode::Epsg(code))
                     .into_iter()
                     .map(|directed| DirectedOperation {
                         operation: directed.operation,

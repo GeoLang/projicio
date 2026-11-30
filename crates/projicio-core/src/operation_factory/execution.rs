@@ -1230,6 +1230,22 @@ fn cartesian_grid_offsets(
     })
 }
 
+fn degree_geographic_axis_swap(crs: &Crs) -> Option<PlanarAxes> {
+    let Crs::Geographic(geographic) = crs else {
+        return None;
+    };
+    let axes = &geographic.coordinate_system.axes;
+    // GeodeticCRS::addAxisSwap converts neither the degrees nor the height
+    axes[0]
+        .unit
+        .has_same_name(&UnitOfMeasure::degree())
+        .then(|| PlanarAxes {
+            metres_per_unit: 1.0,
+            metres_per_height_unit: None,
+            ..planar_axes(axes)
+        })
+}
+
 fn tin_shift_step(
     method: &MethodCode,
     parameter_values: &[OperationParameterValue],
@@ -1237,27 +1253,22 @@ fn tin_shift_step(
     target: &Crs,
 ) -> Result<ExecutableStep, NotExecutable> {
     // singleoperation.cpp writes tinshift between the unit conversions and axis swaps of two projected CRSs for method 1138, and between the axis swaps of two degree geographic CRSs for method 1145
-    let axes = |crs: &Crs| match (method.code, crs) {
-        (METHOD_CARTESIAN_GRID_OFFSETS_BY_TIN_INTERPOLATION_JSON, Crs::Projected(projected)) => {
-            Ok(planar_axes(&projected.coordinate_system.axes))
-        }
-        (METHOD_GEOGRAPHIC2D_OFFSETS_BY_TIN_INTERPOLATION_JSON, Crs::Geographic(geographic))
-            if geographic.coordinate_system.axes[0]
-                .unit
-                .has_same_name(&UnitOfMeasure::degree()) =>
-        {
-            // GeodeticCRS::addAxisSwap converts neither the degrees nor the height
-            Ok(PlanarAxes {
-                metres_per_unit: 1.0,
-                metres_per_height_unit: None,
-                ..planar_axes(&geographic.coordinate_system.axes)
-            })
-        }
-        _ => Err(NotExecutable::without_proj(format!(
+    let axes = |crs: &Crs| {
+        let axes = match (method.code, crs) {
+            (
+                METHOD_CARTESIAN_GRID_OFFSETS_BY_TIN_INTERPOLATION_JSON,
+                Crs::Projected(projected),
+            ) => Some(planar_axes(&projected.coordinate_system.axes)),
+            (METHOD_GEOGRAPHIC2D_OFFSETS_BY_TIN_INTERPOLATION_JSON, _) => {
+                degree_geographic_axis_swap(crs)
+            }
+            _ => None,
+        };
+        axes.ok_or_else(|| NotExecutable::without_proj(format!(
             "singleoperation.cpp applies EPSG method 1138 only to projected CRSs and 1145 only to geographic CRSs in degrees, not EPSG method {} to {}",
             method.code,
             crs.name()
-        ))),
+        )))
     };
     let file_name = grid_files(parameter_values)
         .into_iter()
@@ -1516,33 +1527,68 @@ pub(crate) fn pipeline_key(operation: &CoordinateOperation) -> Option<String> {
 type AxisKey = (bool, f64, Option<f64>);
 
 enum StepKey {
-    Unchanged { source: AxisKey, target: AxisKey },
+    Unchanged {
+        source: AxisKey,
+        target: AxisKey,
+    },
     Written(String),
+    GeographicGeocentric {
+        written: String,
+        ellipsoid: Ellipsoid,
+        to_geocentric: bool,
+    },
 }
 
 fn steps_key<'a>(steps: impl IntoIterator<Item = &'a CoordinateOperation>) -> Option<String> {
     // io.cpp PROJStringFormatter merges the axis swaps and unit conversions of adjacent unchanged steps into those of the run's first source and last target
     let unchanged_text =
-        |source: AxisKey, target: AxisKey| format!("unchanged|{source:?}|{target:?};");
+        |(source, target): (AxisKey, AxisKey)| format!("unchanged|{source:?}|{target:?};");
     let mut key = String::new();
     let mut unchanged_run: Option<(AxisKey, AxisKey)> = None;
+    let mut inverse_cart_to_cancel: Option<(usize, Ellipsoid)> = None;
     for step in steps {
-        match step_key(step)? {
+        let written = match step_key(step)? {
             StepKey::Unchanged { source, target } => {
                 let first_source = unchanged_run.map_or(source, |(first_source, _)| first_source);
                 unchanged_run = Some((first_source, target));
+                continue;
             }
             StepKey::Written(written) => {
-                if let Some((source, target)) = unchanged_run.take() {
-                    key.push_str(&unchanged_text(source, target));
-                }
-                key.push_str(&written);
+                inverse_cart_to_cancel = None;
+                written
             }
-        }
+            StepKey::GeographicGeocentric {
+                written,
+                ellipsoid,
+                to_geocentric: false,
+            } => {
+                key.extend(unchanged_run.take().map(unchanged_text));
+                inverse_cart_to_cancel = Some((key.len(), ellipsoid));
+                written
+            }
+            StepKey::GeographicGeocentric {
+                written,
+                ellipsoid,
+                to_geocentric: true,
+            } => {
+                // io.cpp cancels an inverse cart step and a later cart step when only unit conversions and axis swaps lie between them
+                let cancelled = inverse_cart_to_cancel
+                    .take()
+                    .filter(|(_, inverse_ellipsoid)| {
+                        proj_cart_pair_cancels(inverse_ellipsoid, &ellipsoid)
+                    });
+                if let Some((length_before_inverse_cart, _)) = cancelled {
+                    key.truncate(length_before_inverse_cart);
+                    unchanged_run = None;
+                    continue;
+                }
+                written
+            }
+        };
+        key.extend(unchanged_run.take().map(unchanged_text));
+        key.push_str(&written);
     }
-    if let Some((source, target)) = unchanged_run {
-        key.push_str(&unchanged_text(source, target));
-    }
+    key.extend(unchanged_run.map(unchanged_text));
     Some(key)
 }
 
@@ -1566,6 +1612,8 @@ fn unchanged_coordinates_key(
         METHOD_GEOGRAPHIC_2D_OFFSETS
         | METHOD_GEOGRAPHIC_3D_OFFSETS
         | METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS => true,
+        // conversion.cpp writes an axis order reversal as one axisswap step
+        METHOD_AXIS_ORDER_REVERSAL_2D | METHOD_AXIS_ORDER_REVERSAL_3D => true,
         // io.cpp drops a zero helmert step, then a cart step next to its inverse on the same ellipsoid, or on GRS80 and WGS84
         METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC
         | METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D
@@ -1636,13 +1684,38 @@ fn step_key(step: &CoordinateOperation) -> Option<StepKey> {
     }
     let source = crs_key(step.source_crs())?;
     let target = crs_key(step.target_crs())?;
-    Some(StepKey::Written(format!(
+    let written = format!(
         "{:?}|{:?}|{:?}|{:?}|{source}|{target};",
         method.identifiers,
         method.name,
         si_parameters(parameter_values),
         file_names(parameter_values),
-    )))
+    );
+    if code != Some(METHOD_GEOGRAPHIC_GEOCENTRIC) {
+        return Some(StepKey::Written(written));
+    }
+    // conversion.cpp writes a geographic/geocentric conversion as a cart step, inverted from a geocentric source
+    let key = match (
+        crs_coordinates(step.source_crs()).ok()?,
+        crs_coordinates(step.target_crs()).ok()?,
+    ) {
+        (CrsCoordinates::Geographic(axes), CrsCoordinates::Geocentric { .. }) => {
+            StepKey::GeographicGeocentric {
+                written,
+                ellipsoid: axes.ellipsoid,
+                to_geocentric: true,
+            }
+        }
+        (CrsCoordinates::Geocentric { .. }, CrsCoordinates::Geographic(axes)) => {
+            StepKey::GeographicGeocentric {
+                written,
+                ellipsoid: axes.ellipsoid,
+                to_geocentric: false,
+            }
+        }
+        _ => StepKey::Written(written),
+    };
+    Some(key)
 }
 
 fn proj_based_key(proj_based: &ProjBasedOperation) -> Option<String> {

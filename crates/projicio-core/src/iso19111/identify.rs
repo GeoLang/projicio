@@ -7,7 +7,7 @@ use super::authority_factory::{create_coordinate_reference_system, create_ellips
 use super::common::UnitOfMeasure;
 use super::coordinate_system::{AxisDirection, AxisOrder, CartesianCs, EllipsoidalCs};
 use super::crs::{
-    CompoundCrs, Criterion, Crs, GeodeticCrs, GeographicCrs, ProjectedCrs, VerticalCrs,
+    BoundCrs, CompoundCrs, Criterion, Crs, GeodeticCrs, GeographicCrs, ProjectedCrs, VerticalCrs,
 };
 use super::datum::{
     Ellipsoid, GeodeticDatum, GeodeticReferenceFrame, ensemble_name_to_non_ensemble_name,
@@ -35,11 +35,6 @@ pub struct IdentifiedCrs {
 impl Crs {
     pub fn identify(&self) -> Result<Vec<IdentifiedCrs>, Error> {
         // CRS::identify with an EPSG authority factory
-        let unsupported = |kind: &str| -> Result<Vec<IdentifiedCrs>, Error> {
-            Err(Error::UnsupportedCrs(format!(
-                "identify is not ported for {kind} CRSs"
-            )))
-        };
         match self {
             Self::Geographic(crs) => Ok(identified_geodetic(identify_geodetic(
                 GeodeticCrsView::Geographic(crs),
@@ -68,10 +63,36 @@ impl Crs {
                     confidence,
                 })
                 .collect()),
-            Self::Bound(_) => unsupported("bound"),
-            Self::Engineering(_) => unsupported("engineering"),
+            Self::Bound(crs) => identify_bound(crs),
+            // PROJ's EngineeringCRS inherits CRS::_identify, which returns an empty list
+            Self::Engineering(_) => Ok(Vec::new()),
         }
     }
+}
+
+fn identify_bound(this: &BoundCrs) -> Result<Vec<IdentifiedCrs>, Error> {
+    // BoundCRS::_identify, which returns no candidate for a hub other than WGS 84 or for a base CRS whose candidates are not geodetic or projected CRSs
+    let wgs84 = create_coordinate_reference_system(WGS_84)?;
+    if !this
+        .target_crs
+        .is_equivalent_to(&wgs84, Criterion::Equivalent)
+    {
+        return Ok(Vec::new());
+    }
+    let base_candidates = this.source_crs.identify()?;
+    let any_geodetic_or_projected = base_candidates.iter().any(|candidate| {
+        matches!(
+            candidate.crs,
+            Crs::Geographic(_) | Crs::Geodetic(_) | Crs::Projected(_)
+        )
+    });
+    if any_geodetic_or_projected {
+        return Err(Error::UnsupportedCrs(format!(
+            "identify is not ported for a BoundCRS of {} to WGS 84, whose base CRS candidates BoundCRS::_identify matches against their operations to WGS 84",
+            this.source_crs.name()
+        )));
+    }
+    Ok(Vec::new())
 }
 
 fn identified_geodetic(results: Vec<(RegisteredGeodeticCrs, u8)>) -> Vec<IdentifiedCrs> {
@@ -681,7 +702,7 @@ fn sorted_name_rows(mut rows: Vec<(bool, NameRow)>) -> Vec<NameRow> {
 
 fn vertical_or_compound_name_rows(table: ObjectNameTable, object_type: ObjectType) -> Vec<NameRow> {
     // the rows createObjectsFromNameEx selects from vertical_crs or compound_crs and its aliases on the EPSG authority
-    let records: Vec<_> = registry::vertical_and_compound_names()
+    let records: Vec<_> = registry::crs_and_vertical_datum_names()
         .iter()
         .filter(|record| record.table == table && record.auth_name == EPSG)
         .collect();

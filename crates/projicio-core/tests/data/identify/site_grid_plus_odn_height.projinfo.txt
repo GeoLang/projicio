@@ -1,0 +1,85 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "CompoundCRS",
+  "name": "Site grid + ODN height",
+  "components": [
+    {
+      "type": "EngineeringCRS",
+      "name": "Site grid",
+      "datum": {
+        "name": "Site datum"
+      },
+      "coordinate_system": {
+        "subtype": "Cartesian",
+        "axis": [
+          {
+            "name": "Easting",
+            "abbreviation": "x",
+            "direction": "east",
+            "unit": "metre"
+          },
+          {
+            "name": "Northing",
+            "abbreviation": "y",
+            "direction": "north",
+            "unit": "metre"
+          }
+        ]
+      }
+    },
+    {
+      "type": "VerticalCRS",
+      "name": "ODN height",
+      "datum": {
+        "type": "VerticalReferenceFrame",
+        "name": "Ordnance Datum Newlyn"
+      },
+      "coordinate_system": {
+        "subtype": "vertical",
+        "axis": [
+          {
+            "name": "Gravity-related height",
+            "abbreviation": "H",
+            "direction": "up",
+            "unit": "metre"
+          }
+        ]
+      }
+    }
+  ]
+}
+
+Identification match count: 33
+EPSG:9388: 25 %
+EPSG:10195: 25 %
+EPSG:10472: 25 %
+EPSG:10200: 25 %
+EPSG:10208: 25 %
+EPSG:10184: 25 %
+EPSG:9944: 25 %
+EPSG:10627: 25 %
+EPSG:9762: 25 %
+EPSG:9742: 25 %
+EPSG:9424: 25 %
+EPSG:9767: 25 %
+EPSG:10852: 25 %
+EPSG:9978: 25 %
+EPSG:9457: 25 %
+EPSG:10213: 25 %
+EPSG:10218: 25 %
+EPSG:10223: 25 %
+EPSG:9968: 25 %
+EPSG:10228: 25 %
+EPSG:9374: 25 %
+EPSG:9881: 25 %
+EPSG:9870: 25 %
+EPSG:20003: 25 %
+EPSG:7405: 25 %
+EPSG:10236: 25 %
+EPSG:10281: 25 %
+EPSG:9973: 25 %
+EPSG:10276: 25 %
+EPSG:10241: 25 %
+EPSG:10189: 25 %
+EPSG:9368: 25 %
+EPSG:10864: 25 %

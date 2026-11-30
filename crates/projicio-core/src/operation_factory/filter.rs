@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use super::candidate::{
-    BALLPARK_GEOGRAPHIC_OFFSET, CandidateOperation, is_null_transformation,
-    operations_strictly_equivalent,
+    BALLPARK_GEOGRAPHIC_OFFSET, BALLPARK_VERTICAL_TRANSFORMATION, CandidateOperation,
+    is_null_transformation, operations_strictly_equivalent,
 };
 use super::context::{GridAvailabilityUse, OperationContext};
 use super::execution::{pipeline_key, proj_string_export};
@@ -188,6 +188,7 @@ struct Characteristics {
     step_count: usize,
     proj_string_step_count: usize,
     ballpark: bool,
+    ballpark_vertical: bool,
     null_transformation: bool,
     etrs89_to_etrs89: bool,
     uses_etrf2000: bool,
@@ -235,6 +236,7 @@ fn characteristics(
         step_count: operation.steps().len(),
         proj_string_step_count: proj_string.step_count,
         ballpark: operation.has_ballpark_transformation,
+        ballpark_vertical: name.contains(BALLPARK_VERTICAL_TRANSFORMATION),
         null_transformation: is_null_transformation(name),
         etrs89_to_etrs89: operation.source_crs().name().starts_with("ETRS89-")
             && operation.target_crs().name().starts_with("ETRS89-"),
@@ -271,6 +273,9 @@ fn sort_before(
         return a_first;
     }
     if let Some(a_first) = first_is_true(!a_info.ballpark, !b_info.ballpark) {
+        return a_first;
+    }
+    if let Some(a_first) = first_is_true(!a_info.ballpark_vertical, !b_info.ballpark_vertical) {
         return a_first;
     }
     if let Some(a_first) = first_is_true(!a_info.null_transformation, !b_info.null_transformation) {

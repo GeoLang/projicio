@@ -91,7 +91,7 @@ pub(super) fn parameter_name_of_code(code: i32) -> &'static str {
         .expect("the parameter code is one of PROJ's parameter name codes")
 }
 
-pub(super) fn mapping_by_code(code: i32) -> Option<&'static MethodMapping> {
+pub(in crate::iso19111) fn mapping_by_code(code: i32) -> Option<&'static MethodMapping> {
     // getMapping(int epsg_code)
     PROJECTION_METHOD_MAPPINGS
         .iter()
@@ -356,7 +356,7 @@ pub(super) fn mapping_from_wkt1(wkt1_name: &str) -> Option<&'static MethodMappin
     })
 }
 
-pub(super) fn mapping_by_wkt2_name(wkt2_name: &str) -> Option<&'static MethodMapping> {
+pub(in crate::iso19111) fn mapping_by_wkt2_name(wkt2_name: &str) -> Option<&'static MethodMapping> {
     // getMapping(const char *wkt2_name)
     PROJECTION_METHOD_MAPPINGS
         .iter()

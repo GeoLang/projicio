@@ -11,13 +11,14 @@ pub(super) use database::{
     canonicalize_name, crs_aliases, geodetic_datum_aliases_of_code, geodetic_datum_aliases_of_name,
     geodetic_datum_official_name, geodetic_datum_rows, geodetic_datums_named,
 };
-pub(super) use mappings::PARAM_NAME_CODES;
+pub(super) use mappings::{MethodMapping, PARAM_NAME_CODES};
 pub(super) use methods::{
     METHOD_ALBERS_EQUAL_AREA, METHOD_AZIMUTHAL_EQUIDISTANT, METHOD_LAMBERT_AZIMUTHAL_EQUAL_AREA,
     METHOD_LAMBERT_CONIC_CONFORMAL_1SP, METHOD_LAMBERT_CONIC_CONFORMAL_2SP,
     METHOD_LAMBERT_CYLINDRICAL_EQUAL_AREA, METHOD_MERCATOR_VARIANT_A, METHOD_MERCATOR_VARIANT_B,
     METHOD_ORTHOGRAPHIC, METHOD_POLAR_STEREOGRAPHIC_VARIANT_A,
-    METHOD_POLAR_STEREOGRAPHIC_VARIANT_B, METHOD_TRANSVERSE_MERCATOR,
+    METHOD_POLAR_STEREOGRAPHIC_VARIANT_B, METHOD_TRANSVERSE_MERCATOR, mapping_by_code,
+    mapping_by_wkt2_name,
 };
 pub(crate) use methods::{
     ProjectionByName, method_epsg_code, parameter_si_value, parameter_value_in_unit,

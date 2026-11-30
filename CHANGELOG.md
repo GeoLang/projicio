@@ -6,6 +6,18 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-30: `Crs::from_geokeys` reads a GeoTIFF GeoKeyDirectory into the CRS GDAL 3.12.4's
+  `GTIFGetOGISDefnAsOSR` builds from it, coded and user-defined keys and an `ESRI PE String`
+  citation, and `Crs::to_geokeys` writes the keys GDAL's `GTIFSetFromOGISDefnEx` writes with
+  its defaults. A CRS with no WKT1 form, a geographic 3D CRS or a coded projection such as
+  Colombia Urban or Equal Earth, is written from its WKT2 nodes as GDAL does. `GeoKey`,
+  `GeoKeyDirectory` and `GeoKeyValue` are geotiff-reader's, re-exported from `iso19111`.
+  `examples/geokeys_batch.rs` compares both directions with GDAL: over 611 geographic 2D, 241
+  geographic 3D and 5346 projected current EPSG CRSs, each written by `gdal_translate` with its
+  code and without ids, projicio reads 12395 of the 12396 files as GDAL does and refuses one,
+  a codeless Equidistant Cylindrical with no latitude of natural origin, and GDAL reads
+  projicio's keys as the CRS it reads from its own file for 12315. `to_geokeys` refuses the
+  other 81 where GDAL writes no plain keys either, naming the method.
 - 2026-11-30: the PROJ string `Crs::identify` compares operations by writes every step PROJ
   9.8.1 writes, where it raised for gridshift, vgridshift, projection, affine, geogoffset,
   vertoffset, deformation, defmodel, set, xyzgridshift and the other steps the step counts

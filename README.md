@@ -107,7 +107,9 @@ horizontal and vertical grid readers and the TIN interpolation behind `horizonta
 ported from [PROJ](https://github.com/OSGeo/PROJ),
 used under its MIT license, kept in [LICENSES/PROJ-MIT.txt](LICENSES/PROJ-MIT.txt). The CF
 grid mapping reader and writer are ported from [GDAL](https://github.com/OSGeo/gdal)'s
-`ogr_srs_cf1.cpp`, used under its MIT license, kept in [LICENSES/GDAL-MIT.txt](LICENSES/GDAL-MIT.txt).
+`ogr_srs_cf1.cpp`, and the GeoTIFF geokey reader and writer from its `gt_wkt_srs.cpp`,
+`gt_citation.cpp` and bundled libgeotiff, used under its MIT license, kept in
+[LICENSES/GDAL-MIT.txt](LICENSES/GDAL-MIT.txt).
 
 ## License
 

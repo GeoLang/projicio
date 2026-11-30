@@ -77,6 +77,15 @@ impl Crs {
         write_crs(&mut formatter, self)?;
         Ok(formatter.into_string())
     }
+
+    pub(crate) fn to_non_strict_wkt_with_axes(&self, dialect: WktDialect) -> Result<String, Error> {
+        // proj_as_wkt with OUTPUT_AXIS=YES, MULTILINE=NO and STRICT=NO, which gdal's OGRSpatialReference builds its node tree from
+        let mut formatter = Formatter::new(dialect, WktLayout::SingleLine);
+        formatter.output_axis = OutputAxisRule::Yes;
+        formatter.strict = false;
+        write_crs(&mut formatter, self)?;
+        Ok(formatter.into_string())
+    }
 }
 
 fn write_crs(f: &mut Formatter, crs: &Crs) -> Result<(), Error> {
@@ -830,7 +839,8 @@ fn registry_crs_identified_fully(crs: Crs) -> Result<Crs, Error> {
 
 fn write_geographic_crs(f: &mut Formatter, crs: &GeographicCrs) -> Result<(), Error> {
     // the geographic 3D branch of GeodeticCRS::_exportToWKT in WKT1 GDAL
-    let wkt1_gdal_3d = !f.is_wkt2()
+    let wkt1_gdal_3d = f.strict
+        && !f.is_wkt2()
         && !f.use_esri_dialect
         && crs.coordinate_system.axes.len() == 3
         && f.output_axis != OutputAxisRule::No;

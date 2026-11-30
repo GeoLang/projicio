@@ -605,6 +605,36 @@ let written = crs.to_cf_grid_mapping().unwrap();
 `examples/cf_grid_mapping_batch.rs` reads one JSON record per stdin line and prints how the
 read and the write compare with GDAL's.
 
+## GeoTIFF geokeys
+
+`Crs::from_geokeys(&keys)` builds the CRS GDAL 3.12.4 reads from a GeoTIFF's
+`GeoKeyDirectory`, ported from GDAL's `GTIFGetOGISDefnAsOSR` and its bundled libgeotiff's
+`GTIFGetDefn`. `GeoKeyDirectory`, `GeoKey` and `GeoKeyValue` are geotiff-reader's types,
+re-exported from `projicio_core::iso19111`. Coded keys come from the EPSG registry, and
+user-defined keys build the ellipsoid, datum, prime meridian, units and projection from their
+values. Under a user-defined model type an `ESRI PE String = ` citation is read as WKT. A datum
+or ellipsoid code is applied through a WKT1 round trip, as GDAL applies it, so a Paris prime
+meridian under a grad unit reads as GDAL gives it.
+
+`Crs::to_geokeys()` writes the keys GDAL's `GTIFSetFromOGISDefnEx` writes with its defaults:
+the code where the CRS has an EPSG one, else user-defined keys and citations. A CRS with no
+WKT1 form is written from its WKT2 nodes, as GDAL does. It raises where GDAL writes no plain
+keys, naming the method: a projected 3D CRS, a codeless projected CRS with no WKT1 form, and a
+projection with no GeoTIFF projection code, such as Krovak or Polar Stereographic (variant C),
+which GDAL writes only as an ESRI PE string.
+
+```rust
+use projicio_core::iso19111::Crs;
+use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
+
+let crs = create_coordinate_reference_system(2154).unwrap();
+let keys = crs.to_geokeys().unwrap();
+let read = Crs::from_geokeys(&keys).unwrap();
+```
+
+`examples/geokeys_batch.rs` answers one tab-separated request per stdin line, `read`, `keys`,
+`write` or `compare`, which the GDAL comparison drives.
+
 ## Identifying a CRS
 
 `Crs::identify()` finds the registry CRSs a geographic,

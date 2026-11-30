@@ -5,6 +5,7 @@ pub mod coordinate_operation;
 pub mod coordinate_system;
 pub mod crs;
 pub mod datum;
+mod geokeys;
 mod identify;
 pub mod metadata;
 pub mod method_and_parameter_codes;
@@ -30,6 +31,7 @@ pub use crs::{
     BoundCrs, CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs, GeoidModel,
     ProjectedCrs, VerticalCrs,
 };
+pub use geotiff_reader::{GeoKey, GeoKeyDirectory, GeoKeyValue};
 pub use identify::IdentifiedCrs;
 pub(crate) use identify::first_epsg_geographic_crs_named;
 pub(crate) use wkt::{

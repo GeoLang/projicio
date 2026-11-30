@@ -344,45 +344,55 @@ fn promoted_projected_crs(
 
 impl Crs {
     pub fn from_wkt(text: &str) -> Result<Self, Error> {
-        let (root, index_end) = WktNode::parse_prefix(text)?;
-        let maybe_esri_style = is_dialect_wkt1_esri(text);
-        let mut parser = Parser {
-            esri_style: false,
-            maybe_esri_style,
-            towgs84_parameters: Vec::new(),
-            datum_proj4_grids: None,
-            property_count: 0,
-            compound_geographic_crs_name: None,
-        };
-        if maybe_esri_style && text.contains("PARAMETER[\"X_Scale\",") {
-            parser.esri_style = true;
-            parser.maybe_esri_style = false;
-        }
-        if is_keyword(&root.value, &["GEOGCS", "PROJCS"]) {
-            // ESRI writes a compound CRS as PROJCS[...],VERTCS[...]
-            let rest = text[index_end..].trim_start();
-            if let Some(after_comma) = rest.strip_prefix(',') {
-                let vertical_text = after_comma.trim_start();
-                if starts_with_ignoring_case(vertical_text, "VERTCS") {
-                    let horizontal = parser.build_crs(&root)?;
-                    let (vertical_node, _) = WktNode::parse_prefix(vertical_text)?;
-                    let vertical = parser.build_vertical_crs(&vertical_node)?;
-                    let properties = Properties {
-                        name: format!("{} + {}", horizontal.name(), vertical.name),
-                        identifiers: Vec::new(),
-                        remarks: String::new(),
-                        domains: Vec::new(),
-                        deprecated: false,
-                    };
-                    return create_compound_crs_lax(
-                        properties,
-                        vec![horizontal, Crs::Vertical(vertical)],
-                    );
-                }
+        read_wkt(text, true)
+    }
+
+    pub(crate) fn from_wkt_keeping_identifiers(text: &str) -> Result<Self, Error> {
+        // proj_create_from_wkt with UNSET_IDENTIFIERS_IF_INCOMPATIBLE_DEF=NO, which gdal passes when it reads back its node tree
+        read_wkt(text, false)
+    }
+}
+
+fn read_wkt(text: &str, unset_identifiers_if_incompatible_definition: bool) -> Result<Crs, Error> {
+    let (root, index_end) = WktNode::parse_prefix(text)?;
+    let maybe_esri_style = is_dialect_wkt1_esri(text);
+    let mut parser = Parser {
+        esri_style: false,
+        maybe_esri_style,
+        unset_identifiers_if_incompatible_definition,
+        towgs84_parameters: Vec::new(),
+        datum_proj4_grids: None,
+        property_count: 0,
+        compound_geographic_crs_name: None,
+    };
+    if maybe_esri_style && text.contains("PARAMETER[\"X_Scale\",") {
+        parser.esri_style = true;
+        parser.maybe_esri_style = false;
+    }
+    if is_keyword(&root.value, &["GEOGCS", "PROJCS"]) {
+        // ESRI writes a compound CRS as PROJCS[...],VERTCS[...]
+        let rest = text[index_end..].trim_start();
+        if let Some(after_comma) = rest.strip_prefix(',') {
+            let vertical_text = after_comma.trim_start();
+            if starts_with_ignoring_case(vertical_text, "VERTCS") {
+                let horizontal = parser.build_crs(&root)?;
+                let (vertical_node, _) = WktNode::parse_prefix(vertical_text)?;
+                let vertical = parser.build_vertical_crs(&vertical_node)?;
+                let properties = Properties {
+                    name: format!("{} + {}", horizontal.name(), vertical.name),
+                    identifiers: Vec::new(),
+                    remarks: String::new(),
+                    domains: Vec::new(),
+                    deprecated: false,
+                };
+                return create_compound_crs_lax(
+                    properties,
+                    vec![horizontal, Crs::Vertical(vertical)],
+                );
             }
         }
-        parser.build_crs(&root)
     }
+    parser.build_crs(&root)
 }
 
 struct Properties {
@@ -407,6 +417,7 @@ impl Properties {
 struct Parser {
     esri_style: bool,
     maybe_esri_style: bool,
+    unset_identifiers_if_incompatible_definition: bool,
     towgs84_parameters: Vec<f64>,
     datum_proj4_grids: Option<String>,
     property_count: usize,
@@ -1969,12 +1980,16 @@ impl Parser {
                 if let Some(database_cs) = database_cs {
                     let has_axes = cs_node.is_some() || node.count_children_of_name("AXIS") != 0;
                     if has_axes && !ellipsoidal.is_equivalent_to(&database_cs) {
-                        identifiers.clear();
+                        if self.unset_identifiers_if_incompatible_definition {
+                            identifiers.clear();
+                        }
                     } else {
                         let mut altered = database_cs.clone();
                         if node.look_for_child(&["UNIT"]).is_some() {
                             altered = alter_angular_unit(&database_cs, &angular_unit);
-                            if !altered.is_equivalent_to(&database_cs) {
+                            if self.unset_identifiers_if_incompatible_definition
+                                && !altered.is_equivalent_to(&database_cs)
+                            {
                                 identifiers.clear();
                             }
                         }

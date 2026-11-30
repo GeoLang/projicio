@@ -368,6 +368,11 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-11-30: a GeoTIFF grid keeps every block it decodes for the life of the grid, one
+  slot per block read without a lock, where it kept the last 12 behind a lock as PROJ does.
+  Memory grows to the decoded size of the blocks points touch, 150 MB for all of
+  `us_nga_egm08_25.tif`. NAD27 to NAD83 over CONUS went from 253 to 223 ns per point,
+  PROJ 9.8.1 takes 213.
 - 2026-11-30: picking among several candidate operations no longer runs four `fmod` calls
   per point, which the compiler had hoisted out of the branch for longitudes past 540
   degrees, and the `gridshift` biquadratic interpolation runs as loops in place of closures

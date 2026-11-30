@@ -441,9 +441,9 @@ raises at registration. GeoTIFF grids are read through
 be in geographic coordinates. Registration reads only their headers and metadata, and
 raises on a first IFD geotiff-reader cannot parse or PROJ cannot read, a later IFD PROJ
 reads and geotiff-reader cannot parse, or a grid in projected coordinates. Reading stops at
-the first later IFD PROJ cannot read and keeps the grids before it, as PROJ does. Pixels are read a block at a time when a point needs them,
-with the last 12 blocks cached as in PROJ, so a block that fails to decode raises from
-`forward` or `inverse`. Band roles and units are checked when a method builds its
+the first later IFD PROJ cannot read and keeps the grids before it, as PROJ does. Pixels are read a block at a time when a point first needs them,
+and each decoded block is kept for the life of the grid, where PROJ keeps the last 12. A
+block that fails to decode raises from `forward` or `inverse`. Band roles and units are checked when a method builds its
 transformation. A name registers once and stays for the life of the process.
 
 `grid_transformation_from_epsg_method(method_code, grid_files, source_ellipsoid,

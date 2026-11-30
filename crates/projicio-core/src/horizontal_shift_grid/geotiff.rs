@@ -1,8 +1,8 @@
 // adapted from PROJ src/grids.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::f64::consts::PI;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, OnceLock};
 
 use geotiff_reader::{
     GT_MODEL_TYPE_KEY, GT_RASTER_TYPE_KEY, GeoTiffDirectories, GeoTiffDirectory,
@@ -24,50 +24,16 @@ impl RangeRead for GeoTiffBytes {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct BlockKey {
-    ifd: usize,
-    block: usize,
-}
-
-// grids.cpp GTiffGrid::readValue's values of one block, one Vec per band, in tiff row order
-type DecodedBlock = Arc<Vec<Vec<f32>>>;
-
-// grids.cpp BlockCache holds NUM_BLOCKS_AT_CROSSING_TILES times MAX_SAMPLE_COUNT blocks
-const CACHED_BLOCKS: usize = 4 * 3;
-
 struct GeoTiffFile {
     name: String,
     directories: GeoTiffDirectories<GeoTiffBytes>,
-    // grids.cpp GTiffDataset's BlockCache, most recently used first
-    block_cache: Mutex<VecDeque<(BlockKey, DecodedBlock)>>,
-}
-
-impl GeoTiffFile {
-    fn cached_block(
-        &self,
-        key: BlockKey,
-        read: impl FnOnce() -> Result<Vec<Vec<f32>>, Error>,
-    ) -> Result<DecodedBlock, Error> {
-        let mut cache = self.block_cache.lock().unwrap();
-        let position = cache.iter().position(|(cached, _)| *cached == key);
-        if let Some(entry) = position.and_then(|position| cache.remove(position)) {
-            let block = Arc::clone(&entry.1);
-            cache.push_front(entry);
-            return Ok(block);
-        }
-        let block = Arc::new(read()?);
-        if cache.len() == CACHED_BLOCKS {
-            cache.pop_back();
-        }
-        cache.push_front((key, Arc::clone(&block)));
-        Ok(block)
-    }
 }
 
 pub(super) struct GeoTiffRaster {
     file: Arc<GeoTiffFile>,
     ifd: usize,
+    // grids.cpp GTiffGrid::readValue's values of each block, one Vec per band, in tiff row order
+    blocks: Vec<OnceLock<Vec<Vec<f32>>>>,
     pub width: usize,
     pub height: usize,
     pub extent: Extent,
@@ -102,9 +68,20 @@ impl GeoTiffRaster {
         }
     }
 
+    fn block(&self, block_column: usize, block_row: usize) -> Result<&[Vec<f32>], Error> {
+        let layout = &self.directory().layout;
+        let block = block_row * layout.width.div_ceil(layout.tile_width) + block_column;
+        let slot = &self.blocks[block];
+        if let Some(values) = slot.get() {
+            return Ok(values);
+        }
+        let values = self.read_block(block, block_column, block_row)?;
+        Ok(slot.get_or_init(|| values))
+    }
+
     fn read_block(
         &self,
-        key: BlockKey,
+        block: usize,
         block_column: usize,
         block_row: usize,
     ) -> Result<Vec<Vec<f32>>, Error> {
@@ -122,7 +99,7 @@ impl GeoTiffRaster {
             .map_err(|error| {
                 Error::GridError(format!(
                     "could not read block {} of GeoTIFF IFD {} of grid {}: {error}",
-                    key.block, self.ifd, self.file.name
+                    block, self.ifd, self.file.name
                 ))
             })?;
         let values: Vec<Vec<f32>> = stored_bands
@@ -184,34 +161,32 @@ impl GeoTiffRaster {
     }
 }
 
-struct TiffBlock {
+#[derive(Clone, Copy)]
+struct TiffBlock<'raster> {
     first_column: usize,
     first_tiff_row: usize,
-    values: DecodedBlock,
+    values: &'raster [Vec<f32>],
 }
 
 pub(super) struct BlockReader<'raster> {
     raster: &'raster GeoTiffRaster,
-    last_block: Option<TiffBlock>,
+    last_block: Option<TiffBlock<'raster>>,
 }
 
-impl BlockReader<'_> {
-    fn block_containing(&self, column: usize, tiff_row: usize) -> Result<TiffBlock, Error> {
+impl<'raster> BlockReader<'raster> {
+    fn block_containing(
+        &self,
+        column: usize,
+        tiff_row: usize,
+    ) -> Result<TiffBlock<'raster>, Error> {
         let raster = self.raster;
         let layout = &raster.directory().layout;
         let block_column = column / layout.tile_width;
         let block_row = tiff_row / layout.tile_height;
-        let key = BlockKey {
-            ifd: raster.ifd,
-            block: block_row * layout.width.div_ceil(layout.tile_width) + block_column,
-        };
-        let values = raster
-            .file
-            .cached_block(key, || raster.read_block(key, block_column, block_row))?;
         Ok(TiffBlock {
             first_column: block_column * layout.tile_width,
             first_tiff_row: block_row * layout.tile_height,
-            values,
+            values: raster.block(block_column, block_row)?,
         })
     }
 
@@ -229,15 +204,17 @@ impl BlockReader<'_> {
                 && (block.first_tiff_row..block.first_tiff_row + layout.tile_height)
                     .contains(&tiff_row)
         };
-        let block = match self.last_block.take() {
+        let block = match self.last_block {
             Some(block) if contains(&block) => block,
-            _ => self.block_containing(column, tiff_row)?,
+            _ => {
+                let block = self.block_containing(column, tiff_row)?;
+                self.last_block = Some(block);
+                block
+            }
         };
         let offset =
             (tiff_row - block.first_tiff_row) * layout.tile_width + (column - block.first_column);
-        let values = bands.map(|band| block.values[band][offset]);
-        self.last_block = Some(block);
-        Ok(values)
+        Ok(bands.map(|band| block.values[band][offset]))
     }
 }
 
@@ -406,7 +383,6 @@ pub(super) fn read_geotiff_rasters(
     let file = Arc::new(GeoTiffFile {
         name: name.to_string(),
         directories,
-        block_cache: Mutex::new(VecDeque::with_capacity(CACHED_BLOCKS)),
     });
     let mut rasters = Vec::new();
     for (ifd, directory) in file.directories.directories().iter().enumerate() {
@@ -431,9 +407,12 @@ pub(super) fn read_geotiff_rasters(
         // geotiff-reader refuses to read an integer band whose GDAL_NODATA its type cannot hold
         check_nodata(layout.sample_format(), layout.nodata())
             .map_err(|error| in_ifd(error.to_string()))?;
+        let block_count =
+            layout.width.div_ceil(layout.tile_width) * layout.height.div_ceil(layout.tile_height);
         rasters.push(Arc::new(GeoTiffRaster {
             file: Arc::clone(&file),
             ifd,
+            blocks: (0..block_count).map(|_| OnceLock::new()).collect(),
             width: layout.width,
             height: layout.height,
             extent: geometry.extent,

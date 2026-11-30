@@ -2,6 +2,7 @@ use projicio_core::Error;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
 use projicio_core::iso19111::operation::Transformation;
 use projicio_core::iso19111::{Criterion, Crs, IdentifiedCrs, WktDialect, WktLayout};
+use projicio_core::operation_factory::CandidateOperations;
 
 fn projinfo_matches(output: &str) -> Vec<String> {
     // projinfo --identify prints "<authority>:<code>: <confidence> %" lines after its match count
@@ -467,6 +468,45 @@ fn projjson_bound_crs_without_any_id_finds_its_transformation_by_method_name() {
     );
     assert_eq!(printed(&identified), ["BoundCRS of EPSG:4314 100"]);
     assert_eq!(transformation_code(&identified[0]), "EPSG:1777");
+}
+
+#[test]
+fn projjson_bound_crs_holding_a_parsed_inverse_helmert_keeps_it_at_70() {
+    for name in [
+        "ig05_12_bound_to_wgs84_without_its_id",
+        "ig05_12_bound_to_wgs84_without_any_id",
+    ] {
+        let crs = Crs::from_projjson(&identify_data(&format!("{name}.json"))).unwrap();
+        let Crs::Bound(bound) = &crs else {
+            panic!("{name} is not a BoundCRS");
+        };
+        let identified = crs.identify().unwrap();
+        assert_eq!(
+            printed(&identified),
+            projinfo_matches(&identify_data(&format!("{name}.projinfo.txt"))),
+            "{name}"
+        );
+        assert_eq!(printed(&identified), ["BoundCRS of EPSG:6989 70"], "{name}");
+        assert_eq!(
+            bound_transformation(&identified[0]),
+            &bound.transformation,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn projjson_bound_crs_holding_a_parsed_inverse_helmert_runs_it_forward_as_cs2cs() {
+    let bound =
+        Crs::from_projjson(&identify_data("ig05_12_bound_to_wgs84_without_its_id.json")).unwrap();
+    let wgs84 = create_coordinate_reference_system(4326).unwrap();
+    // echo 32 35 0 | cs2cs -f %.9f "$(cat ig05_12_bound_to_wgs84_without_its_id.json)" EPSG:4326, where EPSG:6989 gives 32.000369294 35.000699500
+    let [latitude, longitude, _] = CandidateOperations::new(&bound, &wgs84)
+        .unwrap()
+        .convert([32.0, 35.0, 0.0])
+        .unwrap();
+    assert!((latitude - 31.999630698).abs() < 1e-8, "{latitude}");
+    assert!((longitude - 34.999300502).abs() < 1e-8, "{longitude}");
 }
 
 #[test]

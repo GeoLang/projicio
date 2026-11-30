@@ -2662,6 +2662,7 @@ impl Parser {
             domains: Vec::new(),
             interpolation_crs: None,
             accuracies: Vec::new(),
+            is_inverse_transformation: false,
         })?;
         Ok(BoundCrs {
             name: source_crs.name().to_string(),
@@ -3455,6 +3456,7 @@ pub(in crate::iso19111) fn bound_crs_from_towgs84(
         domains: Vec::new(),
         interpolation_crs: None,
         accuracies: Vec::new(),
+        is_inverse_transformation: false,
     };
     Ok(BoundCrs {
         name: base.name().to_string(),
@@ -3526,6 +3528,7 @@ pub(in crate::iso19111) fn bound_crs_from_nadgrids(
         domains: Vec::new(),
         interpolation_crs: None,
         accuracies: Vec::new(),
+        is_inverse_transformation: false,
     };
     Ok(BoundCrs {
         name: base.name().to_string(),

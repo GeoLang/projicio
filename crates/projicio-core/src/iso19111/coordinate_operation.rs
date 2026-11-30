@@ -412,6 +412,15 @@ impl CoordinateOperation {
                 geodetic_source_ellipsoid(source_crs)?,
                 geodetic_source_ellipsoid(other_source_crs)?,
             )),
+            (Self::Transformation(transformation), Self::Transformation(other_transformation)) => {
+                Ok(transformation.is_equivalent_to(other_transformation))
+            }
+            (Self::Transformation(transformation), _)
+            | (_, Self::Transformation(transformation))
+                if transformation.is_inverse_transformation =>
+            {
+                Ok(false)
+            }
             _ => match (
                 single_operation_method_and_values(self),
                 single_operation_method_and_values(other),
@@ -532,7 +541,7 @@ pub(crate) fn modified_identifiers(
         .collect()
 }
 
-fn inverse_method(method: &OperationMethod) -> OperationMethod {
+pub(crate) fn inverse_method(method: &OperationMethod) -> OperationMethod {
     let name = match method.name.strip_prefix(INVERSE_OF) {
         Some(forward_name) => forward_name.to_string(),
         None => format!("{INVERSE_OF}{}", method.name),
@@ -805,6 +814,7 @@ impl Transformation {
                 } else {
                     self.accuracies.clone()
                 },
+                is_inverse_transformation: false,
             },
             None => Transformation {
                 name,
@@ -817,6 +827,7 @@ impl Transformation {
                 method: inverse_method(&self.method),
                 parameter_values: self.parameter_values.clone(),
                 accuracies: self.accuracies.clone(),
+                is_inverse_transformation: !self.is_inverse_transformation,
             },
         };
         Ok(inverse)
@@ -826,11 +837,13 @@ impl Transformation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::iso19111::authority_factory::create_coordinate_operation;
     use crate::iso19111::coordinate_system::EllipsoidalCs;
     use crate::iso19111::crs::GeographicCrs;
     use crate::iso19111::datum::{
         Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
     };
+    use crate::registry::OperationCode;
 
     fn geographic(name: &str) -> Crs {
         let ellipsoid = Ellipsoid {
@@ -923,5 +936,22 @@ mod tests {
             &inverse.parameter_values[0].value,
             ParameterValue::Measure(measure) if (measure.value - 1.0 / 0.3048).abs() < 1e-12
         ));
+    }
+
+    #[test]
+    fn inverse_of_a_helmert_is_equivalent_only_to_another_inverse_on_its_left() {
+        let CoordinateOperation::Transformation(forward) =
+            create_coordinate_operation(OperationCode::Epsg(9189)).unwrap()
+        else {
+            panic!("EPSG:9189 is a transformation");
+        };
+        let inverse = CoordinateOperation::Transformation(forward.inverse().unwrap());
+        let read_back =
+            CoordinateOperation::from_projjson(&inverse.to_projjson().unwrap()).unwrap();
+        // InverseCoordinateOperation::_isEquivalentTo is false against a plain Transformation, which compares only methods and values
+        assert!(!inverse.is_equivalent_to(&read_back).unwrap());
+        assert!(read_back.is_equivalent_to(&inverse).unwrap());
+        let other_inverse = CoordinateOperation::Transformation(forward.inverse().unwrap());
+        assert!(inverse.is_equivalent_to(&other_inverse).unwrap());
     }
 }

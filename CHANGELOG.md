@@ -697,6 +697,15 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-30: a transformation inverted without a closed form is marked as an inverse, as
+  PROJ builds it as an `InverseTransformation`, and is equivalent only to another inverse with
+  an equivalent name and forward, as `InverseCoordinateOperation::_isEquivalentTo` gives. A
+  parsed transformation whose method is "Inverse of" a 7 parameter Helmert or of geocentric
+  translations, which PROJ reads as a plain `Transformation`, runs and writes its PROJ string
+  forward, as `exportToPROJStringGeneric` and cs2cs do. A PROJJSON BoundCRS of EPSG:6989, 6990
+  or 6991 with its top id or every id removed now identifies at 70 as projinfo does, where it
+  gave 100 or raised. From that BoundCRS of EPSG:6989 to EPSG:4326, 32 35 gives 31.999630698
+  34.999300502 as cs2cs does, about 155 m from what EPSG:6989 gives.
 - 2026-11-30: an operation method or parameter without an identifier takes the EPSG code of
   its name, as `OperationMethod::getEPSGCode` and `OperationParameter::getEPSGCode` give it,
   where running or writing the PROJ string of such an operation raised "method has no EPSG

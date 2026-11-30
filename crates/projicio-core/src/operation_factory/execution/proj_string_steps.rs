@@ -276,7 +276,7 @@ fn grid_shift(operation: &CoordinateOperation) -> Option<ProjStringStep<'_>> {
     let (step, inverted) = match general_shift_direction(&transformation.method) {
         Some(inverted) => (GridStep::General, inverted),
         None => {
-            let method = transformation_method_code(&transformation.method).ok()?;
+            let method = transformation_method_code(transformation).ok()?;
             let grid_method = matches!(
                 method.code,
                 METHOD_NTV1 | METHOD_NTV2 | METHOD_NADCON | METHOD_NADCON5_2D
@@ -335,7 +335,7 @@ fn geographic_method_steps(
         return None;
     };
     let parameters = si_parameters(&transformation.parameter_values);
-    let method = transformation_method_code(&transformation.method).ok()?;
+    let method = transformation_method_code(transformation).ok()?;
     match method.code {
         METHOD_GEOGRAPHIC_2D_OFFSETS
         | METHOD_GEOGRAPHIC_3D_OFFSETS
@@ -405,10 +405,7 @@ fn deformation_steps_without_grids(
         }
         CoordinateOperation::Transformation(transformation) => {
             let (source, target) = (&*transformation.source_crs, &*transformation.target_crs);
-            match transformation_method_code(&transformation.method)
-                .ok()?
-                .code
-            {
+            match transformation_method_code(transformation).ok()?.code {
                 METHOD_NEW_ZEALAND_DEFORMATION_MODEL => {
                     let mut steps = to_radians(&geographic_axes(source).ok()?);
                     steps.push(ProjStringStep::NeverCancelled);
@@ -823,7 +820,7 @@ fn tin_shift_steps(operation: &CoordinateOperation) -> Option<Vec<ProjStringStep
     let CoordinateOperation::Transformation(transformation) = operation else {
         return None;
     };
-    let method = transformation_method_code(&transformation.method).ok()?;
+    let method = transformation_method_code(transformation).ok()?;
     let grid = grid_files(&transformation.parameter_values)
         .into_iter()
         .find(|(code, _)| *code == PARAMETER_TIN_OFFSET_FILE)?
@@ -868,7 +865,7 @@ fn vertical_velocity_steps(
     let CoordinateOperation::Transformation(transformation) = operation else {
         return None;
     };
-    let method = transformation_method_code(&transformation.method).ok()?;
+    let method = transformation_method_code(transformation).ok()?;
     // io.cpp PROJStringFormatter::toString removes a push or pop step only when it has one parameter
     (method.code == METHOD_VERTICAL_OFFSET_USING_NEU_VELOCITY_GRID_NTV2_VEL)
         .then(|| vec![ProjStringStep::NeverCancelled; 5])
@@ -884,7 +881,7 @@ fn vertical_grid_steps(operation: &CoordinateOperation) -> Option<VerticalGridSt
     let CoordinateOperation::Transformation(transformation) = operation else {
         return None;
     };
-    let method = transformation_method_code(&transformation.method).ok()?;
+    let method = transformation_method_code(transformation).ok()?;
     let method_name = transformation.method.name.as_str();
     let forward_method_name = method_name.strip_prefix(INVERSE_OF).unwrap_or(method_name);
     let (grid_method, grid) = vertical_method_and_grid_file(
@@ -2019,6 +2016,33 @@ mod tests {
         assert_eq!(
             optimized(steps),
             vec![horizontal_and_height([1.0, GRAD], [1.0, FOOT])]
+        );
+    }
+
+    #[test]
+    fn parsed_inverse_of_a_helmert_writes_the_forward_helmert_as_projinfo() {
+        // projinfo -o PROJ -q --single-line "$(cat ig05_12_to_wgs84_transformation.json)"
+        let parsed = CoordinateOperation::from_projjson(include_str!(
+            "../../../tests/data/identify/ig05_12_to_wgs84_transformation.json"
+        ))
+        .unwrap();
+        assert_eq!(
+            proj_string_text(&parsed).unwrap(),
+            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=m +step +proj=push +v_3 +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=-23.772 +y=-17.49 +z=-17.859 +rx=-0.3132 +ry=-1.85274 +rz=1.67299 +s=5.4262 +convention=coordinate_frame +step +inv +proj=cart +ellps=WGS84 +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+        );
+        // PROJ_NETWORK=OFF projinfo -s EPSG:6989 -t EPSG:4326 -o PROJ -q --single-line
+        let registered = create_operations(
+            &create_coordinate_reference_system(6989).unwrap(),
+            &create_coordinate_reference_system(4326).unwrap(),
+            &OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable),
+        )
+        .unwrap()
+        .into_iter()
+        .find(|operation| operation.name() == "Inverse of WGS 84 to IG05/12 Intermediate CRS")
+        .unwrap();
+        assert_eq!(
+            proj_string_text(registered.operation()).unwrap(),
+            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=m +step +proj=push +v_3 +step +proj=cart +ellps=GRS80 +step +inv +proj=helmert +x=-23.772 +y=-17.49 +z=-17.859 +rx=-0.3132 +ry=-1.85274 +rz=1.67299 +s=5.4262 +convention=coordinate_frame +step +inv +proj=cart +ellps=WGS84 +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
         );
     }
 }

@@ -993,6 +993,7 @@ fn build_bound_crs(j: &Object) -> Result<BoundCrs, Error> {
         method,
         parameter_values,
         accuracies: Vec::new(),
+        is_inverse_transformation: false,
     };
     if explicit_source {
         transformation.interpolation_crs =
@@ -1068,6 +1069,7 @@ fn build_transformation(j: &Object) -> Result<Transformation, Error> {
         method,
         parameter_values,
         accuracies: build_accuracies(j)?,
+        is_inverse_transformation: false,
     })
 }
 

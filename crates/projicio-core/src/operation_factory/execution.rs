@@ -23,7 +23,7 @@ use crate::horizontal_shift_grid::{
     interpolation_crs_side, is_vertical_grid_method, tin_shift, vertical_method_and_grid_file,
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure};
-use crate::iso19111::coordinate_operation::PARAMETER_TIN_OFFSET_FILE;
+use crate::iso19111::coordinate_operation::{PARAMETER_TIN_OFFSET_FILE, inverse_method};
 use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystem, CoordinateSystemAxis};
 use crate::iso19111::method_and_parameter_codes::{
     CTABLE2, GENERAL_SHIFT_GTIFF, HEIGHT_TO_GEOGRAPHIC_3D, HORIZONTAL_SHIFT_GTIFF,
@@ -43,6 +43,7 @@ use crate::iso19111::method_and_parameter_codes::{
 };
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
+    helmert_method_kind,
 };
 use crate::iso19111::{
     CoordinateOperation, Crs, ProjBasedOperation, ProjectionByName, VerticalHorizontalCrs,
@@ -809,7 +810,34 @@ fn method_code(method: &OperationMethod) -> Result<MethodCode, NotExecutable> {
 const PROJ_HORIZONTAL_SHIFT_METHOD_NAMES: [&str; 2] = [HORIZONTAL_SHIFT_GTIFF, CTABLE2];
 const METHOD_GEOGRAPHIC3D_TO_GRAVITY_RELATED_HEIGHT_GTX: i32 = 9665;
 
-fn transformation_method_code(method: &OperationMethod) -> Result<MethodCode, NotExecutable> {
+fn transformation_method_code(
+    transformation: &Transformation,
+) -> Result<MethodCode, NotExecutable> {
+    let parameter_count = transformation.parameter_values.len();
+    if transformation.is_inverse_transformation {
+        // InverseCoordinateOperation::_exportToPROJString writes its forward between startInversion and stopInversion
+        let forward =
+            method_code_with_proj_names(&inverse_method(&transformation.method), parameter_count)?;
+        return Ok(MethodCode {
+            inverse: !forward.inverse,
+            ..forward
+        });
+    }
+    method_code_with_proj_names(&transformation.method, parameter_count)
+}
+
+fn method_code_with_proj_names(
+    method: &OperationMethod,
+    parameter_count: usize,
+) -> Result<MethodCode, NotExecutable> {
+    // exportToPROJStringGeneric matches a Helmert by name and parameter count and writes it forward, "Inverse of" or not
+    if method.name.starts_with(INVERSE_OF) && helmert_method_kind(method, parameter_count).is_some()
+    {
+        return Ok(MethodCode {
+            inverse: false,
+            ..method_code(&inverse_method(method))?
+        });
+    }
     if method.identifiers.is_empty() {
         let (forward_name, inverse) = match method.name.strip_prefix("Inverse of ") {
             Some(forward_name) => (forward_name, true),
@@ -1162,7 +1190,7 @@ fn compile_transformation(
         return general_shift_grid(inverse, transformation).map(|step| vec![step]);
     }
     let grids = file_names(parameter_values);
-    let method = match transformation_method_code(&transformation.method) {
+    let method = match transformation_method_code(transformation) {
         Ok(method) => method,
         Err(_) if !grids.is_empty() => return Err(missing_grid(&grids)),
         Err(error) => return Err(error),
@@ -1739,7 +1767,7 @@ fn geoid_model_grid_shift(operation: &CoordinateOperation) -> Option<GeoidModelG
     let CoordinateOperation::Transformation(transformation) = operation else {
         return None;
     };
-    let method = transformation_method_code(&transformation.method).ok()?;
+    let method = transformation_method_code(transformation).ok()?;
     let method_name = transformation.method.name.as_str();
     let forward_method_name = method_name.strip_prefix(INVERSE_OF).unwrap_or(method_name);
     let (grid_method, grid) = vertical_method_and_grid_file(

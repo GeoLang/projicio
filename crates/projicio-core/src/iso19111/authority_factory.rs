@@ -815,6 +815,7 @@ fn build_transformation(
         method,
         parameter_values,
         accuracies: common.accuracies,
+        is_inverse_transformation: false,
     }
 }
 
@@ -1143,6 +1144,7 @@ fn derived_transformation(
         method,
         parameter_values,
         accuracies: forward.accuracies.clone(),
+        is_inverse_transformation: false,
     }
 }
 
@@ -1164,6 +1166,7 @@ fn derived_reversed_file(
         method,
         parameter_values,
         accuracies: forward.accuracies.clone(),
+        is_inverse_transformation: false,
     };
     Ok(KnownInverse {
         operation: reversed.inverse()?,

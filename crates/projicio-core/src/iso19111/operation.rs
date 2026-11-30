@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use super::common::{Measure, UnitOfMeasure, UnitType, epsg_code, names_are_equivalent};
+use super::coordinate_operation::inverse_method;
 use super::crs::Crs;
 use super::datum::Ellipsoid;
 use super::metadata::{Identifier, is_equivalent_name};
@@ -243,6 +244,7 @@ pub struct Transformation {
     pub parameter_values: Vec<OperationParameterValue>,
     // proj keeps an accuracy as the text proj.db or the input gave
     pub accuracies: Vec<String>,
+    pub is_inverse_transformation: bool,
 }
 
 pub(crate) fn single_operations_are_equivalent(
@@ -267,6 +269,17 @@ pub(crate) fn single_operations_are_equivalent(
 
 impl Transformation {
     pub(crate) fn is_equivalent_to(&self, other: &Self) -> bool {
+        // InverseCoordinateOperation::_isEquivalentTo compares names and forwards, and only with another inverse
+        if self.is_inverse_transformation {
+            return other.is_inverse_transformation
+                && is_equivalent_name(&self.name, &other.name)
+                && single_operations_are_equivalent(
+                    &inverse_method(&self.method),
+                    &self.parameter_values,
+                    &inverse_method(&other.method),
+                    &other.parameter_values,
+                );
+        }
         single_operations_are_equivalent(
             &self.method,
             &self.parameter_values,
@@ -276,6 +289,16 @@ impl Transformation {
     }
 
     pub(crate) fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        if self.is_inverse_transformation {
+            return other.is_inverse_transformation
+                && self.name.eq_ignore_ascii_case(&other.name)
+                && operations_are_strictly_equivalent(
+                    &inverse_method(&self.method),
+                    &self.parameter_values,
+                    &inverse_method(&other.method),
+                    &other.parameter_values,
+                );
+        }
         self.name.eq_ignore_ascii_case(&other.name)
             && operations_are_strictly_equivalent(
                 &self.method,
@@ -291,12 +314,18 @@ fn contains_ignoring_case(text: &str, needle: &str) -> bool {
         .contains(&needle.to_ascii_lowercase())
 }
 
-pub(crate) fn towgs84_parameters(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HelmertMethodKind {
+    CoordinateFrame,
+    PositionVector,
+    GeocentricTranslations,
+}
+
+pub(crate) fn helmert_method_kind(
     method: &OperationMethod,
-    values: &[OperationParameterValue],
-) -> Option<[f64; 7]> {
+    parameter_count: usize,
+) -> Option<HelmertMethodKind> {
     let method_code = epsg_code(&method.identifiers);
-    let parameter_count = values.len();
     let is_coordinate_frame = (parameter_count == 7
         && contains_ignoring_case(&method.name, "Coordinate Frame"))
         || matches!(
@@ -325,12 +354,28 @@ pub(crate) fn towgs84_parameters(
                 | METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D
                 | METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D
         );
-    let seven_parameters = is_coordinate_frame || is_position_vector;
-    if !seven_parameters && !is_translation {
-        return None;
+    if is_coordinate_frame {
+        Some(HelmertMethodKind::CoordinateFrame)
+    } else if is_position_vector {
+        Some(HelmertMethodKind::PositionVector)
+    } else if is_translation {
+        Some(HelmertMethodKind::GeocentricTranslations)
+    } else {
+        None
     }
+}
+
+pub(crate) fn towgs84_parameters(
+    method: &OperationMethod,
+    values: &[OperationParameterValue],
+) -> Option<[f64; 7]> {
+    let kind = helmert_method_kind(method, values.len())?;
     // GDAL WKT1 TOWGS84 uses the position vector convention
-    let rotation_sign = if is_coordinate_frame { -1.0 } else { 1.0 };
+    let rotation_sign = if kind == HelmertMethodKind::CoordinateFrame {
+        -1.0
+    } else {
+        1.0
+    };
     let fix_negative_zero = |value: f64| if value == 0.0 { 0.0 } else { value };
     let arc_second = UnitOfMeasure::arc_second();
     let mut parameters = [0.0; 7];
@@ -366,7 +411,9 @@ pub(crate) fn towgs84_parameters(
     }
     let translations_found = found[..3].iter().all(|&f| f);
     let rotations_and_scale_found = found[3..].iter().all(|&f| f);
-    if translations_found && (is_translation || rotations_and_scale_found) {
+    if translations_found
+        && (kind == HelmertMethodKind::GeocentricTranslations || rotations_and_scale_found)
+    {
         Some(parameters)
     } else {
         None

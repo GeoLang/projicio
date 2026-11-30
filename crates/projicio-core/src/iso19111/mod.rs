@@ -1,4 +1,5 @@
 pub mod authority_factory;
+mod cf_grid_mapping;
 pub mod common;
 pub mod coordinate_operation;
 pub mod coordinate_system;
@@ -20,6 +21,7 @@ pub(crate) use proj_string::{
 };
 pub(crate) use projjson::{proj_to_string, rounded_epoch_in_decimal_year};
 
+pub use cf_grid_mapping::{CfAttributeValue, CfGridMapping};
 pub use coordinate_operation::{
     ConcatenatedOperation, CoordinateEpochs, CoordinateOperation, PointMotionOperation,
     ProjBasedOperation, ProjStringOperation, VerticalHorizontalCrs,

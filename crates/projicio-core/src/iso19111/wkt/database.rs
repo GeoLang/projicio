@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use crate::iso19111::crs::ProjectedCrs;
 use crate::iso19111::datum::ensemble_name_to_non_ensemble_name;
-use crate::iso19111::metadata::Identifier;
+use crate::iso19111::metadata::{Identifier, is_equivalent_name};
 
 type ByTable<V> = HashMap<&'static str, HashMap<&'static str, V>>;
 
@@ -377,13 +377,26 @@ fn datum_search() -> &'static DatumSearch {
     })
 }
 
-pub(super) struct NamedGeodeticDatum {
-    pub(super) name: &'static str,
+pub(in crate::iso19111) struct NamedGeodeticDatum {
+    pub(in crate::iso19111) name: &'static str,
     pub(super) identifier: Identifier,
-    pub(super) names_and_aliases: &'static [&'static str],
+    names_and_aliases: &'static [&'static str],
 }
 
-pub(super) fn geodetic_datums_named(name: &str, limit: usize) -> Vec<NamedGeodeticDatum> {
+impl NamedGeodeticDatum {
+    pub(in crate::iso19111) fn has_equivalent_name(&self, name: &str) -> bool {
+        is_equivalent_name(name, self.name)
+            || self
+                .names_and_aliases
+                .iter()
+                .any(|alias| is_equivalent_name(name, alias))
+    }
+}
+
+pub(in crate::iso19111) fn geodetic_datums_named(
+    name: &str,
+    limit: usize,
+) -> Vec<NamedGeodeticDatum> {
     // AuthorityFactory("")::createObjectsFromName(name, {GEODETIC_REFERENCE_FRAME}, true, limit)
     let searched = name.strip_suffix(" (deprecated)").unwrap_or(name);
     let canonical = canonicalize_name(searched);

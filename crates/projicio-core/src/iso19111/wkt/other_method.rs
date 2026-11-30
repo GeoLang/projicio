@@ -2,13 +2,14 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
+use super::mappings::MethodMapping;
 use super::methods::{
     METHOD_LAMBERT_CONIC_CONFORMAL_1SP, METHOD_LAMBERT_CONIC_CONFORMAL_2SP,
     METHOD_MERCATOR_VARIANT_A, METHOD_MERCATOR_VARIANT_B, PARAMETER_FALSE_EASTING,
     PARAMETER_FALSE_NORTHING, PARAMETER_LATITUDE_1ST_STD_PARALLEL,
     PARAMETER_LATITUDE_OF_NATURAL_ORIGIN, PARAMETER_LONGITUDE_OF_NATURAL_ORIGIN,
-    PARAMETER_SCALE_FACTOR_AT_NATURAL_ORIGIN, mapping_by_code, method_epsg_code, parameter_measure,
-    parameter_si_value,
+    PARAMETER_SCALE_FACTOR_AT_NATURAL_ORIGIN, mapping_by_code, mapping_by_wkt2_name,
+    method_epsg_code, parameter_measure, parameter_si_value,
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure};
 use crate::iso19111::datum::Ellipsoid;
@@ -30,6 +31,19 @@ pub(in crate::iso19111) fn conversion_from_method_code(
 ) -> Conversion {
     // Conversion::create(properties, method_epsg_code, values), which names the method and parameters from PROJ's mapping
     let mapping = mapping_by_code(method_code).expect("the method code has a PROJ mapping");
+    conversion_from_mapping(mapping, values)
+}
+
+pub(in crate::iso19111) fn conversion_from_method_name(
+    method_name: &str,
+    values: Vec<Measure>,
+) -> Conversion {
+    // Conversion::create(properties, method_wkt2_name, values), for the methods EPSG does not register
+    let mapping = mapping_by_wkt2_name(method_name).expect("the method name has a PROJ mapping");
+    conversion_from_mapping(mapping, values)
+}
+
+fn conversion_from_mapping(mapping: &MethodMapping, values: Vec<Measure>) -> Conversion {
     let epsg_identifiers = |code: i32| {
         if code == 0 {
             Vec::new()

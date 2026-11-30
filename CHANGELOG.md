@@ -6,6 +6,21 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-30: `Crs::from_cf_grid_mapping(attributes, projection_coordinate_units)` reads the
+  attributes of a NetCDF or Zarr CF grid mapping variable as GDAL 3.12.4's
+  `OGRSpatialReference::importFromCF1` does: `spatial_ref` or `crs_wkt` through the WKT reader,
+  else `transverse_mercator`, `albers_conical_equal_area`, `lambert_cylindrical_equal_area`,
+  `lambert_azimuthal_equal_area`, `azimuthal_equidistant`, `lambert_conformal_conic`,
+  `mercator`, `orthographic`, `polar_stereographic`, `stereographic`, `geostationary` and
+  `latitude_longitude`, with the ellipsoid, prime meridian, datum and CRS name attributes and the
+  `m`, `km` and `US_survey_foot` coordinate units. `Crs::to_cf_grid_mapping` writes the
+  attributes, `crs_wkt` and x/y units GDAL's `exportToCF1` writes. A rotated pole raises, as the
+  model has no DerivedGeographicCRS, and so do the cases GDAL reads with a warning into a wrong
+  CRS. `examples/cf_grid_mapping_batch.rs` compares both directions with GDAL: 611 current EPSG
+  geographic 2D CRSs, 5200 current EPSG projected CRSs of CF's methods and 26 hand-written grid
+  mappings read as GDAL reads them from a NetCDF file without `crs_wkt`, and the EPSG CRSs write
+  the attributes `gdal_translate -of netCDF` writes. GDAL's MIT licence is in
+  `LICENSES/GDAL-MIT.txt`.
 - 2026-11-30: `Crs::to_wkt_with_axes` writes an AXIS for every coordinate system axis, as
   `proj_as_wkt` does with `OUTPUT_AXIS=YES`. Its WKT1 GDAL is what GDAL 3.12.4's
   `exportToWkt` with `FORMAT=WKT1_GDAL` writes, the definition GDAL's geopackage driver

@@ -43,6 +43,12 @@ pub enum Error {
     #[error("cannot write PROJ string: {0}")]
     UnsupportedProjString(String),
 
+    #[error("invalid CF grid mapping: {0}")]
+    InvalidCfGridMapping(String),
+
+    #[error("cannot write CF grid mapping: {0}")]
+    UnsupportedCfGridMapping(String),
+
     #[error("no coordinate operation from {source_crs} to {target_crs} covers the point")]
     NoOperation {
         source_crs: String,

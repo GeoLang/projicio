@@ -139,7 +139,7 @@ pub(in crate::iso19111) fn with_meridian(
     axis
 }
 
-fn easting_northing(unit: &UnitOfMeasure) -> CartesianCs {
+pub(in crate::iso19111) fn easting_northing(unit: &UnitOfMeasure) -> CartesianCs {
     // CartesianCS::createEastingNorthing
     CartesianCs {
         axes: vec![
@@ -1338,11 +1338,7 @@ impl Parser {
     ) -> bool {
         // the identifyFromName lambda of WKTParser::Private::buildGeodeticReferenceFrame
         if let Some(datum) = geodetic_datums_named(name, 1).into_iter().next() {
-            let found = is_equivalent_name(name, datum.name)
-                || datum
-                    .names_and_aliases
-                    .iter()
-                    .any(|alias| is_equivalent_name(name, alias));
+            let found = datum.has_equivalent_name(name);
             if found {
                 properties.name = datum.name.to_string();
                 properties.identifiers = vec![datum.identifier];
@@ -2911,7 +2907,9 @@ fn alter_angular_unit(cs: &EllipsoidalCs, unit: &UnitOfMeasure) -> EllipsoidalCs
     altered
 }
 
-fn north_pole_easting_south_northing_south(unit: &UnitOfMeasure) -> CartesianCs {
+pub(in crate::iso19111) fn north_pole_easting_south_northing_south(
+    unit: &UnitOfMeasure,
+) -> CartesianCs {
     CartesianCs {
         axes: vec![
             with_meridian(axis("Easting", "E", AxisDirection::South, unit), 90.0),
@@ -2920,7 +2918,9 @@ fn north_pole_easting_south_northing_south(unit: &UnitOfMeasure) -> CartesianCs 
     }
 }
 
-fn south_pole_easting_north_northing_north(unit: &UnitOfMeasure) -> CartesianCs {
+pub(in crate::iso19111) fn south_pole_easting_north_northing_north(
+    unit: &UnitOfMeasure,
+) -> CartesianCs {
     CartesianCs {
         axes: vec![
             with_meridian(axis("Easting", "E", AxisDirection::North, unit), 90.0),

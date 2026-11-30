@@ -554,6 +554,57 @@ also compares names without case, abbreviations, anchors, unit names and exact v
 never equates a datum with a datum ensemble. The other two criteria also match geodetic datum names through proj.db's datum aliases, EPSG_OLD ones
 included, as PROJ does with a database.
 
+## CF grid mappings
+
+`Crs::from_cf_grid_mapping(attributes, projection_coordinate_units)` reads the attributes of a
+NetCDF or Zarr CF grid mapping variable, ported from GDAL 3.12.4's `importFromCF1`. The
+attributes are a `BTreeMap<String, CfAttributeValue>`, each value `Text` or `Numbers`, matched
+by name without case. `projection_coordinate_units` is the `units` attribute of the x and y
+coordinate variables when the two agree.
+
+A `spatial_ref` or `crs_wkt` attribute is read as WKT and the rest ignored. Otherwise
+`grid_mapping_name` picks the projection: `transverse_mercator`, `albers_conical_equal_area`,
+`lambert_cylindrical_equal_area` (or `cylindrical_equal_area`), `lambert_azimuthal_equal_area`,
+`azimuthal_equidistant`, `lambert_conformal_conic`, `mercator`, `orthographic`,
+`polar_stereographic`, `stereographic`, `geostationary` or `latitude_longitude`. The ellipsoid
+comes from `earth_radius`, `semi_major_axis` or `spherical_earth_radius_meters`, with
+`inverse_flattening` or `semi_minor_axis`, and is WGS 84 without them. `longitude_of_prime_meridian`,
+`horizontal_datum_name`, `reference_ellipsoid_name`, `prime_meridian_name`,
+`geographic_crs_name` and `projected_crs_name` are read as GDAL reads them, so a datum without a
+name is `unnamed`. The units `m`, `km` and `US_survey_foot` relabel the linear parameters
+without converting them, since CF gives false easting and northing in the coordinate units.
+
+Raised where GDAL warns and builds a wrong CRS, or builds none: a rotated pole, which needs a
+DerivedGeographicCRS, any other `grid_mapping_name`, other coordinate units, an ellipsoid not
+of the Earth, `lambert_cylindrical_equal_area` without `standard_parallel`,
+`polar_stereographic` without `standard_parallel` and away from the poles,
+`lambert_conformal_conic` with one standard parallel other than
+`latitude_of_projection_origin` and no scale factor, and `mercator` with both a latitude of
+origin and a scale factor.
+
+`Crs::to_cf_grid_mapping()` returns a `CfGridMapping` with the variable name, the attributes
+and the x/y units GDAL's `exportToCF1` writes, `crs_wkt` included, for a geographic CRS or a
+projected CRS of one of those projections, looking through a BoundCRS and at the first
+component of a compound CRS. It raises for a projection CF has no grid mapping for, and for a
+linear unit other than metre, kilometre and US survey foot, which GDAL writes with no units.
+
+```rust
+use std::collections::BTreeMap;
+use projicio_core::iso19111::{CfAttributeValue, Crs};
+
+let attributes = BTreeMap::from([
+    ("grid_mapping_name".to_string(), CfAttributeValue::Text("lambert_conformal_conic".to_string())),
+    ("standard_parallel".to_string(), CfAttributeValue::Numbers(vec![25.0, 60.0])),
+    ("latitude_of_projection_origin".to_string(), CfAttributeValue::Numbers(vec![42.5])),
+    ("longitude_of_central_meridian".to_string(), CfAttributeValue::Numbers(vec![-100.0])),
+]);
+let crs = Crs::from_cf_grid_mapping(&attributes, Some("m")).unwrap();
+let written = crs.to_cf_grid_mapping().unwrap();
+```
+
+`examples/cf_grid_mapping_batch.rs` reads one JSON record per stdin line and prints how the
+read and the write compare with GDAL's.
+
 ## Identifying a CRS
 
 `Crs::identify()` finds the registry CRSs a geographic,

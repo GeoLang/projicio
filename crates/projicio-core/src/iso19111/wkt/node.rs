@@ -11,9 +11,9 @@ const START_PRINTED_QUOTE: &str = "\u{201C}";
 const END_PRINTED_QUOTE: &str = "\u{201D}";
 
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct WktNode {
-    pub(super) value: String,
-    pub(super) children: Vec<WktNode>,
+pub(in crate::iso19111) struct WktNode {
+    pub(in crate::iso19111) value: String,
+    pub(in crate::iso19111) children: Vec<WktNode>,
 }
 
 pub(super) fn parse_error(message: impl Into<String>) -> Error {
@@ -38,7 +38,7 @@ fn ends_token(byte: u8) -> bool {
 }
 
 impl WktNode {
-    pub(super) fn parse(text: &str) -> Result<Self, Error> {
+    pub(in crate::iso19111) fn parse(text: &str) -> Result<Self, Error> {
         Ok(Self::parse_prefix(text)?.0)
     }
 
@@ -137,7 +137,7 @@ impl WktNode {
         Ok((node, index + 1))
     }
 
-    pub(super) fn look_for_child(&self, names: &[&str]) -> Option<&WktNode> {
+    pub(in crate::iso19111) fn look_for_child(&self, names: &[&str]) -> Option<&WktNode> {
         self.children.iter().find(|child| {
             names
                 .iter()
@@ -164,7 +164,7 @@ impl WktNode {
     }
 }
 
-pub(super) fn strip_quotes(text: &str) -> &str {
+pub(in crate::iso19111) fn strip_quotes(text: &str) -> &str {
     if text.len() >= 2 && text.starts_with('"') && text.ends_with('"') {
         return &text[1..text.len() - 1];
     }

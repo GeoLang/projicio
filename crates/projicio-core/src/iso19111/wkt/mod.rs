@@ -9,16 +9,24 @@ mod writer;
 
 pub(super) use database::{
     canonicalize_name, crs_aliases, geodetic_datum_aliases_of_code, geodetic_datum_aliases_of_name,
-    geodetic_datum_official_name, geodetic_datum_rows,
+    geodetic_datum_official_name, geodetic_datum_rows, geodetic_datums_named,
 };
 pub(super) use mappings::PARAM_NAME_CODES;
+pub(super) use methods::{
+    METHOD_ALBERS_EQUAL_AREA, METHOD_AZIMUTHAL_EQUIDISTANT, METHOD_LAMBERT_AZIMUTHAL_EQUAL_AREA,
+    METHOD_LAMBERT_CONIC_CONFORMAL_1SP, METHOD_LAMBERT_CONIC_CONFORMAL_2SP,
+    METHOD_LAMBERT_CYLINDRICAL_EQUAL_AREA, METHOD_MERCATOR_VARIANT_A, METHOD_MERCATOR_VARIANT_B,
+    METHOD_ORTHOGRAPHIC, METHOD_POLAR_STEREOGRAPHIC_VARIANT_A,
+    METHOD_POLAR_STEREOGRAPHIC_VARIANT_B, METHOD_TRANSVERSE_MERCATOR,
+};
 pub(crate) use methods::{ProjectionByName, method_epsg_code, projection_by_name};
-pub(super) use node::as_double;
-pub(super) use other_method::conversion_from_method_code;
+pub(super) use node::{WktNode, as_double, strip_quotes};
+pub(super) use other_method::{conversion_from_method_code, conversion_from_method_name};
 pub(super) use reader::{
-    UtmZone, axis, bound_crs_from_nadgrids, bound_crs_from_towgs84, epsg_identifier, geocentric,
-    grad, identified, interpolation_crs_from_epsg_code_parameter,
-    is_epsg_code_for_interpolation_parameter, transformation_for_bound_crs, utm_zone, wgs84_datum,
+    UtmZone, axis, bound_crs_from_nadgrids, bound_crs_from_towgs84, easting_northing,
+    epsg_identifier, geocentric, grad, identified, interpolation_crs_from_epsg_code_parameter,
+    is_epsg_code_for_interpolation_parameter, north_pole_easting_south_northing_south,
+    south_pole_easting_north_northing_north, transformation_for_bound_crs, utm_zone, wgs84_datum,
     wgs84_geographic_crs, with_meridian,
 };
 

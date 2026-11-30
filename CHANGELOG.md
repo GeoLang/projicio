@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-30: `tools/proj-bench` times `Transform::new` and `convert_batch` against
+  `proj_create_crs_to_crs` and `proj_trans_generic` of the system PROJ, over 250,000 points
+  for a Helmert, a grid, a projected and a WKT pair, and reports the largest output
+  difference.
 - 2026-11-29: Vertical Offset by TIN Interpolation (JSON) (1137) runs as PROJ's bare
   `tinshift` between two vertical CRSs, where it raised "grid is not readable". EPSG:10704 N43
   height to N60 height (1) and EPSG:10705 N60 height to N2000 height (1) run forward and
@@ -364,6 +368,10 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-11-30: GeoTIFF grid interpolation reads the nodes of one point through a
+  `BlockReader`, which locks the block cache once per block where every node locked it and
+  divided to find its block. `gridshift` keeps its window on the stack. NAD27 to NAD83 over
+  CONUS (NADCON5 and NADCON) went from 460 to 306 ns per point, PROJ 9.8.1 takes 213.
 - 2026-11-29: one `proj_to_string`, PROJ's `internal::toString(double, precision)`, writes
   the accuracy and epochs of synthesized operations, the summed accuracy of proj.db's
   concatenated operations, merged Helmert translations, WKT numbers and the Web Mercator

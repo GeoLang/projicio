@@ -1,5 +1,6 @@
 /target
 /tools/gen-epsg-registry/target
+/tools/proj-bench/target
 .claude/
 *.swp
 *.swo

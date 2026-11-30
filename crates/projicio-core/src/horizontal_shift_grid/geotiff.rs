@@ -95,27 +95,11 @@ impl GeoTiffRaster {
         }
     }
 
-    pub fn values<const N: usize>(
-        &self,
-        bands: [usize; N],
-        column: usize,
-        row: usize,
-    ) -> Result<[f32; N], Error> {
-        // grids.cpp GTiffGrid::valueAt, with row 0 at the south edge and column 0 at the west edge
-        let layout = &self.directory().layout;
-        let tiff_row = self.tiff_row(row);
-        let block_column = column / layout.tile_width;
-        let block_row = tiff_row / layout.tile_height;
-        let key = BlockKey {
-            ifd: self.ifd,
-            block: block_row * layout.width.div_ceil(layout.tile_width) + block_column,
-        };
-        let block = self
-            .file
-            .cached_block(key, || self.read_block(key, block_column, block_row))?;
-        let offset =
-            (tiff_row % layout.tile_height) * layout.tile_width + column % layout.tile_width;
-        Ok(bands.map(|band| block[band][offset]))
+    pub fn block_reader(&self) -> BlockReader<'_> {
+        BlockReader {
+            raster: self,
+            last_block: None,
+        }
     }
 
     fn read_block(
@@ -197,6 +181,63 @@ impl GeoTiffRaster {
     pub fn metadata_item(&self, name: &str, band: Option<usize>) -> Option<&str> {
         self.directory()
             .gdal_metadata_item(name, band.map(|band| band as u32))
+    }
+}
+
+struct TiffBlock {
+    first_column: usize,
+    first_tiff_row: usize,
+    values: DecodedBlock,
+}
+
+pub(super) struct BlockReader<'raster> {
+    raster: &'raster GeoTiffRaster,
+    last_block: Option<TiffBlock>,
+}
+
+impl BlockReader<'_> {
+    fn block_containing(&self, column: usize, tiff_row: usize) -> Result<TiffBlock, Error> {
+        let raster = self.raster;
+        let layout = &raster.directory().layout;
+        let block_column = column / layout.tile_width;
+        let block_row = tiff_row / layout.tile_height;
+        let key = BlockKey {
+            ifd: raster.ifd,
+            block: block_row * layout.width.div_ceil(layout.tile_width) + block_column,
+        };
+        let values = raster
+            .file
+            .cached_block(key, || raster.read_block(key, block_column, block_row))?;
+        Ok(TiffBlock {
+            first_column: block_column * layout.tile_width,
+            first_tiff_row: block_row * layout.tile_height,
+            values,
+        })
+    }
+
+    pub fn values<const N: usize>(
+        &mut self,
+        bands: [usize; N],
+        column: usize,
+        row: usize,
+    ) -> Result<[f32; N], Error> {
+        // grids.cpp GTiffGrid::valueAt, with row 0 at the south edge and column 0 at the west edge
+        let layout = &self.raster.directory().layout;
+        let tiff_row = self.raster.tiff_row(row);
+        let contains = |block: &TiffBlock| {
+            (block.first_column..block.first_column + layout.tile_width).contains(&column)
+                && (block.first_tiff_row..block.first_tiff_row + layout.tile_height)
+                    .contains(&tiff_row)
+        };
+        let block = match self.last_block.take() {
+            Some(block) if contains(&block) => block,
+            _ => self.block_containing(column, tiff_row)?,
+        };
+        let offset =
+            (tiff_row - block.first_tiff_row) * layout.tile_width + (column - block.first_column);
+        let values = bands.map(|band| block.values[band][offset]);
+        self.last_block = Some(block);
+        Ok(values)
     }
 }
 
@@ -476,18 +517,22 @@ pub(super) struct GeoTiffShiftBands {
 }
 
 impl GeoTiffShiftBands {
-    pub fn shift_at(&self, column: usize, row: usize) -> Result<[f32; 2], Error> {
-        // grids.cpp GTiffHGrid::valueAt
-        let [longitude, latitude] = self
-            .raster
-            .values([self.longitude_band, self.latitude_band], column, row)?
-            .map(|value| (f64::from(value) * self.radians_per_unit) as f32);
-        let east_longitude = if self.positive_east {
-            longitude
-        } else {
-            -longitude
-        };
-        Ok([east_longitude, latitude])
+    pub fn shifts_at(&self, nodes: [(usize, usize); 4]) -> Result<[[f32; 2]; 4], Error> {
+        let mut reader = self.raster.block_reader();
+        let mut shifts = [[0.0; 2]; 4];
+        for (shift, (column, row)) in shifts.iter_mut().zip(nodes) {
+            // grids.cpp GTiffHGrid::valueAt
+            let [longitude, latitude] = reader
+                .values([self.longitude_band, self.latitude_band], column, row)?
+                .map(|value| (f64::from(value) * self.radians_per_unit) as f32);
+            let east_longitude = if self.positive_east {
+                longitude
+            } else {
+                -longitude
+            };
+            *shift = [east_longitude, latitude];
+        }
+        Ok(shifts)
     }
 }
 

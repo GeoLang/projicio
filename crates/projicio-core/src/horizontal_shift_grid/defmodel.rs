@@ -719,10 +719,10 @@ fn corner_values(
     cell: &Cell,
     band: usize,
 ) -> Result<[f64; 4], Error> {
-    let raster = &grids.grids[index].raster;
+    let mut reader = grids.grids[index].raster.block_reader();
     let mut values = [0.0; 4];
     for (value, (column, row)) in values.iter_mut().zip(cell.corners()) {
-        let [stored] = raster.values([band], column, row)?;
+        let [stored] = reader.values([band], column, row)?;
         *value = f64::from(stored);
     }
     Ok(values)

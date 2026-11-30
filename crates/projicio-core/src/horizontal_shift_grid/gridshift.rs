@@ -329,28 +329,20 @@ impl HorizontalOffsetGrids {
         } else {
             2
         };
-        // gridshift.cpp's band order is latitude then longitude when the grid stores them in that order, then the height
-        let mut requested_bands = match bands.horizontal {
-            Some(HorizontalBands {
-                longitude_band: 1,
-                latitude_band: 0,
-            }) => vec![0, 1],
-            Some(horizontal) => vec![horizontal.longitude_band, horizontal.latitude_band],
-            None => Vec::new(),
-        };
-        requested_bands.extend(bands.height_band);
         // gridshift.cpp reads no value from an ELLIPSOIDAL_HEIGHT_OFFSET grid whose height is skipped
-        if requested_bands.is_empty() {
+        if bands.horizontal.is_none() && bands.height_band.is_none() {
             return Ok(Some(ZERO_SHIFT));
         }
-        let mut shifts = Vec::with_capacity(window * window);
+        let mut reader = raster.block_reader();
+        let mut shifts = [[0.0; 3]; 9];
         let mut nodata_found = false;
         for window_row in 0..window {
             for window_column in 0..window {
+                let shift = &mut shifts[window_row * window + window_column];
                 let (window_column, window_row) = (column + window_column, row + window_row);
                 let (longitude, latitude) = match bands.horizontal {
                     Some(horizontal) => {
-                        let [longitude, latitude] = raster.values(
+                        let [longitude, latitude] = reader.values(
                             [horizontal.longitude_band, horizontal.latitude_band],
                             window_column,
                             window_row,
@@ -362,40 +354,50 @@ impl HorizontalOffsetGrids {
                 };
                 let height = match bands.height_band {
                     Some(height_band) => {
-                        let [height] = raster.values([height_band], window_column, window_row)?;
+                        let [height] = reader.values([height_band], window_column, window_row)?;
                         nodata_found |= raster.is_nodata(height);
                         f64::from(height)
                     }
                     None => 0.0,
                 };
-                shifts.push([longitude, latitude, height]);
+                *shift = [longitude, latitude, height];
             }
         }
-        if nodata_found && !raster.skips_nodata_test(column, row, window, &requested_bands) {
-            // gridshift.cpp grid_interpolate returns a zero shift on nodata in a grid without horizontal offsets
-            return Ok(bands.horizontal.is_none().then_some(ZERO_SHIFT));
+        if nodata_found {
+            // gridshift.cpp's band order is latitude then longitude when the grid stores them in that order, then the height
+            let mut requested_bands = match bands.horizontal {
+                Some(HorizontalBands {
+                    longitude_band: 1,
+                    latitude_band: 0,
+                }) => vec![0, 1],
+                Some(horizontal) => vec![horizontal.longitude_band, horizontal.latitude_band],
+                None => Vec::new(),
+            };
+            requested_bands.extend(bands.height_band);
+            if !raster.skips_nodata_test(column, row, window, &requested_bands) {
+                // gridshift.cpp grid_interpolate returns a zero shift on nodata in a grid without horizontal offsets
+                return Ok(bands.horizontal.is_none().then_some(ZERO_SHIFT));
+            }
         }
         let node =
             |window_column: usize, window_row: usize| shifts[window_row * window + window_column];
         let interpolated = if bands.biquadratic {
-            let along_rows = [0, 1, 2].map(|window_row| {
-                [0, 1, 2].map(|component| {
+            let interpolated_component = |component: usize| {
+                let along_row = |window_row: usize| {
                     quadratic(
                         fraction_x,
                         node(0, window_row)[component],
                         node(1, window_row)[component],
                         node(2, window_row)[component],
                     )
-                })
-            });
-            [0, 1, 2].map(|component| {
-                quadratic(
-                    fraction_y,
-                    along_rows[0][component],
-                    along_rows[1][component],
-                    along_rows[2][component],
-                )
-            })
+                };
+                quadratic(fraction_y, along_row(0), along_row(1), along_row(2))
+            };
+            [
+                interpolated_component(0),
+                interpolated_component(1),
+                interpolated_component(2),
+            ]
         } else {
             let south_west = node(0, 0);
             let south_east = node(1, 0);

@@ -117,14 +117,18 @@ impl HorizontalShiftGrid {
         else {
             return Ok(None);
         };
-        let node = |column: usize, row: usize| match &self.nodes {
-            ShiftNodes::Radians(shifts) => Ok(shifts[row * self.width + column]),
-            ShiftNodes::GeoTiff(bands) => bands.shift_at(column, row),
+        let corners = [
+            (column, row),
+            (column + 1, row),
+            (column, row + 1),
+            (column + 1, row + 1),
+        ];
+        let [south_west, south_east, north_west, north_east] = match &self.nodes {
+            ShiftNodes::Radians(shifts) => {
+                corners.map(|(column, row)| shifts[row * self.width + column])
+            }
+            ShiftNodes::GeoTiff(bands) => bands.shifts_at(corners)?,
         };
-        let south_west = node(column, row)?;
-        let south_east = node(column + 1, row)?;
-        let north_west = node(column, row + 1)?;
-        let north_east = node(column + 1, row + 1)?;
 
         let weight_south_west = (1.0 - fraction_lambda) * (1.0 - fraction_phi);
         let weight_south_east = fraction_lambda * (1.0 - fraction_phi);

@@ -68,10 +68,11 @@ pub(super) fn bilinear_three_bands(
     let weight_south_east = fraction_x * (1.0 - fraction_y);
     let weight_north_west = (1.0 - fraction_x) * fraction_y;
     let weight_north_east = fraction_x * fraction_y;
-    let south_west = raster.values(bands, column, row)?;
-    let south_east = raster.values(bands, next_column, row)?;
-    let north_west = raster.values(bands, column, next_row)?;
-    let north_east = raster.values(bands, next_column, next_row)?;
+    let mut reader = raster.block_reader();
+    let south_west = reader.values(bands, column, row)?;
+    let south_east = reader.values(bands, next_column, row)?;
+    let north_west = reader.values(bands, column, next_row)?;
+    let north_east = reader.values(bands, next_column, next_row)?;
     Ok([0, 1, 2].map(|axis| {
         weight_south_west * f64::from(south_west[axis])
             + weight_south_east * f64::from(south_east[axis])

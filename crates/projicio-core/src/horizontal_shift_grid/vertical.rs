@@ -26,11 +26,18 @@ pub(super) struct VerticalShiftGrid {
 }
 
 impl VerticalShiftGrid {
-    fn value_at(&self, column: usize, row: usize) -> Result<f32, Error> {
+    fn values_at(&self, nodes: [(usize, usize); 4]) -> Result<[f32; 4], Error> {
         match &self.values {
-            VerticalShiftValues::Gtx(heights) => Ok(heights[row * self.width + column]),
+            VerticalShiftValues::Gtx(heights) => {
+                Ok(nodes.map(|(column, row)| heights[row * self.width + column]))
+            }
             VerticalShiftValues::GeoTiff { raster, band } => {
-                Ok(raster.values([*band], column, row)?[0])
+                let mut reader = raster.block_reader();
+                let mut values = [0.0; 4];
+                for (value, (column, row)) in values.iter_mut().zip(nodes) {
+                    [*value] = reader.values([*band], column, row)?;
+                }
+                Ok(values)
             }
         }
     }
@@ -129,10 +136,7 @@ impl VerticalShiftGridSet {
             (column, next_row, fraction_y - fraction_xy),
             (next_column, next_row, fraction_xy),
         ];
-        let mut values = [0.0_f32; 4];
-        for (value, (column, row, _)) in values.iter_mut().zip(nodes) {
-            *value = grid.value_at(column, row)?;
-        }
+        let values = grid.values_at(nodes.map(|(column, row, _)| (column, row)))?;
         let mut weighted_sum = 0.0;
         let mut total_weight = 0.0;
         let mut valid_count = 0;

@@ -1,6 +1,7 @@
 // adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp (createOperationsVertToVert, createOperationsVertToGeog, createOperationsVertToGeogSynthetized, createOperationsBoundToVert, createOperationsBoundToGeog, createOperationsGeogToVertFromGeoid, createOperationsGeogToVertWithIntermediateVert, createOperationsVertToVertWithIntermediateVert, createOperationsGeogToVertWithAlternativeGeog, createOperationsFromDatabaseWithVertCRS, findOpsInRegistryDirectTo, findCandidateVertCRSForDatum, createOperationsCompoundToGeog, createOperationsCompoundToCompound, getInterpolationGeogCRS, useCompatibleTransformationsForSameSourceTarget, createHorizVerticalPROJBased, createHorizVerticalHorizPROJBased, createHorizNullVerticalPROJBased) and src/iso19111/crs.cpp (promoteTo3D, demoteTo2D, is2DPartOf3D) (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use super::{Search, geographic_to_geographic, inverses, operations_from_any};
 use crate::Error;
@@ -295,8 +296,8 @@ fn vertical_conversion(
             method,
             parameter_values,
         },
-        source_crs: Box::new(source.clone()),
-        target_crs: Box::new(target.clone()),
+        source_crs: Arc::new(source.clone()),
+        target_crs: Arc::new(target.clone()),
     })
 }
 
@@ -473,8 +474,8 @@ fn horizontal_vertical_proj_based(
             name,
             remarks,
             domains,
-            source_crs: Box::new(source.clone()),
-            target_crs: Box::new(target.clone()),
+            source_crs: Arc::new(source.clone()),
+            target_crs: Arc::new(target.clone()),
             interpolation_crs: None,
             steps,
             inverse: false,
@@ -576,9 +577,9 @@ fn horizontal_vertical_horizontal_proj_based(
             name,
             remarks,
             domains: extent.area.iter().map(AreaOfUse::to_domain).collect(),
-            source_crs: Box::new(source.clone()),
-            target_crs: Box::new(target.clone()),
-            interpolation_crs: Some(Box::new(interpolation_crs.clone())),
+            source_crs: Arc::new(source.clone()),
+            target_crs: Arc::new(target.clone()),
+            interpolation_crs: Some(Arc::new(interpolation_crs.clone())),
             steps: vec![
                 source_to_interpolation.operation.clone(),
                 vertical.operation.clone(),
@@ -612,8 +613,8 @@ fn horizontal_null_vertical_proj_based(
             .iter()
             .map(AreaOfUse::to_domain)
             .collect(),
-        source_crs: Box::new(source.clone()),
-        target_crs: Box::new(target.clone()),
+        source_crs: Arc::new(source.clone()),
+        target_crs: Arc::new(target.clone()),
         interpolation_crs: None,
         steps: vec![horizontal.operation.clone()],
         inverse: false,
@@ -1704,7 +1705,7 @@ impl Search<'_> {
                         identifiers: Vec::new(),
                         remarks: String::new(),
                         domains: Vec::new(),
-                        source_crs: Box::new(Crs::Geographic((*projected.base_crs).clone())),
+                        source_crs: Arc::new(Crs::Geographic((*projected.base_crs).clone())),
                         target_crs: bound.target_crs.clone(),
                         transformation: bound.transformation.clone(),
                     })),

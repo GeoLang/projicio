@@ -1,5 +1,7 @@
 // adapted from PROJ src/crs_to_crs.cpp (proj_create_crs_to_crs_from_pj, pj_create_prepared_operations), src/coord_operation.cpp, src/trans.cpp (proj_trans, pj_get_suggested_operation) and src/filemanager.cpp (pj_load_ini) (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::sync::Arc;
+
 use super::candidate::{CandidateOperation, operation_domains};
 use super::context::{GridAvailabilityUse, OperationContext};
 use super::execution::{ExecutionPlan, GeographicToCrs, NotExecutable};
@@ -201,8 +203,8 @@ pub fn crs_to_crs_operations(
 }
 
 pub struct CandidateOperations {
-    source: Crs,
-    target: Crs,
+    source: Arc<Crs>,
+    target: Arc<Crs>,
     epoch: Option<f64>,
     only_best: bool,
     candidates: Vec<PreparedCandidate>,
@@ -219,13 +221,19 @@ fn no_operation(source: &Crs, target: &Crs) -> Error {
 
 impl CandidateOperations {
     pub fn new(source: &Crs, target: &Crs) -> Result<Self, Error> {
-        Self::build(source, target, None, None, CrsToCrsOptions::default())
+        Self::build(
+            Arc::new(source.clone()),
+            Arc::new(target.clone()),
+            None,
+            None,
+            CrsToCrsOptions::default(),
+        )
     }
 
     pub fn at_epoch(source: &Crs, target: &Crs, epoch: f64) -> Result<Self, Error> {
         Self::build(
-            source,
-            target,
+            Arc::new(source.clone()),
+            Arc::new(target.clone()),
             Some(epoch),
             None,
             CrsToCrsOptions::default(),
@@ -253,8 +261,8 @@ impl CandidateOperations {
         };
         // proj writes set +v_4 with the rounded source epoch before the steps of every operation it returns
         Self::build(
-            source,
-            target,
+            Arc::new(source.clone()),
+            Arc::new(target.clone()),
             Some(rounded_epoch_in_decimal_year(source_epoch)),
             Some(epochs),
             CrsToCrsOptions::default(),
@@ -266,7 +274,13 @@ impl CandidateOperations {
         target: &Crs,
         options: CrsToCrsOptions,
     ) -> Result<Self, Error> {
-        Self::build(source, target, None, None, options)
+        Self::build(
+            Arc::new(source.clone()),
+            Arc::new(target.clone()),
+            None,
+            None,
+            options,
+        )
     }
 
     pub fn from_epsg(source_code: u32, target_code: u32) -> Result<Self, Error> {
@@ -323,16 +337,16 @@ impl CandidateOperations {
     }
 
     pub(crate) fn build(
-        source: &Crs,
-        target: &Crs,
+        source: Arc<Crs>,
+        target: Arc<Crs>,
         epoch: Option<f64>,
         coordinate_epochs: Option<CoordinateEpochs>,
         options: CrsToCrsOptions,
     ) -> Result<Self, Error> {
         let candidates_with = |grid_availability| -> Result<Vec<PreparedCandidate>, Error> {
             Ok(crs_to_crs_operations(
-                source,
-                target,
+                &source,
+                &target,
                 epoch,
                 coordinate_epochs,
                 options,
@@ -359,7 +373,7 @@ impl CandidateOperations {
         };
         let mut candidates = candidates_with(grid_availability)?;
         if candidates.is_empty() {
-            return Err(no_operation(source, target));
+            return Err(no_operation(&source, &target));
         }
         if candidates.len() == 1 {
             if options.only_best {
@@ -373,12 +387,12 @@ impl CandidateOperations {
             return Ok(candidate_operations(candidates, None));
         }
         let source_to_bounds =
-            GeographicToCrs::new(source).map_err(|error| error.into_error(source.name()))?;
+            GeographicToCrs::new(&source).map_err(|error| error.into_error(source.name()))?;
         let target_to_bounds =
-            GeographicToCrs::new(target).map_err(|error| error.into_error(target.name()))?;
+            GeographicToCrs::new(&target).map_err(|error| error.into_error(target.name()))?;
         let mut areas = prepare_areas(&candidates, &source_to_bounds, &target_to_bounds);
         if areas.is_empty() {
-            return Err(no_operation(source, target));
+            return Err(no_operation(&source, &target));
         }
         let is_executable_non_ballpark = |area: &PreparedArea| {
             let candidate = &candidates[area.candidate];

@@ -1,6 +1,7 @@
 // adapted from PROJ src/iso19111/io.cpp (PROJStringSyntaxParser, PROJStringParser, formatToString), src/internal.cpp (pj_shrink, pj_trim_argc), src/dmstor.cpp, src/ellps.cpp, src/datums.cpp, src/iso19111/datum.cpp (Ellipsoid::identify, Ellipsoid::_exportToPROJString, PrimeMeridian::_exportToPROJString) and src/iso19111/operation/parammappings.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::cell::Cell;
+use std::sync::Arc;
 
 use super::common::{Measure, UnitOfMeasure, UnitType, leading_integer};
 use super::coordinate_system::{AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs};
@@ -1340,7 +1341,7 @@ fn geographic_crs(
         remarks: String::new(),
         domains: Vec::new(),
         deprecated: false,
-        datum: GeodeticDatum::ReferenceFrame(Box::new(datum)),
+        datum: GeodeticDatum::ReferenceFrame(Arc::new(datum)),
         coordinate_system: EllipsoidalCs { axes },
         coordinate_system_is_implicit: true,
         wkt1_compound_form: None,
@@ -1361,7 +1362,7 @@ fn geocentric_crs(step: &Step, title: &str) -> Result<GeodeticCrs, Error> {
         remarks: String::new(),
         domains: Vec::new(),
         deprecated: false,
-        datum: GeodeticDatum::ReferenceFrame(Box::new(datum)),
+        datum: GeodeticDatum::ReferenceFrame(Arc::new(datum)),
         coordinate_system: geocentric(&unit),
     })
 }

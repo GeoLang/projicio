@@ -482,7 +482,7 @@ fn wgs84_is_an_ensemble_of_eight_realizations() {
             .map(|dynamic| dynamic.frame_reference_epoch),
         Some(2016.0)
     );
-    assert_eq!(create_datum_ensemble(6326).unwrap(), *ensemble);
+    assert_eq!(create_datum_ensemble(6326).unwrap(), **ensemble);
     assert_eq!(
         create_geodetic_datum(6326).unwrap().name,
         "World Geodetic System 1984"

@@ -1540,6 +1540,7 @@ mod tests {
     use crate::iso19111::{ConcatenatedOperation, CoordinateEpochs};
     use crate::operation_factory::{GridAvailabilityUse, OperationContext, create_operations};
     use crate::registry::OperationCode;
+    use std::sync::Arc;
 
     const GRAD: f64 = PI / 200.0;
     const FOOT: f64 = 0.3048;
@@ -1859,8 +1860,8 @@ mod tests {
                 identifiers: Vec::new(),
                 remarks: String::new(),
                 domains: Vec::new(),
-                source_crs: Box::new(forward.source_crs().clone()),
-                target_crs: Box::new(inverse.target_crs().clone()),
+                source_crs: Arc::new(forward.source_crs().clone()),
+                target_crs: Arc::new(inverse.target_crs().clone()),
                 steps: vec![forward, inverse],
                 accuracies: Vec::new(),
             }));

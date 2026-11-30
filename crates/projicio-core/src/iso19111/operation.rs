@@ -1,5 +1,7 @@
 // adapted from PROJ src/iso19111/operation/singleoperation.cpp, conversion.cpp, transformation.cpp and parametervalue.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::sync::Arc;
+
 use super::common::{Measure, UnitOfMeasure, UnitType, epsg_code, names_are_equivalent};
 use super::crs::Crs;
 use super::datum::Ellipsoid;
@@ -234,9 +236,9 @@ pub struct Transformation {
     pub identifiers: Vec<Identifier>,
     pub remarks: String,
     pub domains: Vec<super::common::ObjectDomain>,
-    pub source_crs: Box<Crs>,
-    pub target_crs: Box<Crs>,
-    pub interpolation_crs: Option<Box<Crs>>,
+    pub source_crs: Arc<Crs>,
+    pub target_crs: Arc<Crs>,
+    pub interpolation_crs: Option<Arc<Crs>>,
     pub method: OperationMethod,
     pub parameter_values: Vec<OperationParameterValue>,
     // proj keeps an accuracy as the text proj.db or the input gave

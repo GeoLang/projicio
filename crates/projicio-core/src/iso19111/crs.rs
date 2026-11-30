@@ -1,5 +1,7 @@
 // adapted from PROJ src/iso19111/crs.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::sync::Arc;
+
 use super::common::ObjectDomain;
 use super::coordinate_system::{
     AxisDirection, AxisOrder, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs,
@@ -162,8 +164,8 @@ pub struct BoundCrs {
     pub identifiers: Vec<Identifier>,
     pub remarks: String,
     pub domains: Vec<ObjectDomain>,
-    pub source_crs: Box<Crs>,
-    pub target_crs: Box<Crs>,
+    pub source_crs: Arc<Crs>,
+    pub target_crs: Arc<Crs>,
     pub transformation: Transformation,
 }
 
@@ -192,7 +194,7 @@ impl BoundCrs {
 pub struct GeoidModel {
     pub name: String,
     pub identifiers: Vec<Identifier>,
-    pub interpolation_crs: Option<Box<Crs>>,
+    pub interpolation_crs: Option<Arc<Crs>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

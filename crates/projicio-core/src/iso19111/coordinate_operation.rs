@@ -1,5 +1,7 @@
 // adapted from PROJ src/iso19111/operation/coordinateoperation.cpp, concatenatedoperation.cpp, singleoperation.cpp, transformation.cpp, conversion.cpp and oputils.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::sync::Arc;
+
 use super::common::{Measure, ObjectDomain, UnitOfMeasure, epsg_code};
 use super::crs::Crs;
 use super::datum::Ellipsoid;
@@ -172,7 +174,7 @@ pub struct PointMotionOperation {
     pub remarks: String,
     pub domains: Vec<ObjectDomain>,
     // a point motion operation moves points within one crs
-    pub crs: Box<Crs>,
+    pub crs: Arc<Crs>,
     pub method: OperationMethod,
     pub parameter_values: Vec<OperationParameterValue>,
     pub accuracies: Vec<String>,
@@ -186,8 +188,8 @@ pub struct ConcatenatedOperation {
     pub identifiers: Vec<Identifier>,
     pub remarks: String,
     pub domains: Vec<ObjectDomain>,
-    pub source_crs: Box<Crs>,
-    pub target_crs: Box<Crs>,
+    pub source_crs: Arc<Crs>,
+    pub target_crs: Arc<Crs>,
     pub steps: Vec<CoordinateOperation>,
     pub accuracies: Vec<String>,
 }
@@ -205,10 +207,10 @@ pub struct ProjBasedOperation {
     pub name: String,
     pub remarks: String,
     pub domains: Vec<ObjectDomain>,
-    pub source_crs: Box<Crs>,
-    pub target_crs: Box<Crs>,
+    pub source_crs: Arc<Crs>,
+    pub target_crs: Arc<Crs>,
     // the crs at whose longitude and latitude vertical grids are read, which createPROJBased leaves out of proj's interpolationCRS
-    pub interpolation_crs: Option<Box<Crs>>,
+    pub interpolation_crs: Option<Arc<Crs>>,
     // proj's PROJBasedOperation::inverse keeps the forward operation's steps and runs them inverted when inverse is set
     pub steps: Vec<CoordinateOperation>,
     pub inverse: bool,
@@ -225,8 +227,8 @@ pub struct ProjStringOperation {
     pub identifiers: Vec<Identifier>,
     pub remarks: String,
     pub domains: Vec<ObjectDomain>,
-    pub source_crs: Box<Crs>,
-    pub target_crs: Box<Crs>,
+    pub source_crs: Arc<Crs>,
+    pub target_crs: Arc<Crs>,
     pub proj_string: String,
     pub accuracies: Vec<String>,
 }
@@ -268,8 +270,8 @@ pub enum CoordinateOperation {
     // proj gives a conversion the crs it runs between when it chains the conversion
     Conversion {
         conversion: Conversion,
-        source_crs: Box<Crs>,
-        target_crs: Box<Crs>,
+        source_crs: Arc<Crs>,
+        target_crs: Arc<Crs>,
     },
     Transformation(Transformation),
     PointMotion(PointMotionOperation),
@@ -843,7 +845,7 @@ mod tests {
             remarks: String::new(),
             domains: Vec::new(),
             deprecated: false,
-            datum: GeodeticDatum::ReferenceFrame(Box::new(GeodeticReferenceFrame {
+            datum: GeodeticDatum::ReferenceFrame(Arc::new(GeodeticReferenceFrame {
                 name: name.to_string(),
                 identifiers: Vec::new(),
                 remarks: String::new(),

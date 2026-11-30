@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
+use std::sync::Arc;
 
 use super::WKT1_ELLIPSOIDAL;
 use super::database::{
@@ -187,7 +188,7 @@ pub(in crate::iso19111) fn wgs84_geographic_crs() -> GeographicCrs {
         remarks: String::new(),
         domains: Vec::new(),
         deprecated: false,
-        datum: GeodeticDatum::ReferenceFrame(Box::new(wgs84_datum())),
+        datum: GeodeticDatum::ReferenceFrame(Arc::new(wgs84_datum())),
         coordinate_system: EllipsoidalCs::latitude_longitude(&UnitOfMeasure::degree()),
         coordinate_system_is_implicit: false,
         wkt1_compound_form: None,
@@ -202,7 +203,7 @@ fn wgs84_geocentric_crs() -> GeodeticCrs {
         remarks: String::new(),
         domains: Vec::new(),
         deprecated: false,
-        datum: GeodeticDatum::ReferenceFrame(Box::new(wgs84_datum())),
+        datum: GeodeticDatum::ReferenceFrame(Arc::new(wgs84_datum())),
         coordinate_system: geocentric(&UnitOfMeasure::metre()),
     }
 }
@@ -1949,12 +1950,12 @@ impl Parser {
         }
 
         let datum = match (datum_node, ensemble_node) {
-            (Some(datum_node), _) => GeodeticDatum::ReferenceFrame(Box::new(
+            (Some(datum_node), _) => GeodeticDatum::ReferenceFrame(Arc::new(
                 self.build_geodetic_reference_frame(datum_node, &prime_meridian, dynamic_node)?,
             )),
-            (None, Some(ensemble_node)) => {
-                GeodeticDatum::Ensemble(self.build_datum_ensemble(ensemble_node, &prime_meridian)?)
-            }
+            (None, Some(ensemble_node)) => GeodeticDatum::Ensemble(Arc::new(
+                self.build_datum_ensemble(ensemble_node, &prime_meridian)?,
+            )),
             (None, None) => return Err(parse_error("Missing DATUM or ENSEMBLE node")),
         };
         let coordinate_system = self.build_cs(cs_node, node, &angular_unit)?;
@@ -2654,8 +2655,8 @@ impl Parser {
         let transformation = transformation_for_bound_crs(Transformation {
             name: transformation_name,
             identifiers: transformation_identifiers,
-            source_crs: Box::new(transformation_source),
-            target_crs: Box::new(target_crs.clone()),
+            source_crs: Arc::new(transformation_source),
+            target_crs: Arc::new(target_crs.clone()),
             method: OperationMethod {
                 name: method_name,
                 identifiers: method_identifiers,
@@ -2672,8 +2673,8 @@ impl Parser {
             remarks: properties.remarks,
             domains: properties.domains,
             transformation,
-            source_crs: Box::new(source_crs),
-            target_crs: Box::new(target_crs),
+            source_crs: Arc::new(source_crs),
+            target_crs: Arc::new(target_crs),
         })
     }
 }
@@ -2740,7 +2741,7 @@ fn with_datum_alias_resolved(crs: &GeographicCrs, reference: &GeographicCrs) -> 
     }
     let mut resolved = crs.clone();
     if let GeodeticDatum::ReferenceFrame(resolved_frame) = &mut resolved.datum {
-        resolved_frame.name = reference_frame.name.clone();
+        Arc::make_mut(resolved_frame).name = reference_frame.name.clone();
     }
     resolved
 }
@@ -3446,8 +3447,8 @@ pub(in crate::iso19111) fn bound_crs_from_towgs84(
     let transformation = Transformation {
         name: format!("Transformation from {} to WGS84", source.name()),
         identifiers: Vec::new(),
-        source_crs: Box::new(source),
-        target_crs: Box::new(target.clone()),
+        source_crs: Arc::new(source),
+        target_crs: Arc::new(target.clone()),
         method: epsg_method(method_code),
         parameter_values,
         remarks: String::new(),
@@ -3460,8 +3461,8 @@ pub(in crate::iso19111) fn bound_crs_from_towgs84(
         identifiers: Vec::new(),
         remarks: String::new(),
         domains: Vec::new(),
-        source_crs: Box::new(base),
-        target_crs: Box::new(target),
+        source_crs: Arc::new(base),
+        target_crs: Arc::new(target),
         transformation,
     })
 }
@@ -3492,7 +3493,7 @@ pub(in crate::iso19111) fn bound_crs_from_nadgrids(
                     remarks: String::new(),
                     domains: Vec::new(),
                     deprecated: false,
-                    datum: GeodeticDatum::ReferenceFrame(Box::new(GeodeticReferenceFrame {
+                    datum: GeodeticDatum::ReferenceFrame(Arc::new(GeodeticReferenceFrame {
                         name: format!("{}{suffix}", datum.name),
                         identifiers: Vec::new(),
                         remarks: String::new(),
@@ -3514,8 +3515,8 @@ pub(in crate::iso19111) fn bound_crs_from_nadgrids(
     let transformation = Transformation {
         name: format!("{} to WGS84", source.name()),
         identifiers: Vec::new(),
-        source_crs: Box::new(source),
-        target_crs: Box::new(target.clone()),
+        source_crs: Arc::new(source),
+        target_crs: Arc::new(target.clone()),
         method: epsg_method(METHOD_NTV2),
         parameter_values: vec![epsg_parameter(
             PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
@@ -3531,8 +3532,8 @@ pub(in crate::iso19111) fn bound_crs_from_nadgrids(
         identifiers: Vec::new(),
         remarks: String::new(),
         domains: Vec::new(),
-        source_crs: Box::new(base),
-        target_crs: Box::new(target),
+        source_crs: Arc::new(base),
+        target_crs: Arc::new(target),
         transformation,
     })
 }
@@ -3550,7 +3551,7 @@ pub(in crate::iso19111) fn is_epsg_code_for_interpolation_parameter(
 
 pub(in crate::iso19111) fn interpolation_crs_from_epsg_code_parameter(
     parameter_values: &mut Vec<OperationParameterValue>,
-) -> Result<Option<Box<Crs>>, Error> {
+) -> Result<Option<Arc<Crs>>, Error> {
     // dealWithEPSGCodeForInterpolationCRSParameter, which reads 0 from a value that is not an integer
     let mut resolved = None;
     for (index, parameter_value) in parameter_values.iter().enumerate() {
@@ -3576,7 +3577,7 @@ pub(in crate::iso19111) fn interpolation_crs_from_epsg_code_parameter(
         return Ok(None);
     };
     parameter_values.remove(index);
-    Ok(Some(Box::new(Crs::Geographic(crs))))
+    Ok(Some(Arc::new(Crs::Geographic(crs))))
 }
 
 // Transformation::isGeographic3DToGravityRelatedHeight's EPSG method codes

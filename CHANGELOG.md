@@ -373,6 +373,12 @@ All notable changes to this project will be documented in this file.
   Memory grows to the decoded size of the blocks points touch, 150 MB for all of
   `us_nga_egm08_25.tif`. NAD27 to NAD83 over CONUS went from 253 to 223 ns per point,
   PROJ 9.8.1 takes 213.
+- 2026-11-30: operations, `BoundCrs` and `GeoidModel` hold their CRSs as `Arc<Crs>`, and
+  `GeodeticDatum` holds its reference frame or ensemble in an `Arc`, as PROJ shares them
+  through `std::shared_ptr`. Building candidate operations shares these where it copied
+  them. EPSG:4326 to 32618 makes 1786 allocations per `Transform::new` where it made 6495.
+  A repeat `Transform::new` went from 250 to 78 µs for EPSG:4326 to 32618, 270 to 139 for
+  Amersfoort to WGS 84, 280 to 183 for NAD27 to NAD83 and 280 to 227 for an ESRI WKT.
 - 2026-11-30: picking among several candidate operations no longer runs four `fmod` calls
   per point, which the compiler had hoisted out of the branch for longitudes past 540
   degrees, and the `gridshift` biquadratic interpolation runs as loops in place of closures

@@ -5,6 +5,7 @@ mod vertical;
 pub(super) use vertical::demote_to_2d;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use super::candidate::{
     CandidateOperation, concatenate, crs_equivalent, is_null_transformation, point_motion_name,
@@ -1398,8 +1399,8 @@ impl<'a> Search<'a> {
         let base = Crs::Geographic((*projected_crs.base_crs).clone());
         Ok(CandidateOperation::new(CoordinateOperation::Conversion {
             conversion: projected_crs.conversion.clone(),
-            source_crs: Box::new(base),
-            target_crs: Box::new(projected),
+            source_crs: Arc::new(base),
+            target_crs: Arc::new(projected),
         }))
     }
 
@@ -2386,11 +2387,11 @@ impl<'a> Search<'a> {
         found: &mut Vec<CandidateOperation>,
     ) -> Result<(), Error> {
         // proj's createOperationsDerivedTo, without its vertical CRS shortcut
-        let base = Crs::Geographic((*projected.base_crs).clone());
+        let base = Arc::new(Crs::Geographic((*projected.base_crs).clone()));
         let first = CandidateOperation::new(CoordinateOperation::Conversion {
             conversion: projected.conversion.clone(),
-            source_crs: Box::new(base.clone()),
-            target_crs: Box::new(source.clone()),
+            source_crs: base.clone(),
+            target_crs: Arc::new(source.clone()),
         })
         .inverse()?;
         if crs_equivalent(&base, target) {

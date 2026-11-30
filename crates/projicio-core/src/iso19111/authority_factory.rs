@@ -1,6 +1,7 @@
 // adapted from PROJ src/iso19111/factory.cpp, operation/concatenatedoperation.cpp, operation/singleoperation.cpp and operation/conversion.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::f64::consts::PI;
+use std::sync::Arc;
 
 use super::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, epsg_code};
 use super::coordinate_operation::{
@@ -243,9 +244,11 @@ pub fn create_datum_ensemble(code: u32) -> Result<DatumEnsemble, Error> {
 fn create_geodetic_datum_or_ensemble(code: u32) -> Result<GeodeticDatum, Error> {
     let record = registry::geodetic_datum(code).ok_or_else(|| not_found("geodetic datum", code))?;
     if record.ensemble.is_some() {
-        return Ok(GeodeticDatum::Ensemble(create_datum_ensemble(code)?));
+        return Ok(GeodeticDatum::Ensemble(Arc::new(create_datum_ensemble(
+            code,
+        )?)));
     }
-    Ok(GeodeticDatum::ReferenceFrame(Box::new(reference_frame(
+    Ok(GeodeticDatum::ReferenceFrame(Arc::new(reference_frame(
         record,
         record.name,
     )?)))
@@ -618,7 +621,7 @@ fn create_nkg_geodetic_crs(code: &str) -> Result<Crs, Error> {
             code: format!("NKG:{code}"),
         })?;
     let datum = &definition.datum;
-    let datum = GeodeticDatum::ReferenceFrame(Box::new(GeodeticReferenceFrame {
+    let datum = GeodeticDatum::ReferenceFrame(Arc::new(GeodeticReferenceFrame {
         name: datum.name.to_string(),
         identifiers: vec![Identifier::new("NKG", datum.code)],
         remarks: String::new(),
@@ -767,8 +770,8 @@ struct OperationCommon {
     identifiers: Vec<Identifier>,
     remarks: String,
     domains: Vec<ObjectDomain>,
-    source_crs: Box<Crs>,
-    target_crs: Box<Crs>,
+    source_crs: Arc<Crs>,
+    target_crs: Arc<Crs>,
     accuracies: Vec<String>,
 }
 
@@ -778,10 +781,10 @@ fn operation_common(record: &OperationRecord<'_>) -> Result<OperationCommon, Err
         identifiers: operation_identifiers(record.code),
         remarks: record.remarks.unwrap_or_default().to_string(),
         domains: usage_domains(record.extent_codes.iter().copied())?,
-        source_crs: Box::new(create_coordinate_reference_system_of(
+        source_crs: Arc::new(create_coordinate_reference_system_of(
             record.source_crs_code,
         )?),
-        target_crs: Box::new(create_coordinate_reference_system_of(
+        target_crs: Arc::new(create_coordinate_reference_system_of(
             record.target_crs_code,
         )?),
         accuracies: record_accuracies(record.accuracy),
@@ -790,7 +793,7 @@ fn operation_common(record: &OperationRecord<'_>) -> Result<OperationCommon, Err
 
 fn build_transformation(
     common: OperationCommon,
-    interpolation_crs: Option<Box<Crs>>,
+    interpolation_crs: Option<Arc<Crs>>,
     method: OperationMethod,
     parameter_values: Vec<OperationParameterValue>,
 ) -> Transformation {
@@ -933,10 +936,10 @@ fn grid_parameter_values(
 
 fn create_interpolation_crs(
     parameters: &TransformationParameters<'_>,
-) -> Result<Option<Box<Crs>>, Error> {
+) -> Result<Option<Arc<Crs>>, Error> {
     parameters
         .interpolation_crs_code
-        .map(|code| create_coordinate_reference_system(code).map(Box::new))
+        .map(|code| create_coordinate_reference_system(code).map(Arc::new))
         .transpose()
 }
 
@@ -1140,7 +1143,7 @@ fn derived_reversed_file(
     forward: &Transformation,
     method: OperationMethod,
     parameter_values: Vec<OperationParameterValue>,
-    interpolation_crs: Option<Box<Crs>>,
+    interpolation_crs: Option<Arc<Crs>>,
 ) -> Result<KnownInverse<Transformation>, Error> {
     // proj builds a file proj.db marks as reversed into the inverse operation, then inverts it
     let reversed = Transformation {
@@ -1533,7 +1536,7 @@ fn substitute_point_motion_grid_names(operation: PointMotionOperation) -> PointM
 enum ChainStep {
     Conversion {
         conversion: Conversion,
-        crs: Option<(Box<Crs>, Box<Crs>)>,
+        crs: Option<(Arc<Crs>, Arc<Crs>)>,
     },
     Operation(KnownInverse<CoordinateOperation>),
 }
@@ -1637,7 +1640,7 @@ fn geographic_geocentric_conversion(source: &Crs, target: &Crs) -> ChainStep {
             },
             parameter_values: Vec::new(),
         },
-        crs: Some((Box::new(source.clone()), Box::new(target.clone()))),
+        crs: Some((Arc::new(source.clone()), Arc::new(target.clone()))),
     }
 }
 
@@ -1759,7 +1762,7 @@ fn fix_steps(
                 if let (Some(next_source), ChainStep::Conversion { crs, .. }) =
                     (next_source, &mut chain[index])
                 {
-                    *crs = Some((Box::new(source.clone()), Box::new(next_source)));
+                    *crs = Some((Arc::new(source.clone()), Arc::new(next_source)));
                 }
             }
             ChainStep::Conversion {
@@ -1779,7 +1782,7 @@ fn fix_steps(
                         invert_in_place(chain, index)?;
                     }
                     if let ChainStep::Conversion { crs, .. } = &mut chain[index] {
-                        *crs = Some((Box::new(previous_target), Box::new(target.clone())));
+                        *crs = Some((Arc::new(previous_target), Arc::new(target.clone())));
                     }
                 }
             }
@@ -1796,14 +1799,14 @@ fn fix_steps(
                             invert_in_place(chain, index)?;
                         }
                         if let ChainStep::Conversion { crs, .. } = &mut chain[index] {
-                            *crs = Some((Box::new(previous_target), Box::new(next_source)));
+                            *crs = Some((Arc::new(previous_target), Arc::new(next_source)));
                         }
                     }
                     (Some(previous_target), None) if reverses_height_and_depth => {
                         // EPSG:7987 reverses a height into a depth CRS that is in no step
                         if let Some(depth_crs) = depth_crs_of_height_crs(&previous_target) {
                             if let ChainStep::Conversion { crs, .. } = &mut chain[index] {
-                                *crs = Some((Box::new(previous_target), Box::new(depth_crs)));
+                                *crs = Some((Arc::new(previous_target), Arc::new(depth_crs)));
                             }
                         }
                     }
@@ -1987,8 +1990,8 @@ fn concatenated_operation(
         None => summed_accuracy(&steps),
     };
     // proj's ConcatenatedOperation::create takes its CRSs from the first and last steps, not from proj.db's record
-    let chain_source = Box::new(steps[0].source_crs().clone());
-    let chain_target = Box::new(steps[steps.len() - 1].target_crs().clone());
+    let chain_source = Arc::new(steps[0].source_crs().clone());
+    let chain_target = Arc::new(steps[steps.len() - 1].target_crs().clone());
     Ok(ConcatenatedOperation {
         name: record.name.to_string(),
         identifiers: operation_identifiers(code),

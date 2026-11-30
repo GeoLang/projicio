@@ -1,5 +1,7 @@
 // adapted from PROJ src/iso19111/crs.cpp, src/iso19111/operation/singleoperation.cpp, src/iso19111/c_api.cpp (proj_normalize_for_visualization) and src/trans.cpp (proj_trans) (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::sync::Arc;
+
 use crate::horizontal_shift_grid::{NULL_GRID, accepted_names, grid_list_entries, is_available};
 use crate::iso19111::Crs;
 use crate::iso19111::authority_factory::create_coordinate_reference_system;
@@ -51,10 +53,10 @@ impl Transform {
         epoch: Option<f64>,
         options: CrsToCrsOptions,
     ) -> Result<Self, Error> {
-        let source = crs_from_spec(from)?;
-        let target = crs_from_spec(to)?;
+        let source = Arc::new(crs_from_spec(from)?);
+        let target = Arc::new(crs_from_spec(to)?);
         Ok(Self::from_operations(CandidateOperations::build(
-            &source, &target, epoch, None, options,
+            source, target, epoch, None, options,
         )?))
     }
 

@@ -1,5 +1,7 @@
 // adapted from PROJ src/iso19111/io.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::sync::Arc;
+
 use serde_json::{Map, Value};
 
 use super::streaming_writer::format_general;
@@ -387,10 +389,9 @@ fn build_dynamic_frame(
 
 fn build_geodetic_datum(j: &Object) -> Result<GeodeticDatum, Error> {
     if !j.contains_key("datum") {
-        return Ok(GeodeticDatum::Ensemble(build_datum_ensemble(get_object(
-            j,
-            "datum_ensemble",
-        )?)?));
+        return Ok(GeodeticDatum::Ensemble(Arc::new(build_datum_ensemble(
+            get_object(j, "datum_ensemble")?,
+        )?)));
     }
     let datum = get_object(j, "datum")?;
     let deformation_model_name = first_deformation_model_name(j)?;
@@ -401,7 +402,7 @@ fn build_geodetic_datum(j: &Object) -> Result<GeodeticDatum, Error> {
         }
         _ => return Err(parse_error("datum of wrong type")),
     };
-    Ok(GeodeticDatum::ReferenceFrame(Box::new(
+    Ok(GeodeticDatum::ReferenceFrame(Arc::new(
         build_reference_frame(datum, dynamic)?,
     )))
 }
@@ -752,7 +753,7 @@ fn build_geoid_model(j: &Value) -> Result<GeoidModel, Error> {
         .as_object()
         .ok_or_else(|| parse_error("Unexpected type for a geoid model"))?;
     let interpolation_crs = if j.contains_key("interpolation_crs") {
-        Some(Box::new(build_crs(get_object(j, "interpolation_crs")?)?))
+        Some(Arc::new(build_crs(get_object(j, "interpolation_crs")?)?))
     } else {
         None
     };
@@ -935,7 +936,7 @@ pub(crate) fn bound_crs_transformation_source(
         remarks: String::new(),
         domains: Vec::new(),
         deprecated: false,
-        datum: GeodeticDatum::ReferenceFrame(Box::new(GeodeticReferenceFrame {
+        datum: GeodeticDatum::ReferenceFrame(Arc::new(GeodeticReferenceFrame {
             name: format!("{}{suffix}", frame.name),
             identifiers: Vec::new(),
             remarks: String::new(),
@@ -986,8 +987,8 @@ fn build_bound_crs(j: &Object) -> Result<BoundCrs, Error> {
         identifiers: build_identifiers(transformation_object)?,
         remarks: String::new(),
         domains: Vec::new(),
-        source_crs: Box::new(transformation_source),
-        target_crs: Box::new(target_crs.clone()),
+        source_crs: Arc::new(transformation_source),
+        target_crs: Arc::new(target_crs.clone()),
         interpolation_crs: None,
         method,
         parameter_values,
@@ -1005,8 +1006,8 @@ fn build_bound_crs(j: &Object) -> Result<BoundCrs, Error> {
         identifiers: build_identifiers(j)?,
         remarks: get_optional_string(j, "remarks")?.unwrap_or_default(),
         domains: build_domains(j)?,
-        source_crs: Box::new(source_crs),
-        target_crs: Box::new(target_crs),
+        source_crs: Arc::new(source_crs),
+        target_crs: Arc::new(target_crs),
         transformation,
     })
 }
@@ -1049,7 +1050,7 @@ fn build_transformation(j: &Object) -> Result<Transformation, Error> {
     let source_crs = build_crs(get_object(j, "source_crs")?)?;
     let target_crs = build_crs(get_object(j, "target_crs")?)?;
     let interpolation_crs = if j.contains_key("interpolation_crs") {
-        Some(Box::new(build_crs(get_object(j, "interpolation_crs")?)?))
+        Some(Arc::new(build_crs(get_object(j, "interpolation_crs")?)?))
     } else {
         None
     };
@@ -1061,8 +1062,8 @@ fn build_transformation(j: &Object) -> Result<Transformation, Error> {
         identifiers: usage.identifiers,
         remarks: usage.remarks,
         domains: usage.domains,
-        source_crs: Box::new(source_crs),
-        target_crs: Box::new(target_crs),
+        source_crs: Arc::new(source_crs),
+        target_crs: Arc::new(target_crs),
         interpolation_crs,
         method,
         parameter_values,
@@ -1080,7 +1081,7 @@ fn build_point_motion_operation(j: &Object) -> Result<PointMotionOperation, Erro
         identifiers: usage.identifiers,
         remarks: usage.remarks,
         domains: usage.domains,
-        crs: Box::new(crs),
+        crs: Arc::new(crs),
         method,
         parameter_values,
         accuracies: build_accuracies(j)?,
@@ -1108,14 +1109,14 @@ fn build_concatenated_operation(j: &Object) -> Result<ConcatenatedOperation, Err
             Ok(ReadStep::Operation(build_coordinate_operation(step)?))
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    let neighbour_crs = |index: Option<usize>, end: bool| -> Result<Box<Crs>, Error> {
+    let neighbour_crs = |index: Option<usize>, end: bool| -> Result<Arc<Crs>, Error> {
         match index.map(|index| &read_steps[index]) {
-            None if end => Ok(Box::new(target_crs.clone())),
-            None => Ok(Box::new(source_crs.clone())),
+            None if end => Ok(Arc::new(target_crs.clone())),
+            None => Ok(Arc::new(source_crs.clone())),
             Some(ReadStep::Operation(operation)) if end => {
-                Ok(Box::new(operation.source_crs().clone()))
+                Ok(Arc::new(operation.source_crs().clone()))
             }
-            Some(ReadStep::Operation(operation)) => Ok(Box::new(operation.target_crs().clone())),
+            Some(ReadStep::Operation(operation)) => Ok(Arc::new(operation.target_crs().clone())),
             Some(ReadStep::Conversion(_)) => Err(parse_error(
                 "two Conversion steps in a row leave the CRS between them unknown",
             )),
@@ -1149,8 +1150,8 @@ fn build_concatenated_operation(j: &Object) -> Result<ConcatenatedOperation, Err
         identifiers: usage.identifiers,
         remarks: usage.remarks,
         domains: usage.domains,
-        source_crs: Box::new(source_crs),
-        target_crs: Box::new(target_crs),
+        source_crs: Arc::new(source_crs),
+        target_crs: Arc::new(target_crs),
         steps,
         accuracies: build_accuracies(j)?,
     })

@@ -1,5 +1,7 @@
 // adapted from PROJ src/iso19111/operation/concatenatedoperation.cpp, singleoperation.cpp, oputils.cpp, coordinateoperation.cpp and coordinateoperationfactory.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::sync::Arc;
+
 use super::execution::{ExecutionPlan, pipeline_key};
 use super::extent::AreaOfUse;
 use crate::Error;
@@ -38,34 +40,34 @@ pub struct CandidateOperation {
     coordinate_epoch: Option<f64>,
 }
 
-fn retag(operation: &mut CoordinateOperation, source: &Crs, target: &Crs) {
+fn retag(operation: &mut CoordinateOperation, source: &Arc<Crs>, target: &Arc<Crs>) {
     match operation {
         CoordinateOperation::Conversion {
             source_crs,
             target_crs,
             ..
         } => {
-            **source_crs = source.clone();
-            **target_crs = target.clone();
+            *source_crs = source.clone();
+            *target_crs = target.clone();
         }
         CoordinateOperation::Transformation(transformation) => {
-            *transformation.source_crs = source.clone();
-            *transformation.target_crs = target.clone();
+            transformation.source_crs = source.clone();
+            transformation.target_crs = target.clone();
         }
         CoordinateOperation::Concatenated(concatenated) => {
-            *concatenated.source_crs = source.clone();
-            *concatenated.target_crs = target.clone();
+            concatenated.source_crs = source.clone();
+            concatenated.target_crs = target.clone();
         }
         CoordinateOperation::ProjBased(proj_based) => {
-            *proj_based.source_crs = source.clone();
-            *proj_based.target_crs = target.clone();
+            proj_based.source_crs = source.clone();
+            proj_based.target_crs = target.clone();
         }
         CoordinateOperation::ProjString(operation) => {
-            *operation.source_crs = source.clone();
-            *operation.target_crs = target.clone();
+            operation.source_crs = source.clone();
+            operation.target_crs = target.clone();
         }
         CoordinateOperation::PointMotion(point_motion) => {
-            *point_motion.crs = source.clone();
+            point_motion.crs = source.clone();
         }
     }
 }
@@ -226,10 +228,12 @@ impl CandidateOperation {
 
     pub(crate) fn with_crs(mut self, source: &Crs, target: &Crs) -> Self {
         // proj's setCRSsUpdateInverse, which on a concatenated operation moves only its own endpoints
-        retag(&mut self.operation, source, target);
+        let source = Arc::new(source.clone());
+        let target = Arc::new(target.clone());
+        retag(&mut self.operation, &source, &target);
         let single = !matches!(self.operation, CoordinateOperation::Concatenated(_));
         if let (true, Some(Some(inverted))) = (single, self.inverted_steps.first_mut()) {
-            retag(inverted, target, source);
+            retag(inverted, &target, &source);
         }
         self
     }
@@ -737,8 +741,8 @@ pub(crate) fn concatenate(
     } else {
         Vec::new()
     };
-    let source_crs = Box::new(steps[0].source_crs().clone());
-    let target_crs = Box::new(steps[steps.len() - 1].target_crs().clone());
+    let source_crs = Arc::new(steps[0].source_crs().clone());
+    let target_crs = Arc::new(steps[steps.len() - 1].target_crs().clone());
     Ok(Some(CandidateOperation {
         operation: CoordinateOperation::Concatenated(ConcatenatedOperation {
             name: concatenated_name(&steps),

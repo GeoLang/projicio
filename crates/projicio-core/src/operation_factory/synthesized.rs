@@ -1,5 +1,7 @@
 // adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp, transformation.cpp, conversion.cpp and singleoperation.cpp (CoordinateOperation::normalizeForVisualization) and src/iso19111/crs.cpp (CRS::applyAxisOrderReversal) (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::sync::Arc;
+
 use super::candidate::{
     BALLPARK_GEOCENTRIC_TRANSLATION, BALLPARK_GEOGRAPHIC_OFFSET, CandidateOperation,
     NULL_GEOCENTRIC_TRANSLATION, NULL_GEOGRAPHIC_OFFSET,
@@ -56,8 +58,8 @@ pub(crate) fn transformation(
         identifiers: Vec::new(),
         remarks: String::new(),
         domains: area.iter().map(AreaOfUse::to_domain).collect(),
-        source_crs: Box::new(source.clone()),
-        target_crs: Box::new(target.clone()),
+        source_crs: Arc::new(source.clone()),
+        target_crs: Arc::new(target.clone()),
         interpolation_crs: None,
         method,
         parameter_values,
@@ -238,8 +240,8 @@ pub(crate) fn conversion(
             method,
             parameter_values: Vec::new(),
         },
-        source_crs: Box::new(source.clone()),
-        target_crs: Box::new(target.clone()),
+        source_crs: Arc::new(source.clone()),
+        target_crs: Arc::new(target.clone()),
     })
 }
 
@@ -331,8 +333,8 @@ pub(crate) fn normalized_for_visualization(
         identifiers: modified_identifiers(operation.identifiers(), false, true),
         remarks: operation.remarks().to_string(),
         domains: Vec::new(),
-        source_crs: Box::new(normalized_source),
-        target_crs: Box::new(normalized_target),
+        source_crs: Arc::new(normalized_source),
+        target_crs: Arc::new(normalized_target),
         steps,
         accuracies: Vec::new(),
     }))
@@ -356,7 +358,7 @@ pub(crate) fn unnamed_datum(
     prime_meridian: &PrimeMeridian,
 ) -> GeodeticDatum {
     // proj's GeodeticReferenceFrame::create with an empty property map
-    GeodeticDatum::ReferenceFrame(Box::new(GeodeticReferenceFrame {
+    GeodeticDatum::ReferenceFrame(Arc::new(GeodeticReferenceFrame {
         name: String::new(),
         identifiers: Vec::new(),
         remarks: String::new(),

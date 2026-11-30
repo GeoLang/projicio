@@ -1,5 +1,7 @@
 // adapted from PROJ src/iso19111/datum.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::sync::Arc;
+
 use super::common::{
     DEFAULT_MAX_RELATIVE_ERROR, Measure, ObjectDomain, UnitOfMeasure, names_are_equivalent,
 };
@@ -352,8 +354,8 @@ impl DatumEnsemble {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum GeodeticDatum {
-    ReferenceFrame(Box<GeodeticReferenceFrame>),
-    Ensemble(DatumEnsemble),
+    ReferenceFrame(Arc<GeodeticReferenceFrame>),
+    Ensemble(Arc<DatumEnsemble>),
 }
 
 impl GeodeticDatum {

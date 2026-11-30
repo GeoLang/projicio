@@ -1,7 +1,7 @@
 // adapted from PROJ src/iso19111/crs.cpp and src/iso19111/factory.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use super::authority_factory::{create_coordinate_reference_system, create_ellipsoid};
 use super::common::UnitOfMeasure;
@@ -111,7 +111,7 @@ fn identify_bound(this: &BoundCrs) -> Result<Vec<IdentifiedCrs>, Error> {
             identifiers: Vec::new(),
             remarks: String::new(),
             domains: Vec::new(),
-            source_crs: Box::new(base.clone()),
+            source_crs: Arc::new(base.clone()),
             target_crs: this.target_crs.clone(),
             transformation,
         })

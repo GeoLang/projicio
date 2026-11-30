@@ -91,12 +91,23 @@ fn ballpark_allowed(operation: &CandidateOperation, context: &OperationContext) 
     context.allow_ballpark || !operation.has_ballpark_transformation
 }
 
-pub(crate) fn filter_results(
+fn acceptable(operation: &CandidateOperation, context: &OperationContext) -> bool {
+    within_desired_accuracy(operation, context) && ballpark_allowed(operation, context)
+}
+
+struct Selection {
+    kept: Vec<bool>,
+    keeps_every_acceptable: bool,
+    has_operation_containing_area_of_interest_without_grid: bool,
+    area_of_interest: Option<AreaOfUse>,
+}
+
+fn select(
     operations: &[CandidateOperation],
     context: &OperationContext,
     extents: &Extents,
     force_strict_containment: bool,
-) -> Filtered {
+) -> Selection {
     // proj's FilterResults::filterOut
     let strict_containment = force_strict_containment
         || context.spatial_criterion == super::context::SpatialCriterion::StrictContainment;
@@ -117,9 +128,10 @@ pub(crate) fn filter_results(
             })
         });
 
-    let mut kept = Vec::new();
-    for operation in operations {
-        if !within_desired_accuracy(operation, context) || !ballpark_allowed(operation, context) {
+    let mut kept = vec![false; operations.len()];
+    let mut kept_any = false;
+    for (index, operation) in operations.iter().enumerate() {
+        if !acceptable(operation, context) {
             continue;
         }
         if let Some(area_of_interest) = &area_of_interest {
@@ -155,27 +167,68 @@ pub(crate) fn filter_results(
         if !operation.has_ballpark_transformation {
             has_only_ballpark = false;
         }
-        kept.push(operation.clone());
+        kept[index] = true;
+        kept_any = true;
     }
 
-    if (kept.is_empty() && !has_non_ballpark_with_extent)
-        || (has_only_ballpark && has_non_ballpark_without_extent)
-    {
-        kept.extend(
-            operations
-                .iter()
-                .filter(|operation| {
-                    within_desired_accuracy(operation, context)
-                        && ballpark_allowed(operation, context)
-                })
-                .cloned(),
-        );
-    }
-    Filtered {
-        operations: kept,
+    Selection {
+        kept,
+        keeps_every_acceptable: (!kept_any && !has_non_ballpark_with_extent)
+            || (has_only_ballpark && has_non_ballpark_without_extent),
         has_operation_containing_area_of_interest_without_grid,
         area_of_interest,
     }
+}
+
+pub(crate) fn filter_results(
+    operations: Vec<CandidateOperation>,
+    context: &OperationContext,
+    extents: &Extents,
+    force_strict_containment: bool,
+) -> Filtered {
+    let selection = select(&operations, context, extents, force_strict_containment);
+    let operations = if selection.keeps_every_acceptable {
+        // proj's filterOut appends every acceptable operation after the ones it kept, kept ones included
+        let mut kept: Vec<CandidateOperation> = operations
+            .iter()
+            .zip(&selection.kept)
+            .filter(|(_, kept)| **kept)
+            .map(|(operation, _)| operation.clone())
+            .collect();
+        kept.extend(
+            operations
+                .into_iter()
+                .filter(|operation| acceptable(operation, context)),
+        );
+        kept
+    } else {
+        operations
+            .into_iter()
+            .zip(selection.kept)
+            .filter_map(|(operation, kept)| kept.then_some(operation))
+            .collect()
+    };
+    Filtered {
+        operations,
+        has_operation_containing_area_of_interest_without_grid: selection
+            .has_operation_containing_area_of_interest_without_grid,
+        area_of_interest: selection.area_of_interest,
+    }
+}
+
+pub(crate) fn has_perfect_accuracy_result(
+    operations: &[CandidateOperation],
+    context: &OperationContext,
+    extents: &Extents,
+) -> bool {
+    let selection = select(operations, context, extents, true);
+    operations
+        .iter()
+        .zip(&selection.kept)
+        .filter(|(operation, kept)| {
+            **kept || (selection.keeps_every_acceptable && acceptable(operation, context))
+        })
+        .any(|(operation, _)| operation.accuracy_or_unknown() == 0.0)
 }
 
 struct Characteristics {
@@ -554,7 +607,7 @@ fn standard_library_sort(items: &mut [usize], less: &dyn Fn(usize, usize) -> boo
 }
 
 pub(crate) fn filter_and_sort(
-    operations: &[CandidateOperation],
+    operations: Vec<CandidateOperation>,
     context: &OperationContext,
     extents: &Extents,
     database: bool,
@@ -581,10 +634,15 @@ pub(crate) fn filter_and_sort(
             &infos[b],
         )
     });
-    let mut sorted: Vec<CandidateOperation> = order
-        .into_iter()
-        .map(|index| filtered.operations[index].clone())
-        .collect();
+    let mut rank = vec![0; order.len()];
+    for (position, index) in order.into_iter().enumerate() {
+        rank[index] = position;
+    }
+    let mut ranked: Vec<(usize, CandidateOperation)> =
+        rank.into_iter().zip(filtered.operations).collect();
+    ranked.sort_unstable_by_key(|(rank, _)| *rank);
+    let mut sorted: Vec<CandidateOperation> =
+        ranked.into_iter().map(|(_, operation)| operation).collect();
 
     let remove_synthetic_null_transforms = |sorted: &mut Vec<CandidateOperation>| {
         if filtered.has_operation_containing_area_of_interest_without_grid && sorted.len() > 1 {

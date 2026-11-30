@@ -1,7 +1,8 @@
 // adapted from PROJ src/iso19111/factory.cpp, operation/concatenatedoperation.cpp, operation/singleoperation.cpp and operation/conversion.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::collections::BTreeMap;
 use std::f64::consts::PI;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use super::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, epsg_code};
 use super::coordinate_operation::{
@@ -686,6 +687,16 @@ pub fn create_coordinate_reference_system_of(code: CrsCode<'_>) -> Result<Crs, E
     }
 }
 
+pub fn shared_coordinate_reference_system_of(code: CrsCode<'static>) -> Result<Arc<Crs>, Error> {
+    // proj's DatabaseContext keeps each CRS it builds by code, getCRSFromCache
+    static BUILT: Mutex<BTreeMap<CrsCode<'static>, Arc<Crs>>> = Mutex::new(BTreeMap::new());
+    if let Some(crs) = BUILT.lock().unwrap().get(&code) {
+        return Ok(Arc::clone(crs));
+    }
+    let crs = Arc::new(create_coordinate_reference_system_of(code)?);
+    Ok(Arc::clone(BUILT.lock().unwrap().entry(code).or_insert(crs)))
+}
+
 fn parameter_value(
     code: u32,
     name: &str,
@@ -775,18 +786,14 @@ struct OperationCommon {
     accuracies: Vec<String>,
 }
 
-fn operation_common(record: &OperationRecord<'_>) -> Result<OperationCommon, Error> {
+fn operation_common(record: &OperationRecord<'static>) -> Result<OperationCommon, Error> {
     Ok(OperationCommon {
         name: record.name.to_string(),
         identifiers: operation_identifiers(record.code),
         remarks: record.remarks.unwrap_or_default().to_string(),
         domains: usage_domains(record.extent_codes.iter().copied())?,
-        source_crs: Arc::new(create_coordinate_reference_system_of(
-            record.source_crs_code,
-        )?),
-        target_crs: Arc::new(create_coordinate_reference_system_of(
-            record.target_crs_code,
-        )?),
+        source_crs: shared_coordinate_reference_system_of(record.source_crs_code)?,
+        target_crs: shared_coordinate_reference_system_of(record.target_crs_code)?,
         accuracies: record_accuracies(record.accuracy),
     })
 }
@@ -812,7 +819,7 @@ fn build_transformation(
 }
 
 fn helmert_transformation(
-    record: &OperationRecord<'_>,
+    record: &OperationRecord<'static>,
     helmert: &HelmertParameters<'_>,
 ) -> Result<Transformation, Error> {
     let cannot = |reason: &str| cannot_build("transformation", record.code, reason.to_string());
@@ -939,12 +946,12 @@ fn create_interpolation_crs(
 ) -> Result<Option<Arc<Crs>>, Error> {
     parameters
         .interpolation_crs_code
-        .map(|code| create_coordinate_reference_system(code).map(Arc::new))
+        .map(|code| shared_coordinate_reference_system_of(CrsCode::Epsg(code)))
         .transpose()
 }
 
 fn grid_transformation(
-    record: &OperationRecord<'_>,
+    record: &OperationRecord<'static>,
     parameters: &TransformationParameters<'_>,
 ) -> Result<KnownInverse<CoordinateOperation>, Error> {
     let mut parameter_values = grid_parameter_values(parameters);
@@ -995,7 +1002,7 @@ const CONVERSION_METHODS_FILED_AS_TRANSFORMATIONS: [i32; 5] = [
 ];
 
 fn other_transformation(
-    record: &OperationRecord<'_>,
+    record: &OperationRecord<'static>,
     parameters: &TransformationParameters<'_>,
 ) -> Result<KnownInverse<Transformation>, Error> {
     if CONVERSION_METHODS_FILED_AS_TRANSFORMATIONS.contains(&(parameters.method.code as i32)) {
@@ -1927,7 +1934,7 @@ fn summed_accuracy(steps: &[CoordinateOperation]) -> Vec<String> {
 }
 
 fn concatenated_operation(
-    record: &OperationRecord<'_>,
+    record: &OperationRecord<'static>,
     record_steps: &[OperationStep<'_>],
 ) -> Result<ConcatenatedOperation, Error> {
     let code = record.code;
@@ -1942,8 +1949,8 @@ fn concatenated_operation(
         .iter()
         .map(chain_step)
         .collect::<Result<Vec<_>, Error>>()?;
-    let source_crs = create_coordinate_reference_system_of(record.source_crs_code)?;
-    let target_crs = create_coordinate_reference_system_of(record.target_crs_code)?;
+    let source_crs = shared_coordinate_reference_system_of(record.source_crs_code)?;
+    let target_crs = shared_coordinate_reference_system_of(record.target_crs_code)?;
     fix_steps(
         code,
         &mut chain,

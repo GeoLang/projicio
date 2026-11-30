@@ -177,26 +177,33 @@ fn starts_with_ignoring_case(text: &str, prefix: &str) -> bool {
         && text.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
 }
 
+struct ComparedFrame<'a> {
+    name: &'a str,
+    first_identifier: Option<&'a Identifier>,
+    ellipsoid: &'a Ellipsoid,
+    prime_meridian: &'a PrimeMeridian,
+    dynamic: Option<&'a DynamicFrame>,
+}
+
 fn names_match_through_aliases(
-    frame: &GeodeticReferenceFrame,
-    other: &GeodeticReferenceFrame,
+    frame: &ComparedFrame,
+    other: &ComparedFrame,
     frame_name: &str,
     other_name: &str,
 ) -> bool {
     // compareFromThisId and compareFromThisName of GeodeticReferenceFrame::hasEquivalentNameToUsingAlias
-    let compare_from_id =
-        |datum: &GeodeticReferenceFrame, datum_name: &str, compared_name: &str| {
-            let Some(identifier) = datum.identifiers.first() else {
-                return false;
-            };
-            let official_name = geodetic_datum_official_name(identifier);
-            let aliases = geodetic_datum_aliases_of_code(identifier);
-            let name_matches = |name: &str| {
-                official_name.is_some_and(|official_name| is_equivalent_name(name, official_name))
-                    || aliases.iter().any(|alias| is_equivalent_name(name, alias))
-            };
-            name_matches(datum_name) && name_matches(compared_name)
+    let compare_from_id = |datum: &ComparedFrame, datum_name: &str, compared_name: &str| {
+        let Some(identifier) = datum.first_identifier else {
+            return false;
         };
+        let official_name = geodetic_datum_official_name(identifier);
+        let aliases = geodetic_datum_aliases_of_code(identifier);
+        let name_matches = |name: &str| {
+            official_name.is_some_and(|official_name| is_equivalent_name(name, official_name))
+                || aliases.iter().any(|alias| is_equivalent_name(name, alias))
+        };
+        name_matches(datum_name) && name_matches(compared_name)
+    };
     let compare_from_name = |datum_name: &str, compared_name: &str| {
         geodetic_datum_aliases_of_name(datum_name)
             .iter()
@@ -208,10 +215,7 @@ fn names_match_through_aliases(
         || compare_from_name(other_name, frame_name)
 }
 
-fn has_equivalent_name_using_alias(
-    frame: &GeodeticReferenceFrame,
-    other: &GeodeticReferenceFrame,
-) -> bool {
+fn has_equivalent_name_using_alias(frame: &ComparedFrame, other: &ComparedFrame) -> bool {
     // GeodeticReferenceFrame::hasEquivalentNameToUsingAlias
     let compare = |frame_name: &str, other_name: &str| {
         if frame_name == other_name || frame_name == "unknown" || other_name == "unknown" {
@@ -226,8 +230,8 @@ fn has_equivalent_name_using_alias(
         names_match_through_aliases(frame, other, frame_name, other_name)
     };
     // PROJ: Esri prefixes datum names with "D_", PROJ issue 4514
-    let name = frame.name.as_str();
-    let other_name = other.name.as_str();
+    let name = frame.name;
+    let other_name = other.name;
     let this_has_prefix = starts_with_ignoring_case(name, "D_");
     let other_has_prefix = starts_with_ignoring_case(other_name, "D_");
     if this_has_prefix && !other_has_prefix {
@@ -239,18 +243,34 @@ fn has_equivalent_name_using_alias(
     compare(name, other_name)
 }
 
-impl GeodeticReferenceFrame {
-    pub fn is_equivalent_to(&self, other: &Self) -> bool {
-        let names_equivalent = is_equivalent_name(&self.name, &other.name)
+impl ComparedFrame<'_> {
+    fn is_equivalent_to(&self, other: &ComparedFrame) -> bool {
+        let names_equivalent = is_equivalent_name(self.name, other.name)
             || has_equivalent_name_using_alias(self, other)
-            || names_are_equivalent(&self.name, &other.name);
+            || names_are_equivalent(self.name, other.name);
         if !names_equivalent
-            || !self.prime_meridian.is_equivalent_to(&other.prime_meridian)
-            || !self.ellipsoid.is_equivalent_to(&other.ellipsoid)
+            || !self.prime_meridian.is_equivalent_to(other.prime_meridian)
+            || !self.ellipsoid.is_equivalent_to(other.ellipsoid)
         {
             return false;
         }
-        dynamic_frames_are_equivalent(self.dynamic.as_ref(), other.dynamic.as_ref())
+        dynamic_frames_are_equivalent(self.dynamic, other.dynamic)
+    }
+}
+
+impl GeodeticReferenceFrame {
+    fn compared(&self) -> ComparedFrame<'_> {
+        ComparedFrame {
+            name: &self.name,
+            first_identifier: self.identifiers.first(),
+            ellipsoid: &self.ellipsoid,
+            prime_meridian: &self.prime_meridian,
+            dynamic: self.dynamic.as_ref(),
+        }
+    }
+
+    pub fn is_equivalent_to(&self, other: &Self) -> bool {
+        self.compared().is_equivalent_to(&other.compared())
     }
 
     pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
@@ -334,20 +354,30 @@ pub struct DatumEnsemble<Member = GeodeticReferenceFrame> {
 }
 
 impl DatumEnsemble {
-    pub fn as_datum(&self) -> GeodeticReferenceFrame {
+    fn compared_datum(&self) -> ComparedFrame<'_> {
         // TODO: PROJ builds the datum from the registry when the ensemble has an identifier
         let first_member = &self.members[0];
-        let name = ensemble_name_to_non_ensemble_name(&self.name).unwrap_or(self.name.as_str());
+        ComparedFrame {
+            name: ensemble_name_to_non_ensemble_name(&self.name).unwrap_or(self.name.as_str()),
+            first_identifier: self.identifiers.first(),
+            ellipsoid: &first_member.ellipsoid,
+            prime_meridian: &first_member.prime_meridian,
+            dynamic: None,
+        }
+    }
+
+    pub fn as_datum(&self) -> GeodeticReferenceFrame {
+        let datum = self.compared_datum();
         GeodeticReferenceFrame {
-            name: name.to_string(),
-            identifiers: self.identifiers.iter().take(1).cloned().collect(),
+            name: datum.name.to_string(),
+            identifiers: datum.first_identifier.into_iter().cloned().collect(),
             remarks: String::new(),
             domains: Vec::new(),
             anchor: None,
             anchor_epoch: None,
-            ellipsoid: first_member.ellipsoid.clone(),
-            prime_meridian: first_member.prime_meridian.clone(),
-            dynamic: None,
+            ellipsoid: datum.ellipsoid.clone(),
+            prime_meridian: datum.prime_meridian.clone(),
+            dynamic: datum.dynamic.cloned(),
         }
     }
 }
@@ -396,13 +426,13 @@ impl GeodeticDatum {
             (Self::Ensemble(ensemble), Self::Ensemble(other_ensemble)) => {
                 names_are_equivalent(&ensemble.name, &other_ensemble.name)
                     && ensemble
-                        .as_datum()
-                        .is_equivalent_to(&other_ensemble.as_datum())
+                        .compared_datum()
+                        .is_equivalent_to(&other_ensemble.compared_datum())
             }
             (Self::ReferenceFrame(frame), Self::Ensemble(ensemble))
-            | (Self::Ensemble(ensemble), Self::ReferenceFrame(frame)) => {
-                frame.is_equivalent_to(&ensemble.as_datum())
-            }
+            | (Self::Ensemble(ensemble), Self::ReferenceFrame(frame)) => frame
+                .compared()
+                .is_equivalent_to(&ensemble.compared_datum()),
         }
     }
 }

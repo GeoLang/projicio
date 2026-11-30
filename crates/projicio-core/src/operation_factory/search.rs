@@ -13,7 +13,10 @@ use super::candidate::{
 use super::context::{IntermediateCrsUse, OperationAuthority, OperationContext};
 use super::execution::proj_string_export;
 use super::extent::{AreaOfUse, BoundingBox, crs_area_of_use, pseudo_area, registry_area};
-use super::filter::{Extents, filter_and_sort, filter_results, rejected_for_missing_grid};
+use super::filter::{
+    Extents, filter_and_sort, filter_results, has_perfect_accuracy_result,
+    rejected_for_missing_grid,
+};
 use super::synthesized::{
     axis_count, axis_order_reversal, ballpark_geocentric_translation, ballpark_geographic_offset,
     datum_name, geodetic_datum, geographic_geocentric_conversion, intermediate_geographic_crs,
@@ -23,7 +26,7 @@ use super::synthesized::{
 use crate::Error;
 use crate::iso19111::authority_factory::{
     create_coordinate_operation, create_coordinate_reference_system,
-    create_coordinate_reference_system_of,
+    create_coordinate_reference_system_of, shared_coordinate_reference_system_of,
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure};
 use crate::iso19111::coordinate_system::{AxisOrder, EllipsoidalCs};
@@ -42,7 +45,7 @@ const MAX_RECURSION_DEPTH: usize = 10;
 const UNKNOWN_BASED_ON: &str = "Unknown based on ";
 
 struct ResolvedCrs {
-    crs: Crs,
+    crs: Arc<Crs>,
     extent: Option<AreaOfUse>,
 }
 
@@ -95,7 +98,7 @@ fn registered_code_by_name(
     }
 }
 
-fn registered_by_first_identifier(crs: &Crs) -> Result<Option<Crs>, Error> {
+fn registered_by_first_identifier(crs: &Crs) -> Result<Option<Arc<Crs>>, Error> {
     // getResolvedCRS builds the CRS of the first identifier through createGeographicCRS, createProjectedCRS or createCompoundCRS
     let Some(identifier) = crs.identifiers().first() else {
         return Ok(None);
@@ -110,7 +113,7 @@ fn registered_by_first_identifier(crs: &Crs) -> Result<Option<Crs>, Error> {
     let Some(code) = code else {
         return Ok(None);
     };
-    let registered = match create_coordinate_reference_system_of(code) {
+    let registered = match shared_coordinate_reference_system_of(code) {
         Ok(registered) => registered,
         // getResolvedCRS skips an identifier proj.db does not hold
         Err(Error::NoSuchAuthorityCode { .. }) => return Ok(None),
@@ -118,7 +121,7 @@ fn registered_by_first_identifier(crs: &Crs) -> Result<Option<Crs>, Error> {
     };
     // createGeographicCRS, createProjectedCRS and createCompoundCRS raise for a code of another kind
     let same_kind = matches!(
-        (crs, &registered),
+        (crs, registered.as_ref()),
         (Crs::Geographic(_), Crs::Geographic(_))
             | (Crs::Projected(_), Crs::Projected(_))
             | (Crs::Compound(_), Crs::Compound(_))
@@ -128,12 +131,12 @@ fn registered_by_first_identifier(crs: &Crs) -> Result<Option<Crs>, Error> {
 
 struct RegisteredMatch {
     extent: Option<AreaOfUse>,
-    equivalent: Option<Crs>,
+    equivalent: Option<Arc<Crs>>,
 }
 
 fn matched_against(
     crs: &Crs,
-    registered: Option<Crs>,
+    registered: Option<Arc<Crs>>,
     extent: Option<AreaOfUse>,
 ) -> RegisteredMatch {
     let Some(registered) = registered else {
@@ -157,7 +160,7 @@ fn matched_against(
 impl RegisteredMatch {
     fn into_resolved(self, crs: &Crs) -> ResolvedCrs {
         ResolvedCrs {
-            crs: self.equivalent.unwrap_or_else(|| crs.clone()),
+            crs: self.equivalent.unwrap_or_else(|| Arc::new(crs.clone())),
             extent: self.extent,
         }
     }
@@ -183,7 +186,7 @@ fn resolved_crs(crs: &Crs, authority: OperationAuthority) -> Result<ResolvedCrs,
         Crs::Compound(_) => ObjectNameTable::CompoundCrs,
         Crs::Geodetic(_) | Crs::Bound(_) | Crs::Vertical(_) | Crs::Engineering(_) => {
             return Ok(ResolvedCrs {
-                crs: crs.clone(),
+                crs: Arc::new(crs.clone()),
                 extent,
             });
         }
@@ -193,7 +196,7 @@ fn resolved_crs(crs: &Crs, authority: OperationAuthority) -> Result<ResolvedCrs,
         return Ok(matched_against(crs, registered, extent).into_resolved(crs));
     }
     let registered = registered_code_by_name(crs, name_table, authority)?
-        .map(create_coordinate_reference_system_of)
+        .map(shared_coordinate_reference_system_of)
         .transpose()?;
     let matched = matched_against(crs, registered, extent);
     let Crs::Compound(compound) = crs else {
@@ -209,7 +212,7 @@ fn resolved_crs(crs: &Crs, authority: OperationAuthority) -> Result<ResolvedCrs,
     }
     if has_usage {
         return Ok(ResolvedCrs {
-            crs: crs.clone(),
+            crs: Arc::new(crs.clone()),
             extent: matched.extent,
         });
     }
@@ -219,7 +222,7 @@ fn resolved_crs(crs: &Crs, authority: OperationAuthority) -> Result<ResolvedCrs,
         component_extents.push(resolved_crs(component, authority)?.extent);
     }
     Ok(ResolvedCrs {
-        crs: crs.clone(),
+        crs: Arc::new(crs.clone()),
         extent: intersection_of(component_extents),
     })
 }
@@ -235,7 +238,7 @@ pub fn create_operations(
     let mut search = Search::new(source.extent, target.extent, context, true);
     let operations = search.operations(&source.crs, &target.crs)?;
     Ok(filter_and_sort(
-        &operations,
+        operations,
         context,
         &search.extents(),
         true,
@@ -293,7 +296,7 @@ fn create_operation_without_database(
         false,
     );
     let operations = search.operations(source, target)?;
-    filter_and_sort(&operations, &context, &search.extents(), false)
+    filter_and_sort(operations, &context, &search.extents(), false)
         .into_iter()
         .next()
         .ok_or_else(|| Error::NoOperation {
@@ -1031,13 +1034,6 @@ impl<'a> Search<'a> {
         Ok(found)
     }
 
-    fn has_perfect_accuracy_result(&self, operations: &[CandidateOperation]) -> bool {
-        filter_results(operations, self.context, &self.extents(), true)
-            .operations
-            .iter()
-            .any(|operation| operation.accuracy_or_unknown() == 0.0)
-    }
-
     fn has_too_small_areas(&self, operations: &[CandidateOperation]) -> bool {
         // proj's hasTooSmallAreas, whose limit of 10 keeps the search short between WGS 84 and NAD83(CSRS)v2
         if operations.is_empty() || operations.len() >= 10 {
@@ -1117,7 +1113,7 @@ impl<'a> Search<'a> {
         let direct = self.find_ops_in_registry_direct(source, target)?;
         *found = direct.operations;
         let mut direct_non_empty_before_filtering = direct.non_empty_before_filtering;
-        if self.has_perfect_accuracy_result(found) {
+        if has_perfect_accuracy_result(found, self.context, &self.extents()) {
             return Ok(true);
         }
         let mut filter_and_check_perfect = false;
@@ -1235,7 +1231,8 @@ impl<'a> Search<'a> {
             }
         }
 
-        Ok(filter_and_check_perfect && self.has_perfect_accuracy_result(found))
+        Ok(filter_and_check_perfect
+            && has_perfect_accuracy_result(found, self.context, &self.extents()))
     }
 
     fn point_motion_operations_for(
@@ -1375,7 +1372,7 @@ impl<'a> Search<'a> {
                         continue;
                     }
                     if !found.is_empty() {
-                        let filtered = filter_results(&found, self.context, &self.extents(), false);
+                        let filtered = filter_results(found, self.context, &self.extents(), false);
                         return Ok(DirectOperations {
                             operations: filtered.operations,
                             non_empty_before_filtering: true,
@@ -1592,7 +1589,7 @@ impl<'a> Search<'a> {
                 };
                 if !found.is_empty() {
                     return Ok(
-                        filter_results(&found, self.context, &self.extents(), false).operations
+                        filter_results(found, self.context, &self.extents(), false).operations
                     );
                 }
             }

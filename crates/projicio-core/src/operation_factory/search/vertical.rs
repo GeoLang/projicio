@@ -1,7 +1,7 @@
 // adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp (createOperationsVertToVert, createOperationsVertToGeog, createOperationsVertToGeogSynthetized, createOperationsBoundToVert, createOperationsBoundToGeog, createOperationsGeogToVertFromGeoid, createOperationsGeogToVertWithIntermediateVert, createOperationsVertToVertWithIntermediateVert, createOperationsGeogToVertWithAlternativeGeog, createOperationsFromDatabaseWithVertCRS, findOpsInRegistryDirectTo, findCandidateVertCRSForDatum, createOperationsCompoundToGeog, createOperationsCompoundToCompound, getInterpolationGeogCRS, useCompatibleTransformationsForSameSourceTarget, createHorizVerticalPROJBased, createHorizVerticalHorizPROJBased, createHorizNullVerticalPROJBased) and src/iso19111/crs.cpp (promoteTo3D, demoteTo2D, is2DPartOf3D) (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use super::{Search, geographic_to_geographic, inverses, operations_from_any};
 use crate::Error;
@@ -875,16 +875,55 @@ fn refuse_geoid_grids_with_another_datum(
     )))
 }
 
-fn official_name(records: &'static [ObjectNameRecord], row: &ObjectNameRecord) -> &'static str {
-    records
+fn records_of_table(table: ObjectNameTable) -> &'static [ObjectNameRecord] {
+    static BY_TABLE: OnceLock<HashMap<ObjectNameTable, &'static [ObjectNameRecord]>> =
+        OnceLock::new();
+    let by_table = BY_TABLE.get_or_init(|| {
+        // generate.py writes the rows of each table together
+        registry::crs_and_vertical_datum_names()
+            .chunk_by(|record, next| record.table == next.table)
+            .map(|records| (records[0].table, records))
+            .collect()
+    });
+    by_table[&table]
+}
+
+fn official_name(row: &ObjectNameRecord) -> &'static str {
+    let records = records_of_table(row.table);
+    let key = |record: &ObjectNameRecord| (record.auth_name, record.code);
+    // generate.py sorts the rows of each table by authority and code
+    let start = records.partition_point(|record| key(record) < key(row));
+    records[start..]
         .iter()
-        .find(|record| {
-            record.table == row.table
-                && (record.auth_name, record.code) == (row.auth_name, row.code)
-                && !record.is_alias
-        })
+        .take_while(|record| key(record) == key(row))
+        .find(|record| !record.is_alias)
         .expect("proj.db joins every alias to its object")
         .name
+}
+
+fn records_named_ignoring_ascii_case(
+    table: ObjectNameTable,
+    name: &str,
+) -> impl Iterator<Item = &'static ObjectNameRecord> {
+    static BY_TABLE_AND_LENGTH: OnceLock<
+        HashMap<(ObjectNameTable, usize), Vec<&'static ObjectNameRecord>>,
+    > = OnceLock::new();
+    let by_table_and_length = BY_TABLE_AND_LENGTH.get_or_init(|| {
+        let mut by_table_and_length: HashMap<_, Vec<_>> = HashMap::new();
+        for record in registry::crs_and_vertical_datum_names() {
+            by_table_and_length
+                .entry((record.table, record.name.len()))
+                .or_default()
+                .push(record);
+        }
+        by_table_and_length
+    });
+    by_table_and_length
+        .get(&(table, name.len()))
+        .map_or(&[][..], Vec::as_slice)
+        .iter()
+        .copied()
+        .filter(move |record| record.name.eq_ignore_ascii_case(name))
 }
 
 pub(super) fn objects_named_up_to_two(
@@ -898,15 +937,10 @@ pub(super) fn objects_named_up_to_two(
         None => (searched_name, false),
     };
     let epsg_only = authority == OperationAuthority::Epsg;
-    let records = registry::crs_and_vertical_datum_names();
     // proj.db compares names with COLLATE NOCASE, which folds ASCII letters only
-    let mut rows: Vec<&'static ObjectNameRecord> = records
-        .iter()
+    let mut rows: Vec<&'static ObjectNameRecord> = records_named_ignoring_ascii_case(table, name)
         .filter(|record| {
-            record.table == table
-                && record.name.eq_ignore_ascii_case(name)
-                && (record.deprecated || !deprecated_only)
-                && (record.auth_name == "EPSG" || !epsg_only)
+            (record.deprecated || !deprecated_only) && (record.auth_name == "EPSG" || !epsg_only)
         })
         .collect();
     // ORDER BY deprecated, is_alias, length(name), name LIMIT 2
@@ -938,19 +972,14 @@ pub(super) fn objects_named_up_to_two(
     let exact_matches = found
         .iter()
         .filter(|row| {
-            is_equivalent_name_without_bigger_differences(
-                official_name(records, row),
-                searched_name,
-            )
+            is_equivalent_name_without_bigger_differences(official_name(row), searched_name)
         })
         .count();
     let exact_alias_matches = found
         .iter()
         .filter(|row| {
-            !is_equivalent_name_without_bigger_differences(
-                official_name(records, row),
-                searched_name,
-            ) && is_equivalent_name_without_bigger_differences(row.name, searched_name)
+            !is_equivalent_name_without_bigger_differences(official_name(row), searched_name)
+                && is_equivalent_name_without_bigger_differences(row.name, searched_name)
         })
         .count();
     if exact_matches + exact_alias_matches == 0 {
@@ -967,8 +996,7 @@ pub(super) fn objects_named_up_to_two(
     found
         .into_iter()
         .filter(|row| {
-            name_matches(official_name(records, row))
-                || (exact_matches == 0 && name_matches(row.name))
+            name_matches(official_name(row)) || (exact_matches == 0 && name_matches(row.name))
         })
         .collect()
 }
@@ -1579,7 +1607,7 @@ impl Search<'_> {
                 }
                 if !found.is_empty() {
                     return Ok(crate::operation_factory::filter::filter_results(
-                        &found,
+                        found,
                         self.context,
                         &self.extents(),
                         false,

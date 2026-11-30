@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use crate::horizontal_shift_grid::{NULL_GRID, accepted_names, grid_list_entries, is_available};
-use crate::iso19111::authority_factory::create_coordinate_reference_system;
+use crate::iso19111::authority_factory::{
+    create_coordinate_reference_system, shared_coordinate_reference_system_of,
+};
 use crate::iso19111::common::UnitOfMeasure;
 use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs,
@@ -13,6 +15,7 @@ use crate::iso19111::{BoundCrs, CompoundCrs, Crs, GeographicCrs, ProjectedCrs};
 use crate::operation_factory::{
     CandidateOperations, CrsToCrsOptions, operations_with_known_grids_available,
 };
+use crate::registry::CrsCode;
 use crate::{Coord3d, Error};
 
 pub struct Transform {
@@ -56,8 +59,8 @@ impl Transform {
         epoch: Option<f64>,
         options: CrsToCrsOptions,
     ) -> Result<Self, Error> {
-        let source = Arc::new(crs_from_spec(from)?);
-        let target = Arc::new(crs_from_spec(to)?);
+        let source = crs_from_spec(from)?;
+        let target = crs_from_spec(to)?;
         Ok(Self::from_operations(CandidateOperations::build(
             source, target, epoch, None, options,
         )?))
@@ -296,18 +299,18 @@ fn parse_epsg(code: &str) -> Result<u32, Error> {
         .map_err(|_| Error::UnsupportedCrs(code.to_string()))
 }
 
-fn crs_from_spec(spec: &str) -> Result<Crs, Error> {
+fn crs_from_spec(spec: &str) -> Result<Arc<Crs>, Error> {
     let trimmed = spec.trim();
     if trimmed.starts_with('{') {
-        return Crs::from_projjson(trimmed);
+        return Crs::from_projjson(trimmed).map(Arc::new);
     }
     if is_proj_string(trimmed) {
-        return Crs::from_proj_string(trimmed);
+        return Crs::from_proj_string(trimmed).map(Arc::new);
     }
     if is_wkt(trimmed) {
-        return Crs::from_wkt(trimmed);
+        return Crs::from_wkt(trimmed).map(Arc::new);
     }
-    create_coordinate_reference_system(parse_epsg(trimmed)?)
+    shared_coordinate_reference_system_of(CrsCode::Epsg(parse_epsg(trimmed)?))
 }
 
 const WGS84_GEOGRAPHIC: u32 = 4326;

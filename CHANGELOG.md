@@ -399,6 +399,19 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-11-30: a CRS built from a registry code is built once per process and shared as an
+  `Arc<Crs>`, as PROJ's `DatabaseContext` caches it in `getCRSFromCache`. The source,
+  target and interpolation CRSs of registry operations, the CRS of an EPSG code given to
+  `Transform` and the registered CRS a source or target resolves to come from that cache.
+  `filter_results` and `filter_and_sort` move the operations they keep where they copied
+  them, `filter_and_sort` twice. `GeodeticDatum::is_equivalent_to` compares an ensemble
+  through its first member in place where it built a reference frame. Looking up a CRS by
+  name compares the names of one table and length only, and finds an official name by
+  binary search, where both scanned all 28,906 names. EPSG:4326 to 32618 makes 442
+  allocations per `Transform::new` where it made 1786, and Amersfoort to WGS 84 makes 1001
+  where it made 2701. A repeat `Transform::new` went from 137 to 72 µs for Amersfoort to
+  WGS 84, 181 to 118 for NAD27 to NAD83, 77 to 22 for EPSG:4326 to 32618 and 228 to 46 for
+  an ESRI WKT.
 - 2026-11-30: a GeoTIFF grid keeps every block it decodes for the life of the grid, one
   slot per block read without a lock, where it kept the last 12 behind a lock as PROJ does.
   Memory grows to the decoded size of the blocks points touch, 150 MB for all of

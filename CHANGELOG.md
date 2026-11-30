@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-30: `Crs::to_wkt_with_axes` writes an AXIS for every coordinate system axis, as
+  `proj_as_wkt` does with `OUTPUT_AXIS=YES`. Its WKT1 GDAL is what GDAL 3.12.4's
+  `exportToWkt` with `FORMAT=WKT1_GDAL` writes, the definition GDAL's geopackage driver
+  stores, byte for byte for all 7709 EPSG geodetic, projected, vertical and compound CRSs,
+  deprecated ones included, and both refuse the same 325.
 - 2026-11-30: `Crs::normalized_for_visualization` as PROJ's `CRS::normalizeForVisualization`
   does, for a geographic, projected, compound and bound CRS, where a projected or compound CRS
   whose axis order PROJ switches raised. The normalized CRS has its first two axes swapped,

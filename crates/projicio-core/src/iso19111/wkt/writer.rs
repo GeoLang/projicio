@@ -65,6 +65,18 @@ impl Crs {
         write_crs(&mut formatter, self)?;
         Ok(formatter.into_string())
     }
+
+    pub fn to_wkt_with_axes(
+        &self,
+        dialect: WktDialect,
+        layout: WktLayout,
+    ) -> Result<String, Error> {
+        // proj_as_wkt with OUTPUT_AXIS=YES, which gdal's OGRSpatialReference::exportToWkt passes for every format but WKT1_ESRI
+        let mut formatter = Formatter::new(dialect, layout);
+        formatter.output_axis = OutputAxisRule::Yes;
+        write_crs(&mut formatter, self)?;
+        Ok(formatter.into_string())
+    }
 }
 
 fn write_crs(f: &mut Formatter, crs: &Crs) -> Result<(), Error> {

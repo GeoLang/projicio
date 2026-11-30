@@ -1637,3 +1637,32 @@ fn registry_crs_writes_the_area_projinfo_writes() {
     let area = "AREA[\"Norway - west of 3°30'W of Oslo (7°13'22.5\"\"E of Greenwich).\"]";
     assert!(wkt.contains(area), "{wkt}");
 }
+
+#[test]
+fn wkt1_with_axes_writes_what_gdal_writes() {
+    let cases = [
+        (
+            4326,
+            include_str!("data/wkt/wkt1_gdal_with_axes/epsg_4326.wkt"),
+        ),
+        (
+            3006,
+            include_str!("data/wkt/wkt1_gdal_with_axes/epsg_3006.wkt"),
+        ),
+        (
+            3031,
+            include_str!("data/wkt/wkt1_gdal_with_axes/epsg_3031.wkt"),
+        ),
+        (
+            4807,
+            include_str!("data/wkt/wkt1_gdal_with_axes/epsg_4807.wkt"),
+        ),
+    ];
+    for (code, expected) in cases {
+        let crs = create_coordinate_reference_system(code).expect("registry crs");
+        let wkt = crs
+            .to_wkt_with_axes(WktDialect::Wkt1Gdal, WktLayout::SingleLine)
+            .unwrap_or_else(|error| panic!("EPSG:{code}: {error}"));
+        assert_eq!(wkt, expected, "EPSG:{code}");
+    }
+}

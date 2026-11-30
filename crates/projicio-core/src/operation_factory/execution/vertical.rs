@@ -371,8 +371,8 @@ pub(super) fn constant_geoid_height(
     Ok(VerticalStep::Offset(offset.directed(method.inverse)))
 }
 
-const PARAMETER_INCLINATION_IN_LATITUDE: i32 = 8730;
-const PARAMETER_INCLINATION_IN_LONGITUDE: i32 = 8731;
+pub(super) const PARAMETER_INCLINATION_IN_LATITUDE: i32 = 8730;
+pub(super) const PARAMETER_INCLINATION_IN_LONGITUDE: i32 = 8731;
 
 pub(super) fn vertical_offset_and_slope(
     method: &MethodCode,
@@ -453,11 +453,16 @@ pub(super) fn vertical_grid(
     })
 }
 
-pub(super) fn vertical_offset_by_velocity_grid(
+pub(super) struct VerticalVelocityGrid<'a> {
+    pub(super) interpolation: &'a Crs,
+    pub(super) file_name: &'a str,
+    pub(super) elapsed_years: f64,
+}
+
+pub(super) fn vertical_velocity_grid<'a>(
     method: &MethodCode,
-    transformation: &Transformation,
-    position: GridPosition<'_>,
-) -> Result<VerticalStep, NotExecutable> {
+    transformation: &'a Transformation,
+) -> Result<VerticalVelocityGrid<'a>, NotExecutable> {
     // singleoperation.cpp Transformation::_exportToPROJString for Vertical Offset using NEU velocity grid (NTv2_Vel)
     let method_name = &transformation.method.name;
     let (forward_source, forward_target) =
@@ -484,11 +489,24 @@ pub(super) fn vertical_offset_by_velocity_grid(
         PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE,
         method_name,
     )?;
-    let ellipsoid = crs_ellipsoid(interpolation)?;
-    let shift = velocity_grid_shift(
+    Ok(VerticalVelocityGrid {
+        interpolation,
         file_name,
+        elapsed_years: target_year - source_year,
+    })
+}
+
+pub(super) fn vertical_offset_by_velocity_grid(
+    method: &MethodCode,
+    transformation: &Transformation,
+    position: GridPosition<'_>,
+) -> Result<VerticalStep, NotExecutable> {
+    let grid = vertical_velocity_grid(method, transformation)?;
+    let ellipsoid = crs_ellipsoid(grid.interpolation)?;
+    let shift = velocity_grid_shift(
+        grid.file_name,
         &ellipsoid,
-        DeformationTime::Elapsed(target_year - source_year),
+        DeformationTime::Elapsed(grid.elapsed_years),
     )
     .map_err(grid_not_executable)?;
     Ok(VerticalStep::Velocity {

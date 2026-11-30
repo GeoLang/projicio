@@ -1,40 +1,71 @@
-// adapted from PROJ src/iso19111/io.cpp (PROJStringFormatter::toString), src/iso19111/operation/singleoperation.cpp (setupPROJGeodeticSourceCRS, setupPROJGeodeticTargetCRS, Transformation::_exportToPROJString), src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString), src/iso19111/crs.cpp (GeodeticCRS::addAngularUnitConvertAndAxisSwap, GeographicCRS::_exportToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap) and src/iso19111/operation/coordinateoperationfactory.cpp (FilterResults::sort) (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/iso19111/io.cpp (PROJStringFormatter::toString), src/iso19111/operation/singleoperation.cpp (setupPROJGeodeticSourceCRS, setupPROJGeodeticTargetCRS, Transformation::_exportToPROJString, PointMotionOperation::_exportToPROJString, substitutePROJAlternativeGridNames), src/iso19111/operation/transformation.cpp (Transformation::inverseAsTransformation), src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString), src/iso19111/crs.cpp (GeodeticCRS::addAngularUnitConvertAndAxisSwap, GeographicCRS::_exportToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap) and src/iso19111/operation/coordinateoperationfactory.cpp (FilterResults::sort) (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::borrow::Cow;
 use std::f64::consts::PI;
 
-use super::deformation::{GeocentricShift, GeocentricShifts};
-use super::vertical::VerticalStep;
+use super::super::synthesized::{geodetic_datum, prime_meridian};
+use super::deformation::{
+    file_parameter, is_geographic_2d_crs, parameter_years, velocity_grid_offset,
+};
+use super::vertical::{
+    PARAMETER_INCLINATION_IN_LATITUDE, PARAMETER_INCLINATION_IN_LONGITUDE, VerticalStep,
+    vertical_velocity_grid,
+};
 use super::{
     CandidateOperation, CoordinateOperation, ExecutableStep, GeodeticEnd, GeographicAxes,
-    GridPosition, INVERSE_OF, METHOD_GEOGRAPHIC_2D_OFFSETS,
+    GridPosition, INVERSE_OF, METHOD_AFFINE_PARAMETRIC, METHOD_AXIS_ORDER_REVERSAL_2D,
+    METHOD_AXIS_ORDER_REVERSAL_3D, METHOD_CHANGE_VERTICAL_UNIT,
+    METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN, METHOD_GEOGRAPHIC_2D_OFFSETS,
     METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS, METHOD_GEOGRAPHIC_3D_OFFSETS,
-    METHOD_LONGITUDE_ROTATION, METHOD_NADCON, METHOD_NADCON5_2D, METHOD_NTV1, METHOD_NTV2,
-    NotExecutable, NotExecutableKind, PlanarAxes, compile_step, degree_geographic_axis_swap,
-    file_names, flattened_steps, general_shift_direction, geographic_axes, grid_files, method_code,
-    planar_axes, proj_based_with_run_order_steps, proj_cart_pair_cancels, proj_step_back,
+    METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_LONGITUDE_ROTATION,
+    METHOD_NADCON, METHOD_NADCON5_2D, METHOD_NTV1, METHOD_NTV2, METHOD_SIMILARITY,
+    METHOD_VERTICAL_OFFSET, MethodCode, NotExecutable, NotExecutableKind, PlanarAxes, compile_step,
+    degree_geographic_axis_swap, flattened_steps, general_shift_direction, general_shift_file,
+    geographic_axes, grid_files, method_code, method_code_with_proj_names, planar_axes,
+    proj_based_with_run_order_steps, proj_cart_pair_cancels, proj_step_back, projected_component,
     si_parameters, transformation_method_code,
 };
 use crate::datum_transformation::Helmert;
-use crate::horizontal_shift_grid::{VerticalGridMethod, vertical_method_and_grid_file};
-use crate::iso19111::coordinate_operation::PARAMETER_TIN_OFFSET_FILE;
+use crate::horizontal_shift_grid::{
+    InterpolationCrs, VerticalGridMethod, interpolation_crs_side, vertical_method_and_grid_file,
+};
+use crate::iso19111::common::UnitOfMeasure;
+use crate::iso19111::coordinate_operation::{
+    PARAMETER_GEOCENTRIC_TRANSLATION_FILE, PARAMETER_LATITUDE_DIFFERENCE_FILE,
+    PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE, PARAMETER_POINT_MOTION_VELOCITY_NORTH_GRID_FILE,
+    PARAMETER_SCALE_DIFFERENCE, PARAMETER_TIN_OFFSET_FILE, PARAMETER_X_AXIS_ROTATION,
+    PARAMETER_X_AXIS_TRANSLATION, PARAMETER_Y_AXIS_ROTATION, PARAMETER_Y_AXIS_TRANSLATION,
+    PARAMETER_Z_AXIS_ROTATION, PARAMETER_Z_AXIS_TRANSLATION,
+};
 use crate::iso19111::coordinate_system::AxisDirection;
+use crate::iso19111::datum::Ellipsoid as DatumEllipsoid;
 use crate::iso19111::method_and_parameter_codes::{
     METHOD_CARTESIAN_GRID_OFFSETS_BY_TIN_INTERPOLATION_JSON,
+    METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_GTG_AND_NEU_VELOCITIES_GTG,
     METHOD_GEOCENTRIC_TRANSLATIONS_USING_NEU_VELOCITY_GRID_GTG,
     METHOD_GEOGRAPHIC2D_OFFSETS_BY_TIN_INTERPOLATION_JSON,
-    METHOD_GEOGRAPHIC3D_OFFSET_BY_VELOCITY_GRID_NTV2_VEL, METHOD_NEW_ZEALAND_DEFORMATION_MODEL,
+    METHOD_GEOGRAPHIC3D_OFFSET_BY_VELOCITY_GRID_NTV2_VEL, METHOD_NADCON5_3D,
+    METHOD_NEW_ZEALAND_DEFORMATION_MODEL, METHOD_POINT_MOTION_BY_GRID_CANADA_NTV2_VEL,
+    METHOD_POINT_MOTION_GEOCEN_DOMAIN_USING_NEU_VELOCITY_GRID_GRAVSOFT,
+    METHOD_POINT_MOTION_GEOG3D_DOMAIN_USING_NEU_VELOCITY_GRID_NTV2_VEL,
     METHOD_POSITION_VECTOR_GEOCENTRIC_AND_NEU_VELOCITIES_GTG,
     METHOD_VERTICAL_OFFSET_BY_TIN_INTERPOLATION_JSON,
-    METHOD_VERTICAL_OFFSET_USING_NEU_VELOCITY_GRID_NTV2_VEL, PARAMETER_LONGITUDE_OFFSET,
+    METHOD_VERTICAL_OFFSET_USING_NEU_VELOCITY_GRID_NTV2_VEL, PARAMETER_GEOID_HEIGHT,
+    PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE, PARAMETER_LATITUDE_OFFSET,
+    PARAMETER_LONGITUDE_OFFSET, PARAMETER_ORDINATE_1_EVAL_POINT, PARAMETER_ORDINATE_2_EVAL_POINT,
+    PARAMETER_SOURCE_EPOCH, PARAMETER_TARGET_EPOCH, PARAMETER_VERTICAL_OFFSET,
 };
-use crate::iso19111::operation::OperationParameterValue;
-use crate::iso19111::proj_pipeline::{PipelineStep, parse_pipeline};
+use crate::iso19111::operation::{Conversion, OperationParameterValue, Transformation};
+use crate::iso19111::proj_pipeline::{PipelineStep, parse_pipeline, step_text, written};
 use crate::iso19111::{
-    Crs, ProjBasedOperation, VerticalHorizontalCrs, proj_ellipsoid_parameters,
-    proj_linear_unit_metres, proj_linear_unit_name, proj_named_ellipsoid,
-    proj_prime_meridian_parameter, proj_string_number, proj_well_known_prime_meridian,
+    Crs, PointMotionOperation, ProjBasedOperation, ProjectedCrs, VerticalHorizontalCrs,
+    defining_semi_minor_axis, parameter_si_value, parameter_value_in_unit,
+    proj_datum_ellipsoid_parameters, proj_ellipsoid_parameters, proj_linear_unit_metres,
+    proj_linear_unit_name, proj_named_ellipsoid, proj_prime_meridian_parameter, proj_string_number,
+    proj_to_string, proj_well_known_prime_meridian, projection_step_text,
+    rounded_epoch_in_decimal_year,
 };
+use crate::registry;
 use crate::{Ellipsoid, Error};
 
 const DEGREE: f64 = PI / 180.0;
@@ -53,11 +84,13 @@ enum HorizontalUnit {
 enum GridStep {
     Horizontal,
     General,
+    // singleoperation.cpp's +no_z_transform for a 2D source CRS and an ellipsoidal height difference file
+    GeneralWithoutHeight,
     Tin,
-    Vertical,
+    Vertical { multiplier: f64 },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum ProjStringStep<'a> {
     SwapFirstTwoAxes,
     // each pair is the input then the output unit, heights in metres per unit
@@ -89,7 +122,8 @@ enum ProjStringStep<'a> {
     },
     Projection {
         method_code: i32,
-        parameter_values: &'a [OperationParameterValue],
+        conversion: &'a Conversion,
+        projected: &'a ProjectedCrs,
         ellipsoid: Ellipsoid,
         inverted: bool,
     },
@@ -98,7 +132,16 @@ enum ProjStringStep<'a> {
         matrix: [[f64; 2]; 2],
         inverted: bool,
     },
-    NeverCancelled,
+    // the PROJ string text of a step the step count never cancels, with +inv for an inverted step
+    NeverCancelled(String),
+}
+
+fn inverted_text(text: &str) -> String {
+    // io.cpp PROJStringFormatter::stopInversion toggles the inversion of each step
+    match text.strip_prefix("+inv ") {
+        Some(forward) => forward.to_string(),
+        None => format!("+inv {text}"),
+    }
 }
 
 fn unit_convert(axes: &GeographicAxes, into_radians: bool) -> ProjStringStep<'static> {
@@ -149,26 +192,38 @@ fn prime_meridian_step(axes: &GeographicAxes, inverted: bool) -> Option<ProjStri
     })
 }
 
+fn longlat_step(axes: &GeographicAxes, inverted: bool) -> Option<ProjStringStep<'static>> {
+    // io.cpp PROJStringFormatter::toString removes an inner longlat step whose only parameter is +ellps=
+    let ellipsoid_only = axes.prime_meridian == 0.0
+        && proj_ellipsoid_parameters(&axes.ellipsoid, None).starts_with("+ellps=");
+    (!ellipsoid_only).then(|| ProjStringStep::LongLat {
+        ellipsoid: axes.ellipsoid,
+        prime_meridian: proj_prime_meridian(axes.prime_meridian),
+        inverted,
+    })
+}
+
 fn geographic_source(axes: &GeographicAxes) -> Vec<ProjStringStep<'static>> {
     let mut steps = to_radians(axes);
-    steps.extend(prime_meridian_step(axes, true));
+    steps.extend(longlat_step(axes, true));
     steps
 }
 
 fn geographic_target(axes: &GeographicAxes) -> Vec<ProjStringStep<'static>> {
-    let mut steps: Vec<ProjStringStep<'static>> =
-        prime_meridian_step(axes, false).into_iter().collect();
+    let mut steps: Vec<ProjStringStep<'static>> = longlat_step(axes, false).into_iter().collect();
     steps.extend(from_radians(axes));
     steps
 }
 
-fn geocentric_unit(metres_per_unit: f64) -> Vec<ProjStringStep<'static>> {
+fn geocentric_unit(metres_per_unit: f64, inverted: bool) -> Vec<ProjStringStep<'static>> {
     // addGeocentricUnitConversionIntoPROJString writes a unitconvert step only for a unit other than the metre
     if metres_per_unit == 1.0 {
-        Vec::new()
-    } else {
-        vec![ProjStringStep::NeverCancelled]
+        return Vec::new();
     }
+    let unit = linear_unit_text(metres_per_unit);
+    let text = format!("+proj=unitconvert +xy_in=m +z_in=m +xy_out={unit} +z_out={unit}");
+    let text = if inverted { inverted_text(&text) } else { text };
+    vec![ProjStringStep::NeverCancelled(text)]
 }
 
 fn geodetic_source(end: &GeodeticEnd, push_height: bool) -> Vec<ProjStringStep<'static>> {
@@ -184,7 +239,7 @@ fn geodetic_source(end: &GeodeticEnd, push_height: bool) -> Vec<ProjStringStep<'
             });
             steps
         }
-        GeodeticEnd::Geocentric { metres_per_unit } => geocentric_unit(*metres_per_unit),
+        GeodeticEnd::Geocentric { metres_per_unit } => geocentric_unit(*metres_per_unit, true),
     }
 }
 
@@ -201,7 +256,7 @@ fn geodetic_target(end: &GeodeticEnd, pop_height: bool) -> Vec<ProjStringStep<'s
             steps.extend(geographic_target(axes));
             steps
         }
-        GeodeticEnd::Geocentric { metres_per_unit } => geocentric_unit(*metres_per_unit),
+        GeodeticEnd::Geocentric { metres_per_unit } => geocentric_unit(*metres_per_unit, false),
     }
 }
 
@@ -223,10 +278,22 @@ fn planar_steps(planar: &PlanarAxes, projection_writes_axis: bool) -> Vec<ProjSt
     let reordered = planar.indices != [0, 1] || planar.signs != [1.0, 1.0];
     if reordered && !projection_writes_axis {
         let swaps_first_two = planar.indices == [1, 0] && planar.signs == [1.0, 1.0];
+        let order = |axis: usize| {
+            let number = planar.indices[axis] + 1;
+            if planar.signs[axis] < 0.0 {
+                format!("-{number}")
+            } else {
+                number.to_string()
+            }
+        };
         steps.push(if swaps_first_two {
             ProjStringStep::SwapFirstTwoAxes
         } else {
-            ProjStringStep::NeverCancelled
+            ProjStringStep::NeverCancelled(format!(
+                "+proj=axisswap +order={},{}",
+                order(0),
+                order(1)
+            ))
         });
     }
     steps
@@ -249,6 +316,9 @@ fn inverse_planar_steps(
                     .map(|[input, output]| [output, input]),
                 height_input_output: height_input_output.map(|[input, output]| [output, input]),
             },
+            ProjStringStep::NeverCancelled(text) => {
+                ProjStringStep::NeverCancelled(inverted_text(&text))
+            }
             step => step,
         })
         .collect()
@@ -268,31 +338,97 @@ fn helmert_steps(helmert: &Helmert, inverted: bool) -> Vec<ProjStringStep<'_>> {
     vec![ProjStringStep::Helmert { helmert, inverted }]
 }
 
+struct ProjGrid<'a> {
+    name: &'a str,
+    format: Option<&'static str>,
+    inverse_direction: bool,
+}
+
+fn proj_grid(file_name: &str) -> ProjGrid<'_> {
+    // singleoperation.cpp substitutePROJAlternativeGridNames gives the operations createOperations returns proj.db's proj_grid_name
+    let alternative = registry::grid_alternative(file_name).and_then(|alternative| {
+        let name = alternative.proj_grid_name.filter(|name| !name.is_empty())?;
+        Some((alternative, name))
+    });
+    match alternative {
+        Some((alternative, name)) => ProjGrid {
+            name,
+            format: Some(alternative.format),
+            inverse_direction: alternative.inverse_direction,
+        },
+        None => ProjGrid {
+            name: file_name,
+            format: None,
+            inverse_direction: false,
+        },
+    }
+}
+
+fn has_2d_geographic_axes(crs: &Crs) -> bool {
+    geographic_axes(crs).is_ok_and(|axes| axes.metres_per_height_unit.is_none())
+}
+
 fn grid_shift(operation: &CoordinateOperation) -> Option<ProjStringStep<'_>> {
     // singleoperation.cpp writes one hgridshift or gridshift step named by its grid, installed or not
     let CoordinateOperation::Transformation(transformation) = operation else {
         return None;
     };
-    let (step, inverted) = match general_shift_direction(&transformation.method) {
-        Some(inverted) => (GridStep::General, inverted),
-        None => {
-            let method = transformation_method_code(transformation).ok()?;
-            let grid_method = matches!(
-                method.code,
-                METHOD_NTV1 | METHOD_NTV2 | METHOD_NADCON | METHOD_NADCON5_2D
-            );
-            if !grid_method {
-                return None;
-            }
-            (GridStep::Horizontal, method.inverse)
-        }
+    let (source, target) = (&*transformation.source_crs, &*transformation.target_crs);
+    if let Some(inverted) = general_shift_direction(&transformation.method) {
+        let file = general_shift_file(transformation)?;
+        let forward_source = if inverted { target } else { source };
+        let without_height =
+            file.has_height_difference_file && has_2d_geographic_axes(forward_source);
+        return Some(ProjStringStep::GridShift {
+            grid: file.file_name,
+            step: if without_height {
+                GridStep::GeneralWithoutHeight
+            } else {
+                GridStep::General
+            },
+            inverted,
+        });
+    }
+    let method = transformation_method_code(transformation).ok()?;
+    let file_parameter = match method.code {
+        METHOD_NTV1 | METHOD_NTV2 => PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
+        METHOD_NADCON | METHOD_NADCON5_2D | METHOD_NADCON5_3D => PARAMETER_LATITUDE_DIFFERENCE_FILE,
+        _ => return None,
+    };
+    let file_name = grid_files(&transformation.parameter_values)
+        .into_iter()
+        .find(|(code, _)| *code == file_parameter)?
+        .1;
+    let grid = proj_grid(file_name);
+    let nadcon = matches!(
+        method.code,
+        METHOD_NADCON | METHOD_NADCON5_2D | METHOD_NADCON5_3D
+    );
+    // singleoperation.cpp writes a NADCON method only through its proj.db alternative
+    if nadcon && grid.format.is_none() {
+        return None;
+    }
+    // substitutePROJAlternativeGridNames gives a NADCON5 method's GeoTIFF file the General Shift GTIFF method
+    let general = matches!(method.code, METHOD_NADCON5_2D | METHOD_NADCON5_3D)
+        && grid.format == Some("GTiff");
+    // substitutePROJAlternativeGridNames builds an inverse_direction file's transformation from the target CRS
+    let (forward_source, forward_target) = method.forward(source, target);
+    let grid_source = if grid.inverse_direction {
+        forward_target
+    } else {
+        forward_source
+    };
+    let step = if !general {
+        GridStep::Horizontal
+    } else if method.code == METHOD_NADCON5_3D && has_2d_geographic_axes(grid_source) {
+        GridStep::GeneralWithoutHeight
+    } else {
+        GridStep::General
     };
     Some(ProjStringStep::GridShift {
-        grid: file_names(&transformation.parameter_values)
-            .first()
-            .copied()?,
+        grid: grid.name,
         step,
-        inverted,
+        inverted: method.inverse != grid.inverse_direction,
     })
 }
 
@@ -334,7 +470,8 @@ fn geographic_method_steps(
     let CoordinateOperation::Transformation(transformation) = operation else {
         return None;
     };
-    let parameters = si_parameters(&transformation.parameter_values);
+    let values = &transformation.parameter_values;
+    let parameters = si_parameters(values);
     let method = transformation_method_code(transformation).ok()?;
     match method.code {
         METHOD_GEOGRAPHIC_2D_OFFSETS
@@ -342,11 +479,31 @@ fn geographic_method_steps(
         | METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS => {
             // singleoperation.cpp writes no geogoffset step for zero offsets
             let zero = parameters.iter().all(|(_, value)| *value == 0.0);
-            Some(if zero {
-                Vec::new()
-            } else {
-                vec![ProjStringStep::NeverCancelled]
-            })
+            if zero {
+                return Some(Vec::new());
+            }
+            let arc_seconds =
+                |code: i32| parameter_value_in_unit(values, code, &UnitOfMeasure::arc_second());
+            let mut text = format!(
+                "+proj=geogoffset +dlat={} +dlon={}",
+                proj_string_number(arc_seconds(PARAMETER_LATITUDE_OFFSET)),
+                proj_string_number(arc_seconds(PARAMETER_LONGITUDE_OFFSET))
+            );
+            let height_parameter = match method.code {
+                METHOD_GEOGRAPHIC_3D_OFFSETS => Some(PARAMETER_VERTICAL_OFFSET),
+                METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS => Some(PARAMETER_GEOID_HEIGHT),
+                _ => None,
+            };
+            if let Some(code) = height_parameter {
+                text.push_str(&format!(
+                    " +dh={}",
+                    proj_string_number(parameter_si_value(values, code))
+                ));
+            }
+            if method.inverse {
+                text = inverted_text(&text);
+            }
+            Some(vec![ProjStringStep::NeverCancelled(text)])
         }
         METHOD_LONGITUDE_ROTATION => {
             let offset = parameters
@@ -361,85 +518,312 @@ fn geographic_method_steps(
     }
 }
 
-fn geocentric_shift_steps<'a>(
-    operation: &CoordinateOperation,
-    shifts: &'a GeocentricShifts,
-) -> Option<Vec<ProjStringStep<'a>>> {
-    // PointMotionOperation::_exportToPROJString writes a set step on each side of its deformation step
-    let velocity_step_count = if matches!(operation, CoordinateOperation::PointMotion(_)) {
-        3
-    } else {
-        1
-    };
-    let mut steps: Vec<ProjStringStep<'a>> =
-        geodetic_source(&shifts.source, shifts.keep_input_height);
-    let ordered: Vec<&GeocentricShift> = if shifts.inverse {
-        shifts.shifts.iter().rev().collect()
-    } else {
-        shifts.shifts.iter().collect()
-    };
-    for shift in ordered {
-        match shift {
-            GeocentricShift::Helmert(helmert) => {
-                steps.extend(helmert_steps(helmert, shifts.inverse));
-            }
-            // FilterResults::sort gives a pipeline with an xyzgridshift step no step count
-            GeocentricShift::TranslationGrid(_) => return None,
-            GeocentricShift::Velocity(_) | GeocentricShift::InverseVelocity(_) => steps.extend(
-                std::iter::repeat_n(ProjStringStep::NeverCancelled, velocity_step_count),
-            ),
-        }
-    }
-    steps.extend(geodetic_target(&shifts.target, shifts.keep_input_height));
-    Some(steps)
+fn crs_ellipsoid_text(crs: &Crs) -> Option<String> {
+    Some(proj_datum_ellipsoid_parameters(
+        geodetic_datum(crs)?.ellipsoid(),
+    ))
 }
 
-fn deformation_steps_without_grids(
-    operation: &CoordinateOperation,
-) -> Option<Vec<ProjStringStep<'static>>> {
-    // singleoperation.cpp writes the velocity grid, point motion and deformation model pipelines whether or not their grids are installed
-    let two_dimensional = |crs: &Crs| matches!(crs, Crs::Geographic(geographic) if geographic.coordinate_system.axes.len() == 2);
-    let (source, target, deformation_step_count, keep_input_height) = match operation {
-        CoordinateOperation::PointMotion(point_motion) => {
-            (&*point_motion.crs, &*point_motion.crs, 3, false)
+fn elapsed_years_text(years: f64) -> String {
+    // io.cpp PROJStringFormatter::addParam writes dt with 7 significant digits
+    proj_to_string(years, 7)
+}
+
+fn point_motion_steps(point_motion: &PointMotionOperation) -> Option<Vec<ProjStringStep<'static>>> {
+    // singleoperation.cpp PointMotionOperation::_exportToPROJString
+    let method = method_code(&point_motion.method).ok()?;
+    let parameter_code = match method.code {
+        METHOD_POINT_MOTION_GEOCEN_DOMAIN_USING_NEU_VELOCITY_GRID_GRAVSOFT => {
+            PARAMETER_POINT_MOTION_VELOCITY_NORTH_GRID_FILE
         }
-        CoordinateOperation::Transformation(transformation) => {
-            let (source, target) = (&*transformation.source_crs, &*transformation.target_crs);
-            match transformation_method_code(transformation).ok()?.code {
-                METHOD_NEW_ZEALAND_DEFORMATION_MODEL => {
-                    let mut steps = to_radians(&geographic_axes(source).ok()?);
-                    steps.push(ProjStringStep::NeverCancelled);
-                    steps.extend(from_radians(&geographic_axes(target).ok()?));
-                    return Some(steps);
-                }
-                METHOD_GEOGRAPHIC3D_OFFSET_BY_VELOCITY_GRID_NTV2_VEL => (
-                    source,
-                    target,
-                    1,
-                    two_dimensional(source) || two_dimensional(target),
-                ),
-                METHOD_GEOCENTRIC_TRANSLATIONS_USING_NEU_VELOCITY_GRID_GTG => {
-                    (source, target, 1, false)
-                }
-                METHOD_POSITION_VECTOR_GEOCENTRIC_AND_NEU_VELOCITIES_GTG => {
-                    (source, target, 2, false)
-                }
-                // 1142 writes an xyzgridshift step, and FilterResults::sort gives such a pipeline no step count
-                _ => return None,
-            }
+        METHOD_POINT_MOTION_BY_GRID_CANADA_NTV2_VEL
+        | METHOD_POINT_MOTION_GEOG3D_DOMAIN_USING_NEU_VELOCITY_GRID_NTV2_VEL => {
+            PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE
         }
         _ => return None,
     };
-    let mut steps = geodetic_source(&GeodeticEnd::new(source).ok()?, keep_input_height);
-    steps.extend(std::iter::repeat_n(
-        ProjStringStep::NeverCancelled,
-        deformation_step_count,
-    ));
-    steps.extend(geodetic_target(
-        &GeodeticEnd::new(target).ok()?,
-        keep_input_height,
-    ));
+    let epochs = point_motion.coordinate_epochs?;
+    let crs = &*point_motion.crs;
+    let end = GeodeticEnd::new(crs).ok()?;
+    let file_name = file_parameter(
+        &point_motion.parameter_values,
+        parameter_code,
+        &point_motion.method.name,
+    )
+    .ok()?;
+    let source_year = rounded_epoch_in_decimal_year(epochs.source);
+    let target_year = rounded_epoch_in_decimal_year(epochs.target);
+    let mut steps = geodetic_source(&end, false);
+    steps.extend(
+        [
+            format!(
+                "+proj=set +v_4={} +omit_fwd",
+                proj_string_number(source_year)
+            ),
+            format!(
+                "+proj=deformation +dt={} +grids={} {}",
+                elapsed_years_text(target_year - source_year),
+                proj_grid(file_name).name,
+                crs_ellipsoid_text(crs)?
+            ),
+            format!(
+                "+proj=set +v_4={} +omit_inv",
+                proj_string_number(target_year)
+            ),
+        ]
+        .map(ProjStringStep::NeverCancelled),
+    );
+    steps.extend(geodetic_target(&end, false));
     Some(steps)
+}
+
+fn velocity_grid_offset_steps<'a>(
+    method: &MethodCode,
+    transformation: &'a Transformation,
+) -> Option<Vec<ProjStringStep<'a>>> {
+    // singleoperation.cpp writes no longlat step around this method's cart steps
+    let (source, target) = (&*transformation.source_crs, &*transformation.target_crs);
+    let offset = velocity_grid_offset(method, transformation).ok()?;
+    let source_axes = geographic_axes(source).ok()?;
+    let target_axes = geographic_axes(target).ok()?;
+    let keep_input_height = is_geographic_2d_crs(source) || is_geographic_2d_crs(target);
+    let deformation = format!(
+        "+proj=deformation +dt={} +grids={} {}",
+        elapsed_years_text(offset.elapsed_years),
+        proj_grid(offset.file_name).name,
+        crs_ellipsoid_text(offset.grid_crs)?
+    );
+    let mut steps = to_radians(&source_axes);
+    if keep_input_height {
+        steps.push(ProjStringStep::Push);
+    }
+    steps.push(ProjStringStep::Cart {
+        ellipsoid: source_axes.ellipsoid,
+        inverted: false,
+    });
+    steps.push(ProjStringStep::NeverCancelled(if method.inverse {
+        inverted_text(&deformation)
+    } else {
+        deformation
+    }));
+    steps.push(ProjStringStep::Cart {
+        ellipsoid: target_axes.ellipsoid,
+        inverted: true,
+    });
+    if keep_input_height {
+        steps.push(ProjStringStep::Pop);
+    }
+    steps.extend(from_radians(&target_axes));
+    Some(steps)
+}
+
+fn new_zealand_deformation_model_steps<'a>(
+    method: &MethodCode,
+    transformation: &'a Transformation,
+) -> Option<Vec<ProjStringStep<'a>>> {
+    let (source, target) = (&*transformation.source_crs, &*transformation.target_crs);
+    if !matches!((source, target), (Crs::Geographic(_), Crs::Geographic(_))) {
+        return None;
+    }
+    let file_name = file_parameter(
+        &transformation.parameter_values,
+        PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE,
+        &transformation.method.name,
+    )
+    .ok()?;
+    let grid = proj_grid(file_name);
+    let model = format!("+proj=defmodel +model={}", grid.name);
+    // proj.db registers the New Zealand Deformation Model operations in the inverse direction of defmodel
+    let model = if method.inverse != grid.inverse_direction {
+        model
+    } else {
+        inverted_text(&model)
+    };
+    let mut steps = to_radians(&geographic_axes(source).ok()?);
+    steps.push(ProjStringStep::NeverCancelled(model));
+    steps.extend(from_radians(&geographic_axes(target).ok()?));
+    Some(steps)
+}
+
+fn geocentric_velocity_texts(
+    method: &MethodCode,
+    transformation: &Transformation,
+) -> Option<Vec<String>> {
+    // singleoperation.cpp Transformation::_exportToPROJString for the geocentric velocity grid methods
+    let values = &transformation.parameter_values;
+    let method_name = &transformation.method.name;
+    let (forward_source, forward_target) =
+        method.forward(&transformation.source_crs, &transformation.target_crs);
+    if !matches!(
+        (forward_source, forward_target),
+        (Crs::Geodetic(_), Crs::Geodetic(_))
+    ) {
+        return None;
+    }
+    let ellipsoid = crs_ellipsoid_text(forward_source)?;
+    let velocity_file = file_parameter(
+        values,
+        PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE,
+        method_name,
+    )
+    .ok()?;
+    let velocity_grid = proj_grid(velocity_file).name;
+    let source_year = parameter_years(values, PARAMETER_SOURCE_EPOCH);
+    let target_year = parameter_years(values, PARAMETER_TARGET_EPOCH)?;
+    let texts = match method.code {
+        METHOD_GEOCENTRIC_TRANSLATIONS_USING_NEU_VELOCITY_GRID_GTG => {
+            if source_year.is_some() {
+                return None;
+            }
+            vec![format!(
+                "+inv +proj=deformation +t_epoch={} +grids={velocity_grid} {ellipsoid}",
+                proj_string_number(target_year)
+            )]
+        }
+        METHOD_POSITION_VECTOR_GEOCENTRIC_AND_NEU_VELOCITIES_GTG => {
+            let si = |code: i32| proj_string_number(parameter_si_value(values, code));
+            let in_unit = |code: i32, unit: UnitOfMeasure| {
+                proj_string_number(parameter_value_in_unit(values, code, &unit))
+            };
+            let time = match source_year {
+                Some(source_year) => {
+                    format!("+dt={}", elapsed_years_text(target_year - source_year))
+                }
+                None => format!("+t_epoch={}", proj_string_number(target_year)),
+            };
+            vec![
+                format!(
+                    "+proj=helmert +x={} +y={} +z={} +rx={} +ry={} +rz={} +s={} +convention=position_vector",
+                    si(PARAMETER_X_AXIS_TRANSLATION),
+                    si(PARAMETER_Y_AXIS_TRANSLATION),
+                    si(PARAMETER_Z_AXIS_TRANSLATION),
+                    in_unit(PARAMETER_X_AXIS_ROTATION, UnitOfMeasure::arc_second()),
+                    in_unit(PARAMETER_Y_AXIS_ROTATION, UnitOfMeasure::arc_second()),
+                    in_unit(PARAMETER_Z_AXIS_ROTATION, UnitOfMeasure::arc_second()),
+                    in_unit(
+                        PARAMETER_SCALE_DIFFERENCE,
+                        UnitOfMeasure::parts_per_million()
+                    ),
+                ),
+                format!("+proj=deformation {time} +grids={velocity_grid} {ellipsoid}"),
+            ]
+        }
+        METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_GTG_AND_NEU_VELOCITIES_GTG => {
+            let translation_file =
+                file_parameter(values, PARAMETER_GEOCENTRIC_TRANSLATION_FILE, method_name).ok()?;
+            // singleoperation.cpp substitutePROJAlternativeGridNames renames the two files only when proj.db has both
+            let translation_grid = proj_grid(translation_file);
+            let both_renamed =
+                translation_grid.format.is_some() && proj_grid(velocity_file).format.is_some();
+            let (translation_grid, velocity_grid) = if both_renamed {
+                (translation_grid.name, velocity_grid)
+            } else {
+                (translation_file, velocity_file)
+            };
+            vec![
+                format!("+proj=xyzgridshift +grids={translation_grid}"),
+                format!(
+                    "+proj=deformation +dt={} +grids={velocity_grid} {ellipsoid}",
+                    elapsed_years_text(target_year - source_year?)
+                ),
+            ]
+        }
+        _ => return None,
+    };
+    if !method.inverse {
+        return Some(texts);
+    }
+    Some(texts.iter().rev().map(|text| inverted_text(text)).collect())
+}
+
+fn geocentric_velocity_steps<'a>(
+    method: &MethodCode,
+    transformation: &'a Transformation,
+) -> Option<Vec<ProjStringStep<'a>>> {
+    let texts = geocentric_velocity_texts(method, transformation)?;
+    let source = GeodeticEnd::new(&transformation.source_crs).ok()?;
+    let target = GeodeticEnd::new(&transformation.target_crs).ok()?;
+    let mut steps = geodetic_source(&source, false);
+    steps.extend(texts.into_iter().map(ProjStringStep::NeverCancelled));
+    steps.extend(geodetic_target(&target, false));
+    Some(steps)
+}
+
+fn geocentric_translation_grid_steps<'a>(
+    method: &MethodCode,
+    transformation: &'a Transformation,
+) -> Option<Vec<ProjStringStep<'a>>> {
+    // singleoperation.cpp Transformation::_exportToPROJString for Geocentric translations by grid (IGN)
+    let (source, target) = (&*transformation.source_crs, &*transformation.target_crs);
+    if !matches!((source, target), (Crs::Geographic(_), Crs::Geographic(_))) {
+        return None;
+    }
+    let (forward_source, forward_target) = method.forward(source, target);
+    let interpolation = transformation.interpolation_crs.as_deref()?;
+    let interpolation_side =
+        interpolation_crs_side(interpolation, forward_source, forward_target).ok()?;
+    let (grid_reference, grid_crs) = match interpolation_side {
+        InterpolationCrs::Target => ("output_crs", forward_target),
+        InterpolationCrs::Source => ("input_crs", forward_source),
+    };
+    let file_name = file_parameter(
+        &transformation.parameter_values,
+        PARAMETER_GEOCENTRIC_TRANSLATION_FILE,
+        &transformation.method.name,
+    )
+    .ok()?;
+    let grid_shift = format!(
+        "+proj=xyzgridshift +grids={} +grid_ref={grid_reference} {}",
+        proj_grid(file_name).name,
+        crs_ellipsoid_text(grid_crs)?
+    );
+    let source_axes = geographic_axes(source).ok()?;
+    let target_axes = geographic_axes(target).ok()?;
+    let mut steps = to_radians(&source_axes);
+    steps.push(ProjStringStep::Push);
+    steps.push(ProjStringStep::Cart {
+        ellipsoid: source_axes.ellipsoid,
+        inverted: false,
+    });
+    steps.push(ProjStringStep::NeverCancelled(if method.inverse {
+        inverted_text(&grid_shift)
+    } else {
+        grid_shift
+    }));
+    steps.push(ProjStringStep::Cart {
+        ellipsoid: target_axes.ellipsoid,
+        inverted: true,
+    });
+    steps.push(ProjStringStep::Pop);
+    steps.extend(from_radians(&target_axes));
+    Some(steps)
+}
+
+fn deformation_steps(operation: &CoordinateOperation) -> Option<Vec<ProjStringStep<'_>>> {
+    // singleoperation.cpp writes the velocity grid, point motion, deformation model and geocentric translation grid pipelines whether or not their grids are installed
+    let transformation = match operation {
+        CoordinateOperation::PointMotion(point_motion) => return point_motion_steps(point_motion),
+        CoordinateOperation::Transformation(transformation) => transformation,
+        _ => return None,
+    };
+    let method = transformation_method_code(transformation).ok()?;
+    match method.code {
+        METHOD_GEOGRAPHIC3D_OFFSET_BY_VELOCITY_GRID_NTV2_VEL => {
+            velocity_grid_offset_steps(&method, transformation)
+        }
+        METHOD_NEW_ZEALAND_DEFORMATION_MODEL => {
+            new_zealand_deformation_model_steps(&method, transformation)
+        }
+        METHOD_GEOCENTRIC_TRANSLATIONS_USING_NEU_VELOCITY_GRID_GTG
+        | METHOD_POSITION_VECTOR_GEOCENTRIC_AND_NEU_VELOCITIES_GTG
+        | METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_GTG_AND_NEU_VELOCITIES_GTG => {
+            geocentric_velocity_steps(&method, transformation)
+        }
+        METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN => {
+            geocentric_translation_grid_steps(&method, transformation)
+        }
+        _ => None,
+    }
 }
 
 fn projection_steps<'a>(
@@ -448,13 +832,20 @@ fn projection_steps<'a>(
     planar: &PlanarAxes,
     inverse: bool,
 ) -> Option<Vec<ProjStringStep<'a>>> {
-    let CoordinateOperation::Conversion { conversion, .. } = operation else {
+    let CoordinateOperation::Conversion {
+        conversion,
+        source_crs,
+        target_crs,
+    } = operation
+    else {
         return None;
     };
     let method = method_code(&conversion.method).ok()?;
+    let (_, projected_crs) = method.forward(source_crs, target_crs);
     let projection = ProjStringStep::Projection {
         method_code: method.code,
-        parameter_values: &conversion.parameter_values,
+        conversion,
+        projected: projected_component(projected_crs)?,
         ellipsoid: geographic.ellipsoid,
         inverted: inverse,
     };
@@ -528,15 +919,9 @@ fn proj_string_steps<'a>(
                 steps.extend(helmert_steps(helmert, *inverse));
                 steps.extend(geodetic_target(target, *keep_input_height));
             }
-            ExecutableStep::GeocentricShifts(shifts) => {
-                steps.extend(geocentric_shift_steps(operation, shifts)?);
-            }
-            ExecutableStep::DeformationModel(model) => {
-                steps.extend(to_radians(&model.source));
-                steps.push(ProjStringStep::NeverCancelled);
-                steps.extend(from_radians(&model.target));
-            }
-            ExecutableStep::SetEpoch(_) => {}
+            ExecutableStep::GeocentricShifts(_)
+            | ExecutableStep::DeformationModel(_)
+            | ExecutableStep::SetEpoch(_) => return None,
             // singleoperation.cpp exportToPROJStringGeneric writes the affine step without unit conversions or axis swaps
             ExecutableStep::Affine {
                 offsets,
@@ -556,11 +941,17 @@ fn proj_string_steps<'a>(
                 steps.extend(inverse_planar_steps(source, false));
                 // singleoperation.cpp writes the affine step only for a nonzero offset
                 if *offsets != [0.0, 0.0] {
-                    steps.push(ProjStringStep::NeverCancelled);
+                    steps.push(ProjStringStep::NeverCancelled(format!(
+                        "+proj=affine +xoff={} +yoff={}",
+                        proj_string_number(offsets[0]),
+                        proj_string_number(offsets[1])
+                    )));
                 }
                 steps.extend(planar_steps(target, false));
             }
-            ExecutableStep::Vertical(vertical) => steps.extend(vertical_step_steps(vertical)?),
+            ExecutableStep::Vertical(vertical) => {
+                steps.extend(vertical_step_steps(vertical, operation)?);
+            }
             ExecutableStep::ProjBased { .. }
             | ExecutableStep::ProjPipeline(_)
             | ExecutableStep::TinShift { .. } => return None,
@@ -644,20 +1035,22 @@ fn exact_inverse(previous: &ProjStringStep, current: &ProjStringStep) -> bool {
         (
             ProjStringStep::Projection {
                 method_code: previous_method,
-                parameter_values: previous_values,
+                conversion: previous_conversion,
                 ellipsoid: previous_ellipsoid,
                 inverted: previous_inverted,
+                ..
             },
             ProjStringStep::Projection {
                 method_code: current_method,
-                parameter_values: current_values,
+                conversion: current_conversion,
                 ellipsoid: current_ellipsoid,
                 inverted: current_inverted,
+                ..
             },
         ) => {
             previous_inverted != current_inverted
                 && previous_method == current_method
-                && previous_values == current_values
+                && previous_conversion.parameter_values == current_conversion.parameter_values
                 && previous_ellipsoid == current_ellipsoid
         }
         (
@@ -759,9 +1152,8 @@ fn optimized(mut steps: Vec<ProjStringStep>) -> Vec<ProjStringStep> {
     let mut current = 1;
     while current < steps.len() {
         let previous = current - 1;
-        let next = steps.get(current + 1).copied();
-        match (steps[previous], steps[current], next) {
-            (first, second, _) if exact_inverse(&first, &second) => {
+        match (&steps[previous], &steps[current], steps.get(current + 1)) {
+            (first, second, _) if exact_inverse(first, second) => {
                 steps.drain(previous..=current);
                 current = proj_step_back(previous);
             }
@@ -776,8 +1168,8 @@ fn optimized(mut steps: Vec<ProjStringStep>) -> Vec<ProjStringStep> {
                 },
                 _,
             ) => match merged_unit_convert(
-                (first_horizontal, first_height),
-                (second_horizontal, second_height),
+                (*first_horizontal, *first_height),
+                (*second_horizontal, *second_height),
             ) {
                 Some(UnitConvertMerge::ReplaceBoth(merged)) => {
                     steps[current] = merged;
@@ -821,14 +1213,15 @@ fn tin_shift_steps(operation: &CoordinateOperation) -> Option<Vec<ProjStringStep
         return None;
     };
     let method = transformation_method_code(transformation).ok()?;
-    let grid = grid_files(&transformation.parameter_values)
+    let file_name = grid_files(&transformation.parameter_values)
         .into_iter()
         .find(|(code, _)| *code == PARAMETER_TIN_OFFSET_FILE)?
         .1;
+    let grid = proj_grid(file_name);
     let tin_shift = ProjStringStep::GridShift {
-        grid,
+        grid: grid.name,
         step: GridStep::Tin,
-        inverted: method.inverse,
+        inverted: method.inverse != grid.inverse_direction,
     };
     let (source, target) = match (
         method.code,
@@ -861,14 +1254,37 @@ fn tin_shift_steps(operation: &CoordinateOperation) -> Option<Vec<ProjStringStep
 fn vertical_velocity_steps(
     operation: &CoordinateOperation,
 ) -> Option<Vec<ProjStringStep<'static>>> {
-    // singleoperation.cpp writes push v_1 v_2, cart, deformation, inverse cart and pop v_1 v_2 for this method, installed or not
+    // singleoperation.cpp Transformation::_exportToPROJString for Vertical Offset using NEU velocity grid (NTv2_Vel), installed or not
     let CoordinateOperation::Transformation(transformation) = operation else {
         return None;
     };
     let method = transformation_method_code(transformation).ok()?;
+    if method.code != METHOD_VERTICAL_OFFSET_USING_NEU_VELOCITY_GRID_NTV2_VEL {
+        return None;
+    }
+    let grid = vertical_velocity_grid(&method, transformation).ok()?;
+    let ellipsoid = crs_ellipsoid_text(grid.interpolation)?;
+    let deformation = format!(
+        "+proj=deformation +dt={} +grids={} {ellipsoid}",
+        elapsed_years_text(grid.elapsed_years),
+        proj_grid(grid.file_name).name
+    );
     // io.cpp PROJStringFormatter::toString removes a push or pop step only when it has one parameter
-    (method.code == METHOD_VERTICAL_OFFSET_USING_NEU_VELOCITY_GRID_NTV2_VEL)
-        .then(|| vec![ProjStringStep::NeverCancelled; 5])
+    Some(
+        [
+            "+proj=push +v_1 +v_2".to_string(),
+            format!("+proj=cart {ellipsoid}"),
+            if method.inverse {
+                inverted_text(&deformation)
+            } else {
+                deformation
+            },
+            format!("+inv +proj=cart {ellipsoid}"),
+            "+proj=pop +v_1 +v_2".to_string(),
+        ]
+        .map(ProjStringStep::NeverCancelled)
+        .into(),
+    )
 }
 
 struct VerticalGridSteps<'a> {
@@ -884,34 +1300,48 @@ fn vertical_grid_steps(operation: &CoordinateOperation) -> Option<VerticalGridSt
     let method = transformation_method_code(transformation).ok()?;
     let method_name = transformation.method.name.as_str();
     let forward_method_name = method_name.strip_prefix(INVERSE_OF).unwrap_or(method_name);
-    let (grid_method, grid) = vertical_method_and_grid_file(
+    let (grid_method, file_name) = vertical_method_and_grid_file(
         method.code,
         forward_method_name,
         &grid_files(&transformation.parameter_values),
     )
     .ok()?;
+    let grid = proj_grid(file_name);
+    let multiplier = match grid_method {
+        VerticalGridMethod::GeoidModel => 1.0,
+        // singleoperation.cpp reads VERTCON's millimetres from a file other than a GeoTIFF
+        VerticalGridMethod::Vertcon if grid.name.contains(".tif") => 1.0,
+        VerticalGridMethod::Vertcon => 0.001,
+        VerticalGridMethod::VerticalOffset { multiplier } => multiplier,
+    };
+    let step = GridStep::Vertical { multiplier };
     if !matches!(grid_method, VerticalGridMethod::GeoidModel) {
         return Some(VerticalGridSteps {
             steps: vec![ProjStringStep::GridShift {
-                grid,
-                step: GridStep::Vertical,
-                inverted: method.inverse,
+                grid: grid.name,
+                step,
+                inverted: method.inverse != grid.inverse_direction,
             }],
             geoid_model_geographic_crs: None,
         });
     }
+    // singleoperation.cpp substitutePROJAlternativeGridNames throws for a geoid model file proj.db marks as inverse_direction
+    if grid.inverse_direction {
+        return None;
+    }
     // singleoperation.cpp inverts a geoid model's vgridshift against EPSG's direction
     let inverted = !method.inverse;
     let grid_shift = ProjStringStep::GridShift {
-        grid,
-        step: GridStep::Vertical,
+        grid: grid.name,
+        step,
         inverted,
     };
     let (forward_source, forward_target) =
         method.forward(&transformation.source_crs, &transformation.target_crs);
     let target_vertical = forward_target.extract_vertical_crs()?;
     // singleoperation.cpp writes an axisswap order=1,2,-3 before the vgridshift for a depth target, and the inversion reverses the two
-    let depth_axis_swap = ProjStringStep::NeverCancelled;
+    let depth_axis_swap =
+        ProjStringStep::NeverCancelled("+proj=axisswap +order=1,2,-3".to_string());
     let steps = if target_vertical.coordinate_system.axes[0].direction != AxisDirection::Down {
         vec![grid_shift]
     } else if inverted {
@@ -947,16 +1377,17 @@ fn operation_steps<'a>(
     operation: &'a CoordinateOperation,
     compiled: &'a Result<Vec<ExecutableStep>, NotExecutable>,
 ) -> Option<Vec<ProjStringStep<'a>>> {
-    let tin_or_vertical_steps = tin_shift_steps(operation)
+    let steps_without_compilation = deformation_steps(operation)
+        .or_else(|| tin_shift_steps(operation))
         .or_else(|| vertical_velocity_steps(operation))
         .or_else(|| vertical_grid_steps_with_horizontal_conversion(operation));
-    if let Some(steps) = tin_or_vertical_steps {
+    if let Some(steps) = steps_without_compilation {
         return Some(steps);
     }
     match (grid_shift(operation), compiled) {
         (Some(grid), _) => grid_shift_steps(operation, grid),
         (None, Ok(compiled)) => proj_string_steps(operation, compiled),
-        (None, Err(_)) => deformation_steps_without_grids(operation),
+        (None, Err(_)) => None,
     }
 }
 
@@ -1030,18 +1461,77 @@ fn change_of_vertical_unit(factor: f64) -> Option<ProjStringStep<'static>> {
             return Some(height_unit_convert([input, output]));
         }
     }
-    Some(ProjStringStep::NeverCancelled)
+    Some(ProjStringStep::NeverCancelled(format!(
+        "+proj=affine +s33={}",
+        proj_string_number(factor)
+    )))
 }
 
-fn vertical_step_steps(step: &VerticalStep) -> Option<Vec<ProjStringStep<'static>>> {
+fn vertical_offset_text(method: &MethodCode, offset: f64) -> String {
+    // transformation.cpp inverts Vertical Offset by negating its offset
+    if method.code == METHOD_VERTICAL_OFFSET {
+        return format!("+proj=geogoffset +dh={}", proj_string_number(offset));
+    }
+    // transformation.cpp InverseTransformation writes a constant geoid height's forward affine step inverted
+    if method.inverse {
+        return format!("+inv +proj=affine +zoff={}", proj_string_number(-offset));
+    }
+    format!("+proj=affine +zoff={}", proj_string_number(offset))
+}
+
+fn vertical_offset_and_slope_text(values: &[OperationParameterValue], inverse: bool) -> String {
+    let in_unit = |code: i32, unit: UnitOfMeasure| {
+        proj_string_number(parameter_value_in_unit(values, code, &unit))
+    };
+    let text = format!(
+        "+proj=vertoffset +lat_0={} +lon_0={} +dh={} +slope_lat={} +slope_lon={}",
+        in_unit(PARAMETER_ORDINATE_1_EVAL_POINT, UnitOfMeasure::degree()),
+        in_unit(PARAMETER_ORDINATE_2_EVAL_POINT, UnitOfMeasure::degree()),
+        proj_string_number(parameter_si_value(values, PARAMETER_VERTICAL_OFFSET)),
+        in_unit(
+            PARAMETER_INCLINATION_IN_LATITUDE,
+            UnitOfMeasure::arc_second()
+        ),
+        in_unit(
+            PARAMETER_INCLINATION_IN_LONGITUDE,
+            UnitOfMeasure::arc_second()
+        ),
+    );
+    if inverse { inverted_text(&text) } else { text }
+}
+
+fn vertical_step_steps(
+    step: &VerticalStep,
+    operation: &CoordinateOperation,
+) -> Option<Vec<ProjStringStep<'static>>> {
+    let (method, values) = match operation {
+        CoordinateOperation::Conversion { conversion, .. } => (
+            method_code_with_proj_names(&conversion.method, conversion.parameter_values.len()),
+            &conversion.parameter_values,
+        ),
+        CoordinateOperation::Transformation(transformation) => (
+            transformation_method_code(transformation),
+            &transformation.parameter_values,
+        ),
+        _ => return None,
+    };
+    let method = method.ok()?;
     match step {
+        // singleoperation.cpp writes Height Depth Reversal as an axisswap
+        VerticalStep::Scale { .. } if method.code == METHOD_HEIGHT_DEPTH_REVERSAL => {
+            Some(vec![ProjStringStep::NeverCancelled(
+                "+proj=axisswap +order=1,2,-3".to_string(),
+            )])
+        }
         VerticalStep::Scale { factor } => {
             Some(change_of_vertical_unit(*factor).into_iter().collect())
         }
         // singleoperation.cpp writes a geogoffset or affine step only for a nonzero offset
         VerticalStep::Offset(offset) => Some(between_vertical_units(
             offset.metres_per_source_unit,
-            (offset.offset != 0.0).then_some(ProjStringStep::NeverCancelled),
+            (offset.offset != 0.0).then(|| {
+                ProjStringStep::NeverCancelled(vertical_offset_text(&method, offset.offset))
+            }),
             offset.metres_per_target_unit,
         )),
         VerticalStep::OffsetAndSlope { offset, inverse } => {
@@ -1052,7 +1542,9 @@ fn vertical_step_steps(step: &VerticalStep) -> Option<Vec<ProjStringStep<'static
             };
             Some(between_vertical_units(
                 input,
-                Some(ProjStringStep::NeverCancelled),
+                Some(ProjStringStep::NeverCancelled(
+                    vertical_offset_and_slope_text(values, *inverse),
+                )),
                 output,
             ))
         }
@@ -1078,7 +1570,7 @@ fn vertical_steps<'a>(part: &'a ProjBasedPart) -> Option<Vec<ProjStringStep<'a>>
             let ExecutableStep::Vertical(vertical) = step else {
                 return None;
             };
-            steps.extend(vertical_step_steps(vertical)?);
+            steps.extend(vertical_step_steps(vertical, operation)?);
         }
     }
     Some(steps)
@@ -1129,7 +1621,9 @@ fn horizontal_vertical_horizontal_steps<'a>(
     };
     let mut steps = Vec::new();
     if proj_based.restores_horizontal {
-        steps.push(ProjStringStep::NeverCancelled);
+        steps.push(ProjStringStep::NeverCancelled(
+            "+proj=push +v_1 +v_2".to_string(),
+        ));
     }
     steps.extend(without_height_unit_conversion(part_steps(
         to_interpolation,
@@ -1141,7 +1635,9 @@ fn horizontal_vertical_horizontal_steps<'a>(
         from_interpolation,
     )?));
     if proj_based.restores_horizontal {
-        steps.push(ProjStringStep::NeverCancelled);
+        steps.push(ProjStringStep::NeverCancelled(
+            "+proj=pop +v_1 +v_2".to_string(),
+        ));
     }
     Some(steps)
 }
@@ -1218,6 +1714,7 @@ fn pipeline_step(step: &PipelineStep) -> ProjStringStep<'_> {
                 .zip(keys)
                 .all(|(parameter, key)| parameter.key == *key)
     };
+    let never_cancelled = || ProjStringStep::NeverCancelled(step_text(step));
     match step.name.as_str() {
         "axisswap" if !step.inverted && step.has_only("order", "2,1") => {
             ProjStringStep::SwapFirstTwoAxes
@@ -1234,27 +1731,27 @@ fn pipeline_step(step: &PipelineStep) -> ProjStringStep<'_> {
                     ),
                     height_input_output: None,
                 },
-                None => ProjStringStep::NeverCancelled,
+                None => never_cancelled(),
             }
         }
         "push" if !step.inverted && step.has_only("v_3", "") => ProjStringStep::Push,
         "pop" if !step.inverted && step.has_only("v_3", "") => ProjStringStep::Pop,
-        "cart" if alone("ellps") => step.value("ellps").and_then(proj_named_ellipsoid).map_or(
-            ProjStringStep::NeverCancelled,
-            |ellipsoid| ProjStringStep::Cart {
+        "cart" if alone("ellps") => step
+            .value("ellps")
+            .and_then(proj_named_ellipsoid)
+            .map_or_else(never_cancelled, |ellipsoid| ProjStringStep::Cart {
                 ellipsoid,
                 inverted: step.inverted,
-            },
-        ),
+            }),
         "gridshift" => match (step.parameters.as_slice(), step.value("grids")) {
             ([_], Some(grid)) => ProjStringStep::GridShift {
                 grid,
                 step: GridStep::General,
                 inverted: step.inverted,
             },
-            _ => ProjStringStep::NeverCancelled,
+            _ => never_cancelled(),
         },
-        _ => ProjStringStep::NeverCancelled,
+        _ => never_cancelled(),
     }
 }
 
@@ -1309,6 +1806,13 @@ fn proj_string_step_count(
             return 0;
         };
         steps.extend(operation_steps);
+    }
+    // FilterResults::sort gives a pipeline with an xyzgridshift step no step count
+    let with_xyzgridshift = steps.iter().any(|step| {
+        matches!(step, ProjStringStep::NeverCancelled(text) if text.contains("+proj=xyzgridshift"))
+    });
+    if with_xyzgridshift {
+        return 0;
     }
     // toString writes +proj=noop when every step cancels, which counts as one
     optimized(steps).len().max(1)
@@ -1393,20 +1897,117 @@ fn helmert_text(helmert: &Helmert) -> String {
     text
 }
 
-struct WrittenStep {
-    inverted: bool,
-    text: String,
+fn ellipsoids_of<'a>(crs: &'a Crs, ellipsoids: &mut Vec<&'a DatumEllipsoid>) {
+    match crs {
+        Crs::Geographic(geographic) => ellipsoids.push(geographic.datum.ellipsoid()),
+        Crs::Geodetic(geodetic) => ellipsoids.push(geodetic.datum.ellipsoid()),
+        Crs::Projected(projected) => ellipsoids.push(projected.base_crs.datum.ellipsoid()),
+        Crs::Bound(bound) => {
+            ellipsoids_of(&bound.source_crs, ellipsoids);
+            ellipsoids_of(&bound.target_crs, ellipsoids);
+        }
+        Crs::Compound(compound) => {
+            for component in &compound.components {
+                ellipsoids_of(component, ellipsoids);
+            }
+        }
+        Crs::Vertical(_) | Crs::Engineering(_) => {}
+    }
 }
 
-fn written_step(step: &ProjStringStep) -> Result<WrittenStep, Error> {
-    let (inverted, text) = match *step {
+fn operation_ellipsoids<'a>(
+    operation: &'a CoordinateOperation,
+    ellipsoids: &mut Vec<&'a DatumEllipsoid>,
+) {
+    ellipsoids_of(operation.source_crs(), ellipsoids);
+    ellipsoids_of(operation.target_crs(), ellipsoids);
+    match operation {
+        CoordinateOperation::Transformation(transformation) => {
+            if let Some(interpolation) = &transformation.interpolation_crs {
+                ellipsoids_of(interpolation, ellipsoids);
+            }
+        }
+        CoordinateOperation::ProjBased(proj_based) => {
+            for step in proj_based.steps.iter().flat_map(flattened_steps) {
+                operation_ellipsoids(step, ellipsoids);
+            }
+        }
+        _ => {}
+    }
+}
+
+struct SemiMinorAxisDefinition {
+    ellipsoid: Ellipsoid,
+    semi_minor_axis: f64,
+}
+
+fn semi_minor_axis_definitions(
+    operations: &[&CoordinateOperation],
+) -> Vec<SemiMinorAxisDefinition> {
+    // datum.cpp Ellipsoid::_exportToPROJString writes +b for an ellipsoid defined by its semi-minor axis, which crate::Ellipsoid does not record
+    let mut ellipsoids = Vec::new();
+    for operation in operations {
+        operation_ellipsoids(operation, &mut ellipsoids);
+    }
+    ellipsoids
+        .into_iter()
+        .filter_map(|ellipsoid| {
+            Some(SemiMinorAxisDefinition {
+                ellipsoid: Ellipsoid::from(ellipsoid),
+                semi_minor_axis: defining_semi_minor_axis(ellipsoid)?,
+            })
+        })
+        .collect()
+}
+
+fn ellipsoid_text(ellipsoid: &Ellipsoid, definitions: &[SemiMinorAxisDefinition]) -> String {
+    let semi_minor_axis = definitions
+        .iter()
+        .find(|definition| definition.ellipsoid == *ellipsoid)
+        .map(|definition| definition.semi_minor_axis);
+    proj_ellipsoid_parameters(ellipsoid, semi_minor_axis)
+}
+
+fn projection_text(
+    conversion: &Conversion,
+    projected: &ProjectedCrs,
+    source_ellipsoid: &Ellipsoid,
+    inverted: bool,
+) -> Result<String, Error> {
+    // conversion.cpp InverseConversion::_exportToPROJString writes the forward conversion inverted
+    let forward = if inverted {
+        Cow::Owned(conversion.inverse()?)
+    } else {
+        Cow::Borrowed(conversion)
+    };
+    let datum = &projected.base_crs.datum;
+    let mut target_datum_parameters = proj_datum_ellipsoid_parameters(datum.ellipsoid());
+    let prime_meridian = prime_meridian(datum).longitude.si_value();
+    // PrimeMeridian::_exportToPROJString writes no pm for Greenwich
+    if prime_meridian != 0.0 {
+        target_datum_parameters.push(' ');
+        target_datum_parameters.push_str(&proj_prime_meridian_parameter(prime_meridian));
+    }
+    projection_step_text(
+        &forward,
+        projected,
+        source_ellipsoid,
+        &target_datum_parameters,
+    )
+}
+
+fn written_step(
+    step: &ProjStringStep,
+    definitions: &[SemiMinorAxisDefinition],
+) -> Result<String, Error> {
+    let (inverted, text) = match step {
         ProjStringStep::SwapFirstTwoAxes => (false, "+proj=axisswap +order=2,1".to_string()),
         ProjStringStep::UnitConvert {
             horizontal_input_output,
             height_input_output,
         } => (
             false,
-            unit_convert_text(horizontal_input_output, height_input_output),
+            unit_convert_text(*horizontal_input_output, *height_input_output),
         ),
         ProjStringStep::LongLat {
             ellipsoid,
@@ -1414,16 +2015,16 @@ fn written_step(step: &ProjStringStep) -> Result<WrittenStep, Error> {
             inverted,
         } => {
             // PrimeMeridian::_exportToPROJString writes no pm for Greenwich
-            let prime_meridian_text = if prime_meridian == 0.0 {
+            let prime_meridian_text = if *prime_meridian == 0.0 {
                 String::new()
             } else {
-                format!(" {}", proj_prime_meridian_parameter(prime_meridian))
+                format!(" {}", proj_prime_meridian_parameter(*prime_meridian))
             };
             (
-                inverted,
+                *inverted,
                 format!(
                     "+proj=longlat {}{prime_meridian_text}",
-                    proj_ellipsoid_parameters(&ellipsoid)
+                    ellipsoid_text(ellipsoid, definitions)
                 ),
             )
         }
@@ -1433,71 +2034,150 @@ fn written_step(step: &ProjStringStep) -> Result<WrittenStep, Error> {
             ellipsoid,
             inverted,
         } => (
-            inverted,
-            format!("+proj=cart {}", proj_ellipsoid_parameters(&ellipsoid)),
+            *inverted,
+            format!("+proj=cart {}", ellipsoid_text(ellipsoid, definitions)),
         ),
         ProjStringStep::Translation([x, y, z]) => (
             false,
             format!(
                 "+proj=helmert +x={} +y={} +z={}",
-                proj_string_number(x),
-                proj_string_number(y),
-                proj_string_number(z)
+                proj_string_number(*x),
+                proj_string_number(*y),
+                proj_string_number(*z)
             ),
         ),
-        ProjStringStep::Helmert { helmert, inverted } => (inverted, helmert_text(helmert)),
+        ProjStringStep::Helmert { helmert, inverted } => (*inverted, helmert_text(helmert)),
         ProjStringStep::GridShift {
             grid,
-            step: GridStep::Horizontal,
+            step,
             inverted,
-        } => (inverted, format!("+proj=hgridshift +grids={grid}")),
-        ProjStringStep::GridShift {
-            grid,
-            step: GridStep::Tin,
+        } => {
+            let text = match step {
+                GridStep::Horizontal => format!("+proj=hgridshift +grids={grid}"),
+                GridStep::General => format!("+proj=gridshift +grids={grid}"),
+                GridStep::GeneralWithoutHeight => {
+                    format!("+proj=gridshift +no_z_transform +grids={grid}")
+                }
+                GridStep::Tin => format!("+proj=tinshift +file={grid}"),
+                GridStep::Vertical { multiplier } => format!(
+                    "+proj=vgridshift +grids={grid} +multiplier={}",
+                    proj_string_number(*multiplier)
+                ),
+            };
+            (*inverted, text)
+        }
+        ProjStringStep::Projection {
+            conversion,
+            projected,
+            ellipsoid,
             inverted,
-        } => (inverted, format!("+proj=tinshift +file={grid}")),
-        ProjStringStep::GridShift {
-            step: GridStep::General | GridStep::Vertical,
             ..
-        }
-        | ProjStringStep::Projection { .. }
-        | ProjStringStep::Affine { .. }
-        | ProjStringStep::NeverCancelled => {
-            return Err(Error::UnsupportedCrs(
-                "writing a PROJ string step other than axisswap order=2,1, unitconvert, longlat, push, pop, cart, helmert, molobadekas, hgridshift or tinshift is not ported".to_string(),
-            ));
-        }
+        } => (
+            *inverted,
+            projection_text(conversion, projected, ellipsoid, *inverted)?,
+        ),
+        ProjStringStep::Affine {
+            offsets,
+            matrix,
+            inverted,
+        } => (
+            *inverted,
+            format!(
+                "+proj=affine +xoff={} +s11={} +s12={} +yoff={} +s21={} +s22={}",
+                proj_string_number(offsets[0]),
+                proj_string_number(matrix[0][0]),
+                proj_string_number(matrix[0][1]),
+                proj_string_number(offsets[1]),
+                proj_string_number(matrix[1][0]),
+                proj_string_number(matrix[1][1])
+            ),
+        ),
+        ProjStringStep::NeverCancelled(text) => (false, text.clone()),
     };
-    Ok(WrittenStep { inverted, text })
+    Ok(if inverted { inverted_text(&text) } else { text })
 }
 
-fn pipeline_text(steps: &[WrittenStep]) -> String {
-    // io.cpp PROJStringFormatter::toString writes a lone forward step without a pipeline, and noop for no step
-    match steps {
-        [] => "+proj=noop".to_string(),
-        [
-            WrittenStep {
-                inverted: false,
-                text,
-            },
-        ] => text.clone(),
+fn pipeline_steps(
+    steps: &[ProjStringStep],
+    definitions: &[SemiMinorAxisDefinition],
+) -> Result<Vec<PipelineStep>, Error> {
+    let mut text = "+proj=pipeline".to_string();
+    for step in steps {
+        text.push_str(" +step ");
+        text.push_str(&written_step(step, definitions)?);
+    }
+    parse_pipeline(&text)
+}
+
+fn not_ported(operation: &CoordinateOperation) -> Error {
+    Error::UnsupportedCrs(format!(
+        "writing the PROJ string of {} is not ported",
+        operation.name()
+    ))
+}
+
+fn written_operation_steps(
+    operation: &CoordinateOperation,
+    compiled: &Result<Vec<ExecutableStep>, NotExecutable>,
+    definitions: &[SemiMinorAxisDefinition],
+) -> Result<Vec<PipelineStep>, Error> {
+    // projbasedoperation.cpp PROJBasedOperation::_exportToPROJString ingests a database PROJ string as it is
+    match operation {
+        CoordinateOperation::ProjString(proj_string) => parse_pipeline(&proj_string.proj_string),
+        CoordinateOperation::ProjBased(proj_based) => {
+            let run_order = proj_based_with_run_order_steps(proj_based)?;
+            let parts = proj_based_parts(&run_order);
+            let steps =
+                proj_based_steps(&run_order, &parts).ok_or_else(|| not_ported(operation))?;
+            pipeline_steps(&steps, definitions)
+        }
         _ => {
-            let mut text = "+proj=pipeline".to_string();
-            for step in steps {
-                text.push_str(" +step");
-                if step.inverted {
-                    text.push_str(" +inv");
-                }
-                text.push(' ');
-                text.push_str(&step.text);
-            }
-            text
+            let steps =
+                operation_steps(operation, compiled).ok_or_else(|| not_ported(operation))?;
+            pipeline_steps(&steps, definitions)
         }
     }
 }
 
-pub(crate) fn proj_string_text(operation: &CoordinateOperation) -> Result<String, Error> {
-    // CoordinateOperation::exportToPROJString through a PROJStringFormatter without a database context
+// singleoperation.cpp SingleOperation::exportToPROJStringGeneric writes these methods before it turns on the coordinate operation optimizations
+const METHODS_WITHOUT_COORDINATE_OPERATION_OPTIMIZATIONS: [i32; 7] = [
+    METHOD_AFFINE_PARAMETRIC,
+    METHOD_SIMILARITY,
+    METHOD_AXIS_ORDER_REVERSAL_2D,
+    METHOD_AXIS_ORDER_REVERSAL_3D,
+    METHOD_GEOGRAPHIC_GEOCENTRIC,
+    METHOD_CHANGE_VERTICAL_UNIT,
+    METHOD_HEIGHT_DEPTH_REVERSAL,
+];
+
+fn turns_on_coordinate_operation_optimizations(operation: &CoordinateOperation) -> bool {
+    match operation {
+        CoordinateOperation::Transformation(transformation) => {
+            transformation_method_code(transformation).map_or(true, |method| {
+                !METHODS_WITHOUT_COORDINATE_OPERATION_OPTIMIZATIONS.contains(&method.code)
+            })
+        }
+        CoordinateOperation::ProjBased(proj_based) => proj_based
+            .steps
+            .iter()
+            .flat_map(flattened_steps)
+            .any(turns_on_coordinate_operation_optimizations),
+        _ => false,
+    }
+}
+
+fn is_unitconvert_to_the_same_unit(step: &PipelineStep) -> bool {
+    matches!(
+        step.parameters.as_slice(),
+        [input, output] if step.name == "unitconvert"
+            && input.key == "xy_in"
+            && output.key == "xy_out"
+            && input.value == output.value
+    )
+}
+
+pub fn proj_string_text(operation: &CoordinateOperation) -> Result<String, Error> {
+    // CoordinateOperation::exportToPROJString through a PROJStringFormatter without a database context, with the grid names createOperations gives its operations
     let operations = flattened_steps(operation);
     let compiled: Vec<_> = operations
         .iter()
@@ -1510,21 +2190,19 @@ pub(crate) fn proj_string_text(operation: &CoordinateOperation) -> Result<String
     if let Some(error) = without_proj_string {
         return Err(Error::UnsupportedProjString(error.reason.clone()));
     }
+    let definitions = semi_minor_axis_definitions(&operations);
     let mut steps = Vec::new();
     for (operation, compiled) in operations.iter().zip(&compiled) {
-        let written = operation_steps(operation, compiled).ok_or_else(|| {
-            Error::UnsupportedCrs(format!(
-                "writing the PROJ string of {} is not ported",
-                operation.name()
-            ))
-        })?;
-        steps.extend(written);
+        steps.extend(written_operation_steps(operation, compiled, &definitions)?);
     }
-    let written_steps = optimized(steps)
+    // io.cpp PROJStringFormatter::toString drops a unitconvert to the same unit once the coordinate operation optimizations are on
+    if operations
         .iter()
-        .map(written_step)
-        .collect::<Result<Vec<_>, Error>>()?;
-    Ok(pipeline_text(&written_steps))
+        .any(|operation| turns_on_coordinate_operation_optimizations(operation))
+    {
+        steps.retain(|step| !is_unitconvert_to_the_same_unit(step));
+    }
+    Ok(written(steps))
 }
 
 #[cfg(test)]
@@ -2016,6 +2694,321 @@ mod tests {
         assert_eq!(
             optimized(steps),
             vec![horizontal_and_height([1.0, GRAD], [1.0, FOOT])]
+        );
+    }
+
+    fn operation_proj_string(code: u32) -> String {
+        proj_string_text(&create_coordinate_operation(OperationCode::Epsg(code)).unwrap()).unwrap()
+    }
+
+    fn proj_strings_in(
+        source: u32,
+        target: u32,
+        context: &OperationContext,
+    ) -> Vec<(String, String)> {
+        create_operations(
+            &create_coordinate_reference_system(source).unwrap(),
+            &create_coordinate_reference_system(target).unwrap(),
+            context,
+        )
+        .unwrap()
+        .iter()
+        .map(|operation| {
+            let text = proj_string_text(operation.operation())
+                .unwrap_or_else(|error| format!("error {error}"));
+            (operation.name().to_string(), text)
+        })
+        .collect()
+    }
+
+    fn proj_strings(source: u32, target: u32) -> Vec<(String, String)> {
+        proj_strings_in(
+            source,
+            target,
+            &OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable),
+        )
+    }
+
+    fn assert_proj_string(strings: &[(String, String)], name: &str, expected: &str) {
+        let found = strings.iter().find(|(operation, _)| operation == name);
+        assert_eq!(
+            found.map(|(_, text)| text.as_str()),
+            Some(expected),
+            "{name} in {strings:?}"
+        );
+    }
+
+    #[test]
+    fn horizontal_grid_steps_are_written_as_projinfo_writes_them() {
+        // projinfo -k operation EPSG:<code> -o PROJ -q --single-line
+        let cases = [
+            (
+                8546,
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=gridshift +grids=us_noaa_nadcon5_sg1952_nad83_1986_stgeorge.tif +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+            ),
+            (
+                8551,
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=gridshift +no_z_transform +grids=us_noaa_nadcon5_nad83_1992_nad83_2007_alaska.tif +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+            ),
+            (
+                1068,
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=hgridshift +grids=us_noaa_guhpgn.tif +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+            ),
+            (
+                1312,
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=hgridshift +grids=ca_nrc_ntv1_can.tif +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+            ),
+            (
+                1295,
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=hgridshift +grids=RGNC1991_NEA74Noumea.gsb +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+            ),
+        ];
+        for (code, expected) in cases {
+            assert_eq!(operation_proj_string(code), expected, "EPSG:{code}");
+        }
+        // projinfo -s EPSG:4269 -t EPSG:4267 -o PROJ --single-line --spatial-test intersects
+        let strings = proj_strings(4269, 4267);
+        assert_proj_string(
+            &strings,
+            "Inverse of NAD27 to NAD83 (3)",
+            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=hgridshift +grids=ca_nrc_ntv1_can.tif +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+        );
+        assert_proj_string(
+            &strings,
+            "Inverse of NAD27 to NAD83 (1)",
+            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=hgridshift +grids=us_noaa_conus.tif +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+        );
+        assert_proj_string(
+            &strings,
+            "Inverse of NAD27 to NAD83 (7)",
+            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=gridshift +grids=us_noaa_nadcon5_nad27_nad83_1986_conus.tif +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+        );
+    }
+
+    #[test]
+    fn vertical_grid_steps_are_written_as_projinfo_writes_them() {
+        // projinfo -k operation EPSG:<code> -o PROJ -q --single-line
+        let cases = [
+            (
+                7969,
+                "+proj=vgridshift +grids=us_noaa_vertconw.tif +multiplier=1",
+            ),
+            (
+                9124,
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=vgridshift +grids=ca_nrc_CGG2013i08.tif +multiplier=1 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+            ),
+            (
+                9312,
+                "+proj=vgridshift +grids=nz_linz_auckht1946-nzvd2016.tif +multiplier=1",
+            ),
+            (
+                10351,
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=vgridshift +grids=nl_nsgi_nllat2018.tif +multiplier=1 +step +proj=axisswap +order=1,2,-3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+            ),
+        ];
+        for (code, expected) in cases {
+            assert_eq!(operation_proj_string(code), expected, "EPSG:{code}");
+        }
+    }
+
+    #[test]
+    fn offsets_and_affine_steps_are_written_as_projinfo_writes_them() {
+        // projinfo -k operation EPSG:<code> -o PROJ -q --single-line
+        let cases = [
+            (
+                4651,
+                "+proj=vertoffset +lat_0=54.5833333333333 +lon_0=-2.25 +dh=0.07 +slope_lat=0.044 +slope_lon=0",
+            ),
+            (4441, "+proj=geogoffset +dh=0.06"),
+            (
+                15596,
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=geogoffset +dlat=7.94 +dlon=-13.97 +dh=26.9 +step +proj=unitconvert +xy_in=rad +z_in=m +xy_out=deg +z_out=m +step +proj=axisswap +order=2,1",
+            ),
+            (
+                1447,
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=geogoffset +dlat=-18 +dlon=4.4 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+            ),
+            (
+                1035,
+                "+proj=affine +xoff=2610200.48 +s11=0.0190520248964033 +s12=-0.999818493701405 +yoff=4905282.73 +s21=0.999818493701405 +s22=0.0190520248964033",
+            ),
+            (
+                10087,
+                "+proj=affine +xoff=82357.457 +s11=0.304794369 +s12=1.5417425e-05 +yoff=28091.324 +s21=-1.5417425e-05 +s22=0.304794369",
+            ),
+            (1072, "+proj=affine +xoff=50000 +yoff=-500000"),
+        ];
+        for (code, expected) in cases {
+            assert_eq!(operation_proj_string(code), expected, "EPSG:{code}");
+        }
+    }
+
+    #[test]
+    fn deformation_steps_are_written_as_projinfo_writes_them() {
+        // projinfo -k operation EPSG:<code> -o PROJ -q --single-line
+        let cases = [
+            (
+                9084,
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=m +step +inv +proj=defmodel +model=nz_linz_nzgd2000-20000101.json +step +proj=unitconvert +xy_in=rad +z_in=m +xy_out=deg +z_out=m +step +proj=axisswap +order=2,1",
+            ),
+            (
+                10540,
+                "+proj=pipeline +step +proj=push +v_1 +v_2 +step +proj=cart +ellps=GRS80 +step +proj=deformation +dt=5 +grids=ca_nrc_NAD83v70VG.tif +ellps=GRS80 +step +inv +proj=cart +ellps=GRS80 +step +proj=pop +v_1 +v_2",
+            ),
+            (
+                10521,
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=m +step +proj=cart +ellps=GRS80 +step +proj=deformation +dt=5 +grids=ca_nrc_NAD83v6VG.tif +ellps=GRS80 +step +inv +proj=cart +ellps=GRS80 +step +proj=unitconvert +xy_in=rad +z_in=m +xy_out=deg +z_out=m +step +proj=axisswap +order=2,1",
+            ),
+            (
+                10811,
+                "+proj=pipeline +step +proj=xyzgridshift +grids=no_kv_NKGETRF14_EPSG7922_2000.tif +step +proj=deformation +dt=-5 +grids=eur_nkg_nkgrf17vel.tif +ellps=GRS80",
+            ),
+            (
+                10809,
+                "+proj=pipeline +step +inv +proj=deformation +t_epoch=2000 +grids=eur_nkg_nkgrf17vel.tif +ellps=GRS80",
+            ),
+            (
+                9327,
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=push +v_3 +step +proj=cart +ellps=clrk80ign +step +proj=xyzgridshift +grids=fr_ign_gr3df97a.tif +grid_ref=output_crs +ellps=GRS80 +step +inv +proj=cart +ellps=GRS80 +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+            ),
+        ];
+        for (code, expected) in cases {
+            assert_eq!(operation_proj_string(code), expected, "EPSG:{code}");
+        }
+        // projinfo -s EPSG:8244 -t EPSG:8235 -o PROJ --single-line --spatial-test intersects
+        assert_proj_string(
+            &proj_strings(8244, 8235),
+            "Inverse of NAD83(CSRS)v2 to NAD83(CSRS)v4 (4)",
+            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=m +step +proj=cart +ellps=GRS80 +step +inv +proj=deformation +dt=5 +grids=ca_nrc_NAD83v70VG.tif +ellps=GRS80 +step +inv +proj=cart +ellps=GRS80 +step +proj=unitconvert +xy_in=rad +z_in=m +xy_out=deg +z_out=m +step +proj=axisswap +order=2,1",
+        );
+        // projinfo -s EPSG:8254@2010 -t EPSG:8254@2020 -o PROJ --single-line --spatial-test intersects
+        let context = OperationContext {
+            coordinate_epochs: Some(CoordinateEpochs {
+                source: 2010.0,
+                target: 2020.0,
+            }),
+            ..OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable)
+        };
+        assert_proj_string(
+            &proj_strings_in(8254, 8254, &context),
+            "Canada velocity grid v7 from epoch 2010 to epoch 2020",
+            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=m +step +proj=cart +ellps=GRS80 +step +proj=set +v_4=2010 +omit_fwd +step +proj=deformation +dt=10 +grids=ca_nrc_NAD83v70VG.tif +ellps=GRS80 +step +proj=set +v_4=2020 +omit_inv +step +inv +proj=cart +ellps=GRS80 +step +proj=unitconvert +xy_in=rad +z_in=m +xy_out=deg +z_out=m +step +proj=axisswap +order=2,1",
+        );
+    }
+
+    #[test]
+    fn projections_are_written_as_projinfo_writes_them() {
+        // projinfo -s EPSG:<source> -t EPSG:<target> -o PROJ --single-line --spatial-test intersects
+        let cases = [
+            (
+                4326,
+                32631,
+                "UTM zone 31N",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=utm +zone=31 +ellps=WGS84",
+            ),
+            (
+                4326,
+                32731,
+                "UTM zone 31S",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=utm +zone=31 +south +ellps=WGS84",
+            ),
+            (
+                32631,
+                4326,
+                "Inverse of UTM zone 31N",
+                "+proj=pipeline +step +inv +proj=utm +zone=31 +ellps=WGS84 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+            ),
+            (
+                4277,
+                27700,
+                "British National Grid",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +lat_0=49 +lon_0=-2 +k=0.9996012717 +x_0=400000 +y_0=-100000 +ellps=airy",
+            ),
+            (
+                4807,
+                27572,
+                "Lambert zone II",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=grad +xy_out=rad +step +inv +proj=longlat +ellps=clrk80ign +pm=paris +step +proj=lcc +lat_1=46.8 +lat_0=46.8 +lon_0=0 +k_0=0.99987742 +x_0=600000 +y_0=2200000 +ellps=clrk80ign +pm=paris",
+            ),
+            (
+                4156,
+                5514,
+                "Krovak East North (Greenwich)",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=krovak +lat_0=49.5 +lon_0=24.8333333333333 +alpha=30.2881397527778 +k=0.9999 +x_0=0 +y_0=0 +ellps=bessel",
+            ),
+            (
+                4156,
+                5513,
+                "Krovak (Greenwich)",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=krovak +axis=swu +lat_0=49.5 +lon_0=24.8333333333333 +alpha=30.2881397527778 +k=0.9999 +x_0=0 +y_0=0 +ellps=bessel",
+            ),
+            (
+                4326,
+                3857,
+                "Popular Visualisation Pseudo-Mercator",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=webmerc +lat_0=0 +lon_0=0 +x_0=0 +y_0=0 +ellps=WGS84",
+            ),
+            (
+                4258,
+                3035,
+                "Europe Equal Area 2001",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=laea +lat_0=52 +lon_0=10 +x_0=4321000 +y_0=3210000 +ellps=GRS80 +step +proj=axisswap +order=2,1",
+            ),
+            (
+                4326,
+                3413,
+                "US NSIDC Sea Ice polar stereographic north",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=stere +lat_0=90 +lat_ts=70 +lon_0=-45 +x_0=0 +y_0=0 +ellps=WGS84",
+            ),
+            (
+                4150,
+                21781,
+                "Ballpark geographic offset from CH1903+ to CH1903 + Swiss Oblique Mercator 1903M",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=somerc +lat_0=46.9524055555556 +lon_0=7.43958333333333 +k_0=1 +x_0=600000 +y_0=200000 +ellps=bessel",
+            ),
+            (
+                4269,
+                2264,
+                "SPCS83 North Carolina zone (US survey foot)",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=lcc +lat_0=33.75 +lon_0=-79 +lat_1=36.1666666666667 +lat_2=34.3333333333333 +x_0=609601.219202438 +y_0=0 +ellps=GRS80 +step +proj=unitconvert +xy_in=m +xy_out=us-ft",
+            ),
+            (
+                4326,
+                3395,
+                "World Mercator",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=merc +lon_0=0 +k=1 +x_0=0 +y_0=0 +ellps=WGS84",
+            ),
+            (
+                4148,
+                2046,
+                "South African Survey Grid zone 15",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=tmerc +axis=wsu +lat_0=0 +lon_0=15 +k=1 +x_0=0 +y_0=0 +ellps=WGS84",
+            ),
+            (
+                4326,
+                32661,
+                "Universal Polar Stereographic North",
+                "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=stere +lat_0=90 +lon_0=0 +k=0.994 +x_0=2000000 +y_0=2000000 +ellps=WGS84 +step +proj=axisswap +order=2,1",
+            ),
+        ];
+        for (source, target, name, expected) in cases {
+            assert_proj_string(&proj_strings(source, target), name, expected);
+        }
+    }
+
+    #[test]
+    fn ellipsoid_defined_by_its_semi_minor_axis_is_written_with_b() {
+        // projinfo -s EPSG:4302 -t EPSG:2314 -o PROJ --single-line --spatial-test intersects
+        assert_proj_string(
+            &proj_strings(4302, 2314),
+            "Trinidad Grid (Clarke's foot)",
+            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=cass +lat_0=10.4416666666667 +lon_0=-61.3333333333333 +x_0=86501.46392052 +y_0=65379.0134283 +a=6378293.64520876 +b=6356617.98767984 +step +proj=unitconvert +xy_in=m +xy_out=0.3047972654",
+        );
+        // projinfo -s EPSG:4302 -t EPSG:4326 -o PROJ --single-line --spatial-test intersects
+        assert_proj_string(
+            &proj_strings(4302, 4326),
+            "Trinidad 1903 to WGS 84 (1)",
+            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=longlat +a=6378293.64520876 +b=6356617.98767984 +step +proj=push +v_3 +step +proj=cart +a=6378293.64520876 +b=6356617.98767984 +step +proj=helmert +x=-61.702 +y=284.488 +z=472.052 +step +inv +proj=cart +ellps=WGS84 +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
         );
     }
 

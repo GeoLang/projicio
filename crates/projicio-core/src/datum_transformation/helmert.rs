@@ -75,6 +75,7 @@ pub struct Helmert {
     reference: HelmertParameters,
     rates: Option<HelmertRates>,
     evaluation_point: [f64; 3],
+    epsg_translation: [f64; 3],
     convention: RotationConvention,
     rotation_form: RotationForm,
 }
@@ -179,6 +180,7 @@ impl Helmert {
             HelmertTerms::TimeDependent(convention)
             | HelmertTerms::MolodenskyBadekas(convention) => (convention, RotationForm::SmallAngle),
         };
+        let epsg_translation = reference.translation;
         Ok(Self {
             method_code: parameters.method_code,
             reference: HelmertParameters {
@@ -189,6 +191,7 @@ impl Helmert {
             },
             rates,
             evaluation_point,
+            epsg_translation,
             convention,
             rotation_form,
         })
@@ -219,14 +222,11 @@ impl Helmert {
         );
         let arc_second = UnitOfMeasure::arc_second().conversion_to_si;
         let parts_per_million = UnitOfMeasure::parts_per_million().conversion_to_si;
-        let translation: [f64; 3] = std::array::from_fn(|axis| {
-            self.reference.translation[axis] - self.evaluation_point[axis]
-        });
         let rotation = self.reference.rotation.map(|radians| radians / arc_second);
         let mut values = vec![
-            ("x", translation[0]),
-            ("y", translation[1]),
-            ("z", translation[2]),
+            ("x", self.epsg_translation[0]),
+            ("y", self.epsg_translation[1]),
+            ("z", self.epsg_translation[2]),
             ("rx", rotation[0]),
             ("ry", rotation[1]),
             ("rz", rotation[2]),

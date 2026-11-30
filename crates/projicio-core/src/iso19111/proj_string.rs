@@ -750,7 +750,10 @@ pub(crate) fn proj_string_number(value: f64) -> String {
     proj_to_string(rounded, 15)
 }
 
-pub(crate) fn proj_ellipsoid_parameters(ellipsoid: &crate::Ellipsoid) -> String {
+pub(crate) fn proj_ellipsoid_parameters(
+    ellipsoid: &crate::Ellipsoid,
+    defining_semi_minor_axis: Option<f64>,
+) -> String {
     // datum.cpp Ellipsoid::_exportToPROJString
     let inverse_flattening = if ellipsoid.f == 0.0 {
         0.0
@@ -763,11 +766,31 @@ pub(crate) fn proj_ellipsoid_parameters(ellipsoid: &crate::Ellipsoid) -> String 
     if ellipsoid.f == 0.0 {
         return format!("+R={}", proj_string_number(ellipsoid.a));
     }
-    // TODO: PROJ writes +b for an ellipsoid defined by its semi-minor axis, which crate::Ellipsoid does not record
-    format!(
-        "+a={} +rf={}",
-        proj_string_number(ellipsoid.a),
-        proj_string_number(inverse_flattening)
+    match defining_semi_minor_axis {
+        Some(semi_minor_axis) => format!(
+            "+a={} +b={}",
+            proj_string_number(ellipsoid.a),
+            proj_string_number(semi_minor_axis)
+        ),
+        None => format!(
+            "+a={} +rf={}",
+            proj_string_number(ellipsoid.a),
+            proj_string_number(inverse_flattening)
+        ),
+    }
+}
+
+pub(crate) fn defining_semi_minor_axis(ellipsoid: &Ellipsoid) -> Option<f64> {
+    match &ellipsoid.shape {
+        EllipsoidShape::SemiMinorAxis(semi_minor_axis) => Some(semi_minor_axis.si_value()),
+        EllipsoidShape::Sphere | EllipsoidShape::InverseFlattening(_) => None,
+    }
+}
+
+pub(crate) fn proj_datum_ellipsoid_parameters(ellipsoid: &Ellipsoid) -> String {
+    proj_ellipsoid_parameters(
+        &crate::Ellipsoid::from(ellipsoid),
+        defining_semi_minor_axis(ellipsoid),
     )
 }
 

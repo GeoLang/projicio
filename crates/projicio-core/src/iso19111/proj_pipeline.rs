@@ -931,33 +931,33 @@ pub(crate) fn written(mut steps: Vec<PipelineStep>) -> String {
         String::new()
     };
     for step in &steps {
-        let mut line = if result.is_empty() {
-            String::new()
-        } else {
-            " +step".to_string()
-        };
-        if step.inverted {
-            line.push_str(" +inv");
+        if !result.is_empty() {
+            result.push_str(" +step ");
         }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        line.push_str("+proj=");
-        line.push_str(&step.name);
-        for parameter in &step.parameters {
-            line.push_str(" +");
-            line.push_str(&parameter.key);
-            if !parameter.value.is_empty() {
-                line.push('=');
-                line.push_str(&quoted_if_needed(&parameter.value));
-            }
-        }
-        result.push_str(&line);
+        result.push_str(&step_text(step));
     }
     if result.is_empty() {
         return "+proj=noop".to_string();
     }
     result
+}
+
+pub(crate) fn step_text(step: &PipelineStep) -> String {
+    let mut text = if step.inverted {
+        "+inv +proj=".to_string()
+    } else {
+        "+proj=".to_string()
+    };
+    text.push_str(&step.name);
+    for parameter in &step.parameters {
+        text.push_str(" +");
+        text.push_str(&parameter.key);
+        if !parameter.value.is_empty() {
+            text.push('=');
+            text.push_str(&quoted_if_needed(&parameter.value));
+        }
+    }
+    text
 }
 
 fn quoted_if_needed(value: &str) -> String {

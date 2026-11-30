@@ -4,12 +4,17 @@ use super::mappings::{
     ESRI_METHOD_MAPPINGS, EsriMethodMapping, METHOD_NAME_CODES, MethodMapping,
     OTHER_METHOD_MAPPINGS, PARAM_NAME_CODES, PROJECTION_METHOD_MAPPINGS, ParamMapping,
 };
-use crate::iso19111::common::{Measure, UnitOfMeasure, epsg_code};
+use super::reader::{UtmZone, utm_zone};
+use crate::Error;
+use crate::iso19111::common::{Measure, UnitOfMeasure, UnitType, epsg_code};
+use crate::iso19111::coordinate_system::AxisDirection;
+use crate::iso19111::crs::ProjectedCrs;
 use crate::iso19111::metadata::is_equivalent_name;
 pub(super) use crate::iso19111::method_and_parameter_codes::METHOD_POSITION_VECTOR_GEOCENTRIC;
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
 };
+use crate::iso19111::proj_string_number;
 
 pub(in crate::iso19111) const METHOD_TRANSVERSE_MERCATOR: i32 = 9807;
 pub(super) const METHOD_TRANSVERSE_MERCATOR_SOUTH_ORIENTATED: i32 = 9808;
@@ -141,6 +146,197 @@ pub(crate) fn projection_by_name(conversion: &Conversion) -> Option<ProjectionBy
         method_code: mapping.epsg_code,
         parameters,
     })
+}
+
+const METHOD_KROVAK_MODIFIED: i32 = 1042;
+const METHOD_KROVAK_MODIFIED_NORTH_ORIENTED: i32 = 1043;
+const PARAMETER_LATITUDE_PROJECTION_CENTRE: i32 = 8811;
+const PARAMETER_LONGITUDE_PROJECTION_CENTRE: i32 = 8812;
+const PARAMETER_SCALE_FACTOR_PROJECTION_CENTRE: i32 = 8815;
+const PARAMETER_EASTING_PROJECTION_CENTRE: i32 = 8816;
+const PARAMETER_NORTHING_PROJECTION_CENTRE: i32 = 8817;
+const PARAMETER_COLATITUDE_CONE_AXIS: i32 = 1036;
+const PARAMETER_LATITUDE_PSEUDO_STANDARD_PARALLEL: i32 = 8818;
+
+fn somerc_text(
+    values: &[OperationParameterValue],
+    false_easting: i32,
+    false_northing: i32,
+) -> String {
+    let degrees = |code: i32| parameter_value_in_unit(values, code, &UnitOfMeasure::degree());
+    format!(
+        "+proj=somerc +lat_0={} +lon_0={} +k_0={} +x_0={} +y_0={}",
+        proj_string_number(degrees(PARAMETER_LATITUDE_PROJECTION_CENTRE)),
+        proj_string_number(degrees(PARAMETER_LONGITUDE_PROJECTION_CENTRE)),
+        proj_string_number(parameter_si_value(
+            values,
+            PARAMETER_SCALE_FACTOR_PROJECTION_CENTRE
+        )),
+        proj_string_number(parameter_si_value(values, false_easting)),
+        proj_string_number(parameter_si_value(values, false_northing)),
+    )
+}
+
+pub(crate) fn projection_step_text(
+    conversion: &Conversion,
+    projected: &ProjectedCrs,
+    source_ellipsoid: &crate::Ellipsoid,
+    target_datum_parameters: &str,
+) -> Result<String, Error> {
+    // conversion.cpp Conversion::_exportToPROJString outside a CRS export, from the projection step to the target ellipsoid and prime meridian
+    let values = &conversion.parameter_values;
+    let degrees = |code: i32| parameter_value_in_unit(values, code, &UnitOfMeasure::degree());
+    let unsupported_value =
+        |name: &str| Error::UnsupportedProjString(format!("Unsupported value for {name}"));
+    let axes = &projected.coordinate_system.axes;
+    let directions = [axes[0].direction, axes[1].direction];
+    let method_code = method_epsg_code(&conversion.method);
+    let mut west_south_axis = false;
+    match method_code {
+        METHOD_TRANSVERSE_MERCATOR => {
+            if let Some(UtmZone { zone, north }) = utm_zone(conversion) {
+                let hemisphere = if north { "" } else { " +south" };
+                return Ok(format!(
+                    "+proj=utm +zone={zone}{hemisphere} {target_datum_parameters}"
+                ));
+            }
+            // conversion.cpp reads ESRI:102470's negative scale factor as westing and southing axes
+            west_south_axis = parameter_value_in_unit(
+                values,
+                PARAMETER_SCALE_FACTOR_AT_NATURAL_ORIGIN,
+                &UnitOfMeasure::scale_unity(),
+            ) < 0.0
+                && parameter_si_value(values, PARAMETER_FALSE_EASTING) == 0.0
+                && parameter_si_value(values, PARAMETER_FALSE_NORTHING) == 0.0
+                && directions == [AxisDirection::East, AxisDirection::North];
+        }
+        METHOD_HOTINE_OBLIQUE_MERCATOR_VARIANT_A | METHOD_HOTINE_OBLIQUE_MERCATOR_VARIANT_B => {
+            let swiss = (degrees(PARAMETER_AZIMUTH_PROJECTION_CENTRE) - 90.0).abs() < 1e-4
+                && (degrees(PARAMETER_ANGLE_RECTIFIED_TO_SKEW_GRID) - 90.0).abs() < 1e-4;
+            let (false_easting, false_northing) =
+                if method_code == METHOD_HOTINE_OBLIQUE_MERCATOR_VARIANT_A {
+                    (PARAMETER_FALSE_EASTING, PARAMETER_FALSE_NORTHING)
+                } else {
+                    (
+                        PARAMETER_EASTING_PROJECTION_CENTRE,
+                        PARAMETER_NORTHING_PROJECTION_CENTRE,
+                    )
+                };
+            if swiss {
+                return Ok(format!(
+                    "{} {target_datum_parameters}",
+                    somerc_text(values, false_easting, false_northing)
+                ));
+            }
+        }
+        METHOD_KROVAK_NORTH_ORIENTED | METHOD_KROVAK_MODIFIED_NORTH_ORIENTED => {
+            if (degrees(PARAMETER_COLATITUDE_CONE_AXIS) - 30.2881397).abs() > 1e-7 {
+                return Err(unsupported_value("Co-latitude of cone axis"));
+            }
+            if (degrees(PARAMETER_LATITUDE_PSEUDO_STANDARD_PARALLEL) - 78.5).abs() > 1e-8 {
+                return Err(unsupported_value("Latitude of pseudo standard parallel"));
+            }
+        }
+        METHOD_MERCATOR_VARIANT_A => {
+            if degrees(PARAMETER_LATITUDE_OF_NATURAL_ORIGIN) != 0.0 {
+                return Err(unsupported_value("Latitude of natural origin"));
+            }
+        }
+        METHOD_MERCATOR_VARIANT_B => {
+            let scale_factor = match parameter_value_by_name_or_code(values, "scale_factor", 0) {
+                Some(ParameterValue::Measure(measure)) => Some(measure.si_value()),
+                _ => None,
+            };
+            if scale_factor.is_some_and(|scale_factor| (scale_factor - 1.0).abs() > 1e-10) {
+                return Err(Error::UnsupportedProjString(
+                    "Unexpected presence of scale factor in Mercator (variant B)".to_string(),
+                ));
+            }
+            if degrees(PARAMETER_LATITUDE_OF_NATURAL_ORIGIN) != 0.0 {
+                return Err(unsupported_value("Latitude of natural origin"));
+            }
+        }
+        METHOD_TRANSVERSE_MERCATOR_SOUTH_ORIENTATED => {
+            if parameter_si_value(values, PARAMETER_FALSE_EASTING) != 0.0 {
+                return Err(unsupported_value("False easting"));
+            }
+            if parameter_si_value(values, PARAMETER_FALSE_NORTHING) != 0.0 {
+                return Err(unsupported_value("False northing"));
+            }
+        }
+        _ if conversion
+            .name
+            .eq_ignore_ascii_case("Popular Visualisation Mercator") =>
+        {
+            return Ok("+proj=webmerc +ellps=WGS84".to_string());
+        }
+        _ => {}
+    }
+    let (mapping, proj_name_main) = mapping_for_method(&conversion.method)
+        .and_then(|mapping| Some((mapping, mapping.proj_name_main?)))
+        .ok_or_else(|| {
+            Error::UnsupportedProjString(format!(
+                "Unsupported conversion method: {}",
+                conversion.method.name
+            ))
+        })?;
+    let mut words = vec![format!("+proj={proj_name_main}")];
+    if let Some(auxiliary) = mapping.proj_name_aux {
+        let czech_axes = matches!(mapping.epsg_code, METHOD_KROVAK | METHOD_KROVAK_MODIFIED)
+            && auxiliary.starts_with("axis=")
+            && directions == [AxisDirection::West, AxisDirection::South];
+        // conversion.cpp writes no f=0 or R_A for a sphere
+        let sphere_parameter = matches!(auxiliary, "f=0" | "R_A") && source_ellipsoid.f == 0.0;
+        if czech_axes {
+            words.push("+czech".to_string());
+        } else if !sphere_parameter {
+            words.push(format!("+{auxiliary}"));
+        }
+    }
+    if west_south_axis {
+        words.push("+axis=wsu".to_string());
+    }
+    if mapping.epsg_code == METHOD_POLAR_STEREOGRAPHIC_VARIANT_B {
+        let north = degrees(PARAMETER_LATITUDE_STD_PARALLEL) >= 0.0;
+        words.push(if north { "+lat_0=90" } else { "+lat_0=-90" }.to_string());
+    }
+    let oblique_mercator = matches!(
+        mapping.epsg_code,
+        METHOD_HOTINE_OBLIQUE_MERCATOR_VARIANT_A | METHOD_HOTINE_OBLIQUE_MERCATOR_VARIANT_B
+    );
+    for param in mapping.params {
+        let Some(proj_name) = param.proj_name else {
+            continue;
+        };
+        let value = match parameter_value_by_name_or_code(values, param.wkt2_name, param.epsg_code)
+        {
+            Some(ParameterValue::Measure(measure)) if param.unit_type == UnitType::Angular => {
+                measure.convert_to_unit(&UnitOfMeasure::degree())
+            }
+            Some(ParameterValue::Measure(measure)) => measure.si_value(),
+            // conversion.cpp writes a missing scale factor as 1, no gamma for a missing oblique mercator angle, and 0 for any other missing parameter
+            _ if param.epsg_code == PARAMETER_SCALE_FACTOR_AT_NATURAL_ORIGIN => 1.0,
+            _ if oblique_mercator && param.epsg_code == PARAMETER_ANGLE_RECTIFIED_TO_SKEW_GRID => {
+                continue;
+            }
+            _ => 0.0,
+        };
+        let written_value =
+            if west_south_axis && param.epsg_code == PARAMETER_SCALE_FACTOR_AT_NATURAL_ORIGIN {
+                -value
+            } else {
+                value
+            };
+        words.push(format!(
+            "+{proj_name}={}",
+            proj_string_number(written_value)
+        ));
+        if mapping.epsg_code == METHOD_LAMBERT_CONIC_CONFORMAL_1SP && proj_name == "lat_1" {
+            words.push(format!("+lat_0={}", proj_string_number(value)));
+        }
+    }
+    words.push(target_datum_parameters.to_string());
+    Ok(words.join(" "))
 }
 
 pub(super) fn mapping_from_wkt1(wkt1_name: &str) -> Option<&'static MethodMapping> {
@@ -291,12 +487,12 @@ pub(super) fn parameter_measure(values: &[OperationParameterValue], code: i32) -
     }
 }
 
-pub(super) fn parameter_si_value(values: &[OperationParameterValue], code: i32) -> f64 {
+pub(crate) fn parameter_si_value(values: &[OperationParameterValue], code: i32) -> f64 {
     // SingleOperation::parameterValueNumericAsSI(epsg_code), zero when the parameter is missing
     parameter_measure(values, code).map_or(0.0, Measure::si_value)
 }
 
-pub(super) fn parameter_value_in_unit(
+pub(crate) fn parameter_value_in_unit(
     values: &[OperationParameterValue],
     code: i32,
     unit: &UnitOfMeasure,

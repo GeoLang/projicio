@@ -19,7 +19,10 @@ pub(super) use methods::{
     METHOD_ORTHOGRAPHIC, METHOD_POLAR_STEREOGRAPHIC_VARIANT_A,
     METHOD_POLAR_STEREOGRAPHIC_VARIANT_B, METHOD_TRANSVERSE_MERCATOR,
 };
-pub(crate) use methods::{ProjectionByName, method_epsg_code, projection_by_name};
+pub(crate) use methods::{
+    ProjectionByName, method_epsg_code, parameter_si_value, parameter_value_in_unit,
+    projection_by_name, projection_step_text,
+};
 pub(super) use node::{WktNode, as_double, strip_quotes};
 pub(super) use other_method::{conversion_from_method_code, conversion_from_method_name};
 pub(super) use reader::{

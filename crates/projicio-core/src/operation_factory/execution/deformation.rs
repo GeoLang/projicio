@@ -150,7 +150,10 @@ pub(super) fn file_parameter<'a>(
         })
 }
 
-fn parameter_years(parameter_values: &[OperationParameterValue], code: i32) -> Option<f64> {
+pub(super) fn parameter_years(
+    parameter_values: &[OperationParameterValue],
+    code: i32,
+) -> Option<f64> {
     // proj's parameterValueNumeric(code, UnitOfMeasure::YEAR) on a measure
     parameter_values
         .iter()
@@ -240,10 +243,16 @@ pub(super) fn velocity_transformation(
     Ok(Some(step))
 }
 
-fn geographic_offset_by_velocity_grid(
+pub(super) struct VelocityGridOffset<'a> {
+    pub(super) grid_crs: &'a Crs,
+    pub(super) file_name: &'a str,
+    pub(super) elapsed_years: f64,
+}
+
+pub(super) fn velocity_grid_offset<'a>(
     method: &MethodCode,
-    transformation: &Transformation,
-) -> Result<ExecutableStep, NotExecutable> {
+    transformation: &'a Transformation,
+) -> Result<VelocityGridOffset<'a>, NotExecutable> {
     let method_name = &transformation.method.name;
     let (source, target) = (&*transformation.source_crs, &*transformation.target_crs);
     let (forward_source, forward_target) = method.forward(source, target);
@@ -279,18 +288,34 @@ fn geographic_offset_by_velocity_grid(
         PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE,
         method_name,
     )?;
-    let shift = velocity(
+    Ok(VelocityGridOffset {
+        grid_crs,
         file_name,
-        &crs_ellipsoid(grid_crs)?,
-        DeformationTime::Elapsed(target_year - source_year),
+        elapsed_years: target_year - source_year,
+    })
+}
+
+pub(super) fn is_geographic_2d_crs(crs: &Crs) -> bool {
+    matches!(crs, Crs::Geographic(geographic) if geographic.coordinate_system.axes.len() == 2)
+}
+
+fn geographic_offset_by_velocity_grid(
+    method: &MethodCode,
+    transformation: &Transformation,
+) -> Result<ExecutableStep, NotExecutable> {
+    let offset = velocity_grid_offset(method, transformation)?;
+    let shift = velocity(
+        offset.file_name,
+        &crs_ellipsoid(offset.grid_crs)?,
+        DeformationTime::Elapsed(offset.elapsed_years),
     )?;
-    let two_dimensional = |crs: &Crs| matches!(crs, Crs::Geographic(geographic) if geographic.coordinate_system.axes.len() == 2);
+    let (source, target) = (&*transformation.source_crs, &*transformation.target_crs);
     geocentric_shifts(
         source,
         target,
         vec![GeocentricShift::Velocity(shift)],
         method.inverse,
-        two_dimensional(source) || two_dimensional(target),
+        is_geographic_2d_crs(source) || is_geographic_2d_crs(target),
     )
 }
 

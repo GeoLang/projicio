@@ -6,6 +6,22 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-30: the PROJ string `Crs::identify` compares operations by writes every step PROJ
+  9.8.1 writes, where it raised for gridshift, vgridshift, projection, affine, geogoffset,
+  vertoffset, deformation, defmodel, set, xyzgridshift and the other steps the step counts
+  never cancel. The steps go through io.cpp `PROJStringFormatter::toString` as written in
+  `proj_pipeline`, grids take the proj.db names `substitutePROJAlternativeGridNames` gives
+  the operations createOperations returns, a projection is written from parammappings.cpp's
+  PROJ names, which `tools/gen-wkt-tables` now generates, and an ellipsoid defined by its
+  semi-minor axis is written with `+b`. A molobadekas step writes the translation EPSG gives,
+  where it wrote it after adding and subtracting the evaluation point. Deprecated EPSG:8449
+  bound to WGS 84 with every id removed identifies as BoundCRS of EPSG:4957 at 70 and of
+  EPSG:8542 and EPSG:8860 at 25, as projinfo does. The step counts follow: a NADCON5 (3D)
+  operation counts its gridshift pipeline, a longlat step whose ellipsoid PROJ writes by its
+  parameters counts, and a pipeline with an xyzgridshift step counts as none, as
+  `FilterResults::sort` does. `operation_factory::proj_string_text` is public, and
+  `examples/proj_string_batch.rs` writes the PROJ string of an operation code, of a projected
+  CRS's conversion, or of each candidate between two CRSs.
 - 2026-11-30: `Crs::from_cf_grid_mapping(attributes, projection_coordinate_units)` reads the
   attributes of a NetCDF or Zarr CF grid mapping variable as GDAL 3.12.4's
   `OGRSpatialReference::importFromCF1` does: `spatial_ref` or `crs_wkt` through the WKT reader,

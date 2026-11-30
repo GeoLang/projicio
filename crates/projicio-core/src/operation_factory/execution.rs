@@ -10,7 +10,8 @@ mod vertical_tests;
 use std::borrow::Cow;
 use std::sync::Arc;
 
-pub(crate) use proj_string_steps::{proj_string_export, proj_string_text};
+pub(crate) use proj_string_steps::proj_string_export;
+pub use proj_string_steps::proj_string_text;
 
 use super::candidate::{CandidateOperation, INVERSE_OF, inverse_step, steps_of};
 use crate::datum_transformation::{
@@ -46,8 +47,8 @@ use crate::iso19111::operation::{
     helmert_method_kind,
 };
 use crate::iso19111::{
-    CoordinateOperation, Crs, ProjBasedOperation, ProjectionByName, VerticalHorizontalCrs,
-    method_epsg_code, projection_by_name,
+    CoordinateOperation, Crs, ProjBasedOperation, ProjectedCrs, ProjectionByName,
+    VerticalHorizontalCrs, method_epsg_code, projection_by_name,
 };
 use crate::projection::epsg_method::math::adjlon;
 use crate::{Coord, Ellipsoid, Error, GeocentricCoord, Geographic, Projection, from_epsg_method};
@@ -1134,6 +1135,18 @@ fn conversion_projection(
     projection.map_err(|error| NotExecutable::unported(error.to_string()))
 }
 
+fn projected_component(crs: &Crs) -> Option<&ProjectedCrs> {
+    // conversion.cpp takes the base of a BoundCRS horizontal component, as WKT1 TOWGS84 makes
+    let horizontal = match horizontal_component(crs) {
+        Crs::Bound(bound) => &*bound.source_crs,
+        other => other,
+    };
+    match horizontal {
+        Crs::Projected(projected) => Some(projected),
+        _ => None,
+    }
+}
+
 fn compile_conversion(
     method: MethodCode,
     conversion: &Conversion,
@@ -1153,17 +1166,9 @@ fn compile_conversion(
         _ => {
             let (geographic_crs, projected_crs) = method.forward(source, target);
             let geographic = geographic_axes(geographic_crs)?;
-            // conversion.cpp takes the base of a BoundCRS horizontal component, as WKT1 TOWGS84 makes
-            let horizontal = match horizontal_component(projected_crs) {
-                Crs::Bound(bound) => &*bound.source_crs,
-                other => other,
-            };
-            let Crs::Projected(projected) = horizontal else {
-                return Err(NotExecutable::unported(format!(
-                    "{} is not a projected CRS",
-                    projected_crs.name()
-                )));
-            };
+            let projected = projected_component(projected_crs).ok_or_else(|| {
+                NotExecutable::unported(format!("{} is not a projected CRS", projected_crs.name()))
+            })?;
             let projection = conversion_projection(conversion, &method, &geographic.ellipsoid)?;
             Ok(ExecutableStep::Projection {
                 geographic,
@@ -1460,10 +1465,12 @@ fn general_shift_direction(method: &OperationMethod) -> Option<bool> {
     (name == format!("inverse of {forward}")).then_some(true)
 }
 
-fn general_shift_grid(
-    inverse: bool,
-    transformation: &Transformation,
-) -> Result<ExecutableStep, NotExecutable> {
+struct GeneralShiftFile<'a> {
+    file_name: &'a str,
+    has_height_difference_file: bool,
+}
+
+fn general_shift_file(transformation: &Transformation) -> Option<GeneralShiftFile<'_>> {
     // singleoperation.cpp Transformation::_exportToPROJString for GENERAL_SHIFT_GTIFF: a gridshift step
     let file_of = |matches: &dyn Fn(&OperationParameterValue) -> bool| {
         transformation
@@ -1481,21 +1488,33 @@ fn general_shift_grid(
     let file_name = file_of(&|parameter_value| {
         parameter_value.parameter.epsg_code() == PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE
     })
-    .or(height_difference_file)
-    .ok_or_else(|| {
+    .or(height_difference_file)?;
+    Some(GeneralShiftFile {
+        file_name,
+        has_height_difference_file: height_difference_file.is_some(),
+    })
+}
+
+fn general_shift_grid(
+    inverse: bool,
+    transformation: &Transformation,
+) -> Result<ExecutableStep, NotExecutable> {
+    let GeneralShiftFile {
+        file_name,
+        has_height_difference_file,
+    } = general_shift_file(transformation).ok_or_else(|| {
         NotExecutable::without_proj(format!("{} names no grid file", transformation.method.name))
     })?;
     let source_axes = geographic_axes(&transformation.source_crs)?;
     let target_axes = geographic_axes(&transformation.target_crs)?;
     let forward_source_axes = if inverse { &target_axes } else { &source_axes };
     // singleoperation.cpp adds no_z_transform for a 2D source CRS with the ellipsoidal height difference file
-    let height_offset = if forward_source_axes.metres_per_height_unit.is_none()
-        && height_difference_file.is_some()
-    {
-        HeightOffset::Skipped
-    } else {
-        HeightOffset::Applied
-    };
+    let height_offset =
+        if forward_source_axes.metres_per_height_unit.is_none() && has_height_difference_file {
+            HeightOffset::Skipped
+        } else {
+            HeightOffset::Applied
+        };
     let grid_transformation =
         general_shift_grid_transformation(file_name, height_offset).map_err(grid_not_executable)?;
     Ok(ExecutableStep::GeographicDatumShift {

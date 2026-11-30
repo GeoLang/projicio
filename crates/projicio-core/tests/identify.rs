@@ -1,6 +1,7 @@
 use projicio_core::Error;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
-use projicio_core::iso19111::{Criterion, Crs, WktDialect, WktLayout};
+use projicio_core::iso19111::operation::Transformation;
+use projicio_core::iso19111::{Criterion, Crs, IdentifiedCrs, WktDialect, WktLayout};
 
 fn projinfo_matches(output: &str) -> Vec<String> {
     // projinfo --identify prints "<authority>:<code>: <confidence> %" lines after its match count
@@ -301,38 +302,50 @@ fn projjson_bound_crs_with_an_explicit_source_keeps_its_interpolation_crs_code_a
     );
 }
 
+fn identify_data(file_name: &str) -> String {
+    let path = format!(
+        "{}/tests/data/identify/{file_name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+fn projinfo_printed(identified: &IdentifiedCrs) -> String {
+    let printed = match (identified.crs.identifiers(), &identified.crs) {
+        ([identifier, ..], _) => format!("{}:{}", identifier.code_space, identifier.code),
+        // projinfo --identify prints a BoundCRS without identifier by the identifier of its base CRS
+        ([], Crs::Bound(bound)) => {
+            let base = &bound.source_crs.identifiers()[0];
+            format!("BoundCRS of {}:{}", base.code_space, base.code)
+        }
+        // projinfo --identify prints a compound CRS without identifier by the codes of its two components
+        ([], Crs::Compound(compound)) => {
+            let horizontal = &compound.components[0].identifiers()[0];
+            let vertical = &compound.components[1].identifiers()[0];
+            format!(
+                "{}:{}+{}",
+                horizontal.code_space, horizontal.code, vertical.code
+            )
+        }
+        ([], other) => panic!("{} has no identifier", other.name()),
+    };
+    format!("{printed} {}", identified.confidence)
+}
+
 fn projinfo_identified(name: &str) -> (Vec<String>, Vec<String>) {
     // projinfo --identify -o PROJJSON -q "$(cat <name>.json)" > <name>.projinfo.txt
-    let read = |extension: &str| {
-        let path = format!(
-            "{}/tests/data/identify/{name}.{extension}",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
-    };
-    let crs = Crs::from_projjson(&read("json")).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let crs = Crs::from_projjson(&identify_data(&format!("{name}.json")))
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
     let matches = crs
         .identify()
         .unwrap_or_else(|e| panic!("{name}: {e}"))
         .iter()
-        .map(|identified| {
-            let printed = match (identified.crs.identifiers(), &identified.crs) {
-                ([identifier, ..], _) => format!("{}:{}", identifier.code_space, identifier.code),
-                // projinfo --identify prints a compound CRS without identifier by the codes of its two components
-                ([], Crs::Compound(compound)) => {
-                    let horizontal = &compound.components[0].identifiers()[0];
-                    let vertical = &compound.components[1].identifiers()[0];
-                    format!(
-                        "{}:{}+{}",
-                        horizontal.code_space, horizontal.code, vertical.code
-                    )
-                }
-                ([], other) => panic!("{name}: {} has no identifier", other.name()),
-            };
-            format!("{printed} {}", identified.confidence)
-        })
+        .map(projinfo_printed)
         .collect();
-    (matches, projinfo_matches(&read("projinfo.txt")))
+    (
+        matches,
+        projinfo_matches(&identify_data(&format!("{name}.projinfo.txt"))),
+    )
 }
 
 #[test]
@@ -405,4 +418,130 @@ fn compound_crs_with_a_bound_vertical_component_is_found_through_its_horizontal_
     let bound =
         Crs::from_projjson(include_str!("data/identify/egm2008_height_bound_crs.json")).unwrap();
     assert!(bound.identify().unwrap().is_empty());
+}
+
+fn wkt_identified(name: &str) -> (Vec<IdentifiedCrs>, Vec<String>) {
+    // projinfo --identify -q -o WKT2_2019 --single-line "$(cat <name>.wkt)" > <name>.projinfo.txt
+    let wkt = identify_data(&format!("{name}.wkt"));
+    let crs = Crs::from_wkt(wkt.trim_end()).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let identified = crs.identify().unwrap_or_else(|e| panic!("{name}: {e}"));
+    (
+        identified,
+        projinfo_matches(&identify_data(&format!("{name}.projinfo.txt"))),
+    )
+}
+
+fn printed(identified: &[IdentifiedCrs]) -> Vec<String> {
+    identified.iter().map(projinfo_printed).collect()
+}
+
+fn bound_transformation(identified: &IdentifiedCrs) -> &Transformation {
+    let Crs::Bound(bound) = &identified.crs else {
+        panic!("{} is not a BoundCRS", identified.crs.name());
+    };
+    &bound.transformation
+}
+
+fn transformation_code(identified: &IdentifiedCrs) -> String {
+    let identifier = &bound_transformation(identified).identifiers[0];
+    format!("{}:{}", identifier.code_space, identifier.code)
+}
+
+#[test]
+fn towgs84_of_a_registered_helmert_binds_the_base_crs_with_that_transformation() {
+    let (identified, projinfo) = wkt_identified("dhdn_with_the_towgs84_of_epsg_1777");
+    assert_eq!(printed(&identified), projinfo);
+    assert_eq!(printed(&identified), ["BoundCRS of EPSG:4314 100"]);
+    // PROJ_NETWORK=OFF projinfo -s EPSG:4314 -t EPSG:4326 --spatial-test intersects --grid-check none --summary lists EPSG:1777, whose projinfo -k operation EPSG:1777 -o PROJ helmert step holds the TOWGS84's seven values
+    assert_eq!(transformation_code(&identified[0]), "EPSG:1777");
+}
+
+#[test]
+fn projjson_bound_crs_without_any_id_finds_its_transformation_by_method_name() {
+    let name = "dhdn_bound_to_wgs84_without_any_id";
+    let crs = Crs::from_projjson(&identify_data(&format!("{name}.json"))).unwrap();
+    let identified = crs.identify().unwrap();
+    assert_eq!(
+        printed(&identified),
+        projinfo_matches(&identify_data(&format!("{name}.projinfo.txt")))
+    );
+    assert_eq!(printed(&identified), ["BoundCRS of EPSG:4314 100"]);
+    assert_eq!(transformation_code(&identified[0]), "EPSG:1777");
+}
+
+#[test]
+fn towgs84_matching_no_registered_operation_keeps_it_at_70() {
+    let (identified, projinfo) = wkt_identified("dhdn_with_an_unregistered_towgs84");
+    assert_eq!(printed(&identified), projinfo);
+    assert_eq!(printed(&identified), ["BoundCRS of EPSG:4314 70"]);
+    let transformation = bound_transformation(&identified[0]);
+    assert!(transformation.identifiers.is_empty());
+    assert_eq!(transformation.name, "Transformation from DHDN to WGS84");
+}
+
+#[test]
+fn zero_towgs84_matches_the_null_geographic_offset_at_the_base_confidence() {
+    let (identified, projinfo) = wkt_identified("wgs84_with_a_zero_towgs84");
+    assert_eq!(printed(&identified), projinfo);
+    assert_eq!(printed(&identified), ["BoundCRS of EPSG:4326 100"]);
+    assert_eq!(
+        bound_transformation(&identified[0]).name,
+        "Transformation from WGS 84 to WGS84"
+    );
+
+    // PROJ_NETWORK=OFF projinfo -s EPSG:4326 -t EPSG:4326 --spatial-test intersects --summary lists only the Null geographic offset from WGS 84 to WGS 84
+    let (identified, projinfo) = wkt_identified("wgs84_with_a_nonzero_towgs84");
+    assert_eq!(printed(&identified), projinfo);
+    assert_eq!(printed(&identified), ["BoundCRS of EPSG:4326 70"]);
+}
+
+#[test]
+fn ntf_paris_takes_the_helmert_after_the_longitude_rotation_of_epsg_8094() {
+    let (identified, projinfo) = wkt_identified("ntf_paris_with_the_towgs84_of_epsg_1193");
+    assert_eq!(printed(&identified), projinfo);
+    assert_eq!(printed(&identified), ["BoundCRS of EPSG:4807 100"]);
+    // PROJ_NETWORK=OFF projinfo -k operation EPSG:8094 -o WKT2_2019 has the steps EPSG:1763, a longitude rotation, and EPSG:1193
+    assert_eq!(transformation_code(&identified[0]), "EPSG:1193");
+}
+
+#[test]
+fn projected_crs_with_towgs84_is_bound_through_the_operations_of_its_base_crs() {
+    let (identified, projinfo) =
+        wkt_identified("british_national_grid_with_the_towgs84_of_epsg_1314");
+    assert_eq!(printed(&identified), projinfo);
+    assert_eq!(printed(&identified), ["BoundCRS of EPSG:27700 100"]);
+    // PROJ_NETWORK=OFF projinfo -s EPSG:4277 -t EPSG:4326 --spatial-test intersects -o PROJ --single-line writes the TOWGS84's helmert step for EPSG:1314
+    assert_eq!(transformation_code(&identified[0]), "EPSG:1314");
+}
+
+#[test]
+fn compd_cs_with_towgs84_is_found_at_25_by_its_name_and_by_its_bound_horizontal_crs() {
+    // CompoundCRS::identify finds EPSG:7405 by name, which is not equivalent with a BoundCRS horizontal component
+    let (identified, projinfo) =
+        wkt_identified("british_national_grid_with_towgs84_plus_odn_height");
+    assert_eq!(printed(&identified), projinfo);
+    assert_eq!(printed(&identified), ["EPSG:7405 25"]);
+
+    // createCompoundCRSFromExisting looks the BoundCRS of EPSG:27700 up by its base CRS
+    let (identified, projinfo) =
+        wkt_identified("british_national_grid_with_towgs84_plus_odn_height_named_unknown");
+    assert_eq!(printed(&identified), projinfo);
+    assert_eq!(printed(&identified), ["EPSG:7405 25"]);
+}
+
+#[test]
+fn bound_crs_of_a_grid_to_wgs84_is_refused_as_projinfo_refuses_it() {
+    // PROJ_NETWORK=OFF projinfo --identify -q -o WKT2_2019 --single-line "$(cat clarke_1866_with_conus_nadgrids.proj) +type=crs" > clarke_1866_with_conus_nadgrids.projinfo.txt
+    let text = identify_data("clarke_1866_with_conus_nadgrids.proj");
+    let crs = Crs::from_proj_string(text.trim_end()).unwrap();
+    let projinfo = identify_data("clarke_1866_with_conus_nadgrids.projinfo.txt");
+    let (_, expected) = projinfo
+        .trim_end()
+        .rsplit_once("Identification failed: ")
+        .unwrap();
+    let error = crs.identify().unwrap_err();
+    assert!(
+        matches!(&error, Error::UnsupportedCrs(message) if message == expected),
+        "{error}"
+    );
 }

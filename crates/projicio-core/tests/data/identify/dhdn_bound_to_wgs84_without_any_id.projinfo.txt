@@ -1,0 +1,127 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "BoundCRS",
+  "source_crs": {
+    "type": "GeographicCRS",
+    "name": "DHDN",
+    "datum": {
+      "type": "GeodeticReferenceFrame",
+      "name": "Deutsches Hauptdreiecksnetz",
+      "ellipsoid": {
+        "name": "Bessel 1841",
+        "semi_major_axis": 6377397.155,
+        "inverse_flattening": 299.1528128
+      }
+    },
+    "coordinate_system": {
+      "subtype": "ellipsoidal",
+      "axis": [
+        {
+          "name": "Geodetic latitude",
+          "abbreviation": "Lat",
+          "direction": "north",
+          "unit": "degree"
+        },
+        {
+          "name": "Geodetic longitude",
+          "abbreviation": "Lon",
+          "direction": "east",
+          "unit": "degree"
+        }
+      ]
+    },
+    "remarks": "See also RD/83 for Saxony and PD/83 for Thuringen. For national digital cartographic purposes used across all German states."
+  },
+  "target_crs": {
+    "type": "GeographicCRS",
+    "name": "WGS 84",
+    "datum": {
+      "type": "GeodeticReferenceFrame",
+      "name": "World Geodetic System 1984",
+      "ellipsoid": {
+        "name": "WGS 84",
+        "semi_major_axis": 6378137,
+        "inverse_flattening": 298.257223563
+      }
+    },
+    "coordinate_system": {
+      "subtype": "ellipsoidal",
+      "axis": [
+        {
+          "name": "Latitude",
+          "abbreviation": "lat",
+          "direction": "north",
+          "unit": "degree"
+        },
+        {
+          "name": "Longitude",
+          "abbreviation": "lon",
+          "direction": "east",
+          "unit": "degree"
+        }
+      ]
+    }
+  },
+  "transformation": {
+    "name": "DHDN to WGS 84 (2)",
+    "method": {
+      "name": "Position Vector transformation (geog2D domain)"
+    },
+    "parameters": [
+      {
+        "name": "X-axis translation",
+        "value": 598.1,
+        "unit": "metre"
+      },
+      {
+        "name": "Y-axis translation",
+        "value": 73.7,
+        "unit": "metre"
+      },
+      {
+        "name": "Z-axis translation",
+        "value": 418.2,
+        "unit": "metre"
+      },
+      {
+        "name": "X-axis rotation",
+        "value": 0.202,
+        "unit": {
+          "type": "AngularUnit",
+          "name": "arc-second",
+          "conversion_factor": 4.84813681109536e-06
+        }
+      },
+      {
+        "name": "Y-axis rotation",
+        "value": 0.045,
+        "unit": {
+          "type": "AngularUnit",
+          "name": "arc-second",
+          "conversion_factor": 4.84813681109536e-06
+        }
+      },
+      {
+        "name": "Z-axis rotation",
+        "value": -2.455,
+        "unit": {
+          "type": "AngularUnit",
+          "name": "arc-second",
+          "conversion_factor": 4.84813681109536e-06
+        }
+      },
+      {
+        "name": "Scale difference",
+        "value": 6.7,
+        "unit": {
+          "type": "ScaleUnit",
+          "name": "parts per million",
+          "conversion_factor": 1e-06
+        }
+      }
+    ]
+  }
+}
+
+Identification match count: 1
+BoundCRS of EPSG:4314: 100 %

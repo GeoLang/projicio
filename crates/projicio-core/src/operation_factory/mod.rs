@@ -8,12 +8,15 @@ mod selection;
 mod synthesized;
 
 pub use candidate::CandidateOperation;
+pub(crate) use candidate::{BALLPARK_GEOCENTRIC_TRANSLATION, NULL_GEOGRAPHIC_OFFSET};
 pub use context::{
     GridAvailabilityUse, IntermediateCrsUse, OperationAuthority, OperationContext, SpatialCriterion,
 };
+pub(crate) use execution::proj_string_text;
 pub use extent::{AreaOfUse, BoundingBox};
 pub use search::create_operations;
 pub use selection::{
     CandidateOperations, CrsToCrsOptions, crs_to_crs_operations,
     operations_with_known_grids_available,
 };
+pub(crate) use synthesized::normalized_for_visualization;

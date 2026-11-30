@@ -481,22 +481,26 @@ copies of their grids in NTv2, CTable2 and NTv1 form from PROJ 9.8.1's `data/tes
 grids from cdn.proj.org with pinned SHA-256 sums and sets the variable. `examples/grid_operation_batch.rs`
 runs an EPSG operation by code on the grids in a directory, one case per stdin line.
 
-The TIN methods, Cartesian Grid Offsets by TIN Interpolation (JSON) (1138) and Geographic2D
-Offsets by TIN Interpolation (JSON) (1145), run through the operation factory as PROJ's
-`tinshift` step on a JSON triangulation file such as `fi_nls_ykj_etrs35fin.json` (EPSG:10703,
-KKJ / Finland Uniform to TM35FIN) or `no_kv_ETRS89NO_NGO48_TIN.json` (EPSG:10854, ETRS89 to
-NGO 1948). A file whose first non-blank byte is `{` registers as a triangulation when its
+The TIN methods, Cartesian Grid Offsets by TIN Interpolation (JSON) (1138), Geographic2D
+Offsets by TIN Interpolation (JSON) (1145) and Vertical Offset by TIN Interpolation (JSON)
+(1137), run through the operation factory as PROJ's `tinshift` step on a JSON triangulation
+file such as `fi_nls_ykj_etrs35fin.json` (EPSG:10703, KKJ / Finland Uniform to TM35FIN),
+`no_kv_ETRS89NO_NGO48_TIN.json` (EPSG:10854, ETRS89 to NGO 1948) or `fi_nls_n43_n60.json`
+(EPSG:10704, N43 height to N60 height). A file whose first non-blank byte is `{` registers as a triangulation when its
 `file_type` is `triangulation_file`, and as a deformation model master file when it is
 `deformation_model_master_file`. It is parsed whole with PROJ's checks, so a malformed one
 raises at registration with PROJ's message.
 As `singleoperation.cpp` writes them, the tinshift step receives metres, easting first, for
 1138, after each projected CRS's unit conversion and axis swap, and degrees, longitude
-first, for 1145, which needs two geographic CRSs in degrees. A point
+first, for 1145, which needs two geographic CRSs in degrees. For 1137, between two vertical
+CRSs, it receives the coordinates unchanged, which are YKJ easting and northing when the
+search runs it in its interpolation CRS, EPSG:2393. A point
 outside every triangle raises naming the file, unless the file's `fallback_strategy`
 picks the nearest side or centroid. The parser, the barycentric interpolation, the
 fallback search and the quadtree that finds the triangle are ported from PROJ 9.8.1's
 `tinshift_impl.hpp` and `quadtree.hpp`. `tests/tin_and_nadcon5_operations.rs` compares
-both files, EPSG:10778 and the NADCON5 files below against `cct`, reading them as
+the four files, EPSG:10778, YKJ + N43 height to YKJ + N60 height and the NADCON5 files
+below against `cct` and `cs2cs`, reading them as
 `horizontal_shift_grid_proj_data_geotiff` does, and CI fetches them too.
 
 ### Geoid and vertical offset grids by EPSG method
@@ -510,7 +514,7 @@ take radians and height-up metres and run PROJ's `vgridshift` in the direction
 `isGeographic3DToGravityRelatedHeight` takes by code or name (forward runs PROJ's inverse), VERTCON (9658,
 millimetres in a GTX), and the vertical offset grids of `isRegularVerticalGridMethod`, NRCan
 ones with the sign reversed. Geographic3D to Depth (txt, 1116, and gtx, 1121) raise, as PROJ
-9.8.1 writes no pipeline for them. The vertical TIN method (1137) is left out.
+9.8.1 writes no pipeline for them.
 `register_from_directory(directory, file_name)` registers the first accepted name
 the directory holds, unless one is registered already. `tests/vertical_shift_grid.rs`
 compares EGM96, VERTCON, an NRCan grid and a GTX file the test writes with `cct`.
@@ -569,9 +573,17 @@ registry CRSs, it returns the codes, order and confidences projinfo prints for e
 returns no match for an engineering CRS, as PROJ's `CRS::_identify` returns none, nor for a
 BoundCRS whose hub is not WGS 84 or whose base CRS identifies as no geodetic or projected
 CRS, as in `BoundCRS::_identify`, so a compound CRS with such a component is matched through
-its other component. A BoundCRS to WGS 84 of a geodetic or projected CRS raises
-`Error::UnsupportedCrs`, as PROJ compares its transformation with the base CRS candidates'
-operations to WGS 84. The search of `createProjectedCRSFromExisting` through proj.db's
+its other component. A BoundCRS to WGS 84 of a geodetic or projected CRS is identified as
+`BoundCRS::_identify` does it. Each base CRS candidate's operations to WGS 84 are compared
+with the BoundCRS's transformation by PROJ string and by definition. A matching
+transformation binds the candidate at its confidence, and without one the candidate keeps
+the BoundCRS's transformation at 70 at most. The PROJ strings are written only for
+axisswap, unitconvert, longlat, push, pop, cart, helmert, molobadekas, hgridshift and
+tinshift steps, and an operation with another step raises `Error::UnsupportedCrs`. A
+BoundCRS whose transformation has no TOWGS84 form, such as one from `+nadgrids`, raises as
+projinfo does. An ellipsoid PROJ has no name for is written with `+rf` even where PROJ
+writes `+b`.
+The search of `createProjectedCRSFromExisting` through proj.db's
 text definitions finds nothing with the EPSG authority, as only ESRI projected CRSs have one.
 
 ```rust
@@ -584,8 +596,9 @@ println!("{:?} {}", best.crs.identifiers(), best.confidence);
 
 `examples/identify_batch.rs` reads one PROJJSON per stdin line and prints its matches as
 `<authority>:<code> <confidence>` separated by spaces, an unregistered compound CRS as
-`<authority>:<horizontal code>+<vertical code> <confidence>` as projinfo does, `none`, or
-`error <message>`.
+`<authority>:<horizontal code>+<vertical code> <confidence>`, a BoundCRS as
+`BoundCRS of <authority>:<base code> <confidence>` and any other CRS without an identifier as
+`un-identified CRS <confidence>`, as projinfo does, `none`, or `error <message>`.
 
 Deprecated CRSs take part as in PROJ: a name search lists them after the current CRSs and
 stops at the first one when a current CRS matched, so a CRS named only by deprecated EPSG

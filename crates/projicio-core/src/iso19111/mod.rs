@@ -14,7 +14,9 @@ mod projjson;
 mod wkt;
 
 pub(crate) use proj_string::{
-    proj_linear_unit_metres, proj_named_ellipsoid, proj_well_known_prime_meridian,
+    proj_ellipsoid_parameters, proj_linear_unit_metres, proj_linear_unit_name,
+    proj_named_ellipsoid, proj_prime_meridian_parameter, proj_string_number,
+    proj_well_known_prime_meridian,
 };
 pub(crate) use projjson::{proj_to_string, rounded_epoch_in_decimal_year};
 
@@ -28,5 +30,5 @@ pub use crs::{
 };
 pub use identify::IdentifiedCrs;
 pub(crate) use identify::first_epsg_geographic_crs_named;
-pub(crate) use wkt::{ProjectionByName, projection_by_name};
+pub(crate) use wkt::{ProjectionByName, method_epsg_code, projection_by_name};
 pub use wkt::{WktDialect, WktLayout};

@@ -54,7 +54,7 @@ pub(super) const PARAMETER_Y_AXIS_ROTATION: i32 = 8609;
 pub(super) const PARAMETER_Z_AXIS_ROTATION: i32 = 8610;
 pub(super) const PARAMETER_SCALE_DIFFERENCE: i32 = 8611;
 
-pub(in crate::iso19111) fn method_epsg_code(method: &OperationMethod) -> i32 {
+pub(crate) fn method_epsg_code(method: &OperationMethod) -> i32 {
     // OperationMethod::getEPSGCode
     let code = epsg_code(&method.identifiers);
     if code != 0 {
@@ -65,18 +65,6 @@ pub(in crate::iso19111) fn method_epsg_code(method: &OperationMethod) -> i32 {
         .iter()
         .find(|(method_name, _)| is_equivalent_name(name, method_name))
         .map_or(0, |(_, code)| *code)
-}
-
-pub(in crate::iso19111) fn parameter_epsg_code(parameter: &OperationParameter) -> i32 {
-    // OperationParameter::getEPSGCode
-    let code = epsg_code(&parameter.identifiers);
-    if code != 0 {
-        return code;
-    }
-    PARAM_NAME_CODES
-        .iter()
-        .find(|(parameter_name, _)| is_equivalent_name(&parameter.name, parameter_name))
-        .map_or_else(|| parameter.epsg_code(), |(_, code)| *code)
 }
 
 pub(super) fn method_name_of_code(code: i32) -> &'static str {
@@ -182,7 +170,7 @@ pub(super) fn parameter_mapping(
     parameter: &OperationParameter,
 ) -> Option<&'static ParamMapping> {
     // getMapping(const MethodMapping *, const OperationParameterNNPtr &)
-    let code = parameter_epsg_code(parameter);
+    let code = parameter.epsg_code();
     let params = || mapping.params.iter().copied();
     if code != 0 {
         if let Some(found) = params().find(|param| param.epsg_code == code) {
@@ -288,7 +276,7 @@ pub(super) fn parameter_value_by_code(
     // SingleOperation::parameterValue(epsg_code)
     values
         .iter()
-        .find(|value| parameter_epsg_code(&value.parameter) == code)
+        .find(|value| value.parameter.epsg_code() == code)
         .map(|value| &value.value)
 }
 

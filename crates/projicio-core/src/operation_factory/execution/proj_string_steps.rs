@@ -15,7 +15,6 @@ use super::{
     planar_axes, proj_based_with_run_order_steps, proj_cart_pair_cancels, proj_step_back,
     si_parameters, transformation_method_code,
 };
-use crate::Ellipsoid;
 use crate::datum_transformation::Helmert;
 use crate::horizontal_shift_grid::{VerticalGridMethod, vertical_method_and_grid_file};
 use crate::iso19111::coordinate_operation::PARAMETER_TIN_OFFSET_FILE;
@@ -32,9 +31,11 @@ use crate::iso19111::method_and_parameter_codes::{
 use crate::iso19111::operation::OperationParameterValue;
 use crate::iso19111::proj_pipeline::{PipelineStep, parse_pipeline};
 use crate::iso19111::{
-    Crs, ProjBasedOperation, VerticalHorizontalCrs, proj_linear_unit_metres, proj_named_ellipsoid,
-    proj_well_known_prime_meridian,
+    Crs, ProjBasedOperation, VerticalHorizontalCrs, proj_ellipsoid_parameters,
+    proj_linear_unit_metres, proj_linear_unit_name, proj_named_ellipsoid,
+    proj_prime_meridian_parameter, proj_string_number, proj_well_known_prime_meridian,
 };
+use crate::{Ellipsoid, Error};
 
 const DEGREE: f64 = PI / 180.0;
 
@@ -46,6 +47,14 @@ const PROJECTIONS_WITH_AXIS_PARAMETER: [i32; 3] = [9808, 9819, 1042];
 enum HorizontalUnit {
     RadiansPerUnit(f64),
     MetresPerUnit(f64),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum GridStep {
+    Horizontal,
+    General,
+    Tin,
+    Vertical,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -75,6 +84,7 @@ enum ProjStringStep<'a> {
     // hgridshift, gridshift, vgridshift and tinshift steps, named by their file
     GridShift {
         grid: &'a str,
+        step: GridStep,
         inverted: bool,
     },
     Projection {
@@ -263,8 +273,8 @@ fn grid_shift(operation: &CoordinateOperation) -> Option<ProjStringStep<'_>> {
     let CoordinateOperation::Transformation(transformation) = operation else {
         return None;
     };
-    let inverted = match general_shift_direction(&transformation.method) {
-        Some(inverted) => inverted,
+    let (step, inverted) = match general_shift_direction(&transformation.method) {
+        Some(inverted) => (GridStep::General, inverted),
         None => {
             let method = transformation_method_code(&transformation.method).ok()?;
             let grid_method = matches!(
@@ -274,13 +284,14 @@ fn grid_shift(operation: &CoordinateOperation) -> Option<ProjStringStep<'_>> {
             if !grid_method {
                 return None;
             }
-            method.inverse
+            (GridStep::Horizontal, method.inverse)
         }
     };
     Some(ProjStringStep::GridShift {
         grid: file_names(&transformation.parameter_values)
             .first()
             .copied()?,
+        step,
         inverted,
     })
 }
@@ -443,7 +454,7 @@ fn projection_steps<'a>(
     let CoordinateOperation::Conversion { conversion, .. } = operation else {
         return None;
     };
-    let method = method_code(&conversion.method.identifiers, &conversion.method.name).ok()?;
+    let method = method_code(&conversion.method).ok()?;
     let projection = ProjStringStep::Projection {
         method_code: method.code,
         parameter_values: &conversion.parameter_values,
@@ -620,13 +631,19 @@ fn exact_inverse(previous: &ProjStringStep, current: &ProjStringStep) -> bool {
         (
             GridShift {
                 grid: previous_grid,
+                step: previous_step,
                 inverted: previous_inverted,
             },
             GridShift {
                 grid: current_grid,
+                step: current_step,
                 inverted: current_inverted,
             },
-        ) => previous_inverted != current_inverted && previous_grid == current_grid,
+        ) => {
+            previous_inverted != current_inverted
+                && previous_step == current_step
+                && previous_grid == current_grid
+        }
         (
             ProjStringStep::Projection {
                 method_code: previous_method,
@@ -813,6 +830,7 @@ fn tin_shift_steps(operation: &CoordinateOperation) -> Option<Vec<ProjStringStep
         .1;
     let tin_shift = ProjStringStep::GridShift {
         grid,
+        step: GridStep::Tin,
         inverted: method.inverse,
     };
     let (source, target) = match (
@@ -879,6 +897,7 @@ fn vertical_grid_steps(operation: &CoordinateOperation) -> Option<VerticalGridSt
         return Some(VerticalGridSteps {
             steps: vec![ProjStringStep::GridShift {
                 grid,
+                step: GridStep::Vertical,
                 inverted: method.inverse,
             }],
             geoid_model_geographic_crs: None,
@@ -886,7 +905,11 @@ fn vertical_grid_steps(operation: &CoordinateOperation) -> Option<VerticalGridSt
     }
     // singleoperation.cpp inverts a geoid model's vgridshift against EPSG's direction
     let inverted = !method.inverse;
-    let grid_shift = ProjStringStep::GridShift { grid, inverted };
+    let grid_shift = ProjStringStep::GridShift {
+        grid,
+        step: GridStep::Vertical,
+        inverted,
+    };
     let (forward_source, forward_target) =
         method.forward(&transformation.source_crs, &transformation.target_crs);
     let target_vertical = forward_target.extract_vertical_crs()?;
@@ -1177,14 +1200,14 @@ fn proj_based_steps<'a>(
     Some(steps)
 }
 
+// units.cpp pj_angular_units
+const PROJ_ANGULAR_UNITS: [(&str, f64); 3] = [("rad", 1.0), ("deg", DEGREE), ("grad", PI / 200.0)];
+
 fn pipeline_unit(unit: &str) -> Option<f64> {
-    // units.cpp pj_angular_units
-    match unit {
-        "rad" => Some(1.0),
-        "deg" => Some(DEGREE),
-        "grad" => Some(PI / 200.0),
-        _ => None,
-    }
+    PROJ_ANGULAR_UNITS
+        .iter()
+        .find(|(name, _)| *name == unit)
+        .map(|(_, radians)| *radians)
 }
 
 fn pipeline_step(step: &PipelineStep) -> ProjStringStep<'_> {
@@ -1229,6 +1252,7 @@ fn pipeline_step(step: &PipelineStep) -> ProjStringStep<'_> {
         "gridshift" => match (step.parameters.as_slice(), step.value("grids")) {
             ([_], Some(grid)) => ProjStringStep::GridShift {
                 grid,
+                step: GridStep::General,
                 inverted: step.inverted,
             },
             _ => ProjStringStep::NeverCancelled,
@@ -1318,6 +1342,192 @@ pub(crate) fn proj_string_export(candidate: &CandidateOperation) -> ProjStringEx
         exportable,
         step_count,
     }
+}
+
+fn unit_text(unit: HorizontalUnit) -> String {
+    // common.cpp UnitOfMeasure::exportToPROJString names a unit within a relative 1e-10 of a units.cpp factor, and PROJ writes other units by their factor
+    match unit {
+        HorizontalUnit::RadiansPerUnit(radians) => PROJ_ANGULAR_UNITS
+            .iter()
+            .find(|(_, factor)| (factor - radians).abs() < 1e-10 * radians)
+            .map_or_else(
+                || proj_string_number(radians),
+                |(name, _)| (*name).to_string(),
+            ),
+        HorizontalUnit::MetresPerUnit(metres) => linear_unit_text(metres),
+    }
+}
+
+fn linear_unit_text(metres: f64) -> String {
+    proj_linear_unit_name(metres).map_or_else(|| proj_string_number(metres), str::to_string)
+}
+
+fn unit_convert_text(
+    horizontal_input_output: Option<[HorizontalUnit; 2]>,
+    height_input_output: Option<[f64; 2]>,
+) -> String {
+    // io.cpp writes xy_in, z_in, xy_out and z_out in that order
+    let mut text = "+proj=unitconvert".to_string();
+    if let Some([input, _]) = horizontal_input_output {
+        text.push_str(&format!(" +xy_in={}", unit_text(input)));
+    }
+    if let Some([input, _]) = height_input_output {
+        text.push_str(&format!(" +z_in={}", linear_unit_text(input)));
+    }
+    if let Some([_, output]) = horizontal_input_output {
+        text.push_str(&format!(" +xy_out={}", unit_text(output)));
+    }
+    if let Some([_, output]) = height_input_output {
+        text.push_str(&format!(" +z_out={}", linear_unit_text(output)));
+    }
+    text
+}
+
+fn helmert_text(helmert: &Helmert) -> String {
+    let step = helmert.proj_step();
+    let mut text = format!("+proj={}", step.name);
+    if step.exact {
+        text.push_str(" +exact");
+    }
+    for (key, value) in &step.values {
+        text.push_str(&format!(" +{key}={}", proj_string_number(*value)));
+    }
+    text.push_str(&format!(" +convention={}", step.convention));
+    text
+}
+
+struct WrittenStep {
+    inverted: bool,
+    text: String,
+}
+
+fn written_step(step: &ProjStringStep) -> Result<WrittenStep, Error> {
+    let (inverted, text) = match *step {
+        ProjStringStep::SwapFirstTwoAxes => (false, "+proj=axisswap +order=2,1".to_string()),
+        ProjStringStep::UnitConvert {
+            horizontal_input_output,
+            height_input_output,
+        } => (
+            false,
+            unit_convert_text(horizontal_input_output, height_input_output),
+        ),
+        ProjStringStep::LongLat {
+            ellipsoid,
+            prime_meridian,
+            inverted,
+        } => {
+            // PrimeMeridian::_exportToPROJString writes no pm for Greenwich
+            let prime_meridian_text = if prime_meridian == 0.0 {
+                String::new()
+            } else {
+                format!(" {}", proj_prime_meridian_parameter(prime_meridian))
+            };
+            (
+                inverted,
+                format!(
+                    "+proj=longlat {}{prime_meridian_text}",
+                    proj_ellipsoid_parameters(&ellipsoid)
+                ),
+            )
+        }
+        ProjStringStep::Push => (false, "+proj=push +v_3".to_string()),
+        ProjStringStep::Pop => (false, "+proj=pop +v_3".to_string()),
+        ProjStringStep::Cart {
+            ellipsoid,
+            inverted,
+        } => (
+            inverted,
+            format!("+proj=cart {}", proj_ellipsoid_parameters(&ellipsoid)),
+        ),
+        ProjStringStep::Translation([x, y, z]) => (
+            false,
+            format!(
+                "+proj=helmert +x={} +y={} +z={}",
+                proj_string_number(x),
+                proj_string_number(y),
+                proj_string_number(z)
+            ),
+        ),
+        ProjStringStep::Helmert { helmert, inverted } => (inverted, helmert_text(helmert)),
+        ProjStringStep::GridShift {
+            grid,
+            step: GridStep::Horizontal,
+            inverted,
+        } => (inverted, format!("+proj=hgridshift +grids={grid}")),
+        ProjStringStep::GridShift {
+            grid,
+            step: GridStep::Tin,
+            inverted,
+        } => (inverted, format!("+proj=tinshift +file={grid}")),
+        ProjStringStep::GridShift {
+            step: GridStep::General | GridStep::Vertical,
+            ..
+        }
+        | ProjStringStep::Projection { .. }
+        | ProjStringStep::Affine { .. }
+        | ProjStringStep::NeverCancelled => {
+            return Err(Error::UnsupportedCrs(
+                "writing a PROJ string step other than axisswap order=2,1, unitconvert, longlat, push, pop, cart, helmert, molobadekas, hgridshift or tinshift is not ported".to_string(),
+            ));
+        }
+    };
+    Ok(WrittenStep { inverted, text })
+}
+
+fn pipeline_text(steps: &[WrittenStep]) -> String {
+    // io.cpp PROJStringFormatter::toString writes a lone forward step without a pipeline, and noop for no step
+    match steps {
+        [] => "+proj=noop".to_string(),
+        [
+            WrittenStep {
+                inverted: false,
+                text,
+            },
+        ] => text.clone(),
+        _ => {
+            let mut text = "+proj=pipeline".to_string();
+            for step in steps {
+                text.push_str(" +step");
+                if step.inverted {
+                    text.push_str(" +inv");
+                }
+                text.push(' ');
+                text.push_str(&step.text);
+            }
+            text
+        }
+    }
+}
+
+pub(crate) fn proj_string_text(operation: &CoordinateOperation) -> Result<String, Error> {
+    // CoordinateOperation::exportToPROJString through a PROJStringFormatter without a database context
+    let operations = flattened_steps(operation);
+    let compiled: Vec<_> = operations
+        .iter()
+        .map(|operation| compile_step(operation, GridPosition::StepCrs))
+        .collect();
+    let without_proj_string = compiled.iter().find_map(|step| match step {
+        Err(error) if error.kind == NotExecutableKind::NoProjImplementation => Some(error),
+        _ => None,
+    });
+    if let Some(error) = without_proj_string {
+        return Err(Error::UnsupportedProjString(error.reason.clone()));
+    }
+    let mut steps = Vec::new();
+    for (operation, compiled) in operations.iter().zip(&compiled) {
+        let written = operation_steps(operation, compiled).ok_or_else(|| {
+            Error::UnsupportedCrs(format!(
+                "writing the PROJ string of {} is not ported",
+                operation.name()
+            ))
+        })?;
+        steps.extend(written);
+    }
+    let written_steps = optimized(steps)
+        .iter()
+        .map(written_step)
+        .collect::<Result<Vec<_>, Error>>()?;
+    Ok(pipeline_text(&written_steps))
 }
 
 #[cfg(test)]
@@ -1718,10 +1928,12 @@ mod tests {
         let steps = vec![
             ProjStringStep::GridShift {
                 grid: "ca_nrc_ntv2_0.tif",
+                step: GridStep::Horizontal,
                 inverted: false,
             },
             ProjStringStep::GridShift {
                 grid: "ca_nrc_ntv2_0.tif",
+                step: GridStep::Horizontal,
                 inverted: true,
             },
         ];

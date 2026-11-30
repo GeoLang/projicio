@@ -25,9 +25,8 @@ use super::methods::{
     PARAMETER_FALSE_EASTING, PARAMETER_FALSE_NORTHING, PARAMETER_LATITUDE_1ST_STD_PARALLEL,
     PARAMETER_LATITUDE_DIFFERENCE_FILE, PARAMETER_LATITUDE_OF_NATURAL_ORIGIN,
     PARAMETER_LATITUDE_STD_PARALLEL, PARAMETER_LONGITUDE_OF_NATURAL_ORIGIN, esri_mapping,
-    mapping_by_code, mapping_for_method, method_epsg_code, parameter_epsg_code, parameter_mapping,
-    parameter_si_value, parameter_value_by_code, parameter_value_by_name_or_code,
-    parameter_value_in_unit,
+    mapping_by_code, mapping_for_method, method_epsg_code, parameter_mapping, parameter_si_value,
+    parameter_value_by_code, parameter_value_by_name_or_code, parameter_value_in_unit,
 };
 use super::node::WktNode;
 use super::reader::epsg_parameter;
@@ -1240,7 +1239,7 @@ fn write_conversion(
             ));
         }
         for parameter_value in values {
-            let parameter_code = parameter_epsg_code(&parameter_value.parameter);
+            let parameter_code = parameter_value.parameter.epsg_code();
             let is_zero = matches!(&parameter_value.value, ParameterValue::Measure(measure) if measure.si_value() == 0.0);
             // EPSG gives Equidistant Cylindrical no latitude of natural origin, PROJ writes it only when not zero
             let skipped_latitude = matches!(
@@ -1612,7 +1611,7 @@ fn write_transformation(f: &mut Formatter, transformation: &Transformation) -> R
     write_method(f, &transformation.method)?;
     let mut has_interpolation_crs_parameter = false;
     for parameter_value in &transformation.parameter_values {
-        let code = parameter_epsg_code(&parameter_value.parameter);
+        let code = parameter_value.parameter.epsg_code();
         has_interpolation_crs_parameter |= code == PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS
             || code == PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS;
         write_parameter_value(f, parameter_value, None)?;

@@ -6,6 +6,25 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-29: Vertical Offset by TIN Interpolation (JSON) (1137) runs as PROJ's bare
+  `tinshift` between two vertical CRSs, where it raised "grid is not readable". EPSG:10704 N43
+  height to N60 height (1) and EPSG:10705 N60 height to N2000 height (1) run forward and
+  inverse as cct does, and YKJ + N43 height to YKJ + N60 height runs the TIN on YKJ easting and
+  northing as cs2cs does. CI fetches `fi_nls_n43_n60.json` and `fi_nls_n60_n2000.json`.
+- 2026-11-29: `Crs::identify` for a BoundCRS to WGS 84 of a geodetic or projected CRS, which
+  raised, as `BoundCRS::_identify` does. The operations from each base CRS candidate to
+  WGS 84 are compared with the BoundCRS's transformation by PROJ string and by definition,
+  both with their axes in visualization order. A match binds the candidate with the
+  registered transformation at the candidate's confidence, a zero TOWGS84 matches a null or
+  ballpark operation, and without a match each candidate keeps the BoundCRS's transformation
+  at 70 at most. The PROJ string is written from the steps the step counts use, for
+  axisswap, unitconvert, longlat, push, pop, cart, helmert, molobadekas, hgridshift and
+  tinshift steps, and any other step raises. DHDN with the TOWGS84 of EPSG:1777 is bound by
+  EPSG:1777 at 100, NTF (Paris) takes EPSG:1193 after the longitude rotation of EPSG:8094,
+  and an OSGB36 COMPD_CS named unknown finds EPSG:7405 at 25 through its BoundCRS of
+  EPSG:27700, as projinfo does. A BoundCRS whose transformation has no TOWGS84 form, such as
+  one from `+nadgrids`, raises the message projinfo prints. `examples/identify_batch.rs`
+  names a BoundCRS and an unidentified compound CRS as projinfo does.
 - 2026-11-29: the datum pivot (`createOperationsWithDatumPivot`) and the intermediate search
   from a CRS without registry codes list the candidate CRSs of an NKG datum, as
   createGeodeticCRSFromDatum does, through every identifier of the datum. NKG:ETRF14 and
@@ -610,6 +629,12 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-11-30: an operation method or parameter without an identifier takes the EPSG code of
+  its name, as `OperationMethod::getEPSGCode` and `OperationParameter::getEPSGCode` give it,
+  where running or writing the PROJ string of such an operation raised "method has no EPSG
+  code". A PROJJSON BoundCRS to WGS 84 with every id removed, such as DHDN with "DHDN to WGS
+  84 (2)", now identifies as projinfo does. 3495 of the 3499 such EPSG inputs that raised
+  now match projinfo.
 - 2026-11-29: the key that removes duplicate candidates follows the PROJ string PROJ exports
   in two more places. A geoid model transformation is keyed as the vgridshift of its grid
   between the axis swaps and unit conversions of its geographic CRS, whatever its method and

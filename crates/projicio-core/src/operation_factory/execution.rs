@@ -10,7 +10,7 @@ mod vertical_tests;
 use std::borrow::Cow;
 use std::sync::Arc;
 
-pub(crate) use proj_string_steps::proj_string_export;
+pub(crate) use proj_string_steps::{proj_string_export, proj_string_text};
 
 use super::candidate::{CandidateOperation, INVERSE_OF, inverse_step, steps_of};
 use crate::datum_transformation::{
@@ -37,15 +37,16 @@ use crate::iso19111::method_and_parameter_codes::{
     METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_GEOGRAPHIC2D_OFFSETS_BY_TIN_INTERPOLATION_JSON,
     METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_LONGITUDE_ROTATION, METHOD_NADCON, METHOD_NADCON5_2D,
     METHOD_NTV1, METHOD_NTV2, METHOD_VERTICAL_OFFSET, METHOD_VERTICAL_OFFSET_AND_SLOPE,
-    PARAMETER_EASTING_OFFSET, PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
-    PARAMETER_NORTHING_OFFSET, PARAMETER_UNIT_CONVERSION_SCALAR,
+    METHOD_VERTICAL_OFFSET_BY_TIN_INTERPOLATION_JSON, PARAMETER_EASTING_OFFSET,
+    PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE, PARAMETER_NORTHING_OFFSET,
+    PARAMETER_UNIT_CONVERSION_SCALAR,
 };
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
 };
 use crate::iso19111::{
     CoordinateOperation, Crs, ProjBasedOperation, ProjectionByName, VerticalHorizontalCrs,
-    projection_by_name,
+    method_epsg_code, projection_by_name,
 };
 use crate::projection::epsg_method::math::adjlon;
 use crate::{Coord, Ellipsoid, Error, GeocentricCoord, Geographic, Projection, from_epsg_method};
@@ -772,13 +773,20 @@ impl MethodCode {
     }
 }
 
-fn method_code(
-    identifiers: &[crate::iso19111::metadata::Identifier],
-    method_name: &str,
-) -> Result<MethodCode, NotExecutable> {
-    let identifier = identifiers
-        .first()
-        .ok_or_else(|| NotExecutable::unported(format!("method {method_name} has no EPSG code")))?;
+fn method_code(method: &OperationMethod) -> Result<MethodCode, NotExecutable> {
+    let method_name = &method.name;
+    let Some(identifier) = method.identifiers.first() else {
+        // OperationMethod::getEPSGCode looks a method without identifier up by name
+        return match method_epsg_code(method) {
+            0 => Err(NotExecutable::unported(format!(
+                "method {method_name} has no EPSG code"
+            ))),
+            code => Ok(MethodCode {
+                code,
+                inverse: false,
+            }),
+        };
+    };
     let inverse = match identifier.code_space.as_str() {
         "EPSG" => false,
         "INVERSE(EPSG)" => true,
@@ -822,7 +830,7 @@ fn transformation_method_code(method: &OperationMethod) -> Result<MethodCode, No
             });
         }
     }
-    method_code(&method.identifiers, &method.name)
+    method_code(method)
 }
 
 fn si_parameters(parameter_values: &[OperationParameterValue]) -> Vec<(u32, f64)> {
@@ -899,7 +907,7 @@ fn compile_step(
             source_crs,
             target_crs,
         } => {
-            let method = method_code(&conversion.method.identifiers, &conversion.method.name)?;
+            let method = method_code(&conversion.method)?;
             compile_conversion(method, conversion, source_crs, target_crs).map(|step| vec![step])
         }
         CoordinateOperation::Transformation(transformation) => {
@@ -1190,8 +1198,9 @@ fn compile_transformation(
         }
         code if HORIZONTAL_GRID_METHODS.contains(&code) => horizontal_grid(&method, transformation),
         METHOD_CARTESIAN_GRID_OFFSETS_BY_TIN_INTERPOLATION_JSON
-        | METHOD_GEOGRAPHIC2D_OFFSETS_BY_TIN_INTERPOLATION_JSON => {
-            tin_shift_step(&method, parameter_values, source, target)
+        | METHOD_GEOGRAPHIC2D_OFFSETS_BY_TIN_INTERPOLATION_JSON
+        | METHOD_VERTICAL_OFFSET_BY_TIN_INTERPOLATION_JSON => {
+            tin_shift_step(&method, parameter_values, source, target, position)
         }
         code if is_vertical_grid_method(code, forward_method_name) => vertical::vertical_grid(
             &method,
@@ -1276,13 +1285,45 @@ fn degree_geographic_axis_swap(crs: &Crs) -> Option<PlanarAxes> {
         })
 }
 
+const UNCHANGED_PLANAR_AXES: PlanarAxes = PlanarAxes {
+    indices: [0, 1],
+    signs: [1.0, 1.0],
+    metres_per_unit: 1.0,
+    metres_per_height_unit: None,
+};
+
+fn vertical_tin_axes(position: GridPosition<'_>) -> Result<PlanarAxes, NotExecutable> {
+    let GridPosition::ProjBased(proj_based) = position else {
+        return Ok(UNCHANGED_PLANAR_AXES);
+    };
+    // coordinateoperationfactory.cpp MyPROJStringExportableHorizVerticalHorizPROJBased writes the vertical step between the inverse and the forward of the projected interpolation CRS's addUnitConvertAndAxisSwap, under pushOmitZUnitConversion
+    match (
+        proj_based.horizontal_crs,
+        proj_based.interpolation_crs.as_deref(),
+    ) {
+        (VerticalHorizontalCrs::Interpolation, Some(Crs::Projected(projected))) => Ok(PlanarAxes {
+            metres_per_height_unit: None,
+            ..planar_axes(&projected.coordinate_system.axes)
+        }),
+        _ => Err(NotExecutable::unported(format!(
+            "{} runs a vertical TIN outside a projected interpolation CRS",
+            proj_based.name
+        ))),
+    }
+}
+
 fn tin_shift_step(
     method: &MethodCode,
     parameter_values: &[OperationParameterValue],
     source: &Crs,
     target: &Crs,
+    position: GridPosition<'_>,
 ) -> Result<ExecutableStep, NotExecutable> {
-    // singleoperation.cpp writes tinshift between the unit conversions and axis swaps of two projected CRSs for method 1138, and between the axis swaps of two degree geographic CRSs for method 1145
+    let vertical_axes = match method.code {
+        METHOD_VERTICAL_OFFSET_BY_TIN_INTERPOLATION_JSON => Some(vertical_tin_axes(position)?),
+        _ => None,
+    };
+    // singleoperation.cpp writes tinshift between the unit conversions and axis swaps of two projected CRSs for method 1138, between the axis swaps of two degree geographic CRSs for method 1145, and alone between two vertical CRSs for method 1137
     let axes = |crs: &Crs| {
         let axes = match (method.code, crs) {
             (
@@ -1292,10 +1333,11 @@ fn tin_shift_step(
             (METHOD_GEOGRAPHIC2D_OFFSETS_BY_TIN_INTERPOLATION_JSON, _) => {
                 degree_geographic_axis_swap(crs)
             }
+            (METHOD_VERTICAL_OFFSET_BY_TIN_INTERPOLATION_JSON, Crs::Vertical(_)) => vertical_axes,
             _ => None,
         };
         axes.ok_or_else(|| NotExecutable::without_proj(format!(
-            "singleoperation.cpp applies EPSG method 1138 only to projected CRSs and 1145 only to geographic CRSs in degrees, not EPSG method {} to {}",
+            "singleoperation.cpp applies EPSG method 1138 only to projected CRSs, 1145 only to geographic CRSs in degrees and 1137 only to vertical CRSs, not EPSG method {} to {}",
             method.code,
             crs.name()
         )))
@@ -1764,9 +1806,7 @@ fn single_operation_key(
     method: &OperationMethod,
     parameter_values: &[OperationParameterValue],
 ) -> Option<StepKey> {
-    let code = method_code(&method.identifiers, &method.name)
-        .ok()
-        .map(|found| found.code);
+    let code = method_code(method).ok().map(|found| found.code);
     if matches!(
         code,
         Some(METHOD_CHANGE_VERTICAL_UNIT | METHOD_HEIGHT_DEPTH_REVERSAL)
@@ -2005,7 +2045,7 @@ impl GeographicToCrs {
                 let base = Crs::Geographic((*projected.base_crs).clone());
                 let geographic = geographic_axes(&base)?;
                 let conversion = &projected.conversion;
-                let method = method_code(&conversion.method.identifiers, &conversion.method.name)?;
+                let method = method_code(&conversion.method)?;
                 let projection = conversion_projection(conversion, &method, &geographic.ellipsoid)?;
                 GeographicToCrsKind::Projected {
                     geographic,

@@ -24,26 +24,31 @@ fn identified(line: &str) -> String {
 }
 
 fn projinfo_name(crs: &Crs) -> String {
+    // projinfo --identify names a CRS without identifier as projinfo_lib.cpp does
     if let Some(identifier) = crs.identifiers().first() {
         return format!("{}:{}", identifier.code_space, identifier.code);
     }
-    // projinfo --identify names a compound CRS without identifier by the codes of its two components
-    let Crs::Compound(compound) = crs else {
-        panic!("identify answers registry CRSs, or a compound CRS of two of them");
-    };
-    let [horizontal, vertical] = compound
-        .components
-        .iter()
-        .map(|component| &component.identifiers()[0])
-        .collect::<Vec<_>>()[..]
-    else {
-        panic!("identify builds a compound CRS of two components");
-    };
-    assert_eq!(horizontal.code_space, vertical.code_space);
-    format!(
-        "{}:{}+{}",
-        horizontal.code_space, horizontal.code, vertical.code
-    )
+    if let Crs::Bound(bound) = crs {
+        if let Some(base) = bound.source_crs.identifiers().first() {
+            return format!("BoundCRS of {}:{}", base.code_space, base.code);
+        }
+    }
+    if let Crs::Compound(compound) = crs {
+        let first_identifiers: Vec<_> = compound
+            .components
+            .iter()
+            .map(|component| component.identifiers().first())
+            .collect();
+        if let [Some(horizontal), Some(vertical)] = first_identifiers[..] {
+            if horizontal.code_space == vertical.code_space {
+                return format!(
+                    "{}:{}+{}",
+                    horizontal.code_space, horizontal.code, vertical.code
+                );
+            }
+        }
+    }
+    "un-identified CRS".to_string()
 }
 
 fn main() -> std::io::Result<()> {

@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 
 use super::authority_factory::{create_coordinate_reference_system, create_ellipsoid};
 use super::common::UnitOfMeasure;
+use super::coordinate_operation::CoordinateOperation;
 use super::coordinate_system::{AxisDirection, AxisOrder, CartesianCs, EllipsoidalCs};
 use super::crs::{
     BoundCrs, CompoundCrs, Criterion, Crs, GeodeticCrs, GeographicCrs, ProjectedCrs, VerticalCrs,
@@ -15,15 +16,21 @@ use super::datum::{
 use super::metadata::{
     EPSG, Identifier, is_equivalent_name, is_equivalent_name_without_bigger_differences,
 };
+use super::method_and_parameter_codes::METHOD_LONGITUDE_ROTATION;
 use super::operation::{
     METHOD_LAMBERT_CONIC_CONFORMAL_2SP, PARAMETER_LATITUDE_1ST_STD_PARALLEL,
-    PARAMETER_LATITUDE_2ND_STD_PARALLEL, ParameterValue,
+    PARAMETER_LATITUDE_2ND_STD_PARALLEL, ParameterValue, Transformation, towgs84_parameters,
 };
 use super::wkt::{
     UtmZone, canonicalize_name, crs_aliases, geodetic_datum_rows, identified, method_epsg_code,
-    parameter_epsg_code, utm_zone,
+    utm_zone,
 };
 use crate::Error;
+use crate::operation_factory::{
+    BALLPARK_GEOCENTRIC_TRANSLATION, CandidateOperation, NULL_GEOGRAPHIC_OFFSET,
+    OperationAuthority, OperationContext, SpatialCriterion, create_operations,
+    normalized_for_visualization, proj_string_text,
+};
 use crate::registry::{self, CrsDefinitionKind, GeodeticCrsType, ObjectNameTable};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -71,7 +78,7 @@ impl Crs {
 }
 
 fn identify_bound(this: &BoundCrs) -> Result<Vec<IdentifiedCrs>, Error> {
-    // BoundCRS::_identify, which returns no candidate for a hub other than WGS 84 or for a base CRS whose candidates are not geodetic or projected CRSs
+    // BoundCRS::_identify, which returns no candidate for a hub other than WGS 84
     let wgs84 = create_coordinate_reference_system(WGS_84)?;
     if !this
         .target_crs
@@ -80,19 +87,157 @@ fn identify_bound(this: &BoundCrs) -> Result<Vec<IdentifiedCrs>, Error> {
         return Ok(Vec::new());
     }
     let base_candidates = this.source_crs.identify()?;
-    let any_geodetic_or_projected = base_candidates.iter().any(|candidate| {
-        matches!(
-            candidate.crs,
-            Crs::Geographic(_) | Crs::Geodetic(_) | Crs::Projected(_)
-        )
-    });
-    if any_geodetic_or_projected {
-        return Err(Error::UnsupportedCrs(format!(
-            "identify is not ported for a BoundCRS of {} to WGS 84, whose base CRS candidates BoundCRS::_identify matches against their operations to WGS 84",
-            this.source_crs.name()
-        )));
+    let normalized_transformation = normalized_for_visualization(
+        &CoordinateOperation::Transformation(this.transformation.clone()),
+    )?;
+    let proj_string = comparable_proj_string(&normalized_transformation)?;
+    // BoundCRS::isTOWGS84Compatible
+    let hub_is_wgs84 = matches!(*this.target_crs, Crs::Geographic(_) | Crs::Geodetic(_))
+        && this.target_crs.name().eq_ignore_ascii_case("WGS 84");
+    let towgs84_is_null = hub_is_wgs84 && towgs84_of(&this.transformation)? == [0.0; 7];
+    let reference = BoundTransformation {
+        normalized: normalized_transformation,
+        proj_string,
+        towgs84_is_null,
+    };
+    let context = OperationContext {
+        spatial_criterion: SpatialCriterion::PartialIntersection,
+        ..OperationContext::new(OperationAuthority::Epsg)
+    };
+    let bound_to_hub = |base: &Crs, transformation: Transformation| {
+        // BoundCRS::create names the BoundCRS after its base CRS
+        Crs::Bound(BoundCrs {
+            name: base.name().to_string(),
+            identifiers: Vec::new(),
+            remarks: String::new(),
+            domains: Vec::new(),
+            source_crs: Box::new(base.clone()),
+            target_crs: this.target_crs.clone(),
+            transformation,
+        })
+    };
+    let mut with_registered_transformation = Vec::new();
+    let mut with_own_transformation = Vec::new();
+    for candidate in &base_candidates {
+        let geodetic = match &candidate.crs {
+            Crs::Projected(projected) => Crs::Geographic((*projected.base_crs).clone()),
+            Crs::Geographic(_) | Crs::Geodetic(_) => candidate.crs.clone(),
+            Crs::Bound(_) | Crs::Vertical(_) | Crs::Compound(_) | Crs::Engineering(_) => continue,
+        };
+        let operations = create_operations(&geodetic, &wgs84, &context)?;
+        match operation_matching(&candidate.crs, &operations, &reference)? {
+            Some(OperationMatch::Registered(transformation)) => {
+                with_registered_transformation.push(IdentifiedCrs {
+                    crs: bound_to_hub(&candidate.crs, transformation.clone()),
+                    confidence: candidate.confidence,
+                });
+            }
+            Some(OperationMatch::NullTowgs84) => with_own_transformation.push(IdentifiedCrs {
+                crs: bound_to_hub(&candidate.crs, this.transformation.clone()),
+                confidence: candidate.confidence,
+            }),
+            None => with_own_transformation.push(IdentifiedCrs {
+                crs: bound_to_hub(&candidate.crs, this.transformation.clone()),
+                confidence: candidate.confidence.min(70),
+            }),
+        }
     }
-    Ok(Vec::new())
+    if with_registered_transformation.is_empty() {
+        return Ok(with_own_transformation);
+    }
+    Ok(with_registered_transformation)
+}
+
+fn towgs84_of(transformation: &Transformation) -> Result<[f64; 7], Error> {
+    // Transformation::getTOWGS84Parameters, which throws for a transformation of another method
+    towgs84_parameters(&transformation.method, &transformation.parameter_values).ok_or_else(|| {
+        Error::UnsupportedCrs(
+            "Transformation cannot be formatted as WKT1 TOWGS84 parameters".to_string(),
+        )
+    })
+}
+
+fn comparable_proj_string(operation: &CoordinateOperation) -> Result<Option<String>, Error> {
+    // BoundCRS::_identify catches the exception exportToPROJString throws, and drops the zero rotations and scale of a position vector helmert
+    match proj_string_text(operation) {
+        Ok(text) => Ok(Some(
+            text.replace(" +rx=0 +ry=0 +rz=0 +s=0 +convention=position_vector", ""),
+        )),
+        Err(Error::UnsupportedProjString(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+struct BoundTransformation {
+    normalized: CoordinateOperation,
+    proj_string: Option<String>,
+    towgs84_is_null: bool,
+}
+
+enum OperationMatch<'a> {
+    Registered(&'a Transformation),
+    NullTowgs84,
+}
+
+fn operation_matching<'a>(
+    candidate: &Crs,
+    operations: &'a [CandidateOperation],
+    reference: &BoundTransformation,
+) -> Result<Option<OperationMatch<'a>>, Error> {
+    // the loop of BoundCRS::_identify over the operations from a base CRS candidate to WGS 84
+    for operation in operations {
+        let name = operation.name();
+        if name.starts_with(BALLPARK_GEOCENTRIC_TRANSLATION)
+            || name.starts_with(NULL_GEOGRAPHIC_OFFSET)
+        {
+            if reference.towgs84_is_null {
+                return Ok(Some(OperationMatch::NullTowgs84));
+            }
+            continue;
+        }
+        let normalized = normalized_for_visualization(operation.operation())?;
+        let proj_string = comparable_proj_string(&normalized)?;
+        let same_proj_string =
+            reference.proj_string.is_some() && proj_string == reference.proj_string;
+        if !same_proj_string && !normalized.is_equivalent_to(&reference.normalized)? {
+            continue;
+        }
+        if let Some(transformation) = matched_transformation(operation.operation(), candidate) {
+            return Ok(Some(OperationMatch::Registered(transformation)));
+        }
+    }
+    Ok(None)
+}
+
+fn matched_transformation<'a>(
+    operation: &'a CoordinateOperation,
+    candidate: &Crs,
+) -> Option<&'a Transformation> {
+    // BoundCRS::_identify takes a transformation, or the second of two steps after a longitude rotation as for EPSG:4807 NTF (Paris), or after a conversion from a derived CRS
+    match operation {
+        CoordinateOperation::Transformation(transformation) => Some(transformation),
+        CoordinateOperation::Concatenated(concatenated) => {
+            let [first, CoordinateOperation::Transformation(second)] =
+                concatenated.steps.as_slice()
+            else {
+                return None;
+            };
+            let longitude_rotation = matches!(
+                first,
+                CoordinateOperation::Transformation(rotation)
+                    if method_epsg_code(&rotation.method) == METHOD_LONGITUDE_ROTATION
+            );
+            let conversion_from_derived = matches!(candidate, Crs::Projected(_))
+                && matches!(first, CoordinateOperation::Conversion { .. });
+            let usable = (longitude_rotation || conversion_from_derived)
+                && !second.name.starts_with("Ballpark geo");
+            usable.then_some(second)
+        }
+        CoordinateOperation::Conversion { .. }
+        | CoordinateOperation::PointMotion(_)
+        | CoordinateOperation::ProjBased(_)
+        | CoordinateOperation::ProjString(_) => None,
+    }
 }
 
 fn identified_geodetic(results: Vec<(RegisteredGeodeticCrs, u8)>) -> Vec<IdentifiedCrs> {
@@ -1199,7 +1344,7 @@ fn projected_crs_from_existing(crs: &ProjectedCrs) -> Result<Vec<ProjectedCrs>, 
     let mut first_parallel = None;
     let mut second_parallel = None;
     for (index, parameter_value) in conversion.parameter_values.iter().enumerate() {
-        let code = parameter_epsg_code(&parameter_value.parameter);
+        let code = parameter_value.parameter.epsg_code();
         let ParameterValue::Measure(measure) = &parameter_value.value else {
             break;
         };
@@ -1461,7 +1606,14 @@ fn compound_crs_from_existing(
     let candidate_codes = |candidates: &[IdentifiedCrs]| -> HashSet<u32> {
         candidates
             .iter()
-            .filter_map(|candidate| first_epsg_code(candidate.crs.identifiers()))
+            .filter_map(|candidate| {
+                // buildSqlLookForAuthNameCode looks a BoundCRS up by its base CRS
+                let identifiers = match &candidate.crs {
+                    Crs::Bound(bound) => bound.source_crs.identifiers(),
+                    other => other.identifiers(),
+                };
+                first_epsg_code(identifiers)
+            })
             .collect()
     };
     let horizontal_codes = candidate_codes(horizontal_candidates);

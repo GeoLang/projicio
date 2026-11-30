@@ -8,7 +8,7 @@ use super::method_and_parameter_codes::{
     METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D,
     METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D, METHOD_POSITION_VECTOR_GEOCENTRIC,
 };
-use super::wkt::method_epsg_code;
+use super::wkt::{PARAM_NAME_CODES, method_epsg_code};
 
 const METHOD_LAMBERT_CONIC_CONFORMAL_1SP: i32 = 9801;
 pub(crate) const METHOD_LAMBERT_CONIC_CONFORMAL_2SP: i32 = 9802;
@@ -61,10 +61,16 @@ pub struct OperationParameter {
 
 impl OperationParameter {
     pub fn epsg_code(&self) -> i32 {
-        // TODO: PROJ also looks the name up in its parameter table when there is no EPSG identifier
+        // OperationParameter::getEPSGCode
         let code = epsg_code(&self.identifiers);
         if code != 0 {
             return code;
+        }
+        if let Some((_, code)) = PARAM_NAME_CODES
+            .iter()
+            .find(|(parameter_name, _)| is_equivalent_name(&self.name, parameter_name))
+        {
+            return *code;
         }
         if is_equivalent_name(&self.name, "Latitude of origin") {
             return PARAMETER_LATITUDE_OF_NATURAL_ORIGIN;
@@ -237,19 +243,34 @@ pub struct Transformation {
     pub accuracies: Vec<String>,
 }
 
+pub(crate) fn single_operations_are_equivalent(
+    method: &OperationMethod,
+    values: &[OperationParameterValue],
+    other_method: &OperationMethod,
+    other_values: &[OperationParameterValue],
+) -> bool {
+    // SingleOperation::_isEquivalentTo under EQUIVALENT
+    let operation = SingleOperation {
+        method,
+        values,
+        conversion_with_source_ellipsoid: None,
+    };
+    let other_operation = SingleOperation {
+        method: other_method,
+        values: other_values,
+        conversion_with_source_ellipsoid: None,
+    };
+    operation.is_equivalent_to(&other_operation, false, false)
+}
+
 impl Transformation {
     pub(crate) fn is_equivalent_to(&self, other: &Self) -> bool {
-        let operation = SingleOperation {
-            method: &self.method,
-            values: &self.parameter_values,
-            conversion_with_source_ellipsoid: None,
-        };
-        let other_operation = SingleOperation {
-            method: &other.method,
-            values: &other.parameter_values,
-            conversion_with_source_ellipsoid: None,
-        };
-        operation.is_equivalent_to(&other_operation, false, false)
+        single_operations_are_equivalent(
+            &self.method,
+            &self.parameter_values,
+            &other.method,
+            &other.parameter_values,
+        )
     }
 
     pub(crate) fn is_strictly_equivalent_to(&self, other: &Self) -> bool {

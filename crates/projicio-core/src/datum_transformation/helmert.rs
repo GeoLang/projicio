@@ -2,6 +2,7 @@
 
 use super::GeocentricCoord;
 use crate::Error;
+use crate::iso19111::common::UnitOfMeasure;
 use crate::projection::epsg_method::Parameters;
 
 const X_AXIS_TRANSLATION: u32 = 8605;
@@ -57,6 +58,14 @@ struct HelmertParameters {
 struct HelmertRates {
     per_year: HelmertParameters,
     reference_epoch: f64,
+}
+
+pub(crate) struct ProjHelmertStep {
+    pub(crate) name: &'static str,
+    pub(crate) exact: bool,
+    // metres, arc-seconds and parts per million, their rates per year, and years
+    pub(crate) values: Vec<(&'static str, f64)>,
+    pub(crate) convention: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -200,6 +209,62 @@ impl Helmert {
             && self.reference.translation == [0.0; 3]
             && self.reference.rotation == [0.0; 3]
             && self.reference.scale_difference == 0.0
+    }
+
+    pub(crate) fn proj_step(&self) -> ProjHelmertStep {
+        // singleoperation.cpp exportToPROJStringGeneric's helmert and molobadekas steps
+        let molodensky_badekas = matches!(
+            super::helmert_terms(self.method_code),
+            Some(HelmertTerms::MolodenskyBadekas(_))
+        );
+        let arc_second = UnitOfMeasure::arc_second().conversion_to_si;
+        let parts_per_million = UnitOfMeasure::parts_per_million().conversion_to_si;
+        let translation: [f64; 3] = std::array::from_fn(|axis| {
+            self.reference.translation[axis] - self.evaluation_point[axis]
+        });
+        let rotation = self.reference.rotation.map(|radians| radians / arc_second);
+        let mut values = vec![
+            ("x", translation[0]),
+            ("y", translation[1]),
+            ("z", translation[2]),
+            ("rx", rotation[0]),
+            ("ry", rotation[1]),
+            ("rz", rotation[2]),
+            ("s", self.reference.scale_difference / parts_per_million),
+        ];
+        if let Some(rates) = &self.rates {
+            let rotation_rates = rates.per_year.rotation.map(|radians| radians / arc_second);
+            values.extend([
+                ("dx", rates.per_year.translation[0]),
+                ("dy", rates.per_year.translation[1]),
+                ("dz", rates.per_year.translation[2]),
+                ("drx", rotation_rates[0]),
+                ("dry", rotation_rates[1]),
+                ("drz", rotation_rates[2]),
+                ("ds", rates.per_year.scale_difference / parts_per_million),
+                ("t_epoch", rates.reference_epoch),
+            ]);
+        }
+        if molodensky_badekas {
+            values.extend([
+                ("px", self.evaluation_point[0]),
+                ("py", self.evaluation_point[1]),
+                ("pz", self.evaluation_point[2]),
+            ]);
+        }
+        ProjHelmertStep {
+            name: if molodensky_badekas {
+                "molobadekas"
+            } else {
+                "helmert"
+            },
+            exact: self.rotation_form == RotationForm::Exact,
+            values,
+            convention: match self.convention {
+                RotationConvention::PositionVector => "position_vector",
+                RotationConvention::CoordinateFrame => "coordinate_frame",
+            },
+        }
     }
 
     pub(crate) fn proj_translation(&self) -> Option<[f64; 3]> {

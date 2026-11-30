@@ -213,10 +213,7 @@ pub(super) fn velocity_transformation(
     position: super::vertical::GridPosition<'_>,
 ) -> Result<Option<ExecutableStep>, NotExecutable> {
     // singleoperation.cpp Transformation::_exportToPROJString for the velocity grid and deformation model methods
-    let Ok(method) = method_code(
-        &transformation.method.identifiers,
-        &transformation.method.name,
-    ) else {
+    let Ok(method) = method_code(&transformation.method) else {
         return Ok(None);
     };
     let step = match method.code {
@@ -459,7 +456,7 @@ pub(super) fn point_motion(
     point_motion: &PointMotionOperation,
 ) -> Result<Vec<ExecutableStep>, NotExecutable> {
     // singleoperation.cpp PointMotionOperation::_exportToPROJString
-    let method = method_code(&point_motion.method.identifiers, &point_motion.method.name)?;
+    let method = method_code(&point_motion.method)?;
     let parameter_code = match method.code {
         METHOD_POINT_MOTION_GEOCEN_DOMAIN_USING_NEU_VELOCITY_GRID_GRAVSOFT => {
             PARAMETER_POINT_MOTION_VELOCITY_NORTH_GRID_FILE

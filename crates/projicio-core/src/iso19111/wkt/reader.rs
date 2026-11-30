@@ -29,9 +29,8 @@ use super::methods::{
     PARAMETER_X_AXIS_ROTATION, PARAMETER_X_AXIS_TRANSLATION, PARAMETER_Y_AXIS_ROTATION,
     PARAMETER_Y_AXIS_TRANSLATION, PARAMETER_Z_AXIS_ROTATION, PARAMETER_Z_AXIS_TRANSLATION,
     are_equivalent_parameters, esri_mappings_from_esri_name, mapping_by_code, mapping_by_wkt2_name,
-    mapping_from_wkt1, method_epsg_code, method_name_of_code, parameter_epsg_code,
-    parameter_mapping_from_wkt1, parameter_name_of_code, parameter_value_by_name_or_code,
-    parameter_value_in_unit,
+    mapping_from_wkt1, method_epsg_code, method_name_of_code, parameter_mapping_from_wkt1,
+    parameter_name_of_code, parameter_value_by_name_or_code, parameter_value_in_unit,
 };
 use super::node::{WktNode, as_double, parse_error, strip_quotes};
 use super::other_method::conversion_from_method_code;
@@ -2412,8 +2411,7 @@ impl Parser {
                     let azimuths: Vec<ParameterValue> = parameter_values
                         .iter()
                         .filter(|value| {
-                            parameter_epsg_code(&value.parameter)
-                                == PARAMETER_AZIMUTH_PROJECTION_CENTRE
+                            value.parameter.epsg_code() == PARAMETER_AZIMUTH_PROJECTION_CENTRE
                         })
                         .map(|value| value.value.clone())
                         .collect();
@@ -3186,7 +3184,7 @@ pub(in crate::iso19111) fn utm_zone(conversion: &Conversion) -> Option<UtmZone> 
         let ParameterValue::Measure(measure) = &value.value else {
             continue;
         };
-        let code = parameter_epsg_code(&value.parameter);
+        let code = value.parameter.epsg_code();
         if code == PARAMETER_LATITUDE_OF_NATURAL_ORIGIN && measure.value.abs() < 1e-10 {
             latitude_of_origin_is_utm = true;
         } else if (code == PARAMETER_LONGITUDE_OF_NATURAL_ORIGIN
@@ -3543,7 +3541,7 @@ pub(in crate::iso19111) fn is_epsg_code_for_interpolation_parameter(
     parameter: &OperationParameter,
 ) -> bool {
     // isEPSGCodeForInterpolationParameter
-    let code = parameter_epsg_code(parameter);
+    let code = parameter.epsg_code();
     parameter.name == "EPSG code for Interpolation CRS"
         || code == PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS
         || parameter.name == "EPSG code for Horizontal CRS"

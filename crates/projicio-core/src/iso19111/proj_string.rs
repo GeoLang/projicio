@@ -1,4 +1,4 @@
-// adapted from PROJ src/iso19111/io.cpp (PROJStringSyntaxParser, PROJStringParser), src/internal.cpp (pj_shrink, pj_trim_argc), src/dmstor.cpp, src/ellps.cpp, src/datums.cpp, src/iso19111/datum.cpp (Ellipsoid::identify) and src/iso19111/operation/parammappings.cpp (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/iso19111/io.cpp (PROJStringSyntaxParser, PROJStringParser, formatToString), src/internal.cpp (pj_shrink, pj_trim_argc), src/dmstor.cpp, src/ellps.cpp, src/datums.cpp, src/iso19111/datum.cpp (Ellipsoid::identify, Ellipsoid::_exportToPROJString, PrimeMeridian::_exportToPROJString) and src/iso19111/operation/parammappings.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::cell::Cell;
 
@@ -10,6 +10,7 @@ use super::datum::{
 };
 use super::metadata::{EPSG, Identifier};
 use super::operation::Conversion;
+use super::proj_to_string;
 use super::wkt::{
     axis, bound_crs_from_nadgrids, bound_crs_from_towgs84, conversion_from_method_code,
     epsg_identifier, geocentric, grad, identified, wgs84_datum, wgs84_geographic_crs,
@@ -479,12 +480,19 @@ impl LinearUnit {
     }
 }
 
-pub(crate) fn proj_linear_unit_metres(metres: f64) -> Option<f64> {
+fn proj_linear_unit(metres: f64) -> Option<&'static LinearUnit> {
     // common.cpp UnitOfMeasure::exportToPROJString names a linear unit within a relative 1e-10 of a units.cpp pj_units factor, which are linearUnitDescs' factors
     LINEAR_UNITS
         .iter()
         .find(|linear| (linear.metres - metres).abs() < 1e-10 * metres)
-        .map(|linear| linear.metres)
+}
+
+pub(crate) fn proj_linear_unit_metres(metres: f64) -> Option<f64> {
+    proj_linear_unit(metres).map(|linear| linear.metres)
+}
+
+pub(crate) fn proj_linear_unit_name(metres: f64) -> Option<&'static str> {
+    proj_linear_unit(metres).map(|linear| linear.proj_name)
 }
 
 fn build_unit(step: &Step, units_key: &str, to_metre_key: &str) -> Result<UnitOfMeasure, Error> {
@@ -712,15 +720,13 @@ pub(crate) fn proj_named_ellipsoid(proj_name: &str) -> Option<crate::Ellipsoid> 
         .map(|known| crate::Ellipsoid::from(&known.ellipsoid()))
 }
 
-fn identified_ellipsoid(mut ellipsoid: Ellipsoid) -> Ellipsoid {
-    // Ellipsoid::identify and lookForProjWellKnownEllps name an unnamed ellipsoid after a PROJ one of the same shape
-    if !ellipsoid.name.is_empty() && ellipsoid.name != UNKNOWN {
-        return ellipsoid;
-    }
-    let a = ellipsoid.semi_major_axis.si_value();
-    let b = ellipsoid.compute_semi_minor_axis().si_value();
-    let inverse_flattening = ellipsoid.computed_inverse_flattening();
-    let known = PROJ_ELLIPSOIDS.iter().find(|known| {
+fn proj_well_known_ellipsoid(
+    a: f64,
+    b: f64,
+    inverse_flattening: f64,
+) -> Option<&'static ProjEllipsoid> {
+    // datum.cpp Ellipsoid::lookForProjWellKnownEllps
+    PROJ_ELLIPSOIDS.iter().find(|known| {
         (a - known.semi_major_axis).abs() < 1e-10 * known.semi_major_axis
             && match known.shape {
                 ProjEllipsoidShape::SemiMinorAxis(known_b) => (b - known_b).abs() < 1e-10 * known_b,
@@ -729,7 +735,51 @@ fn identified_ellipsoid(mut ellipsoid: Ellipsoid) -> Ellipsoid {
                         < 1e-10 * known_inverse_flattening
                 }
             }
-    });
+    })
+}
+
+pub(crate) fn proj_string_number(value: f64) -> String {
+    // io.cpp formatToString rounds a value within 1e-8 of a tenth to that tenth before writing it
+    let tenths = value * 10.0;
+    let rounded = if (tenths - tenths.round()).abs() < 1e-8 {
+        tenths.round() / 10.0
+    } else {
+        value
+    };
+    proj_to_string(rounded, 15)
+}
+
+pub(crate) fn proj_ellipsoid_parameters(ellipsoid: &crate::Ellipsoid) -> String {
+    // datum.cpp Ellipsoid::_exportToPROJString
+    let inverse_flattening = if ellipsoid.f == 0.0 {
+        0.0
+    } else {
+        1.0 / ellipsoid.f
+    };
+    if let Some(known) = proj_well_known_ellipsoid(ellipsoid.a, ellipsoid.b(), inverse_flattening) {
+        return format!("+ellps={}", known.proj_name);
+    }
+    if ellipsoid.f == 0.0 {
+        return format!("+R={}", proj_string_number(ellipsoid.a));
+    }
+    // TODO: PROJ writes +b for an ellipsoid defined by its semi-minor axis, which crate::Ellipsoid does not record
+    format!(
+        "+a={} +rf={}",
+        proj_string_number(ellipsoid.a),
+        proj_string_number(inverse_flattening)
+    )
+}
+
+fn identified_ellipsoid(mut ellipsoid: Ellipsoid) -> Ellipsoid {
+    // Ellipsoid::identify and lookForProjWellKnownEllps name an unnamed ellipsoid after a PROJ one of the same shape
+    if !ellipsoid.name.is_empty() && ellipsoid.name != UNKNOWN {
+        return ellipsoid;
+    }
+    let known = proj_well_known_ellipsoid(
+        ellipsoid.semi_major_axis.si_value(),
+        ellipsoid.compute_semi_minor_axis().si_value(),
+        ellipsoid.computed_inverse_flattening(),
+    );
     if let Some(known) = known {
         ellipsoid.name = if known.name.starts_with("GRS 1980") {
             "GRS 1980".to_string()
@@ -889,16 +939,32 @@ static PROJ_PRIME_MERIDIANS: [(&str, &str); 13] = [
     ("copenhagen", "12d34'40.35\"E"),
 ];
 
-pub(crate) fn proj_well_known_prime_meridian(radians: f64) -> Option<f64> {
+fn proj_named_prime_meridian(radians: f64) -> Option<(&'static str, f64)> {
     // datum.cpp PrimeMeridian::getPROJStringWellKnownName matches a meridian within 1e-10 radians
     PROJ_PRIME_MERIDIANS
         .iter()
-        .map(|(_, definition)| {
-            dmstor(definition)
+        .map(|(name, definition)| {
+            let known = dmstor(definition)
                 .expect("datums.cpp meridians are DMS strings")
-                .0
+                .0;
+            (*name, known)
         })
-        .find(|known| (radians - known).abs() < 1e-10)
+        .find(|(_, known)| (radians - known).abs() < 1e-10)
+}
+
+pub(crate) fn proj_well_known_prime_meridian(radians: f64) -> Option<f64> {
+    proj_named_prime_meridian(radians).map(|(_, known)| known)
+}
+
+pub(crate) fn proj_prime_meridian_parameter(radians: f64) -> String {
+    // datum.cpp PrimeMeridian::_exportToPROJString
+    match proj_named_prime_meridian(radians) {
+        Some((name, _)) => format!("+pm={name}"),
+        None => format!(
+            "+pm={}",
+            proj_string_number(radians / UnitOfMeasure::degree().conversion_to_si)
+        ),
+    }
 }
 
 fn build_prime_meridian(step: &Step) -> Result<PrimeMeridian, Error> {

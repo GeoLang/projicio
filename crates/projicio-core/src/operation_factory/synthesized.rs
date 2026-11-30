@@ -1,14 +1,15 @@
-// adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp, transformation.cpp and conversion.cpp (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp, transformation.cpp, conversion.cpp and singleoperation.cpp (CoordinateOperation::normalizeForVisualization) and src/iso19111/crs.cpp (CRS::applyAxisOrderReversal) (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::candidate::{
     BALLPARK_GEOCENTRIC_TRANSLATION, BALLPARK_GEOGRAPHIC_OFFSET, CandidateOperation,
     NULL_GEOCENTRIC_TRANSLATION, NULL_GEOGRAPHIC_OFFSET,
 };
 use super::extent::{AreaOfUse, crs_area_of_use};
+use crate::Error;
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure};
 use crate::iso19111::coordinate_operation::{
     PARAMETER_X_AXIS_TRANSLATION, PARAMETER_Y_AXIS_TRANSLATION, PARAMETER_Z_AXIS_TRANSLATION,
-    build_operation_name, epsg_parameter,
+    build_operation_name, epsg_parameter, modified_identifiers,
 };
 use crate::iso19111::coordinate_system::EllipsoidalCs;
 use crate::iso19111::datum::{Ellipsoid, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian};
@@ -22,7 +23,8 @@ use crate::iso19111::method_and_parameter_codes::{
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
 };
-use crate::iso19111::{CoordinateOperation, Crs, GeographicCrs};
+use crate::iso19111::{ConcatenatedOperation, CoordinateOperation, Crs, GeographicCrs};
+use crate::transform::axis_order_must_be_switched;
 
 pub(crate) fn epsg_method(code: i32, name: &str) -> OperationMethod {
     OperationMethod {
@@ -264,6 +266,76 @@ pub(crate) fn axis_order_reversal(
         source,
         target,
     )
+}
+
+const NORMALIZED_AXIS_ORDER_SUFFIX: &str = " (with axis order normalized for visualization)";
+
+fn crs_normalized_for_visualization(crs: &Crs) -> Result<Crs, Error> {
+    // CRS::normalizeForVisualization through CRS::applyAxisOrderReversal
+    let Crs::Geographic(geographic) = crs else {
+        return Err(Error::UnsupportedCrs(format!(
+            "normalizing the axis order of {} for visualization is ported only for a geographic CRS",
+            crs.name()
+        )));
+    };
+    let mut axes = geographic.coordinate_system.axes.clone();
+    axes.swap(0, 1);
+    Ok(Crs::Geographic(GeographicCrs {
+        name: format!("{}{NORMALIZED_AXIS_ORDER_SUFFIX}", geographic.name),
+        identifiers: Vec::new(),
+        coordinate_system: EllipsoidalCs { axes },
+        coordinate_system_is_implicit: false,
+        wkt1_compound_form: None,
+        ..geographic.clone()
+    }))
+}
+
+pub(crate) fn normalized_for_visualization(
+    operation: &CoordinateOperation,
+) -> Result<CoordinateOperation, Error> {
+    // CoordinateOperation::normalizeForVisualization
+    let (source, target) = (operation.source_crs(), operation.target_crs());
+    let swap_source = axis_order_must_be_switched(source);
+    let swap_target = axis_order_must_be_switched(target);
+    if !swap_source && !swap_target {
+        return Ok(operation.clone());
+    }
+    let mut steps = Vec::new();
+    let normalized_source = if swap_source {
+        let normalized = crs_normalized_for_visualization(source)?;
+        steps.push(axis_order_reversal(false, &normalized, source).operation);
+        normalized
+    } else {
+        source.clone()
+    };
+    match operation {
+        CoordinateOperation::Concatenated(concatenated) => {
+            steps.extend(concatenated.steps.iter().cloned());
+        }
+        single => steps.push(single.clone()),
+    }
+    let normalized_target = if swap_target {
+        let normalized = crs_normalized_for_visualization(target)?;
+        steps.push(axis_order_reversal(false, target, &normalized).operation);
+        normalized
+    } else {
+        target.clone()
+    };
+    let name = operation.name();
+    Ok(CoordinateOperation::Concatenated(ConcatenatedOperation {
+        name: if name.is_empty() {
+            String::new()
+        } else {
+            format!("{name}{NORMALIZED_AXIS_ORDER_SUFFIX}")
+        },
+        identifiers: modified_identifiers(operation.identifiers(), false, true),
+        remarks: operation.remarks().to_string(),
+        domains: Vec::new(),
+        source_crs: Box::new(normalized_source),
+        target_crs: Box::new(normalized_target),
+        steps,
+        accuracies: Vec::new(),
+    }))
 }
 
 pub(crate) fn geographic_geocentric_conversion(source: &Crs, target: &Crs) -> CandidateOperation {

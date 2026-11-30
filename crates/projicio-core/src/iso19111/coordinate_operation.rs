@@ -2,6 +2,7 @@
 
 use super::common::{Measure, ObjectDomain, UnitOfMeasure, epsg_code};
 use super::crs::Crs;
+use super::datum::Ellipsoid;
 use super::metadata::Identifier;
 use super::method_and_parameter_codes::{
     METHOD_CARTESIAN_GRID_OFFSETS, METHOD_CHANGE_VERTICAL_UNIT,
@@ -17,7 +18,7 @@ use super::method_and_parameter_codes::{
 };
 use super::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
-    Transformation,
+    Transformation, single_operations_are_equivalent,
 };
 use super::proj_pipeline::{self, inverted_pipeline_text};
 use crate::Error;
@@ -344,6 +345,84 @@ impl CoordinateOperation {
             Self::Concatenated(operation) => &operation.accuracies,
             Self::ProjBased(operation) => &operation.accuracies,
             Self::ProjString(operation) => &operation.accuracies,
+        }
+    }
+}
+
+fn geodetic_source_ellipsoid(crs: &Crs) -> Result<&Ellipsoid, Error> {
+    match crs {
+        Crs::Geographic(geographic) => Ok(geographic.datum.ellipsoid()),
+        Crs::Geodetic(geodetic) => Ok(geodetic.datum.ellipsoid()),
+        other => Err(Error::UnsupportedCrs(format!(
+            "comparing conversions from {}, which is not a geodetic CRS, is not ported",
+            other.name()
+        ))),
+    }
+}
+
+fn single_operation_method_and_values(
+    operation: &CoordinateOperation,
+) -> Option<(&OperationMethod, &[OperationParameterValue])> {
+    match operation {
+        CoordinateOperation::Conversion { conversion, .. } => {
+            Some((&conversion.method, conversion.parameter_values.as_slice()))
+        }
+        CoordinateOperation::Transformation(transformation) => Some((
+            &transformation.method,
+            transformation.parameter_values.as_slice(),
+        )),
+        CoordinateOperation::PointMotion(_)
+        | CoordinateOperation::Concatenated(_)
+        | CoordinateOperation::ProjBased(_)
+        | CoordinateOperation::ProjString(_) => None,
+    }
+}
+
+impl CoordinateOperation {
+    pub(crate) fn is_equivalent_to(&self, other: &Self) -> Result<bool, Error> {
+        // _isEquivalentTo under EQUIVALENT, where a concatenated operation equals only one of the same steps
+        match (self, other) {
+            (Self::Concatenated(concatenated), Self::Concatenated(other_concatenated)) => {
+                if concatenated.steps.len() != other_concatenated.steps.len() {
+                    return Ok(false);
+                }
+                for (step, other_step) in concatenated.steps.iter().zip(&other_concatenated.steps) {
+                    if !step.is_equivalent_to(other_step)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            (Self::Concatenated(_), _) | (_, Self::Concatenated(_)) => Ok(false),
+            (
+                Self::Conversion {
+                    conversion,
+                    source_crs,
+                    ..
+                },
+                Self::Conversion {
+                    conversion: other_conversion,
+                    source_crs: other_source_crs,
+                    ..
+                },
+            ) => Ok(conversion.is_equivalent_to(
+                other_conversion,
+                geodetic_source_ellipsoid(source_crs)?,
+                geodetic_source_ellipsoid(other_source_crs)?,
+            )),
+            _ => match (
+                single_operation_method_and_values(self),
+                single_operation_method_and_values(other),
+            ) {
+                (Some((method, values)), Some((other_method, other_values))) => Ok(
+                    single_operations_are_equivalent(method, values, other_method, other_values),
+                ),
+                _ => Err(Error::UnsupportedCrs(format!(
+                    "comparing {} with {} is not ported",
+                    self.name(),
+                    other.name()
+                ))),
+            },
         }
     }
 }

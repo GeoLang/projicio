@@ -40,6 +40,8 @@ jobs:
           63a13d7a38f9e0fc1edcbff8fc2248cc4e1a80a8df5fe3b43a0c11a6393c5544 fr_ign_gr3df97a.tif
           39b1ea1e2505f140655c3ee4aae65fa19e180008cc96dda79ded191a9988d651 mx_inegi_ggm10.tif
           2ce793e4fc215d479da916d0888fe6e45cfdc91c4d41b0aa79351be4dac723dc fi_nls_ykj_etrs35fin.json
+          b0c0c5eecfd8455ea51ae8a06554e522daecb7e5362fde04de9866e7f1bfd21b fi_nls_n43_n60.json
+          761f54ed3d14f8da6ce8d376e18ebba6bc7c227cb9fda034960b0cf124f9194c fi_nls_n60_n2000.json
           9b2c376f8ff0c91400015d84b0158e16a86f270cb2b5af03f3d50260da39b1e9 no_kv_ETRS89NO_NGO48_TIN.json
           cbc1b934f36c23f59fabb912fb1a3993e6d07e161d04066bccce2805380e632d us_noaa_nadcon5_nad83_1992_nad83_2007_alaska.tif
           9cc635c2f220b94c765ee917cd713c9707a113a83fb708e50136e9d90afa463f us_noaa_nadcon5_nad83_2007_nad83_2011_alaska.tif

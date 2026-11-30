@@ -131,7 +131,7 @@ fn axes_list_north_first(axes: &[CoordinateSystemAxis]) -> bool {
     }
 }
 
-fn axis_order_must_be_switched(crs: &Crs) -> bool {
+pub(crate) fn axis_order_must_be_switched(crs: &Crs) -> bool {
     // crs.cpp CRS::mustAxisOrderBeSwitchedForVisualization
     match crs {
         Crs::Geographic(geographic) => axes_list_north_first(&geographic.coordinate_system.axes),

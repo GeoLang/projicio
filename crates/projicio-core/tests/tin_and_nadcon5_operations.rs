@@ -1,7 +1,9 @@
+mod compound_crs;
 mod proj_data;
 
 use std::path::Path;
 
+use compound_crs::compound;
 use proj_data::proj_data_directory;
 use projicio_core::GeodeticCoord;
 use projicio_core::horizontal_shift_grid;
@@ -191,6 +193,63 @@ fn ngo_1948_to_etrs89_selects_the_inverse_tin_operation_as_cs2cs() {
         operations.convert([59.91, 10.75, 0.0]).unwrap(),
         [59.910787353, 10.745177249, 0.0],
         DEGREE_TOLERANCE,
+    );
+}
+
+#[test]
+fn vertical_offset_by_tin_runs_epsg_10704_and_10705_as_cct() {
+    if !register(&["fi_nls_n43_n60.json", "fi_nls_n60_n2000.json"]) {
+        return;
+    }
+    // cct -d 6 $(projinfo -o PROJ -q --single-line urn:ogc:def:coordinateOperation:EPSG::10704), and with cct -I, that is
+    // +proj=tinshift +file=fi_nls_n43_n60.json, on YKJ easting and northing
+    let n43_to_n60 = [
+        CctCase {
+            input: [3435000.0, 6695000.0, 100.0],
+            forward: [3435000.0, 6695000.0, 100.043],
+            inverse: [3435000.0, 6695000.0, 99.957],
+        },
+        CctCase {
+            input: [3500000.0, 7000000.0, 100.0],
+            forward: [3500000.0, 7000000.0, 100.098],
+            inverse: [3500000.0, 7000000.0, 99.902],
+        },
+        CctCase {
+            input: [3380000.0, 6720000.0, 100.0],
+            forward: [3380000.0, 6720000.0, 100.08048],
+            inverse: [3380000.0, 6720000.0, 99.91952],
+        },
+    ];
+    assert_runs_as_cct(10704, &n43_to_n60, METRE_TOLERANCE);
+    // the same for EPSG::10705, +proj=tinshift +file=fi_nls_n60_n2000.json
+    let n60_to_n2000 = [
+        CctCase {
+            input: [3435000.0, 6695000.0, 100.0],
+            forward: [3435000.0, 6695000.0, 100.246944],
+            inverse: [3435000.0, 6695000.0, 99.753056],
+        },
+        CctCase {
+            input: [3500000.0, 7300000.0, 100.0],
+            forward: [3500000.0, 7300000.0, 100.351888],
+            inverse: [3500000.0, 7300000.0, 99.648112],
+        },
+    ];
+    assert_runs_as_cct(10705, &n60_to_n2000, METRE_TOLERANCE);
+}
+
+#[test]
+fn ykj_with_n43_height_to_ykj_with_n60_height_runs_the_vertical_tin_as_cs2cs() {
+    if !register(&["fi_nls_n43_n60.json"]) {
+        return;
+    }
+    // projinfo -s EPSG:2393+8675 -t EPSG:2393+5717 --summary lists "N43 height to N60 height (1) using Inverse of Finland Uniform Coordinate System + Finland Uniform Coordinate System" first
+    // printf '6695000 3435000 100\n' | cs2cs -d 6 EPSG:2393+8675 EPSG:2393+5717
+    let operations =
+        CandidateOperations::new(&compound(2393, 8675), &compound(2393, 5717)).unwrap();
+    assert_close(
+        operations.convert([6695000.0, 3435000.0, 100.0]).unwrap(),
+        [6695000.0, 3435000.0, 100.043],
+        METRE_TOLERANCE,
     );
 }
 

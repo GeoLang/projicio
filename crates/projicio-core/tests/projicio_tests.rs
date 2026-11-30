@@ -80,6 +80,40 @@ fn test_transform_utm_zone() {
     assert!(northing > 5_000_000.0);
 }
 
+fn codeless_projected_crs(conversion: &str) -> String {
+    // gdalwarp writes a crs with no EPSG code as PROJJSON without ids, named unknown
+    r#"{"type":"ProjectedCRS","name":"unknown","base_crs":{"type":"GeographicCRS","name":"unknown","datum":{"type":"GeodeticReferenceFrame","name":"Unknown based on GRS 1980 ellipsoid","ellipsoid":{"name":"GRS 1980","semi_major_axis":6378137,"inverse_flattening":298.257222101}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Longitude","abbreviation":"lon","direction":"east","unit":"degree"},{"name":"Latitude","abbreviation":"lat","direction":"north","unit":"degree"}]}},"conversion":CONVERSION,"coordinate_system":{"subtype":"Cartesian","axis":[{"name":"Easting","abbreviation":"E","direction":"east","unit":"metre"},{"name":"Northing","abbreviation":"N","direction":"north","unit":"metre"}]}}"#
+        .replace("CONVERSION", conversion)
+}
+
+fn to_wgs84(source: &str, easting: f64, northing: f64) -> (f64, f64) {
+    let transform = Transform::new(source, "EPSG:4326").unwrap();
+    let Coord3d { x, y, .. } = transform
+        .convert(Coord3d::new(easting, northing, 0.0))
+        .unwrap();
+    (x, y)
+}
+
+#[test]
+fn codeless_lambert_conic_runs_inverse_as_cs2cs() {
+    let crs = codeless_projected_crs(
+        r#"{"name":"unknown","method":{"name":"Lambert Conic Conformal (2SP)"},"parameters":[{"name":"Latitude of false origin","value":46.5,"unit":"degree"},{"name":"Longitude of false origin","value":7.5,"unit":"degree"},{"name":"Latitude of 1st standard parallel","value":45.5,"unit":"degree"},{"name":"Latitude of 2nd standard parallel","value":47.5,"unit":"degree"},{"name":"Easting at false origin","value":500000,"unit":"metre"},{"name":"Northing at false origin","value":200000,"unit":"metre"}]}"#,
+    );
+    let (lon, lat) = to_wgs84(&crs, 560_000.0, 160_000.0);
+    assert!((lon - 8.276_599_891_9).abs() < 1e-9);
+    assert!((lat - 46.137_444_145_2).abs() < 1e-9);
+}
+
+#[test]
+fn codeless_hyperbolic_cassini_runs_by_method_name_as_cs2cs() {
+    let crs = codeless_projected_crs(
+        r#"{"name":"unknown","method":{"name":"Hyperbolic Cassini-Soldner"},"parameters":[{"name":"Latitude of natural origin","value":-16.25,"unit":"degree"},{"name":"Longitude of natural origin","value":179.3333333333333,"unit":"degree"},{"name":"False easting","value":250000,"unit":"metre"},{"name":"False northing","value":330000,"unit":"metre"}]}"#,
+    );
+    let (lon, lat) = to_wgs84(&crs, 260_000.0, 320_000.0);
+    assert!((lon - 179.426_921_321_6).abs() < 1e-9);
+    assert!((lat - -16.340_344_734_9).abs() < 1e-9);
+}
+
 #[test]
 fn test_transform_unsupported_crs() {
     let result = Transform::new("EPSG:4326", "EPSG:99999");

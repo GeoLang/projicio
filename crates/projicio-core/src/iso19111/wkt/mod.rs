@@ -21,8 +21,8 @@ pub(super) use methods::{
     mapping_by_wkt2_name,
 };
 pub(crate) use methods::{
-    ProjectionByName, method_epsg_code, parameter_si_value, parameter_value_in_unit,
-    projection_by_name, projection_step_text,
+    ProjectionByName, mapping_for_method, method_epsg_code, parameter_si_value,
+    parameter_value_in_unit, projection_by_name, projection_step_text,
 };
 pub(super) use node::{WktNode, as_double, strip_quotes};
 pub(super) use other_method::{conversion_from_method_code, conversion_from_method_name};

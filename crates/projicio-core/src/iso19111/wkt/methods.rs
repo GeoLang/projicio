@@ -98,7 +98,7 @@ pub(in crate::iso19111) fn mapping_by_code(code: i32) -> Option<&'static MethodM
         .find(|mapping| mapping.epsg_code == code)
 }
 
-pub(super) fn mapping_for_method(method: &OperationMethod) -> Option<&'static MethodMapping> {
+pub(crate) fn mapping_for_method(method: &OperationMethod) -> Option<&'static MethodMapping> {
     // getMapping(const OperationMethod *)
     let code = method_epsg_code(method);
     PROJECTION_METHOD_MAPPINGS.iter().find(|mapping| {

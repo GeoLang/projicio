@@ -35,7 +35,7 @@ pub use geotiff_reader::{GeoKey, GeoKeyDirectory, GeoKeyValue};
 pub use identify::IdentifiedCrs;
 pub(crate) use identify::first_epsg_geographic_crs_named;
 pub(crate) use wkt::{
-    ProjectionByName, method_epsg_code, parameter_si_value, parameter_value_in_unit,
-    projection_by_name, projection_step_text,
+    ProjectionByName, mapping_for_method, method_epsg_code, parameter_si_value,
+    parameter_value_in_unit, projection_by_name, projection_step_text,
 };
 pub use wkt::{WktDialect, WktLayout};

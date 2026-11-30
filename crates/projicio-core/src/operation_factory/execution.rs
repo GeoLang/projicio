@@ -48,7 +48,7 @@ use crate::iso19111::operation::{
 };
 use crate::iso19111::{
     CoordinateOperation, Crs, ProjBasedOperation, ProjectedCrs, ProjectionByName,
-    VerticalHorizontalCrs, method_epsg_code, projection_by_name,
+    VerticalHorizontalCrs, mapping_for_method, method_epsg_code, projection_by_name,
 };
 use crate::projection::epsg_method::math::adjlon;
 use crate::{Coord, Ellipsoid, Error, GeocentricCoord, Geographic, Projection, from_epsg_method};
@@ -778,15 +778,21 @@ impl MethodCode {
 fn method_code(method: &OperationMethod) -> Result<MethodCode, NotExecutable> {
     let method_name = &method.name;
     let Some(identifier) = method.identifiers.first() else {
-        // OperationMethod::getEPSGCode looks a method without identifier up by name
-        return match method_epsg_code(method) {
+        // OperationMethod::getEPSGCode looks a method without identifier up by name, and PROJ exports an inverse operation as its forward method inverted
+        let (forward_method, inverse) = match method_name.strip_prefix(INVERSE_OF) {
+            Some(_) => (inverse_method(method), true),
+            None => (method.clone(), false),
+        };
+        // getMapping(const OperationMethod *) also matches names that getEPSGCode does not list
+        let code = match method_epsg_code(&forward_method) {
+            0 => mapping_for_method(&forward_method).map_or(0, |mapping| mapping.epsg_code),
+            code => code,
+        };
+        return match code {
             0 => Err(NotExecutable::unported(format!(
                 "method {method_name} has no EPSG code"
             ))),
-            code => Ok(MethodCode {
-                code,
-                inverse: false,
-            }),
+            code => Ok(MethodCode { code, inverse }),
         };
     };
     let inverse = match identifier.code_space.as_str() {

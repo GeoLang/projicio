@@ -3,6 +3,7 @@
 mod vertical;
 
 pub(super) use vertical::demote_to_2d;
+pub(crate) use vertical::records_named_ignoring_ascii_case;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;

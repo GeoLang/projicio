@@ -33,6 +33,7 @@ pub(super) use reader::{
     south_pole_easting_north_northing_north, transformation_for_bound_crs, utm_zone, wgs84_datum,
     wgs84_geographic_crs, with_meridian,
 };
+pub(super) use writer::demoted_projected_crs;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WktDialect {

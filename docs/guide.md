@@ -687,6 +687,22 @@ CRSs, such as Cote d'Ivoire (EPSG:4226), is identified at 100, and the searches 
 and ellipsoid skip them. The text-definition search for projected CRSs is not ported, and
 it finds no EPSG CRS in PROJ either.
 
+## Labelling a CRS with EPSG codes as GDAL does
+
+`Crs::auto_identify_epsg()` returns a copy of the CRS with the EPSG identifiers GDAL 3.12.4's
+`OGRSpatialReference::AutoIdentifyEPSG` sets, and the definition unchanged. A geographic CRS,
+or the base CRS of a projected CRS, that has no identifier and whose first axis points north
+gets the code of the first proj.db geographic 2D CRS of its WKT1 name when that CRS is an EPSG
+one, else 4326, 4322, 4269 or 4267 when its name or datum name mentions WGS 84, WGS 72, NAD83
+or NAD27, else its EPSG datum code minus 2000 on a Greenwich prime meridian. A projected CRS
+without an identifier then gets the code of a UTM zone on EPSG:4326, 4322, 4267 or 4269, or
+EPSG:3995 or 3031 for polar stereographic at 71° on EPSG:4326. The names and parameters are
+read from the CRS's WKT1 GDAL nodes, as GDAL reads them. A CRS where nothing matches comes
+back unchanged.
+
+`examples/auto_identify_batch.rs` reads one PROJJSON per stdin line and prints
+`<geographic code> <projected code>`, `-` for a missing one, or `error <message>`.
+
 ## Choosing an operation between two CRSs
 
 `operation_factory::CandidateOperations::new(source, target)` takes two `iso19111::Crs` and

@@ -1430,7 +1430,7 @@ pub(super) fn demoted_geographic_crs(crs: &GeographicCrs) -> GeographicCrs {
     }
 }
 
-fn demoted_projected_crs(crs: &ProjectedCrs) -> ProjectedCrs {
+pub(in crate::iso19111) fn demoted_projected_crs(crs: &ProjectedCrs) -> ProjectedCrs {
     // ProjectedCRS::demoteTo2D of a projected 3D CRS
     ProjectedCrs {
         name: crs.name.clone(),

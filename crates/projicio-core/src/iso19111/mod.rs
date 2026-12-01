@@ -1,4 +1,5 @@
 pub mod authority_factory;
+mod auto_identify_epsg;
 mod cf_grid_mapping;
 pub mod common;
 pub mod coordinate_operation;

@@ -901,7 +901,7 @@ fn official_name(row: &ObjectNameRecord) -> &'static str {
         .name
 }
 
-fn records_named_ignoring_ascii_case(
+pub(crate) fn records_named_ignoring_ascii_case(
     table: ObjectNameTable,
     name: &str,
 ) -> impl Iterator<Item = &'static ObjectNameRecord> {

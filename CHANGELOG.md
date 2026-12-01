@@ -6,6 +6,13 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-11-30: `Crs::auto_identify_epsg` returns the CRS with the EPSG identifiers GDAL 3.12.4's
+  `OGRSpatialReference::AutoIdentifyEPSG` adds, which GDAL's GeoPackage writer calls on every
+  CRS without an authority: the code of a geographic CRS or of a projected CRS's base CRS from
+  `GetEPSGGeogCS`, and the code of a WGS 84, WGS 72, NAD27 or NAD83 UTM zone or of WGS 84
+  polar stereographic EPSG:3995 or EPSG:3031. A bound CRS is labelled through its source CRS
+  and a compound CRS through its first component. `examples/auto_identify_batch.rs` prints the
+  geographic and projected codes for one PROJJSON per stdin line.
 - 2026-11-30: `Crs::from_geokeys` reads a GeoTIFF GeoKeyDirectory into the CRS GDAL 3.12.4's
   `GTIFGetOGISDefnAsOSR` builds from it, coded and user-defined keys and an `ESRI PE String`
   citation, and `Crs::to_geokeys` writes the keys GDAL's `GTIFSetFromOGISDefnEx` writes with

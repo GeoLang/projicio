@@ -5,3 +5,5 @@
 *.swp
 *.swo
 .DS_Store
+/tools/proj-bench/wasm/pkg
+/tools/proj-bench/wasm/pkg-named

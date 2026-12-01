@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-01: `tools/proj-bench/wasm` times the same four pairs through projicio-wasm's
+  `transform_coordinates` in headless Chromium, and writes a `.cpuprofile` per pair.
 - 2026-11-30: `Crs::auto_identify_epsg` returns the CRS with the EPSG identifiers GDAL 3.12.4's
   `OGRSpatialReference::AutoIdentifyEPSG` adds, which GDAL's GeoPackage writer calls on every
   CRS without an authority: the code of a geographic CRS or of a projected CRS's base CRS from

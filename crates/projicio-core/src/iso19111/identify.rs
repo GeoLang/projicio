@@ -22,7 +22,7 @@ use super::operation::{
     PARAMETER_LATITUDE_2ND_STD_PARALLEL, ParameterValue, Transformation, towgs84_parameters,
 };
 use super::wkt::{
-    UtmZone, canonicalize_name, crs_aliases, geodetic_datum_rows, identified, method_epsg_code,
+    DatumSearchRow, UtmZone, canonicalize_name, geodetic_datum_rows, identified, method_epsg_code,
     utm_zone,
 };
 use crate::Error;
@@ -31,7 +31,9 @@ use crate::operation_factory::{
     OperationAuthority, OperationContext, SpatialCriterion, create_operations,
     normalized_for_visualization, proj_string_text,
 };
-use crate::registry::{self, CrsDefinitionKind, GeodeticCrsType, ObjectNameTable};
+use crate::registry::{
+    self, CrsDefinitionKind, GeodeticCrsType, ObjectNameRecord, ObjectNameTable,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct IdentifiedCrs {
@@ -484,8 +486,12 @@ fn identify_geodetic(this: GeodeticCrsView<'_>) -> Result<Vec<(RegisteredGeodeti
     } else {
         let mut got_above_25 = false;
         for approximate in [false, true] {
-            for row in objects_named(NameTable::GeodeticCrs, this_name, approximate) {
-                let crs = create_geodetic_crs(row.code)?;
+            let search = NameSearch {
+                approximate,
+                ..EPSG_NAME_SEARCH
+            };
+            for row in objects_named(NameTable::GeodeticCrs, this_name, search) {
+                let crs = create_geodetic_crs(row.epsg_code())?;
                 if !this.is_equivalent_to(crs.view(), crs_criterion) {
                     results.push((crs, 25));
                     continue;
@@ -533,8 +539,12 @@ fn search_by_datum_or_ellipsoid(
         return Ok(());
     }
     let mut modified = false;
-    for datum in objects_named(NameTable::GeodeticReferenceFrame, &this_datum.name, false) {
-        let identifier = Identifier::new(EPSG, &datum.code.to_string());
+    for datum in objects_named(
+        NameTable::GeodeticReferenceFrame,
+        &this_datum.name,
+        EPSG_NAME_SEARCH,
+    ) {
+        let identifier = Identifier::new(EPSG, datum.code);
         if search_by_datum_code(this, &[identifier], crs_criterion, results)? {
             modified = true;
         }
@@ -731,8 +741,8 @@ fn ellipsoids_from_existing(ellipsoid: &Ellipsoid) -> Result<Vec<Ellipsoid>, Err
         .collect()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::iso19111) enum NameTable {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum NameTable {
     GeodeticCrs,
     Geographic2dCrs,
     Geographic3dCrs,
@@ -740,99 +750,133 @@ pub(in crate::iso19111) enum NameTable {
     VerticalCrs,
     CompoundCrs,
     GeodeticReferenceFrame,
+    VerticalReferenceFrame,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ObjectType {
     GeographicCrs,
-    GeocentricCrs,
+    GeodeticCrs,
     ProjectedCrs,
     VerticalCrs,
     CompoundCrs,
-    ReferenceFrame,
-    DynamicReferenceFrame,
+    GeodeticReferenceFrame,
+    DynamicGeodeticReferenceFrame,
+    VerticalReferenceFrame,
+    DynamicVerticalReferenceFrame,
 }
 
-pub(in crate::iso19111) struct NameRow {
-    pub(in crate::iso19111) name: &'static str,
+pub(crate) struct NameRow {
+    pub(crate) name: &'static str,
     official_name: &'static str,
-    pub(in crate::iso19111) code: u32,
-    deprecated: bool,
+    pub(crate) code_space: &'static str,
+    pub(crate) code: &'static str,
+    pub(crate) deprecated: bool,
     object_type: ObjectType,
-    canonical_name: String,
 }
 
-fn crs_name_rows(table: NameTable) -> Vec<NameRow> {
-    // the rows createObjectsFromNameEx selects from one CRS table and its aliases on the EPSG authority
-    let mut codes = Vec::new();
-    let mut object_types = HashMap::new();
-    for definition in registry::crs_definitions() {
-        let object_type = match (table, definition.kind) {
-            (
-                NameTable::GeodeticCrs,
-                CrsDefinitionKind::Geodetic {
-                    geodetic_type: GeodeticCrsType::Geocentric,
-                    ..
-                },
-            ) => ObjectType::GeocentricCrs,
-            (NameTable::GeodeticCrs, CrsDefinitionKind::Geodetic { .. })
-            | (
-                NameTable::Geographic2dCrs,
-                CrsDefinitionKind::Geodetic {
-                    geodetic_type: GeodeticCrsType::Geographic2D,
-                    ..
-                },
-            )
-            | (
-                NameTable::Geographic3dCrs,
-                CrsDefinitionKind::Geodetic {
-                    geodetic_type: GeodeticCrsType::Geographic3D,
-                    ..
-                },
-            ) => ObjectType::GeographicCrs,
-            (NameTable::ProjectedCrs, CrsDefinitionKind::Projected { .. }) => {
-                ObjectType::ProjectedCrs
-            }
-            _ => continue,
-        };
-        codes.push(definition.code);
-        object_types.insert(definition.code, object_type);
+impl NameRow {
+    pub(in crate::iso19111) fn epsg_code(&self) -> u32 {
+        assert_eq!(self.code_space, EPSG, "{} is not an EPSG object", self.name);
+        self.code.parse().expect("EPSG codes are numbers")
     }
-    let alias_table = if table == NameTable::ProjectedCrs {
-        "projected_crs"
-    } else {
-        "geodetic_crs"
-    };
-    let row = |code: u32, name: &'static str| {
-        let metadata = registry::metadata(code).expect("every registry CRS definition has a name");
-        NameRow {
-            name,
-            official_name: metadata.name,
-            code,
-            deprecated: metadata.deprecated,
-            object_type: object_types[&code],
-            canonical_name: canonicalize_name(name),
+}
+
+struct NameRows {
+    // in the order of ORDER BY deprecated, is_alias, length(name), name, where length counts characters
+    rows: Vec<NameRow>,
+    row_indices_by_name_length: HashMap<usize, Vec<usize>>,
+    canonical_names: OnceLock<Vec<String>>,
+}
+
+impl NameRows {
+    fn new(rows: Vec<NameRow>) -> Self {
+        let mut row_indices_by_name_length: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (index, row) in rows.iter().enumerate() {
+            row_indices_by_name_length
+                .entry(row.name.len())
+                .or_default()
+                .push(index);
         }
-    };
-    let mut rows: Vec<(bool, NameRow)> = codes
+        Self {
+            rows,
+            row_indices_by_name_length,
+            canonical_names: OnceLock::new(),
+        }
+    }
+
+    fn rows_of_name_length(&self, length: usize) -> impl Iterator<Item = &NameRow> {
+        self.row_indices_by_name_length
+            .get(&length)
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .map(|&index| &self.rows[index])
+    }
+
+    fn canonical_names(&self) -> &[String] {
+        self.canonical_names.get_or_init(|| {
+            self.rows
+                .iter()
+                .map(|row| canonicalize_name(row.name))
+                .collect()
+        })
+    }
+}
+
+fn record_object_type(record: &ObjectNameRecord) -> ObjectType {
+    match record.table {
+        ObjectNameTable::Geographic2dCrs | ObjectNameTable::Geographic3dCrs => {
+            ObjectType::GeographicCrs
+        }
+        ObjectNameTable::GeocentricCrs | ObjectNameTable::OtherGeodeticCrs => {
+            ObjectType::GeodeticCrs
+        }
+        ObjectNameTable::ProjectedCrs => ObjectType::ProjectedCrs,
+        ObjectNameTable::VerticalCrs => ObjectType::VerticalCrs,
+        ObjectNameTable::CompoundCrs => ObjectType::CompoundCrs,
+        ObjectNameTable::VerticalDatum => {
+            // createVerticalDatum builds a DynamicVerticalReferenceFrame for a datum with a frame reference epoch, and proj.db 9.8.1 has frame reference epochs on EPSG vertical datums only
+            let dynamic = record.auth_name == EPSG
+                && record
+                    .code
+                    .parse()
+                    .ok()
+                    .and_then(registry::vertical_datum)
+                    .is_some_and(|datum| datum.frame_reference_epoch.is_some());
+            if dynamic {
+                ObjectType::DynamicVerticalReferenceFrame
+            } else {
+                ObjectType::VerticalReferenceFrame
+            }
+        }
+    }
+}
+
+fn record_name_rows(tables: &[ObjectNameTable]) -> NameRows {
+    // the rows createObjectsFromNameEx selects from these tables and their aliases, of every authority
+    let records: Vec<&'static ObjectNameRecord> = registry::crs_and_vertical_datum_names()
         .iter()
-        .map(|&code| {
-            let name = registry::metadata(code)
-                .expect("every registry CRS definition has a name")
-                .name;
-            (false, row(code, name))
+        .filter(|record| tables.contains(&record.table))
+        .collect();
+    let official_names: HashMap<(&str, &str), &'static str> = records
+        .iter()
+        .filter(|record| !record.is_alias)
+        .map(|record| ((record.auth_name, record.code), record.name))
+        .collect();
+    let mut rows: Vec<(bool, NameRow)> = records
+        .iter()
+        .map(|record| {
+            let row = NameRow {
+                name: record.name,
+                official_name: official_names[&(record.auth_name, record.code)],
+                code_space: record.auth_name,
+                code: record.code,
+                deprecated: record.deprecated,
+                object_type: record_object_type(record),
+            };
+            (record.is_alias, row)
         })
         .collect();
-    rows.extend(
-        crs_aliases(alias_table)
-            .filter(|(code, _)| object_types.contains_key(code))
-            .map(|(code, alias)| (true, row(code, alias))),
-    );
-    sorted_name_rows(rows)
-}
-
-fn sorted_name_rows(mut rows: Vec<(bool, NameRow)>) -> Vec<NameRow> {
-    // ORDER BY deprecated, is_alias, length(name), name, where length counts characters
     rows.sort_by(|(is_alias, row), (other_is_alias, other_row)| {
         (row.deprecated, *is_alias, row.name.chars().count())
             .cmp(&(
@@ -842,94 +886,112 @@ fn sorted_name_rows(mut rows: Vec<(bool, NameRow)>) -> Vec<NameRow> {
             ))
             .then_with(|| row.name.cmp(other_row.name))
     });
-    rows.into_iter().map(|(_, row)| row).collect()
+    NameRows::new(rows.into_iter().map(|(_, row)| row).collect())
 }
 
-fn vertical_or_compound_name_rows(table: ObjectNameTable, object_type: ObjectType) -> Vec<NameRow> {
-    // the rows createObjectsFromNameEx selects from vertical_crs or compound_crs and its aliases on the EPSG authority
-    let records: Vec<_> = registry::crs_and_vertical_datum_names()
-        .iter()
-        .filter(|record| record.table == table && record.auth_name == EPSG)
-        .collect();
-    let official_names: HashMap<&str, &'static str> = records
-        .iter()
-        .filter(|record| !record.is_alias)
-        .map(|record| (record.code, record.name))
-        .collect();
-    let rows = records
-        .iter()
-        .map(|record| {
-            let row = NameRow {
-                name: record.name,
-                official_name: official_names[record.code],
-                code: record.code.parse().expect("EPSG CRS codes are numbers"),
-                deprecated: record.deprecated,
-                object_type,
-                canonical_name: canonicalize_name(record.name),
-            };
-            (record.is_alias, row)
-        })
-        .collect();
-    sorted_name_rows(rows)
-}
-
-fn epsg_datum_name_rows() -> Vec<NameRow> {
-    // the rows createObjectsFromNameEx selects from geodetic_datum and its aliases on the EPSG authority
-    geodetic_datum_rows()
-        .iter()
-        .filter(|row| row.code_space == EPSG)
-        .map(|row| {
+fn is_dynamic_geodetic_datum(row: &DatumSearchRow) -> bool {
+    // createGeodeticDatum builds a DynamicGeodeticReferenceFrame for a datum with a frame reference epoch, and proj.db 9.8.1 has frame reference epochs on EPSG and NKG datums only
+    match row.code_space {
+        "EPSG" => {
             let code = row.code.parse().expect("EPSG datum codes are numbers");
-            // AuthorityFactory::createGeodeticDatum builds an ensemble under its datum's name
-            let official_name =
-                ensemble_name_to_non_ensemble_name(row.official_name).unwrap_or(row.official_name);
-            let dynamic = registry::geodetic_datum(code)
-                .is_some_and(|datum| datum.frame_reference_epoch.is_some());
-            NameRow {
-                name: row.name,
-                official_name,
-                code,
-                deprecated: row.deprecated,
-                object_type: if dynamic {
-                    ObjectType::DynamicReferenceFrame
-                } else {
-                    ObjectType::ReferenceFrame
-                },
-                canonical_name: canonicalize_name(row.name),
-            }
-        })
-        .collect()
-}
-
-fn name_rows(table: NameTable) -> &'static [NameRow] {
-    static GEODETIC_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
-    static GEOGRAPHIC_2D_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
-    static GEOGRAPHIC_3D_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
-    static PROJECTED_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
-    static VERTICAL_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
-    static COMPOUND_CRS: OnceLock<Vec<NameRow>> = OnceLock::new();
-    static GEODETIC_DATUM: OnceLock<Vec<NameRow>> = OnceLock::new();
-    match table {
-        NameTable::GeodeticCrs => GEODETIC_CRS.get_or_init(|| crs_name_rows(table)),
-        NameTable::Geographic2dCrs => GEOGRAPHIC_2D_CRS.get_or_init(|| crs_name_rows(table)),
-        NameTable::Geographic3dCrs => GEOGRAPHIC_3D_CRS.get_or_init(|| crs_name_rows(table)),
-        NameTable::ProjectedCrs => PROJECTED_CRS.get_or_init(|| crs_name_rows(table)),
-        NameTable::VerticalCrs => VERTICAL_CRS.get_or_init(|| {
-            vertical_or_compound_name_rows(ObjectNameTable::VerticalCrs, ObjectType::VerticalCrs)
-        }),
-        NameTable::CompoundCrs => COMPOUND_CRS.get_or_init(|| {
-            vertical_or_compound_name_rows(ObjectNameTable::CompoundCrs, ObjectType::CompoundCrs)
-        }),
-        NameTable::GeodeticReferenceFrame => GEODETIC_DATUM.get_or_init(epsg_datum_name_rows),
+            registry::geodetic_datum(code)
+                .is_some_and(|datum| datum.frame_reference_epoch.is_some())
+        }
+        "NKG" => registry::nkg_geodetic_crs_with_datum(row.code)
+            .into_iter()
+            .filter_map(registry::nkg_geodetic_crs)
+            .any(|definition| definition.datum.frame_reference_epoch.is_some()),
+        _ => false,
     }
 }
 
-pub(in crate::iso19111) fn objects_named(
+fn geodetic_datum_name_rows() -> NameRows {
+    // the rows createObjectsFromNameEx selects from geodetic_datum and its aliases, of every authority, already in its order
+    let rows = geodetic_datum_rows()
+        .iter()
+        .map(|row| {
+            // AuthorityFactory::createGeodeticDatum builds an ensemble under its datum's name
+            let official_name =
+                ensemble_name_to_non_ensemble_name(row.official_name).unwrap_or(row.official_name);
+            let object_type = if is_dynamic_geodetic_datum(row) {
+                ObjectType::DynamicGeodeticReferenceFrame
+            } else {
+                ObjectType::GeodeticReferenceFrame
+            };
+            NameRow {
+                name: row.name,
+                official_name,
+                code_space: row.code_space,
+                code: row.code,
+                deprecated: row.deprecated,
+                object_type,
+            }
+        })
+        .collect();
+    NameRows::new(rows)
+}
+
+fn name_rows(table: NameTable) -> &'static NameRows {
+    static GEODETIC_CRS: OnceLock<NameRows> = OnceLock::new();
+    static GEOGRAPHIC_2D_CRS: OnceLock<NameRows> = OnceLock::new();
+    static GEOGRAPHIC_3D_CRS: OnceLock<NameRows> = OnceLock::new();
+    static PROJECTED_CRS: OnceLock<NameRows> = OnceLock::new();
+    static VERTICAL_CRS: OnceLock<NameRows> = OnceLock::new();
+    static COMPOUND_CRS: OnceLock<NameRows> = OnceLock::new();
+    static GEODETIC_DATUM: OnceLock<NameRows> = OnceLock::new();
+    static VERTICAL_DATUM: OnceLock<NameRows> = OnceLock::new();
+    match table {
+        NameTable::GeodeticCrs => GEODETIC_CRS.get_or_init(|| {
+            record_name_rows(&[
+                ObjectNameTable::Geographic2dCrs,
+                ObjectNameTable::Geographic3dCrs,
+                ObjectNameTable::GeocentricCrs,
+                ObjectNameTable::OtherGeodeticCrs,
+            ])
+        }),
+        NameTable::Geographic2dCrs => {
+            GEOGRAPHIC_2D_CRS.get_or_init(|| record_name_rows(&[ObjectNameTable::Geographic2dCrs]))
+        }
+        NameTable::Geographic3dCrs => {
+            GEOGRAPHIC_3D_CRS.get_or_init(|| record_name_rows(&[ObjectNameTable::Geographic3dCrs]))
+        }
+        NameTable::ProjectedCrs => {
+            PROJECTED_CRS.get_or_init(|| record_name_rows(&[ObjectNameTable::ProjectedCrs]))
+        }
+        NameTable::VerticalCrs => {
+            VERTICAL_CRS.get_or_init(|| record_name_rows(&[ObjectNameTable::VerticalCrs]))
+        }
+        NameTable::CompoundCrs => {
+            COMPOUND_CRS.get_or_init(|| record_name_rows(&[ObjectNameTable::CompoundCrs]))
+        }
+        NameTable::GeodeticReferenceFrame => GEODETIC_DATUM.get_or_init(geodetic_datum_name_rows),
+        NameTable::VerticalReferenceFrame => {
+            VERTICAL_DATUM.get_or_init(|| record_name_rows(&[ObjectNameTable::VerticalDatum]))
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct NameSearch {
+    // the authority of the AuthorityFactory, OperationAuthority::Any being proj's empty authority
+    pub(crate) authority: OperationAuthority,
+    pub(crate) approximate: bool,
+    // createObjectsFromNameEx's limitResultCount, where proj's 0 is None
+    pub(crate) limit: Option<usize>,
+}
+
+pub(in crate::iso19111) const EPSG_NAME_SEARCH: NameSearch = NameSearch {
+    authority: OperationAuthority::Epsg,
+    approximate: false,
+    limit: None,
+};
+
+pub(crate) fn objects_named(
     table: NameTable,
     searched_name: &str,
-    approximate: bool,
+    search: NameSearch,
 ) -> Vec<&'static NameRow> {
-    // AuthorityFactory::createObjectsFromNameEx on the EPSG authority, aliases included
+    // AuthorityFactory::createObjectsFromNameEx for one object type, aliases included
     let (searched, deprecated_only) = match searched_name.strip_suffix(" (deprecated)") {
         Some(searched) => (searched, true),
         None => (searched_name, false),
@@ -938,35 +1000,54 @@ pub(in crate::iso19111) fn objects_named(
     if canonical_searched.len() <= 1 {
         return Vec::new();
     }
-    let lowercase_searched = searched.to_ascii_lowercase();
-    let mut seen_codes = HashSet::new();
+    let table_rows = name_rows(table);
+    let epsg_only = search.authority == OperationAuthority::Epsg;
+    let in_where_clause = |row: &NameRow| {
+        (row.deprecated || !deprecated_only) && (row.code_space == EPSG || !epsg_only)
+    };
+    let selected: Vec<&'static NameRow> = if search.approximate {
+        let lowercase_searched = searched.to_ascii_lowercase();
+        table_rows
+            .rows
+            .iter()
+            .zip(table_rows.canonical_names())
+            .filter(|&(row, canonical_name)| {
+                in_where_clause(row)
+                    && (row.name.to_ascii_lowercase().contains(&lowercase_searched)
+                        || canonical_name.contains(&canonical_searched))
+            })
+            .map(|(row, _)| row)
+            .collect()
+    } else {
+        // proj.db names are compared with COLLATE NOCASE, which folds ASCII letters only, and the SQL LIMIT applies before the rows of one object are merged
+        table_rows
+            .rows_of_name_length(searched.len())
+            .filter(|&row| in_where_clause(row) && row.name.eq_ignore_ascii_case(searched))
+            .take(search.limit.unwrap_or(usize::MAX))
+            .collect()
+    };
+    let mut seen = HashSet::new();
     let mut first_is_deprecated = None;
     let mut found: Vec<&'static NameRow> = Vec::new();
-    for row in name_rows(table) {
-        if deprecated_only && !row.deprecated {
-            continue;
-        }
-        let matches = if approximate {
-            row.name.to_ascii_lowercase().contains(&lowercase_searched)
-                || row.canonical_name.contains(&canonical_searched)
-        } else {
-            row.name.eq_ignore_ascii_case(searched)
-        };
-        if !matches || !seen_codes.insert(row.code) {
+    for row in selected {
+        if !seen.insert((row.code_space, row.code)) {
             continue;
         }
         let first_deprecated = *first_is_deprecated.get_or_insert(row.deprecated);
+        // a deprecated row after a current one ends the search
         if row.deprecated && !found.is_empty() && !first_deprecated {
             break;
         }
         found.push(row);
+        if search.limit == Some(found.len()) {
+            break;
+        }
     }
 
-    // createObjectsFromNameEx compares the C++ types of the objects the factory builds from the rows
     let same_type = found
         .windows(2)
         .all(|pair| pair[0].object_type == pair[1].object_type);
-    if !approximate && same_type {
+    if !search.approximate && same_type {
         let exact = |name: &str| is_equivalent_name_without_bigger_differences(name, searched_name);
         let count_exact = found.iter().filter(|row| exact(row.official_name)).count();
         let count_exact_on_alias = found
@@ -988,12 +1069,13 @@ pub(in crate::iso19111) fn objects_named(
         }
     }
 
-    // sorted by name length in bytes, then by code as text
+    // sorted by name length in bytes, then by authority and code as text
     found.sort_by(|row, other| {
         row.official_name
             .len()
             .cmp(&other.official_name.len())
-            .then_with(|| row.code.to_string().cmp(&other.code.to_string()))
+            .then_with(|| row.code_space.cmp(other.code_space))
+            .then_with(|| row.code.cmp(other.code))
     });
     found
 }
@@ -1014,8 +1096,10 @@ pub(crate) fn first_epsg_geographic_crs_named(
         GeodeticCrsType::Geographic3D => NameTable::Geographic3dCrs,
         GeodeticCrsType::Geocentric => return None,
     };
-    let first = objects_named(table, &crs.name, false).into_iter().next()?;
-    match create_coordinate_reference_system(first.code) {
+    let first = objects_named(table, &crs.name, EPSG_NAME_SEARCH)
+        .into_iter()
+        .next()?;
+    match create_coordinate_reference_system(first.epsg_code()) {
         Ok(Crs::Geographic(geographic)) => Some(geographic),
         _ => None,
     }
@@ -1148,8 +1232,12 @@ fn identify_projected(this: &ProjectedCrs) -> Result<Vec<(ProjectedCrs, u8)>, Er
     } else if !insignificant_name {
         let semi_major_axis = ellipsoid.semi_major_axis.si_value();
         for approximate in [false, true] {
-            for row in objects_named(NameTable::ProjectedCrs, this_name, approximate) {
-                let crs = create_projected_crs(row.code)?;
+            let search = NameSearch {
+                approximate,
+                ..EPSG_NAME_SEARCH
+            };
+            for row in objects_named(NameTable::ProjectedCrs, this_name, search) {
+                let crs = create_projected_crs(row.epsg_code())?;
                 let equivalent_name = is_equivalent_name(this_name, row.name);
                 found_equivalent_name |= equivalent_name;
                 let candidate_semi_major_axis =
@@ -1473,8 +1561,12 @@ fn identify_vertical(this: &VerticalCrs) -> Result<Vec<(VerticalCrs, u8)>, Error
         }
     } else if !is_insignificant_name(this_name) {
         for approximate in [false, true] {
-            for row in objects_named(NameTable::VerticalCrs, this_name, approximate) {
-                let crs = create_vertical_crs(row.code)?;
+            let search = NameSearch {
+                approximate,
+                ..EPSG_NAME_SEARCH
+            };
+            for row in objects_named(NameTable::VerticalCrs, this_name, search) {
+                let crs = create_vertical_crs(row.epsg_code())?;
                 if !this.is_equivalent_to(&crs) {
                     results.push((crs, 25));
                     continue;
@@ -1526,8 +1618,12 @@ fn identify_compound(this: &CompoundCrs) -> Result<Vec<(CompoundCrs, u8)>, Error
         }
     } else if !insignificant_name {
         for approximate in [false, true] {
-            for row in objects_named(NameTable::CompoundCrs, this_name, approximate) {
-                let crs = create_compound_crs(row.code)?;
+            let search = NameSearch {
+                approximate,
+                ..EPSG_NAME_SEARCH
+            };
+            for row in objects_named(NameTable::CompoundCrs, this_name, search) {
+                let crs = create_compound_crs(row.epsg_code())?;
                 let equivalent_name = is_equivalent_name(this_name, &crs.name);
                 found_equivalent_name |= equivalent_name;
                 if !this.is_equivalent_to(&crs, crs_criterion) {

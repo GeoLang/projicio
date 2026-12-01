@@ -10,6 +10,7 @@ mod vertical_tests;
 use std::borrow::Cow;
 use std::sync::Arc;
 
+pub use proj_pipeline::{CoordinateUnits, ProjPipeline};
 pub(crate) use proj_string_steps::proj_string_export;
 pub use proj_string_steps::proj_string_text;
 
@@ -677,8 +678,40 @@ fn proj_writes_wgs84_or_grs80(ellipsoid: &Ellipsoid) -> bool {
     })
 }
 
+fn affine_parameter_texts(offsets: &[f64; 2], matrix: &[[f64; 2]; 2]) -> [String; 6] {
+    // singleoperation.cpp exportToPROJStringGeneric writes xoff, s11, s12, yoff, s21 and s22, and io.cpp PROJStringFormatter::toString compares the printed values
+    [
+        offsets[0],
+        matrix[0][0],
+        matrix[0][1],
+        offsets[1],
+        matrix[1][0],
+        matrix[1][1],
+    ]
+    .map(crate::iso19111::proj_string_number)
+}
+
 fn adjacent_steps_cancel(previous: &ExecutableStep, current: &ExecutableStep) -> bool {
     match (previous, current) {
+        // io.cpp PROJStringFormatter::toString removes a step beside its inverse when every parameter prints alike
+        (
+            ExecutableStep::Affine {
+                offsets: previous_offsets,
+                matrix: previous_matrix,
+                inverse: previous_inverse,
+                ..
+            },
+            ExecutableStep::Affine {
+                offsets: current_offsets,
+                matrix: current_matrix,
+                inverse: current_inverse,
+                ..
+            },
+        ) => {
+            previous_inverse != current_inverse
+                && affine_parameter_texts(previous_offsets, previous_matrix)
+                    == affine_parameter_texts(current_offsets, current_matrix)
+        }
         (
             ExecutableStep::GeodeticToNative(previous_axes),
             ExecutableStep::GeodeticFromNative(current_axes),
@@ -1659,6 +1692,9 @@ enum StepKey {
         source: AxisKey,
         target: AxisKey,
     },
+    VerticalUnitChange {
+        factor: f64,
+    },
     Written(String),
     GeographicGeocentric {
         written: String,
@@ -1667,18 +1703,30 @@ enum StepKey {
     },
 }
 
+#[derive(Clone, Copy)]
+enum AxisAndUnitConversion {
+    Geographic { source: AxisKey, target: AxisKey },
+    VerticalUnit { factor: f64 },
+}
+
 fn steps_key(step_keys: Vec<StepKey>) -> String {
-    // io.cpp PROJStringFormatter merges the axis swaps and unit conversions of adjacent unchanged steps into those of the run's first source and last target
-    let unchanged_text =
-        |(source, target): (AxisKey, AxisKey)| format!("unchanged|{source:?}|{target:?};");
+    // io.cpp PROJStringFormatter::toString merges or removes the axis swaps and unit conversions of adjacent unchanged steps and Change of Vertical Unit steps
     let mut key = String::new();
-    let mut unchanged_run: Option<(AxisKey, AxisKey)> = None;
+    let mut conversions: Vec<AxisAndUnitConversion> = Vec::new();
     let mut inverse_cart_to_cancel: Option<(usize, Ellipsoid)> = None;
     for step_key in step_keys {
         let written = match step_key {
             StepKey::Unchanged { source, target } => {
-                let first_source = unchanged_run.map_or(source, |(first_source, _)| first_source);
-                unchanged_run = Some((first_source, target));
+                conversions.push(AxisAndUnitConversion::Geographic { source, target });
+                continue;
+            }
+            StepKey::VerticalUnitChange { factor } => {
+                let conversion = AxisAndUnitConversion::VerticalUnit { factor };
+                // io.cpp removes a cart step beside its inverse only once every step between them is removed
+                if !proj_string_steps::axis_and_unit_conversions_key(&[conversion]).is_empty() {
+                    inverse_cart_to_cancel = None;
+                }
+                conversions.push(conversion);
                 continue;
             }
             StepKey::Written(written) => {
@@ -1690,7 +1738,9 @@ fn steps_key(step_keys: Vec<StepKey>) -> String {
                 ellipsoid,
                 to_geocentric: false,
             } => {
-                key.extend(unchanged_run.take().map(unchanged_text));
+                key.push_str(&proj_string_steps::axis_and_unit_conversions_key(
+                    &std::mem::take(&mut conversions),
+                ));
                 inverse_cart_to_cancel = Some((key.len(), ellipsoid));
                 written
             }
@@ -1707,16 +1757,20 @@ fn steps_key(step_keys: Vec<StepKey>) -> String {
                     });
                 if let Some((length_before_inverse_cart, _)) = cancelled {
                     key.truncate(length_before_inverse_cart);
-                    unchanged_run = None;
+                    conversions.clear();
                     continue;
                 }
                 written
             }
         };
-        key.extend(unchanged_run.take().map(unchanged_text));
+        key.push_str(&proj_string_steps::axis_and_unit_conversions_key(
+            &std::mem::take(&mut conversions),
+        ));
         key.push_str(&written);
     }
-    key.extend(unchanged_run.map(unchanged_text));
+    key.push_str(&proj_string_steps::axis_and_unit_conversions_key(
+        &conversions,
+    ));
     key
 }
 
@@ -1782,38 +1836,71 @@ fn without_height_unit(axis_key: AxisKey) -> AxisKey {
     (latitude_first, radians_per_unit, None)
 }
 
-struct GeoidModelGridShift<'a> {
-    written: String,
+struct GeoidModelGrid<'a> {
+    file_name: &'a str,
+    inverted: bool,
     geographic_crs: &'a Crs,
+    depth: bool,
 }
 
-fn geoid_model_grid_shift(operation: &CoordinateOperation) -> Option<GeoidModelGridShift<'_>> {
-    // singleoperation.cpp writes every geoid model method as the same vgridshift step, from the grid file, the direction and a depth target alone
+enum VerticalGridFile<'a> {
+    GeoidModel(GeoidModelGrid<'a>),
+    Vertcon {
+        file_name: &'a str,
+        inverse: bool,
+    },
+    VerticalOffset {
+        file_name: &'a str,
+        inverse: bool,
+        multiplier: f64,
+    },
+}
+
+fn vertical_grid_file(operation: &CoordinateOperation) -> Option<VerticalGridFile<'_>> {
     let CoordinateOperation::Transformation(transformation) = operation else {
         return None;
     };
     let method = transformation_method_code(transformation).ok()?;
     let method_name = transformation.method.name.as_str();
     let forward_method_name = method_name.strip_prefix(INVERSE_OF).unwrap_or(method_name);
-    let (grid_method, grid) = vertical_method_and_grid_file(
+    let (grid_method, file_name) = vertical_method_and_grid_file(
         method.code,
         forward_method_name,
         &grid_files(&transformation.parameter_values),
     )
     .ok()?;
-    if !matches!(grid_method, VerticalGridMethod::GeoidModel) {
-        return None;
-    }
-    let (forward_source, forward_target) =
-        method.forward(&transformation.source_crs, &transformation.target_crs);
-    let target_vertical = forward_target.extract_vertical_crs()?;
-    let depth = target_vertical.coordinate_system.axes[0].direction == AxisDirection::Down;
-    // singleoperation.cpp inverts a geoid model's vgridshift against EPSG's direction
-    let inverted = !method.inverse;
-    Some(GeoidModelGridShift {
-        written: format!("vgridshift|{grid}|{inverted}|{depth};"),
-        geographic_crs: forward_source,
-    })
+    let inverse = method.inverse;
+    let grid_file = match grid_method {
+        VerticalGridMethod::Vertcon => VerticalGridFile::Vertcon { file_name, inverse },
+        VerticalGridMethod::VerticalOffset { multiplier } => VerticalGridFile::VerticalOffset {
+            file_name,
+            inverse,
+            multiplier,
+        },
+        VerticalGridMethod::GeoidModel => {
+            let (forward_source, forward_target) =
+                method.forward(&transformation.source_crs, &transformation.target_crs);
+            let target_vertical = forward_target.extract_vertical_crs()?;
+            VerticalGridFile::GeoidModel(GeoidModelGrid {
+                file_name,
+                // singleoperation.cpp inverts a geoid model's vgridshift against EPSG's direction
+                inverted: !inverse,
+                geographic_crs: forward_source,
+                depth: target_vertical.coordinate_system.axes[0].direction == AxisDirection::Down,
+            })
+        }
+    };
+    Some(grid_file)
+}
+
+fn geoid_model_step_key(grid: &GeoidModelGrid<'_>) -> StepKey {
+    // coordinateoperationfactory.cpp removeDuplicateOps exports with no database context, which keeps the operation's grid file name and the inverse_direction files
+    let file_name = grid.file_name;
+    // singleoperation.cpp writes every geoid model method as the same vgridshift step, from the grid file, the direction and a depth target alone
+    StepKey::Written(format!(
+        "vgridshift|{file_name}|{}|{};",
+        grid.inverted, grid.depth
+    ))
 }
 
 fn operation_step_keys(operation: &CoordinateOperation) -> Option<Vec<StepKey>> {
@@ -1836,15 +1923,15 @@ fn operation_step_keys(operation: &CoordinateOperation) -> Option<Vec<StepKey>> 
             ))]);
         }
     };
-    if let Some(grid_shift) = geoid_model_grid_shift(operation) {
+    if let Some(VerticalGridFile::GeoidModel(grid)) = vertical_grid_file(operation) {
         // singleoperation.cpp converts the geoid model's geographic CRS around the vgridshift under pushOmitZUnitConversion
-        let axes = without_height_unit(axis_key(&geographic_axes(grid_shift.geographic_crs).ok()?));
+        let axes = without_height_unit(axis_key(&geographic_axes(grid.geographic_crs).ok()?));
         return Some(vec![
             StepKey::Unchanged {
                 source: axes,
                 target: LONGITUDE_LATITUDE_RADIANS,
             },
-            StepKey::Written(grid_shift.written),
+            geoid_model_step_key(&grid),
             StepKey::Unchanged {
                 source: LONGITUDE_LATITUDE_RADIANS,
                 target: axes,
@@ -1859,18 +1946,32 @@ fn single_operation_key(
     method: &OperationMethod,
     parameter_values: &[OperationParameterValue],
 ) -> Option<StepKey> {
-    let code = method_code(method).ok().map(|found| found.code);
-    if matches!(
-        code,
-        Some(METHOD_CHANGE_VERTICAL_UNIT | METHOD_HEIGHT_DEPTH_REVERSAL)
-    ) {
-        // singleoperation.cpp exportToPROJStringGeneric writes these steps from the factor alone, whatever the CRSs
+    let found = method_code(method).ok();
+    let code = found.as_ref().map(|found| found.code);
+    if let Some(MethodCode {
+        code: METHOD_CHANGE_VERTICAL_UNIT,
+        inverse,
+    }) = found
+    {
+        // singleoperation.cpp exportToPROJStringChangeVerticalUnit writes the step from the factor alone, whatever the CRSs, and nothing for a factor of one
+        let factor = parameter_measure(parameter_values, PARAMETER_UNIT_CONVERSION_SCALAR)
+            .ok()?
+            .si_value();
+        return Some(StepKey::VerticalUnitChange {
+            factor: if inverse { 1.0 / factor } else { factor },
+        });
+    }
+    if code == Some(METHOD_HEIGHT_DEPTH_REVERSAL) {
+        // singleoperation.cpp exportToPROJStringGeneric writes this step whatever the CRSs
         return Some(StepKey::Written(format!(
             "{:?}|{:?}|{:?};",
             method.identifiers,
             method.name,
             si_parameters(parameter_values),
         )));
+    }
+    if let Some(grid_shift) = proj_string_steps::vertical_grid_shift_key(operation) {
+        return Some(StepKey::Written(grid_shift));
     }
     if let Some(key) = unchanged_coordinates_key(
         code,
@@ -1942,9 +2043,11 @@ fn vertical_step_keys(vertical: &CoordinateOperation) -> Option<Vec<StepKey>> {
     // singleoperation.cpp writes a geoid model's vgridshift without its geographic CRS's axis swaps and unit conversions under pushOmitHorizontalConversionInVertTransformation
     let mut step_keys = Vec::new();
     for operation in flattened_steps(vertical) {
-        match geoid_model_grid_shift(operation) {
-            Some(grid_shift) => step_keys.push(StepKey::Written(grid_shift.written)),
-            None => step_keys.extend(operation_step_keys(operation)?),
+        match vertical_grid_file(operation) {
+            Some(VerticalGridFile::GeoidModel(grid)) => {
+                step_keys.push(geoid_model_step_key(&grid));
+            }
+            _ => step_keys.extend(operation_step_keys(operation)?),
         }
     }
     Some(step_keys)
@@ -2219,6 +2322,69 @@ mod tests {
             Ok(_) => panic!("EPSG:{code} runs"),
             Err(error) => error,
         }
+    }
+
+    fn step_keys_fixture(file_name: &str) -> CoordinateOperation {
+        let path = format!(
+            "{}/tests/data/step_keys/{file_name}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        CoordinateOperation::from_projjson(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    fn step_keys_fixture_key(file_name: &str) -> Option<String> {
+        pipeline_key(&step_keys_fixture(file_name))
+    }
+
+    #[test]
+    fn unchanged_step_keys_hold_the_unit_conversions_proj_keeps() {
+        // from crates/projicio-core, projinfo @tests/data/step_keys/zero_offsets_2d_to_2d.json -o PROJ --single-line -q writes +proj=noop, and so does zero_offsets_3d_to_2d.json, from a source with a height in metres to a target without one
+        let two_dimensional = step_keys_fixture_key("zero_offsets_2d_to_2d.json");
+        assert!(two_dimensional.is_some());
+        assert_eq!(
+            step_keys_fixture_key("zero_offsets_3d_to_2d.json"),
+            two_dimensional
+        );
+        // the same command on zero_offsets_degree_to_grad.json writes +proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=unitconvert +xy_in=rad +xy_out=grad +step +proj=axisswap +order=2,1
+        assert_ne!(
+            step_keys_fixture_key("zero_offsets_degree_to_grad.json"),
+            two_dimensional
+        );
+    }
+
+    #[test]
+    fn change_of_vertical_unit_by_one_has_no_step_key() {
+        // from crates/projicio-core, projinfo @tests/data/step_keys/vertcon.json -o PROJ --single-line -q writes +proj=vgridshift +grids=us_noaa_vertconc.tif +multiplier=1, and so does vertcon_unit_one.json
+        let vertcon = step_keys_fixture_key("vertcon.json");
+        assert!(vertcon.is_some());
+        assert_eq!(step_keys_fixture_key("vertcon_unit_one.json"), vertcon);
+        // the same command on vertcon_unit_foot.json writes +proj=pipeline +step +proj=vgridshift +grids=us_noaa_vertconc.tif +multiplier=1 +step +proj=unitconvert +z_in=ft +z_out=m
+        assert_ne!(step_keys_fixture_key("vertcon_unit_foot.json"), vertcon);
+    }
+
+    #[test]
+    fn vertical_offset_grid_step_key_is_the_vgridshift_proj_writes() {
+        // from crates/projicio-core, projinfo @tests/data/step_keys/vertcon.json -o PROJ --single-line -q writes +proj=vgridshift +grids=us_noaa_vertconc.tif +multiplier=1, and so does vertcon_grid_by_gtx_method.json
+        let vertcon = step_keys_fixture_key("vertcon.json");
+        assert!(vertcon.is_some());
+        assert_eq!(
+            step_keys_fixture_key("vertcon_grid_by_gtx_method.json"),
+            vertcon
+        );
+        // the same command on vertcon_other_grid.json writes +proj=vgridshift +grids=us_noaa_vertcone.tif +multiplier=1
+        assert_ne!(step_keys_fixture_key("vertcon_other_grid.json"), vertcon);
+    }
+
+    #[test]
+    fn affine_beside_its_inverse_printed_alike_runs_no_step() {
+        // from crates/projicio-core, projinfo @tests/data/step_keys/affine_pair_printed_alike.json -o PROJ --single-line -q writes +proj=noop, the inverse step's xoff of 82357.45700000004 printing as 82357.457
+        let alike = CandidateOperation::new(step_keys_fixture("affine_pair_printed_alike.json"));
+        assert!(ExecutionPlan::new(&alike).unwrap().steps.is_empty());
+        assert_eq!(proj_string_export(&alike).step_count, 1);
+        // the same command on affine_pair_printed_apart.json writes +proj=pipeline +step +proj=affine +xoff=82357.457 +s11=0.304794369 +s12=1.5417425e-05 +yoff=28091.324 +s21=-1.5417425e-05 +s22=0.304794369 +step +inv +proj=affine +xoff=82357.4571 +s11=0.304794369 +s12=1.5417425e-05 +yoff=28091.324 +s21=-1.5417425e-05 +s22=0.304794369
+        let apart = CandidateOperation::new(step_keys_fixture("affine_pair_printed_apart.json"));
+        assert_eq!(ExecutionPlan::new(&apart).unwrap().steps.len(), 2);
+        assert_eq!(proj_string_export(&apart).step_count, 2);
     }
 
     #[test]

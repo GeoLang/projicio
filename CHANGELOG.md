@@ -6,6 +6,30 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-01: `CoordinateOperation::to_projjson` writes a PROJ-based operation built between
+  a compound CRS and a geographic CRS, where it raised. As `PROJBasedOperation::_exportToJSON`
+  does, it is a `Transformation` with its name, source and target CRS and a method named
+  "PROJ-based operation method (approximate): " followed by the PROJ string
+  `proj_string_text` writes for it, and no parameters, accuracy, usage or identifier. Its
+  error is the one `proj_string_text` raises. `tests/candidate_operations.rs` compares the
+  three operations from EPSG:5628 to EPSG:4979 and their three inverses with the PROJJSON
+  projinfo writes, and reads each back.
+- 2026-12-01: the gie runner runs every `operation` written as a PROJ string, forward and
+  inverse, through `operation_factory::ProjPipeline`, which compiles a PROJ string as
+  `proj_create` builds it: io.cpp's syntax parser and `PROJStringFormatter::toString`, the
+  parameters before the first `+step` given to every step, pipeline.cpp's unit checks, and
+  fwd.cpp's and inv.cpp's `+lon_0`, `+pm`, `+units`, `+to_meter`, `+vunits`, `+vto_meter`,
+  `+z_0`, `+lon_wrap` and `+axis` around each step. Its steps run projicio's operators: the
+  projections `from_epsg_method` implements, read through the PROJ string CRS reader, `krovak`,
+  `mod_krovak`, `axisswap`, `unitconvert` without time units, `push`, `pop`, `set`, `noop`,
+  `latlong`, `cart`, `geocent`, `helmert` with rates, `molobadekas`, `geogoffset`, `gridshift`,
+  `hgridshift`, `vgridshift`, `deformation`, `xyzgridshift`, `defmodel` and `tinshift`. Any
+  other operator, an `+init=` step, `+towgs84`, `+nadgrids`, `+geoidgrids`, `+over`, `+geoc`, a
+  `+datum` other than WGS84, and `+exact` with position_vector or rates raise
+  `Error::OperationNotExecutable` naming them, and the case fails. A definition PROJ refuses,
+  such as steps with mismatched units, raises `Error::Factory` and passes `expect failure`.
+  Operations given by URN are skipped. proj.db's PROJ string operations run as before, with
+  fwd.cpp's and inv.cpp's coordinate checks now around each step.
 - 2026-12-01: `tools/proj-bench/wasm` times the same four pairs through projicio-wasm's
   `transform_coordinates` in headless Chromium, and writes a `.cpuprofile` per pair.
 - 2026-11-30: `Crs::auto_identify_epsg` returns the CRS with the EPSG identifiers GDAL 3.12.4's
@@ -436,6 +460,16 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-01: one port of PROJ's `createObjectsFromNameEx`, `identify::objects_named`, serves
+  `identify`, the GeoTIFF keys and the operation search, with the authority, the approximate
+  match and the result limit as arguments. It reads every table from
+  `data/crs_and_vertical_datum_names.tsv` and the geodetic datum rows of
+  `data/esri_names.tsv`, finds exact names through an index by name length, and canonicalizes
+  names for approximate matches once per table. The name table now holds geocentric and other
+  geodetic CRS names, and `data/esri_names.tsv` drops its EPSG CRS aliases, which only the
+  identify search read. The vertical datum search in the operation search now keeps every
+  match when one of two matches is a dynamic datum, as PROJ's type comparison does, and no
+  proj.db 9.8.1 name reaches that case.
 - 2026-11-30: a CRS built from a registry code is built once per process and shared as an
   `Arc<Crs>`, as PROJ's `DatabaseContext` caches it in `getCRSFromCache`. The source,
   target and interpolation CRSs of registry operations, the CRS of an EPSG code given to
@@ -734,6 +768,42 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-12-01: the key that removes duplicate candidates writes the axis swaps and unit
+  conversions of adjacent unchanged steps as io.cpp `PROJStringFormatter::toString` leaves
+  them, where it kept the first source and last target of the run with their height units. A
+  zero Geographic3D offsets transformation from a 3D CRS to a 2D one now has the key of a
+  zero 2D one, and projinfo writes `+proj=noop` for both.
+- 2026-12-01: a Change of Vertical Unit by a factor of one adds nothing to the duplicate
+  removal key, as `exportToPROJStringChangeVerticalUnit` writes no step for it. Other factors
+  add the unitconvert or affine step PROJ writes, which merges with the unit conversions
+  beside it, where the key held the method and factor.
+- 2026-12-01: a VERTCON or other vertical offset grid transformation is keyed as the
+  vgridshift PROJ writes, from its grid, direction and multiplier, whatever its method and
+  CRSs. EPSG:7970 and the same transformation under the gtx method now share a key, as both
+  write `+proj=vgridshift +grids=us_noaa_vertconc.tif +multiplier=1`.
+- 2026-12-01: an affine step beside its inverse is removed from the steps that run, as
+  io.cpp `PROJStringFormatter::toString` removes it, where both ran and only the step count
+  dropped them. Their parameters are compared as PROJ prints them, to 15 significant digits,
+  in the run and in the step count, so an inverse with an xoff of 82357.45700000004 cancels
+  an xoff of 82357.457, as projinfo gives.
+- 2026-12-01: a geodetic datum without an identifier is looked up by name as PROJ's
+  `createGeodeticCRSFromDatum` does, over proj.db's geodetic datum names and aliases of every
+  authority, where it gave no candidate CRS. A single match equivalent to the datum gives the
+  candidate CRSs of the datum pivot, of `findsOpsInRegistryWithIntermediate` and of
+  `getPointMotionOperationsFor`. A geographic CRS without identifiers named NAD27 renamed now
+  lists the 78 NAD27 to WGS 84 transformations to EPSG:4326, and a renamed NAD83(CSRS)v7
+  without identifiers at 2010 to EPSG:8254 at 2020 runs "Canada velocity grid v7", as
+  projinfo does. A match of the ESRI, IGNF, IAU_2015 or OGC authority gives no candidate.
+- 2026-12-01: the step to a candidate CRS of the source datum in
+  `findsOpsInRegistryWithIntermediate` is searched without epochs, as PROJ searches it. A
+  renamed NAD83(CSRS)v7 with a datum id at 2010 to EPSG:4979 at 2020 now lists the chain
+  through NAD83(2011) with a null geographic offset first, where the first step ran the
+  "Canada velocity grid v7" point motion.
+- 2026-12-01: an error building the registry CRS an identifier or a name finds in
+  `getResolvedCRS`, `buildCRSIds` and the projected CRS check of
+  `createFromCoordinateReferenceSystemCodes` leaves that CRS out, as PROJ's `catch` does,
+  where the name lookup of `buildCRSIds` and the projected CRS check raised and
+  `getResolvedCRS` caught a missing code only.
 - 2026-11-30: a transformation inverted without a closed form is marked as an inverse, as
   PROJ builds it as an `InverseTransformation`, and is equivalent only to another inverse with
   an equivalent name and forward, as `InverseCoordinateOperation::_isEquivalentTo` gives. A

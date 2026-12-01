@@ -1,0 +1,23 @@
+{"type":"ConcatenatedOperation","name":"affine beside a different inverse",
+"source_crs":{"type":"EngineeringCRS","name":"A","datum":{"name":"A"},"coordinate_system":{"subtype":"Cartesian","axis":[{"name":"Easting","abbreviation":"E","direction":"east","unit":"metre"},{"name":"Northing","abbreviation":"N","direction":"north","unit":"metre"}]}},
+"target_crs":{"type":"EngineeringCRS","name":"A","datum":{"name":"A"},"coordinate_system":{"subtype":"Cartesian","axis":[{"name":"Easting","abbreviation":"E","direction":"east","unit":"metre"},{"name":"Northing","abbreviation":"N","direction":"north","unit":"metre"}]}},
+"steps":[
+{"type":"Transformation","name":"forward",
+"source_crs":{"type":"EngineeringCRS","name":"A","datum":{"name":"A"},"coordinate_system":{"subtype":"Cartesian","axis":[{"name":"Easting","abbreviation":"E","direction":"east","unit":"metre"},{"name":"Northing","abbreviation":"N","direction":"north","unit":"metre"}]}},
+"target_crs":{"type":"EngineeringCRS","name":"B","datum":{"name":"B"},"coordinate_system":{"subtype":"Cartesian","axis":[{"name":"Easting","abbreviation":"E","direction":"east","unit":"metre"},{"name":"Northing","abbreviation":"N","direction":"north","unit":"metre"}]}},
+"method":{"name":"Affine parametric transformation","id":{"authority":"EPSG","code":9624}},"parameters":[
+{"name":"A0","value":82357.457,"unit":"metre","id":{"authority":"EPSG","code":8623}},
+{"name":"A1","value":0.304794369,"unit":{"type":"ScaleUnit","name":"coefficient","conversion_factor":1},"id":{"authority":"EPSG","code":8624}},
+{"name":"A2","value":1.5417425e-05,"unit":{"type":"ScaleUnit","name":"coefficient","conversion_factor":1},"id":{"authority":"EPSG","code":8625}},
+{"name":"B0","value":28091.324,"unit":"metre","id":{"authority":"EPSG","code":8639}},
+{"name":"B1","value":-1.5417425e-05,"unit":{"type":"ScaleUnit","name":"coefficient","conversion_factor":1},"id":{"authority":"EPSG","code":8640}},
+{"name":"B2","value":0.304794369,"unit":{"type":"ScaleUnit","name":"coefficient","conversion_factor":1},"id":{"authority":"EPSG","code":8641}}]},
+{"type":"Conversion","name":"Inverse of backward",
+"method":{"name":"Inverse of Affine parametric transformation"},"parameters":[
+{"name":"A0","value":82357.4571,"unit":"metre","id":{"authority":"EPSG","code":8623}},
+{"name":"A1","value":0.304794369,"unit":{"type":"ScaleUnit","name":"coefficient","conversion_factor":1},"id":{"authority":"EPSG","code":8624}},
+{"name":"A2","value":1.5417425e-05,"unit":{"type":"ScaleUnit","name":"coefficient","conversion_factor":1},"id":{"authority":"EPSG","code":8625}},
+{"name":"B0","value":28091.324,"unit":"metre","id":{"authority":"EPSG","code":8639}},
+{"name":"B1","value":-1.5417425e-05,"unit":{"type":"ScaleUnit","name":"coefficient","conversion_factor":1},"id":{"authority":"EPSG","code":8640}},
+{"name":"B2","value":0.304794369,"unit":{"type":"ScaleUnit","name":"coefficient","conversion_factor":1},"id":{"authority":"EPSG","code":8641}}]}
+]}

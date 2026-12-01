@@ -1519,6 +1519,661 @@ compound_crs	PROJ	S_JTSK05_BALTIC_HEIGHT	S-JTSK/05 / Modified Krovak + Baltic 19
 compound_crs	PROJ	S_JTSK05_E_N_BALTIC_HEIGHT	S-JTSK/05 / Modified Krovak East North + Baltic 1957 height	0	0
 compound_crs	PROJ	S_JTSK_BALTIC_HEIGHT	S-JTSK / Krovak + Baltic 1957 height	0	0
 compound_crs	PROJ	S_JTSK_E_N_BALTIC_HEIGHT	S-JTSK / Krovak East North + Baltic 1957 height	0	0
+geocentric_crs	EPSG	10176	980	0	1
+geocentric_crs	EPSG	10176	IGS20	0	0
+geocentric_crs	EPSG	10176	IGS20 - XYZ	0	1
+geocentric_crs	EPSG	10282	ETRS89/DREF91/2016	0	0
+geocentric_crs	EPSG	10297	RGSH2020	0	0
+geocentric_crs	EPSG	10303	LKS-2020	0	0
+geocentric_crs	EPSG	10308	RGNC15	0	0
+geocentric_crs	EPSG	10326	BH_ETRS89	0	0
+geocentric_crs	EPSG	10412	993	0	1
+geocentric_crs	EPSG	10412	NAD83(CSRS) 2010	0	1
+geocentric_crs	EPSG	10412	NAD83(CSRS) v8 - XYZ	0	1
+geocentric_crs	EPSG	10412	NAD83(CSRS)v8	0	0
+geocentric_crs	EPSG	10473	BBT2000	0	0
+geocentric_crs	EPSG	10569	1240	0	1
+geocentric_crs	EPSG	10569	ETRF2020	0	0
+geocentric_crs	EPSG	10569	ETRF2020 - XYZ	0	1
+geocentric_crs	EPSG	10604	1255	0	1
+geocentric_crs	EPSG	10604	WGS 84 (G2296)	0	0
+geocentric_crs	EPSG	10604	WGS 84 (G2296) - XYZ	0	1
+geocentric_crs	EPSG	10634	Saba	0	0
+geocentric_crs	EPSG	10637	BES2020	0	1
+geocentric_crs	EPSG	10637	BES2020 Saba	0	0
+geocentric_crs	EPSG	10669	RGM23	0	0
+geocentric_crs	EPSG	10688	ETRS89	0	1
+geocentric_crs	EPSG	10688	EUREF-FIN	0	0
+geocentric_crs	EPSG	10688	EUREF-FIN-XYZ	0	1
+geocentric_crs	EPSG	10723	UZGD2024	0	0
+geocentric_crs	EPSG	10734	Sint Eustatius	0	0
+geocentric_crs	EPSG	10737	BES2020	0	1
+geocentric_crs	EPSG	10737	BES2020 Sint Eustatius	0	0
+geocentric_crs	EPSG	10760	Bonaire 2004	0	0
+geocentric_crs	EPSG	10779	ITRF2020-u2023	0	0
+geocentric_crs	EPSG	10783	IGb20	0	0
+geocentric_crs	EPSG	10789	UGRF	0	0
+geocentric_crs	EPSG	10789	Uganda 2010	0	1
+geocentric_crs	EPSG	10798	LibRef21	0	0
+geocentric_crs	EPSG	10805	NKG_ETRF14	0	0
+geocentric_crs	EPSG	10829	GGD	0	1
+geocentric_crs	EPSG	10829	Georgia Geodetic Datum	0	0
+geocentric_crs	EPSG	10873	ETRS89-NOR [EUREF89]	0	0
+geocentric_crs	EPSG	10873	EUREF89	0	1
+geocentric_crs	EPSG	10890	ETRS89-DNK	0	0
+geocentric_crs	EPSG	10908	CSRN epoch 2025.0 (NAD83 2011)	0	0
+geocentric_crs	EPSG	10908	CSRN2025 (NAD83 2011)	0	1
+geocentric_crs	EPSG	10939	QazTRF-23	0	0
+geocentric_crs	EPSG	10950	CSRN epoch 2025.0 (ITRF2020)	0	0
+geocentric_crs	EPSG	10950	CSRN2025 (ITRF2020)	0	1
+geocentric_crs	EPSG	10954	GR96(1996)	0	0
+geocentric_crs	EPSG	10957	GR96(2021)	0	0
+geocentric_crs	EPSG	10966	NATRF2022	0	0
+geocentric_crs	EPSG	11041	CR-SIRGAS epoch 2019.24	0	0
+geocentric_crs	EPSG	11041	CR19	0	1
+geocentric_crs	EPSG	20039	SIRGAS-Chile 2021	0	0
+geocentric_crs	EPSG	20039	SIRGAS-Chile epoch 2021	0	1
+geocentric_crs	EPSG	20039	SIRGAS-Chile realización 5	0	1
+geocentric_crs	EPSG	20044	MAGNA-SIRGAS 2018	0	0
+geocentric_crs	EPSG	3822	TWD97	0	0
+geocentric_crs	EPSG	3887	IGRS	0	0
+geocentric_crs	EPSG	4000	MOLDREF99	0	0
+geocentric_crs	EPSG	4039	RGRDC 2005	0	0
+geocentric_crs	EPSG	4073	SREF98	0	0
+geocentric_crs	EPSG	4079	REGCAN95	0	0
+geocentric_crs	EPSG	4328	DGN-95 (geocentric)	1	1
+geocentric_crs	EPSG	4328	WGS 84 (geocentric)	1	0
+geocentric_crs	EPSG	4330	ITRF88 (geocentric)	1	0
+geocentric_crs	EPSG	4331	ITRF89 (geocentric)	1	0
+geocentric_crs	EPSG	4332	ITRF90 (geocentric)	1	0
+geocentric_crs	EPSG	4333	ITRF91 (geocentric)	1	0
+geocentric_crs	EPSG	4334	ITRF92 (geocentric)	1	0
+geocentric_crs	EPSG	4335	ITRF93 (geocentric)	1	0
+geocentric_crs	EPSG	4336	ITRF94 (geocentric)	1	0
+geocentric_crs	EPSG	4337	ITRF96 (geocentric)	1	0
+geocentric_crs	EPSG	4338	ITRF97 (geocentric)	1	0
+geocentric_crs	EPSG	4340	AAD98 (geocentric)	1	1
+geocentric_crs	EPSG	4340	Australian Antarctic (geocentric)	1	0
+geocentric_crs	EPSG	4342	EST97 (geocentric)	1	0
+geocentric_crs	EPSG	4344	CHTRF95 (geocentric)	1	0
+geocentric_crs	EPSG	4346	ETRF89 (geocentric)	1	1
+geocentric_crs	EPSG	4346	ETRS89 (geocentric)	1	0
+geocentric_crs	EPSG	4346	EUREF89 (geocentric)	1	1
+geocentric_crs	EPSG	4348	GDA94 (geocentric)	1	0
+geocentric_crs	EPSG	4350	Hartebeesthoek94 (geocentric)	1	0
+geocentric_crs	EPSG	4352	IRENET95 (geocentric)	1	0
+geocentric_crs	EPSG	4354	JGD2000 (geocentric)	1	0
+geocentric_crs	EPSG	4356	LKS94 (ETRS89) (geocentric)	1	0
+geocentric_crs	EPSG	4356	LKS94 (geocentric)	1	1
+geocentric_crs	EPSG	4358	Moznet (geocentric)	1	0
+geocentric_crs	EPSG	4360	NAD83(CSRS) (geocentric)	1	0
+geocentric_crs	EPSG	4362	NAD83(HARN) (geocentric)	1	0
+geocentric_crs	EPSG	4364	NZGD2000 (geocentric)	1	0
+geocentric_crs	EPSG	4366	National Geodetic System [Argentina] (geocentric)	1	1
+geocentric_crs	EPSG	4366	POSGAR 98 (geocentric)	1	0
+geocentric_crs	EPSG	4368	REGVEN (geocentric)	1	0
+geocentric_crs	EPSG	4370	RGF93 (geocentric)	1	0
+geocentric_crs	EPSG	4372	RGFG95 (geocentric)	1	0
+geocentric_crs	EPSG	4374	RGR92 (geocentric)	1	0
+geocentric_crs	EPSG	4376	SIRGAS (geocentric)	1	0
+geocentric_crs	EPSG	4378	SWEREF99 (geocentric)	1	0
+geocentric_crs	EPSG	4380	Yemen NGN96 (geocentric)	1	0
+geocentric_crs	EPSG	4382	RGNC 1991 (geocentric)	1	0
+geocentric_crs	EPSG	4384	RRAF 1991 (geocentric)	1	0
+geocentric_crs	EPSG	4385	ITRF2000 (geocentric)	1	0
+geocentric_crs	EPSG	4387	ISN93 (geocentric)	1	0
+geocentric_crs	EPSG	4389	LKS92 (geocentric)	1	0
+geocentric_crs	EPSG	4465	RGSPM06	0	0
+geocentric_crs	EPSG	4468	RGM04	0	0
+geocentric_crs	EPSG	4473	Cadastre 1997	0	0
+geocentric_crs	EPSG	4479	732	0	1
+geocentric_crs	EPSG	4479	CGCS 2000 - XYZ	0	1
+geocentric_crs	EPSG	4479	CGCS2000	0	1
+geocentric_crs	EPSG	4479	China Geodetic Coordinate System 2000	0	0
+geocentric_crs	EPSG	4481	Mexican Datum of 1993	0	1
+geocentric_crs	EPSG	4481	Mexico ITRF92	0	0
+geocentric_crs	EPSG	4481	Red Geodesica Nacional ITRF92	0	1
+geocentric_crs	EPSG	4556	RRAF 1991	0	0
+geocentric_crs	EPSG	4882	D96	0	1
+geocentric_crs	EPSG	4882	Slovenia 1996	0	0
+geocentric_crs	EPSG	4884	RSRGD2000	0	0
+geocentric_crs	EPSG	4886	BDA2000	0	0
+geocentric_crs	EPSG	4888	HTRS96	0	0
+geocentric_crs	EPSG	4890	WGS 66	0	0
+geocentric_crs	EPSG	4892	NAD83(NSRS2007)	0	0
+geocentric_crs	EPSG	4894	JAD2001	0	0
+geocentric_crs	EPSG	4896	269	0	1
+geocentric_crs	EPSG	4896	ITRF2005	0	0
+geocentric_crs	EPSG	4896	ITRF2005 - XYZ	0	1
+geocentric_crs	EPSG	4897	DGN95	0	0
+geocentric_crs	EPSG	4897	IGD95	0	1
+geocentric_crs	EPSG	4899	LGD2006	0	0
+geocentric_crs	EPSG	4906	RGNC91-93	0	0
+geocentric_crs	EPSG	4908	GR96	0	0
+geocentric_crs	EPSG	4910	439	0	1
+geocentric_crs	EPSG	4910	ITRF88	0	0
+geocentric_crs	EPSG	4910	ITRF88 - XYZ	0	1
+geocentric_crs	EPSG	4911	387	0	1
+geocentric_crs	EPSG	4911	ITRF89	0	0
+geocentric_crs	EPSG	4911	ITRF89 - XYZ	0	1
+geocentric_crs	EPSG	4912	301	0	1
+geocentric_crs	EPSG	4912	ITRF90	0	0
+geocentric_crs	EPSG	4912	ITRF90 - XYZ	0	1
+geocentric_crs	EPSG	4913	258	0	1
+geocentric_crs	EPSG	4913	ITRF91	0	0
+geocentric_crs	EPSG	4913	ITRF91 - XYZ	0	1
+geocentric_crs	EPSG	4914	261	0	1
+geocentric_crs	EPSG	4914	ITRF92	0	0
+geocentric_crs	EPSG	4914	ITRF92 - XYZ	0	1
+geocentric_crs	EPSG	4915	263	0	1
+geocentric_crs	EPSG	4915	ITRF93	0	0
+geocentric_crs	EPSG	4915	ITRF93 - XYZ	0	1
+geocentric_crs	EPSG	4916	352	0	1
+geocentric_crs	EPSG	4916	ITRF94	0	0
+geocentric_crs	EPSG	4916	ITRF94 - XYZ	0	1
+geocentric_crs	EPSG	4917	275	0	1
+geocentric_crs	EPSG	4917	ITRF96	0	0
+geocentric_crs	EPSG	4917	ITRF96 - XYZ	0	1
+geocentric_crs	EPSG	4918	349	0	1
+geocentric_crs	EPSG	4918	ITRF97	0	0
+geocentric_crs	EPSG	4918	ITRF97 - XYZ	0	1
+geocentric_crs	EPSG	4919	419	0	1
+geocentric_crs	EPSG	4919	ITRF2000	0	0
+geocentric_crs	EPSG	4919	ITRF2000 - XYZ	0	1
+geocentric_crs	EPSG	4920	GDM2000	0	0
+geocentric_crs	EPSG	4922	PZ-90	0	0
+geocentric_crs	EPSG	4924	Mauritania 1999	0	0
+geocentric_crs	EPSG	4926	1008	0	1
+geocentric_crs	EPSG	4926	KGD2002	0	0
+geocentric_crs	EPSG	4926	KGD2002 - XYZ	0	1
+geocentric_crs	EPSG	4926	Korea 2000	0	1
+geocentric_crs	EPSG	4928	POSGAR 94	0	0
+geocentric_crs	EPSG	4930	AAD98	0	1
+geocentric_crs	EPSG	4930	Australian Antarctic	0	0
+geocentric_crs	EPSG	4932	CHTRF95	0	1
+geocentric_crs	EPSG	4932	CHTRS95	0	0
+geocentric_crs	EPSG	4934	EST97	0	0
+geocentric_crs	EPSG	4936	ETRS89	0	0
+geocentric_crs	EPSG	4936	ETRS89 / (X, Y, Z)	0	1
+geocentric_crs	EPSG	4936	ETRS89-XYZ	0	1
+geocentric_crs	EPSG	4938	362	0	1
+geocentric_crs	EPSG	4938	GDA94	0	0
+geocentric_crs	EPSG	4938	GDA94 - XYZ	0	1
+geocentric_crs	EPSG	4940	Hartebeesthoek94	0	0
+geocentric_crs	EPSG	4942	ETRS89	0	1
+geocentric_crs	EPSG	4942	IRENET95	0	0
+geocentric_crs	EPSG	4944	ISN93	0	0
+geocentric_crs	EPSG	4946	251	0	1
+geocentric_crs	EPSG	4946	JGD2000	0	0
+geocentric_crs	EPSG	4946	JGD2000 - XYZ	0	1
+geocentric_crs	EPSG	4948	LKS-92	0	0
+geocentric_crs	EPSG	4948	LKS92	0	1
+geocentric_crs	EPSG	4950	LKS94	0	0
+geocentric_crs	EPSG	4950	LKS94 (ETRS89)	0	1
+geocentric_crs	EPSG	4952	Moznet	0	0
+geocentric_crs	EPSG	4954	NAD83(CSRS)	0	0
+geocentric_crs	EPSG	4956	GGN93	0	1
+geocentric_crs	EPSG	4956	Guam Geodetic Network 1993	0	1
+geocentric_crs	EPSG	4956	NAD83(1992 AK)	0	1
+geocentric_crs	EPSG	4956	NAD83(1993 AS)	0	1
+geocentric_crs	EPSG	4956	NAD83(1993 GU)	0	1
+geocentric_crs	EPSG	4956	NAD83(1993 HI)	0	1
+geocentric_crs	EPSG	4956	NAD83(1993 PRVI)	0	1
+geocentric_crs	EPSG	4956	NAD83(HARN)	0	0
+geocentric_crs	EPSG	4956	NAD83(HPGN)	0	1
+geocentric_crs	EPSG	4958	222	0	1
+geocentric_crs	EPSG	4958	NZGD2000	0	0
+geocentric_crs	EPSG	4958	NZGD2000 - XYZ	0	1
+geocentric_crs	EPSG	4960	POSGAR 98	0	0
+geocentric_crs	EPSG	4962	REGVEN	0	0
+geocentric_crs	EPSG	4964	RGF93	0	1
+geocentric_crs	EPSG	4964	RGF93 v1	0	0
+geocentric_crs	EPSG	4966	RGFG95	0	0
+geocentric_crs	EPSG	4968	RGNC 1991	1	0
+geocentric_crs	EPSG	4970	RGR92	0	0
+geocentric_crs	EPSG	4972	RRAF 1991	1	0
+geocentric_crs	EPSG	4974	278	0	1
+geocentric_crs	EPSG	4974	SIRGAS	0	1
+geocentric_crs	EPSG	4974	SIRGAS 1995	0	0
+geocentric_crs	EPSG	4974	SIRGAS95 - XYZ	0	1
+geocentric_crs	EPSG	4976	SWEREF99	0	0
+geocentric_crs	EPSG	4978	WGS 84	0	0
+geocentric_crs	EPSG	4980	Yemen NGN96	0	0
+geocentric_crs	EPSG	4982	ETRF89 IT	0	1
+geocentric_crs	EPSG	4982	IGM95	0	0
+geocentric_crs	EPSG	4984	WGS 72	0	0
+geocentric_crs	EPSG	4986	WGS 72BE	0	0
+geocentric_crs	EPSG	4988	384	0	1
+geocentric_crs	EPSG	4988	SIRGAS 2000	0	0
+geocentric_crs	EPSG	4988	SIRGAS2000	0	1
+geocentric_crs	EPSG	4988	SIRGAS2000 - XYZ	0	1
+geocentric_crs	EPSG	4990	Lao 1993	0	0
+geocentric_crs	EPSG	4992	Lao 1997	0	0
+geocentric_crs	EPSG	4994	New Luzon	0	1
+geocentric_crs	EPSG	4994	PRS92	0	0
+geocentric_crs	EPSG	4996	MAGNA-SIRGAS	0	0
+geocentric_crs	EPSG	4998	RGPF	0	0
+geocentric_crs	EPSG	5011	PTRA08	0	0
+geocentric_crs	EPSG	5244	GDBD2009	0	0
+geocentric_crs	EPSG	5250	TUREF	0	0
+geocentric_crs	EPSG	5262	DRUKREF 03	0	0
+geocentric_crs	EPSG	5322	ISN2004	0	0
+geocentric_crs	EPSG	5332	242	0	1
+geocentric_crs	EPSG	5332	ITRF2008	0	0
+geocentric_crs	EPSG	5332	ITRF2008 - XYZ	0	1
+geocentric_crs	EPSG	5341	Marco de Referencia Geodésico Nacional Oficial	0	1
+geocentric_crs	EPSG	5341	POSGAR 2007	0	0
+geocentric_crs	EPSG	5352	MARGEN	0	0
+geocentric_crs	EPSG	5358	SIRGAS-Chile	0	1
+geocentric_crs	EPSG	5358	SIRGAS-Chile 2002	0	0
+geocentric_crs	EPSG	5358	SIRGAS-Chile epoch 2002.00	0	1
+geocentric_crs	EPSG	5358	SIRGAS-Chile realización 1	0	1
+geocentric_crs	EPSG	5363	CR05	0	0
+geocentric_crs	EPSG	5368	MACARIO SOLIS	0	0
+geocentric_crs	EPSG	5369	Peru96	0	0
+geocentric_crs	EPSG	5379	SIRGAS-ROU98	0	0
+geocentric_crs	EPSG	5391	SIRGAS_ES2007.8	0	0
+geocentric_crs	EPSG	5487	RGAF09	0	0
+geocentric_crs	EPSG	5544	PNG94	0	0
+geocentric_crs	EPSG	5558	UA_UCS-2000 / XYZ	0	1
+geocentric_crs	EPSG	5558	UCS-2000	0	0
+geocentric_crs	EPSG	5591	FEH2010	0	0
+geocentric_crs	EPSG	5828	DB_REF	0	0
+geocentric_crs	EPSG	5828	DB_REF2003	0	1
+geocentric_crs	EPSG	5828	DB_REF2016	0	1
+geocentric_crs	EPSG	5884	TGD2005	0	0
+geocentric_crs	EPSG	6133	CIGD11	0	0
+geocentric_crs	EPSG	6309	CGRS93	0	0
+geocentric_crs	EPSG	6317	252	0	1
+geocentric_crs	EPSG	6317	NAD 83 (2011) Epoch 2010 - XYZ	0	1
+geocentric_crs	EPSG	6317	NAD83(2011)	0	0
+geocentric_crs	EPSG	6320	449	0	1
+geocentric_crs	EPSG	6320	NAD 83 (PA11) Epoch 2010 - XYZ	0	1
+geocentric_crs	EPSG	6320	NAD83(PA11)	0	0
+geocentric_crs	EPSG	6323	379	0	1
+geocentric_crs	EPSG	6323	NAD 83 (MA11) Epoch 2010 - XYZ	0	1
+geocentric_crs	EPSG	6323	NAD83(MA11)	0	0
+geocentric_crs	EPSG	6363	Mexico ITRF2008	0	0
+geocentric_crs	EPSG	6363	Red Geodesica Nacional ITRF2008	0	1
+geocentric_crs	EPSG	6666	229	0	1
+geocentric_crs	EPSG	6666	JGD2011	0	0
+geocentric_crs	EPSG	6666	JGD2011 - XYZ	0	1
+geocentric_crs	EPSG	6704	ETRF2000 epoca 2008.0	0	1
+geocentric_crs	EPSG	6704	RDN2008	0	0
+geocentric_crs	EPSG	6781	294	0	1
+geocentric_crs	EPSG	6781	311	0	1
+geocentric_crs	EPSG	6781	NAD 83 (CORS96) Epoch 1997.0 - XYZ	0	1
+geocentric_crs	EPSG	6781	NAD 83 (CORS96) Epoch 2002.0 - XYZ	0	1
+geocentric_crs	EPSG	6781	NAD83(CORS96)	0	0
+geocentric_crs	EPSG	6934	417	0	1
+geocentric_crs	EPSG	6934	IGS08	0	0
+geocentric_crs	EPSG	6934	IGS08 - XYZ	0	1
+geocentric_crs	EPSG	6978	IGD05	1	0
+geocentric_crs	EPSG	6981	IG05 Intermediate CRS	0	0
+geocentric_crs	EPSG	6985	IGD05/12	1	0
+geocentric_crs	EPSG	6988	IG05/12 Intermediate CRS	0	0
+geocentric_crs	EPSG	7071	RGTAAF07	0	0
+geocentric_crs	EPSG	7134	IGD05	0	0
+geocentric_crs	EPSG	7137	IGD05/12	0	0
+geocentric_crs	EPSG	7371	ONGD14	0	0
+geocentric_crs	EPSG	7656	314	0	1
+geocentric_crs	EPSG	7656	WGS 84 (G730)	0	0
+geocentric_crs	EPSG	7656	WGS 84 (G730) - XYZ	0	1
+geocentric_crs	EPSG	7658	325	0	1
+geocentric_crs	EPSG	7658	WGS 84 (G873)	0	0
+geocentric_crs	EPSG	7658	WGS 84 (G873) - XYZ	0	1
+geocentric_crs	EPSG	7660	210	0	1
+geocentric_crs	EPSG	7660	WGS 84 (G1150)	0	0
+geocentric_crs	EPSG	7660	WGS 84 (G1150) - XYZ	0	1
+geocentric_crs	EPSG	7662	334	0	1
+geocentric_crs	EPSG	7662	WGS 84 (G1674)	0	0
+geocentric_crs	EPSG	7662	WGS 84 (G1674) - XYZ	0	1
+geocentric_crs	EPSG	7664	215	0	1
+geocentric_crs	EPSG	7664	WGS 84 (G1762')	0	1
+geocentric_crs	EPSG	7664	WGS 84 (G1762)	0	0
+geocentric_crs	EPSG	7664	WGS 84 (G1762) - XYZ	0	1
+geocentric_crs	EPSG	7677	PZ-90.02	0	0
+geocentric_crs	EPSG	7679	PZ-90.11	0	0
+geocentric_crs	EPSG	7681	GSK-2011	0	0
+geocentric_crs	EPSG	7684	Kyrg-06	0	0
+geocentric_crs	EPSG	7789	425	0	1
+geocentric_crs	EPSG	7789	ITRF2014	0	0
+geocentric_crs	EPSG	7789	ITRF2014 - XYZ	0	1
+geocentric_crs	EPSG	7796	BGS2005	0	0
+geocentric_crs	EPSG	7815	272	0	1
+geocentric_crs	EPSG	7815	WGS 84 (Original)	0	1
+geocentric_crs	EPSG	7815	WGS 84 (Transit)	0	0
+geocentric_crs	EPSG	7815	WGS 84 TRANSIT - XYZ	0	1
+geocentric_crs	EPSG	7842	404	0	1
+geocentric_crs	EPSG	7842	GDA2020	0	0
+geocentric_crs	EPSG	7842	GDA2020 - XYZ	0	1
+geocentric_crs	EPSG	7879	St. Helena Tritan	0	0
+geocentric_crs	EPSG	7879	WGS 84 Tritan St. Helena	0	1
+geocentric_crs	EPSG	7884	SHGD2015	0	0
+geocentric_crs	EPSG	7914	308	0	1
+geocentric_crs	EPSG	7914	ETRF89	0	0
+geocentric_crs	EPSG	7914	ETRF89 - XYZ	0	1
+geocentric_crs	EPSG	7916	435	0	1
+geocentric_crs	EPSG	7916	ETRF90	0	0
+geocentric_crs	EPSG	7916	ETRF90 - XYZ	0	1
+geocentric_crs	EPSG	7918	213	0	1
+geocentric_crs	EPSG	7918	ETRF91	0	0
+geocentric_crs	EPSG	7918	ETRF91 - XYZ	0	1
+geocentric_crs	EPSG	7920	221	0	1
+geocentric_crs	EPSG	7920	ETRF92	0	0
+geocentric_crs	EPSG	7920	ETRF92 - XYZ	0	1
+geocentric_crs	EPSG	7922	244	0	1
+geocentric_crs	EPSG	7922	ETRF93	0	0
+geocentric_crs	EPSG	7922	ETRF93 - XYZ	0	1
+geocentric_crs	EPSG	7924	206	0	1
+geocentric_crs	EPSG	7924	ETRF94	0	0
+geocentric_crs	EPSG	7924	ETRF94 - XYZ	0	1
+geocentric_crs	EPSG	7926	356	0	1
+geocentric_crs	EPSG	7926	ETRF96	0	0
+geocentric_crs	EPSG	7926	ETRF96 - XYZ	0	1
+geocentric_crs	EPSG	7928	433	0	1
+geocentric_crs	EPSG	7928	ETRF97	0	0
+geocentric_crs	EPSG	7928	ETRF97 - XYZ	0	1
+geocentric_crs	EPSG	7930	260	0	1
+geocentric_crs	EPSG	7930	ETRF2000	0	0
+geocentric_crs	EPSG	7930	ETRF2000 - XYZ	0	1
+geocentric_crs	EPSG	8084	ISN2016	0	0
+geocentric_crs	EPSG	8227	370	0	1
+geocentric_crs	EPSG	8227	IGS14	0	0
+geocentric_crs	EPSG	8227	IGS14 - XYZ	0	1
+geocentric_crs	EPSG	8230	447	0	1
+geocentric_crs	EPSG	8230	NAD83(CSRS96)	0	0
+geocentric_crs	EPSG	8230	NAD83(CSRS96) v1 - XYZ	0	1
+geocentric_crs	EPSG	8230	NAD83(CSRS96)v1	0	1
+geocentric_crs	EPSG	8233	432	0	1
+geocentric_crs	EPSG	8233	NAD83(CSRS) 1997	0	1
+geocentric_crs	EPSG	8233	NAD83(CSRS) v2 - XYZ	0	1
+geocentric_crs	EPSG	8233	NAD83(CSRS)v2	0	0
+geocentric_crs	EPSG	8233	NAD83(CSRS98)	0	1
+geocentric_crs	EPSG	8238	386	0	1
+geocentric_crs	EPSG	8238	NAD83(CSRS) 1997	0	1
+geocentric_crs	EPSG	8238	NAD83(CSRS) v3 - XYZ	0	1
+geocentric_crs	EPSG	8238	NAD83(CSRS)v3	0	0
+geocentric_crs	EPSG	8242	245	0	1
+geocentric_crs	EPSG	8242	NAD83(CSRS) 2002	0	1
+geocentric_crs	EPSG	8242	NAD83(CSRS) v4 - XYZ	0	1
+geocentric_crs	EPSG	8242	NAD83(CSRS)v4	0	0
+geocentric_crs	EPSG	8247	429	0	1
+geocentric_crs	EPSG	8247	NAD83(CSRS) 2005	0	1
+geocentric_crs	EPSG	8247	NAD83(CSRS) v5 - XYZ	0	1
+geocentric_crs	EPSG	8247	NAD83(CSRS)v5	0	0
+geocentric_crs	EPSG	8250	372	0	1
+geocentric_crs	EPSG	8250	NAD83(CSRS) 2010	0	1
+geocentric_crs	EPSG	8250	NAD83(CSRS) v6 - XYZ	0	1
+geocentric_crs	EPSG	8250	NAD83(CSRS)v6	0	0
+geocentric_crs	EPSG	8253	448	0	1
+geocentric_crs	EPSG	8253	NAD83(CSRS) 2010	0	1
+geocentric_crs	EPSG	8253	NAD83(CSRS) v7 - XYZ	0	1
+geocentric_crs	EPSG	8253	NAD83(CSRS)v7	0	0
+geocentric_crs	EPSG	8397	378	0	1
+geocentric_crs	EPSG	8397	ETRF2005	0	0
+geocentric_crs	EPSG	8397	ETRF2005 - XYZ	0	1
+geocentric_crs	EPSG	8401	748	0	1
+geocentric_crs	EPSG	8401	ETRF2014	0	0
+geocentric_crs	EPSG	8401	ETRF2014 - XYZ	0	1
+geocentric_crs	EPSG	8425	Hong Kong Geodetic CS	0	0
+geocentric_crs	EPSG	8429	Macao 2008	0	0
+geocentric_crs	EPSG	8541	NAD83(2002 AS)	0	1
+geocentric_crs	EPSG	8541	NAD83(2002 GU)	0	1
+geocentric_crs	EPSG	8541	NAD83(2002 PRVI)	0	1
+geocentric_crs	EPSG	8541	NAD83(FBN)	0	0
+geocentric_crs	EPSG	8543	NAD83(1997 PRVI)	0	1
+geocentric_crs	EPSG	8543	NAD83(HARN Corrected)	0	0
+geocentric_crs	EPSG	8683	SRB_ETRS89	0	0
+geocentric_crs	EPSG	8683	STRS00	0	1
+geocentric_crs	EPSG	8697	REPANGOL	0	1
+geocentric_crs	EPSG	8697	RSAO13	0	0
+geocentric_crs	EPSG	8816	MTRF-2000	0	0
+geocentric_crs	EPSG	8898	RGWF96	0	0
+geocentric_crs	EPSG	8905	CR-SIRGAS	0	1
+geocentric_crs	EPSG	8905	CR-SIRGAS epoch 2014.59	0	0
+geocentric_crs	EPSG	8905	CR14	0	1
+geocentric_crs	EPSG	8915	376	0	1
+geocentric_crs	EPSG	8915	SIRGAS-CON DGF00P01	0	0
+geocentric_crs	EPSG	8915	SIRGAS-CON DGF00P01 - XYZ	0	1
+geocentric_crs	EPSG	8917	411	0	1
+geocentric_crs	EPSG	8917	SIRGAS-CON DGF01P01	0	0
+geocentric_crs	EPSG	8917	SIRGAS-CON DGF01P01 - XYZ	0	1
+geocentric_crs	EPSG	8919	332	0	1
+geocentric_crs	EPSG	8919	SIRGAS-CON DGF01P02	0	0
+geocentric_crs	EPSG	8919	SIRGAS-CON DGF01P02 - XYZ	0	1
+geocentric_crs	EPSG	8921	283	0	1
+geocentric_crs	EPSG	8921	SIRGAS-CON DGF02P01	0	0
+geocentric_crs	EPSG	8921	SIRGAS-CON DGF02P01 - XYZ	0	1
+geocentric_crs	EPSG	8923	345	0	1
+geocentric_crs	EPSG	8923	SIRGAS-CON DGF04P01	0	0
+geocentric_crs	EPSG	8923	SIRGAS-CON DGF04P01 - XYZ	0	1
+geocentric_crs	EPSG	8925	373	0	1
+geocentric_crs	EPSG	8925	SIRGAS-CON DGF05P01	0	0
+geocentric_crs	EPSG	8925	SIRGAS-CON DGF05P01 - XYZ	0	1
+geocentric_crs	EPSG	8927	359	0	1
+geocentric_crs	EPSG	8927	SIRGAS-CON DGF06P01	0	0
+geocentric_crs	EPSG	8927	SIRGAS-CON DGF06P01 - XYZ	0	1
+geocentric_crs	EPSG	8929	324	0	1
+geocentric_crs	EPSG	8929	SIRGAS-CON DGF07P01	0	0
+geocentric_crs	EPSG	8929	SIRGAS-CON DGF07P01 - XYZ	0	1
+geocentric_crs	EPSG	8931	442	0	1
+geocentric_crs	EPSG	8931	SIRGAS-CON DGF08P01	0	0
+geocentric_crs	EPSG	8931	SIRGAS-CON DGF08P01 - XYZ	0	1
+geocentric_crs	EPSG	8933	319	0	1
+geocentric_crs	EPSG	8933	SIRGAS-CON SIR09P01	0	0
+geocentric_crs	EPSG	8933	SIRGAS-CON SIR09P01 - XYZ	0	1
+geocentric_crs	EPSG	8935	427	0	1
+geocentric_crs	EPSG	8935	SIRGAS-CON SIR10P01	0	0
+geocentric_crs	EPSG	8935	SIRGAS-CON SIR10P01 - XYZ	0	1
+geocentric_crs	EPSG	8937	218	0	1
+geocentric_crs	EPSG	8937	SIRGAS-CON SIR11P01	0	0
+geocentric_crs	EPSG	8937	SIRGAS-CON SIR11P01 - XYZ	0	1
+geocentric_crs	EPSG	8939	413	0	1
+geocentric_crs	EPSG	8939	SIRGAS-CON SIR13P01	0	0
+geocentric_crs	EPSG	8939	SIRGAS-CON SIR13P01 - XYZ	0	1
+geocentric_crs	EPSG	8941	257	0	1
+geocentric_crs	EPSG	8941	SIRGAS-CON SIR14P01	0	0
+geocentric_crs	EPSG	8941	SIRGAS-CON SIR14P01 - XYZ	0	1
+geocentric_crs	EPSG	8943	446	0	1
+geocentric_crs	EPSG	8943	SIRGAS-CON SIR15P01	0	0
+geocentric_crs	EPSG	8943	SIRGAS-CON SIR15P01 - XYZ	0	1
+geocentric_crs	EPSG	8945	273	0	1
+geocentric_crs	EPSG	8945	SIRGAS-CON SIR17P01	0	0
+geocentric_crs	EPSG	8945	SIRGAS-CON SIR17P01 - XYZ	0	1
+geocentric_crs	EPSG	8947	SIRGAS-Chile 2010	0	0
+geocentric_crs	EPSG	8947	SIRGAS-Chile epoch 2010	0	1
+geocentric_crs	EPSG	8947	SIRGAS-Chile realización 2	0	1
+geocentric_crs	EPSG	9001	367	0	1
+geocentric_crs	EPSG	9001	IGS97	0	0
+geocentric_crs	EPSG	9001	IGS97 - XYZ	0	1
+geocentric_crs	EPSG	9004	289	0	1
+geocentric_crs	EPSG	9004	IGS00	0	0
+geocentric_crs	EPSG	9004	IGS00 - XYZ	0	1
+geocentric_crs	EPSG	9007	309	0	1
+geocentric_crs	EPSG	9007	IGb00	0	0
+geocentric_crs	EPSG	9007	IGb00 - XYZ	0	1
+geocentric_crs	EPSG	9010	310	0	1
+geocentric_crs	EPSG	9010	IGS05	0	0
+geocentric_crs	EPSG	9010	IGS05 - XYZ	0	1
+geocentric_crs	EPSG	9015	382	0	1
+geocentric_crs	EPSG	9015	IGb08	0	0
+geocentric_crs	EPSG	9015	IGb08 - XYZ	0	1
+geocentric_crs	EPSG	9070	408	0	1
+geocentric_crs	EPSG	9070	NAD 83 (MARP00) - XYZ	0	1
+geocentric_crs	EPSG	9070	NAD83(MARP00)	0	0
+geocentric_crs	EPSG	9073	315	0	1
+geocentric_crs	EPSG	9073	NAD 83 (PACP00) - XYZ	0	1
+geocentric_crs	EPSG	9073	NAD83(PACP00)	0	0
+geocentric_crs	EPSG	9138	KOSOVAREF01	0	0
+geocentric_crs	EPSG	9146	SIRGAS-Chile 2013	0	0
+geocentric_crs	EPSG	9146	SIRGAS-Chile epoch 2013	0	1
+geocentric_crs	EPSG	9146	SIRGAS-Chile realización 3	0	1
+geocentric_crs	EPSG	9151	SIRGAS-Chile 2016	0	0
+geocentric_crs	EPSG	9151	SIRGAS-Chile epoch 2016	0	1
+geocentric_crs	EPSG	9151	SIRGAS-Chile realización 4	0	1
+geocentric_crs	EPSG	9182	SIRGAS-Chile	1	0
+geocentric_crs	EPSG	9266	MGI	0	0
+geocentric_crs	EPSG	9292	ONGD17	0	0
+geocentric_crs	EPSG	9307	785	0	1
+geocentric_crs	EPSG	9307	ATRF2014	0	0
+geocentric_crs	EPSG	9307	ATRF2014 - XYZ	0	1
+geocentric_crs	EPSG	9331	777	0	1
+geocentric_crs	EPSG	9331	KSA-GRF17	0	0
+geocentric_crs	EPSG	9331	KSA-GRF17 - XYZ	0	1
+geocentric_crs	EPSG	9378	727	0	1
+geocentric_crs	EPSG	9378	IGb14	0	0
+geocentric_crs	EPSG	9378	IGb14 - XYZ	0	1
+geocentric_crs	EPSG	9468	SRGI2013	0	0
+geocentric_crs	EPSG	9545	LTF2004(G)	0	0
+geocentric_crs	EPSG	9694	REDGEOMIN	0	0
+geocentric_crs	EPSG	9700	ETRF2000-PL	0	0
+geocentric_crs	EPSG	9700	PL-ETRF2000	0	1
+geocentric_crs	EPSG	9753	796	0	1
+geocentric_crs	EPSG	9753	WGS 84 (G2139)	0	0
+geocentric_crs	EPSG	9753	WGS 84 (G2139) - XYZ	0	1
+geocentric_crs	EPSG	9775	RGF93 v2	0	0
+geocentric_crs	EPSG	9780	RGF93 v2b	0	0
+geocentric_crs	EPSG	9892	LUREF	0	0
+geocentric_crs	EPSG	9988	802	0	1
+geocentric_crs	EPSG	9988	ITRF2020	0	0
+geocentric_crs	EPSG	9988	ITRF2020 - XYZ	0	1
+geocentric_crs	IGNF	AMANU49	Amanu NGT 1949 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	AMANU63	Amanu MHPF 1963 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	AMST63	Ile Amsterdam 1963 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	ANAA47	Anaa SHM 1947 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	ANAA92	Anaa (MOP92) cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	APAT48	Apataki MGT 1948 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	APAT49	Apataki FG 1949 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	APAT80	Apataki Cadastre 1980 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	APAT86	TUAMOTU (MOP86) CARTESIENNES	0	0
+geocentric_crs	IGNF	ATI	ATIG cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	ATIG	ATIG cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	ATUO63	Hiva Oa Tahuata Motohani IGN 1963 cartesiennes	0	0
+geocentric_crs	IGNF	BIEN55	Cap Bienvenue - Perroud 1955 cartesiennes	0	0
+geocentric_crs	IGNF	C67I95	CSG67 (IGN 1995) CARTESIENNES GEOCENTRIQUES	0	0
+geocentric_crs	IGNF	CAD97	Cadastre 1997 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	CADA80	Apataki Cadastre 1980 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	CAPBP55	Cap Bienvenue - Perroud 1955 cartesiennes	0	0
+geocentric_crs	IGNF	CAPJP55	Cap Jules - Perroud 1955 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	CLIP67	Clipperton (Marine 1967) cartesiennes geocent.	0	0
+geocentric_crs	IGNF	CROZ63	Crozet-Possession 1963 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	CSG67	CSG 1967 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	ED50	ED50 CARTESIENNES GEOCENTRIQUES	0	0
+geocentric_crs	IGNF	EFATE57	Efate - IGN 1957 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	ETRS89	ETRS89 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	EUROPA54	Europa MHM 1954 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	FAKA50	Fakarava SHM 1947-1950 cartesiennes	0	0
+geocentric_crs	IGNF	FANGA50	Fangataufa MGT 1950 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	FANGA64	Fangataufa MHPF 1964 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	FANGA651	Fangataufa MHPF 1965-1 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	FANGA652	Fangataufa MHPF 1965-2 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	FANGA66	Fangataufa MHPF 1966 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	FANGA84	Fangataufa MOP 1984 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	FATU55	Fatu Huku MHEFO 1955 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	GLOR77CAR	Glorieuses (MHG 1977) cartesiennes geocent.	0	0
+geocentric_crs	IGNF	GLOR77MHG	Glorieuses (MHG 1977) cartesiennes geocent.	0	0
+geocentric_crs	IGNF	GTN51	GOMEN TERME NORD 1951 CARTESIENNES	0	0
+geocentric_crs	IGNF	GUAD48	Guadeloupe Sainte-Anne cartesiennes	0	0
+geocentric_crs	IGNF	GUADANN	Guadeloupe Sainte-Anne cartesiennes	0	0
+geocentric_crs	IGNF	GUADFM	Guadeloupe Fort Marigot cartesiennes geocent.	0	0
+geocentric_crs	IGNF	GUADFM49	Guadeloupe Fort Marigot cartesiennes geocent.	0	0
+geocentric_crs	IGNF	HAO49	Hao MGT 1949 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	HAO58	Hao MHPF 1958 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	HAO67	Hao Amanu MHPF 1967 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	HAOAM67	Hao Amanu MHPF 1967 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	HARA49	Haraiki SHM 1949 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	HIKU50	Hikureu SHM 1947-1950 cartesiennes	0	0
+geocentric_crs	IGNF	HIVA60	Hiva Oa MHPF 1960 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	HIVA67	Hiva Oa MHPF 1967 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	IGN63	Hiva Oa Tahuata Motohani IGN 1963 cartesiennes	0	0
+geocentric_crs	IGNF	IGN72	Grande Terre - Ile des Pins IGN 72 cartesiennes	0	0
+geocentric_crs	IGNF	JULES55	Cap Jules - Perroud 1955 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	KAUE70	Kauehi MHPF70 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	KERG62CAR	Kerguelen - K0 IGN 1962 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	KERG62K0	Kerguelen - K0 IGN 1962 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	LIFOU56	Lifou IGN 1956 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	LUREF	Nouvelle Triangulation Luxembourg cartesiennes	0	0
+geocentric_crs	IGNF	LURES	Nouvelle Triangulation Luxembourg cartesiennes	0	0
+geocentric_crs	IGNF	MAKE50	Makemo SHM 1947-1950 cartesiennes	0	0
+geocentric_crs	IGNF	MANGA51	Mangareva 1951 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	MARE53	Mare IGN 1953 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	MARQUI72	Eiao Hiva Oa Motohani cartesiennes geocent.	0	0
+geocentric_crs	IGNF	MART38	Martinique Fort-Desaix cartesiennes	0	0
+geocentric_crs	IGNF	MARTFD	Martinique Fort-Desaix cartesiennes	0	0
+geocentric_crs	IGNF	MAUPITI	Maupiti MOP 1983 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	MAYO50	Combani cartesiennes	0	0
+geocentric_crs	IGNF	MHEFO55F	Fatu Huku MHEFO 1955 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	MHEFO55M	Mohotani MHEFO 1955 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	MHPF67	Gambier MHPF 1967 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	MOHO55	Mohotani MHEFO 1955 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	MOOREA87	MOOREA 1987 CARTESIENNES GEOCENTRIQUES	0	0
+geocentric_crs	IGNF	MOP90	Tetiaroa (MOP90) cartesiennes	0	0
+geocentric_crs	IGNF	MURU51	Mururoa MGT 1951 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	MURU59	Mururoa MHPF 1959 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	MURU62	Mururoa MHOI 1962 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	MURU78	Mururoa IGN 1978 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	NC51	GOMEN TERME NORD 1951 CARTESIENNES	0	0
+geocentric_crs	IGNF	NEA74	Noumea 1974 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	NOVA53	Juan de Nova MHM 1953 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	NTF	NTF cartesiennes	0	0
+geocentric_crs	IGNF	NUKU72	Nuku Hiva IGN 1972 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	OUVE72	Ouvea MHNC 1972 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	OUVEA72	Ouvea MHNC 1972 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	PETRELS72	Petrels IGN 1972 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	PGP50	Pointe Geologie Perroud 1950 cartesiennes	0	0
+geocentric_crs	IGNF	PMAR55	Port Martin Perroud 1955 cartesiennes	0	0
+geocentric_crs	IGNF	PMARP55	Port Martin Perroud 1955 cartesiennes	0	0
+geocentric_crs	IGNF	RAIA53	Raiatea Tahaa Bora Bora Huahine 1953 cartesiennes	0	0
+geocentric_crs	IGNF	RAIV54	Raivavae cadastre 1953-1954 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	RAIV66	Raivavae MHPF 1966 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	RANGI47	Rangiroa MGT 1947 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	RANGI59	Rangiroa MHPF 1959 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	RANGI68	Rangiroa MHPF 1966-1968 cartesiennes geocent.	0	0
+geocentric_crs	IGNF	RAPA55	Rapa MHEFO 1955 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	RAPA80	Rapa SEQ 1980 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	REUN47	Reunion Piton des Neiges 1949 cartesiennes	0	0
+geocentric_crs	IGNF	REUN49	Reunion Piton des Neiges 1949 cartesiennes	0	0
+geocentric_crs	IGNF	RGAF09	RGAF09 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	RGF93	RGF93 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	RGFG95	RGFG95 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	RGM04	RGM04 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	RGNC	RGNC cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	RGPF	RGPF cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	RGR92	RGR92 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	RGSPM06	RGSPM06 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	RGTAAF07	RGTAAF07 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	RGWF96	RESEAU GEODESIQUE DE WALLIS ET FUTUNA 1996 CARTESIENNES GEOCENTRIQUES	0	0
+geocentric_crs	IGNF	RRAF	RRAF cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	RRAF91	WGS84 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	RUSAT84	Rurutu SAT84 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	SAT84	Rurutu SAT84 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	ST84	Ile des Pins ST84 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	ST87	ST 87 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	STPL69	Saint-Paul 1969 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	STPM50	St Pierre Miquelon 1950 cartesiennes	0	0
+geocentric_crs	IGNF	TAHAA	Tahaa 1951 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	TAHAA53	Raiatea Tahaa Bora Bora Huahine 1953 cartesiennes	0	0
+geocentric_crs	IGNF	TAHI51	TAHITI TERME NORD CARTESIENNES GEOCENTRIQUES	0	0
+geocentric_crs	IGNF	TAHI79	Tahiti IGN 1979 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	TAKA69	Takaroa Takapoto SHM 1969 cartesiennes	0	0
+geocentric_crs	IGNF	TANNA	Tanna Bloc Sud 1957 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	TERA50	Pointe Geologie Perroud 1950 cartesiennes	0	0
+geocentric_crs	IGNF	TETIA90	Tetiaroa (MOP90) cartesiennes	0	0
+geocentric_crs	IGNF	TIKE50	Tikehau SHM 1947-1950 cartesiennes	0	0
+geocentric_crs	IGNF	TIKE60	Tikehau MHPF 1960 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	TROM56	Tromelin SGM 1956 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	TUAM86	TUAMOTU (MOP86) CARTESIENNES	0	0
+geocentric_crs	IGNF	TUBU55	Tubuai MGT 1955 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	TUBU69	Tubuai MHPF 1969 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	TURI69	Tureia SHM 1969 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	WALL76	Wallis - Uvea MOP 1976 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	WALL78	Wallis - Uvea Shom 1978 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	WGS72	WGS72 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	WGS84	WGS84 cartesiennes geocentriques	0	0
+geocentric_crs	IGNF	WGS84GUAD	RRAF cartesiennes geocentriques	0	0
+geocentric_crs	NKG	ETRF00	NKG_ETRF00	0	0
+geocentric_crs	NKG	ETRF14	NKG_ETRF14	0	0
 geographic_2D_crs	EPSG	10158	S34J-IRF	0	0
 geographic_2D_crs	EPSG	10158	S34J-IRF	0	1
 geographic_2D_crs	EPSG	10175	DoPw22-IRF	0	0
@@ -4892,6 +5547,18 @@ geographic_3D_crs	IGNF	WGS84GEODD	WGS84 geographiques (dd)	0	0
 geographic_3D_crs	IGNF	WGS84GUADGEO	RRAF geographiques (dms)	0	0
 geographic_3D_crs	IGNF	WGS84RRAFGEO	WGS84 geographiques (dms)	0	0
 geographic_3D_crs	OGC	CRS84h	WGS 84 longitude-latitude-height	0	0
+other_geodetic_crs	IAU_2015	100003602	Halley (2015) / Ocentric	0	0
+other_geodetic_crs	IAU_2015	19902	Mercury (2015) / Ocentric	0	0
+other_geodetic_crs	IAU_2015	200000102	Ceres (2015) / Ocentric	0	0
+other_geodetic_crs	IAU_2015	200043302	Eros (2015) / Ocentric	0	0
+other_geodetic_crs	IAU_2015	39902	Earth (2015) / Ocentric	0	0
+other_geodetic_crs	IAU_2015	49902	Mars (2015) / Ocentric	0	0
+other_geodetic_crs	IAU_2015	59902	Jupiter (2015) / Ocentric	0	0
+other_geodetic_crs	IAU_2015	60802	Iapetus (2015) / Ocentric	0	0
+other_geodetic_crs	IAU_2015	69902	Saturn (2015) / Ocentric	0	0
+other_geodetic_crs	IAU_2015	79902	Uranus (2015) / Ocentric	0	0
+other_geodetic_crs	IAU_2015	80702	Larissa (2015) / Ocentric	0	0
+other_geodetic_crs	IAU_2015	89902	Neptune (2015) / Ocentric	0	0
 projected_crs	EPSG	10160	S34J reconstruction east-orientated	0	0
 projected_crs	EPSG	10160	S34J_reconstruction_east-orientated	0	1
 projected_crs	EPSG	10160	System 34 Jylland, østvendt	0	1

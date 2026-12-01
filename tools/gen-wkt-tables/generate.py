@@ -534,22 +534,6 @@ def geodetic_crs_remarks_rows(db):
     ]
 
 
-def crs_alias_rows(db):
-    # createObjectsFromNameEx also searches these for EPSG geodetic and projected CRSs
-    rows = []
-    for table in ("geodetic_crs", "projected_crs"):
-        rows.extend(
-            ("crs_alias", table, f"EPSG:{code}", alt_name)
-            for code, alt_name in db.execute(
-                f'SELECT a.code, a.alt_name FROM alias_name a JOIN "{table}" c ON c.auth_name = a.auth_name '
-                "AND c.code = a.code WHERE a.table_name = ? AND a.auth_name = 'EPSG' "
-                "AND a.source != 'EPSG_OLD' ORDER BY a.code, a.alt_name",
-                (table,),
-            )
-        )
-    return rows
-
-
 def datum_alias_rows(db):
     # the alias_name rows DatabaseContext::getAliases reads for geodetic datums, EPSG_OLD ones included
     return [
@@ -673,7 +657,6 @@ def generate_tsv(proj_db):
     rows.extend(esri_vertical_rows(db))
     rows.extend(datum_search_rows(db))
     rows.extend(geodetic_crs_remarks_rows(db))
-    rows.extend(crs_alias_rows(db))
     rows.extend(datum_alias_rows(db))
 
     for row in rows:

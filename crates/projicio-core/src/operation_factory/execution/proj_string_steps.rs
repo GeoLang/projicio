@@ -13,22 +13,21 @@ use super::vertical::{
 };
 use super::{
     CandidateOperation, CoordinateOperation, ExecutableStep, GeodeticEnd, GeographicAxes,
-    GridPosition, INVERSE_OF, METHOD_AFFINE_PARAMETRIC, METHOD_AXIS_ORDER_REVERSAL_2D,
+    GeoidModelGrid, GridPosition, METHOD_AFFINE_PARAMETRIC, METHOD_AXIS_ORDER_REVERSAL_2D,
     METHOD_AXIS_ORDER_REVERSAL_3D, METHOD_CHANGE_VERTICAL_UNIT,
     METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN, METHOD_GEOGRAPHIC_2D_OFFSETS,
     METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS, METHOD_GEOGRAPHIC_3D_OFFSETS,
     METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_LONGITUDE_ROTATION,
     METHOD_NADCON, METHOD_NADCON5_2D, METHOD_NTV1, METHOD_NTV2, METHOD_SIMILARITY,
-    METHOD_VERTICAL_OFFSET, MethodCode, NotExecutable, NotExecutableKind, PlanarAxes, compile_step,
-    degree_geographic_axis_swap, flattened_steps, general_shift_direction, general_shift_file,
-    geographic_axes, grid_files, method_code, method_code_with_proj_names, planar_axes,
-    proj_based_with_run_order_steps, proj_cart_pair_cancels, proj_step_back, projected_component,
-    si_parameters, transformation_method_code,
+    METHOD_VERTICAL_OFFSET, MethodCode, NotExecutable, NotExecutableKind, PlanarAxes,
+    VerticalGridFile, compile_step, degree_geographic_axis_swap, flattened_steps,
+    general_shift_direction, general_shift_file, geographic_axes, grid_files, method_code,
+    method_code_with_proj_names, planar_axes, proj_based_with_run_order_steps,
+    proj_cart_pair_cancels, proj_step_back, projected_component, si_parameters,
+    transformation_method_code, vertical_grid_file,
 };
 use crate::datum_transformation::Helmert;
-use crate::horizontal_shift_grid::{
-    InterpolationCrs, VerticalGridMethod, interpolation_crs_side, vertical_method_and_grid_file,
-};
+use crate::horizontal_shift_grid::{InterpolationCrs, interpolation_crs_side};
 use crate::iso19111::common::UnitOfMeasure;
 use crate::iso19111::coordinate_operation::{
     PARAMETER_GEOCENTRIC_TRANSLATION_FILE, PARAMETER_LATITUDE_DIFFERENCE_FILE,
@@ -37,7 +36,6 @@ use crate::iso19111::coordinate_operation::{
     PARAMETER_X_AXIS_TRANSLATION, PARAMETER_Y_AXIS_ROTATION, PARAMETER_Y_AXIS_TRANSLATION,
     PARAMETER_Z_AXIS_ROTATION, PARAMETER_Z_AXIS_TRANSLATION,
 };
-use crate::iso19111::coordinate_system::AxisDirection;
 use crate::iso19111::datum::Ellipsoid as DatumEllipsoid;
 use crate::iso19111::method_and_parameter_codes::{
     METHOD_CARTESIAN_GRID_OFFSETS_BY_TIN_INTERPOLATION_JSON,
@@ -1066,8 +1064,8 @@ fn exact_inverse(previous: &ProjStringStep, current: &ProjStringStep) -> bool {
             },
         ) => {
             previous_inverted != current_inverted
-                && previous_offsets == current_offsets
-                && previous_matrix == current_matrix
+                && super::affine_parameter_texts(previous_offsets, previous_matrix)
+                    == super::affine_parameter_texts(current_offsets, current_matrix)
         }
         _ => false,
     }
@@ -1207,6 +1205,75 @@ fn optimized(mut steps: Vec<ProjStringStep>) -> Vec<ProjStringStep> {
     steps
 }
 
+pub(super) fn axis_and_unit_conversions_key(
+    conversions: &[super::AxisAndUnitConversion],
+) -> String {
+    // io.cpp PROJStringFormatter::toString on the axis swaps and unit conversions these steps write, so the key holds only the steps PROJ keeps
+    let axis_key_to_radians =
+        |(latitude_first, radians_per_unit, metres_per_height_unit): super::AxisKey| {
+            let unit_convert = ProjStringStep::UnitConvert {
+                horizontal_input_output: Some([
+                    HorizontalUnit::RadiansPerUnit(radians_per_unit),
+                    HorizontalUnit::RadiansPerUnit(1.0),
+                ]),
+                height_input_output: metres_per_height_unit.map(|unit| [unit, 1.0]),
+            };
+            if latitude_first {
+                vec![ProjStringStep::SwapFirstTwoAxes, unit_convert]
+            } else {
+                vec![unit_convert]
+            }
+        };
+    let axis_key_from_radians =
+        |(latitude_first, radians_per_unit, metres_per_height_unit): super::AxisKey| {
+            let unit_convert = ProjStringStep::UnitConvert {
+                horizontal_input_output: Some([
+                    HorizontalUnit::RadiansPerUnit(1.0),
+                    HorizontalUnit::RadiansPerUnit(radians_per_unit),
+                ]),
+                height_input_output: metres_per_height_unit.map(|unit| [1.0, unit]),
+            };
+            if latitude_first {
+                vec![unit_convert, ProjStringStep::SwapFirstTwoAxes]
+            } else {
+                vec![unit_convert]
+            }
+        };
+    // proj.db has no geodetic CRS with radian axes, so an end in radians longitude first is the radians a PROJ step reads or writes, with no conversion of its own
+    let is_radians = |(latitude_first, radians_per_unit, _): super::AxisKey| {
+        !latitude_first && radians_per_unit == 1.0
+    };
+    let mut steps = Vec::new();
+    for conversion in conversions {
+        match *conversion {
+            super::AxisAndUnitConversion::Geographic { source, target } => {
+                if !is_radians(source) {
+                    steps.extend(axis_key_to_radians(source));
+                }
+                if !is_radians(target) {
+                    steps.extend(axis_key_from_radians(target));
+                }
+            }
+            super::AxisAndUnitConversion::VerticalUnit { factor } => {
+                steps.extend(change_of_vertical_unit(factor));
+            }
+        }
+    }
+    let kept = optimized(steps);
+    if kept.is_empty() {
+        return String::new();
+    }
+    format!("{kept:?};")
+}
+
+pub(super) fn vertical_grid_shift_key(operation: &CoordinateOperation) -> Option<String> {
+    // singleoperation.cpp writes VERTCON and the other vertical offset grid methods as one vgridshift from the grid, the direction and the multiplier alone, whatever the method and CRSs
+    let grid = vertical_grid_steps(operation)?;
+    grid.geoid_model_geographic_crs
+        .is_none()
+        .then(|| format!("{:?};", grid.steps))
+}
+
 fn tin_shift_steps(operation: &CoordinateOperation) -> Option<Vec<ProjStringStep<'_>>> {
     // singleoperation.cpp writes tinshift whether or not its file is installed, between the unit conversions and axis swaps of method 1138's projected CRSs, between the axis swaps of method 1145's geographic CRSs and alone for method 1137's vertical CRSs
     let CoordinateOperation::Transformation(transformation) = operation else {
@@ -1292,66 +1359,60 @@ struct VerticalGridSteps<'a> {
     geoid_model_geographic_crs: Option<&'a Crs>,
 }
 
-fn vertical_grid_steps(operation: &CoordinateOperation) -> Option<VerticalGridSteps<'_>> {
-    // singleoperation.cpp writes a geoid model, VERTCON or another vertical grid method under pushOmitHorizontalConversionInVertTransformation as one vgridshift, installed or not
-    let CoordinateOperation::Transformation(transformation) = operation else {
-        return None;
-    };
-    let method = transformation_method_code(transformation).ok()?;
-    let method_name = transformation.method.name.as_str();
-    let forward_method_name = method_name.strip_prefix(INVERSE_OF).unwrap_or(method_name);
-    let (grid_method, file_name) = vertical_method_and_grid_file(
-        method.code,
-        forward_method_name,
-        &grid_files(&transformation.parameter_values),
-    )
-    .ok()?;
-    let grid = proj_grid(file_name);
-    let multiplier = match grid_method {
-        VerticalGridMethod::GeoidModel => 1.0,
-        // singleoperation.cpp reads VERTCON's millimetres from a file other than a GeoTIFF
-        VerticalGridMethod::Vertcon if grid.name.contains(".tif") => 1.0,
-        VerticalGridMethod::Vertcon => 0.001,
-        VerticalGridMethod::VerticalOffset { multiplier } => multiplier,
-    };
-    let step = GridStep::Vertical { multiplier };
-    if !matches!(grid_method, VerticalGridMethod::GeoidModel) {
-        return Some(VerticalGridSteps {
-            steps: vec![ProjStringStep::GridShift {
-                grid: grid.name,
-                step,
-                inverted: method.inverse != grid.inverse_direction,
-            }],
-            geoid_model_geographic_crs: None,
-        });
-    }
+fn geoid_model_grid_steps(geoid_model: GeoidModelGrid<'_>) -> Option<VerticalGridSteps<'_>> {
+    let grid = proj_grid(geoid_model.file_name);
     // singleoperation.cpp substitutePROJAlternativeGridNames throws for a geoid model file proj.db marks as inverse_direction
     if grid.inverse_direction {
         return None;
     }
-    // singleoperation.cpp inverts a geoid model's vgridshift against EPSG's direction
-    let inverted = !method.inverse;
     let grid_shift = ProjStringStep::GridShift {
         grid: grid.name,
-        step,
-        inverted,
+        step: GridStep::Vertical { multiplier: 1.0 },
+        inverted: geoid_model.inverted,
     };
-    let (forward_source, forward_target) =
-        method.forward(&transformation.source_crs, &transformation.target_crs);
-    let target_vertical = forward_target.extract_vertical_crs()?;
     // singleoperation.cpp writes an axisswap order=1,2,-3 before the vgridshift for a depth target, and the inversion reverses the two
     let depth_axis_swap =
         ProjStringStep::NeverCancelled("+proj=axisswap +order=1,2,-3".to_string());
-    let steps = if target_vertical.coordinate_system.axes[0].direction != AxisDirection::Down {
+    let steps = if !geoid_model.depth {
         vec![grid_shift]
-    } else if inverted {
+    } else if geoid_model.inverted {
         vec![grid_shift, depth_axis_swap]
     } else {
         vec![depth_axis_swap, grid_shift]
     };
     Some(VerticalGridSteps {
         steps,
-        geoid_model_geographic_crs: Some(forward_source),
+        geoid_model_geographic_crs: Some(geoid_model.geographic_crs),
+    })
+}
+
+fn vertical_grid_steps(operation: &CoordinateOperation) -> Option<VerticalGridSteps<'_>> {
+    // singleoperation.cpp writes a geoid model, VERTCON or another vertical grid method under pushOmitHorizontalConversionInVertTransformation as one vgridshift, installed or not
+    let (grid, inverse, multiplier) = match vertical_grid_file(operation)? {
+        VerticalGridFile::GeoidModel(geoid_model) => return geoid_model_grid_steps(geoid_model),
+        VerticalGridFile::Vertcon { file_name, inverse } => {
+            let grid = proj_grid(file_name);
+            // singleoperation.cpp reads VERTCON's millimetres from a file other than a GeoTIFF
+            let multiplier = if grid.name.contains(".tif") {
+                1.0
+            } else {
+                0.001
+            };
+            (grid, inverse, multiplier)
+        }
+        VerticalGridFile::VerticalOffset {
+            file_name,
+            inverse,
+            multiplier,
+        } => (proj_grid(file_name), inverse, multiplier),
+    };
+    Some(VerticalGridSteps {
+        steps: vec![ProjStringStep::GridShift {
+            grid: grid.name,
+            step: GridStep::Vertical { multiplier },
+            inverted: inverse != grid.inverse_direction,
+        }],
+        geoid_model_geographic_crs: None,
     })
 }
 
@@ -3036,6 +3097,25 @@ mod tests {
         assert_eq!(
             proj_string_text(registered.operation()).unwrap(),
             "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=m +step +proj=push +v_3 +step +proj=cart +ellps=GRS80 +step +inv +proj=helmert +x=-23.772 +y=-17.49 +z=-17.859 +rx=-0.3132 +ry=-1.85274 +rz=1.67299 +s=5.4262 +convention=coordinate_frame +step +inv +proj=cart +ellps=WGS84 +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+        );
+    }
+
+    #[test]
+    fn parsed_geoid_model_keys_on_its_file_name_and_writes_proj_grid_name() {
+        // EPSG:4459 as projinfo -k operation EPSG:4459 -o PROJJSON writes it, with EPSG's file name nzgeoid09.sid in place of nz_linz_nzgeoid2009.tif
+        let parsed = CoordinateOperation::from_projjson(include_str!(
+            "../../../tests/data/vertical_operations/nzgd2000_to_nzvd2009_nzgeoid09_sid.json"
+        ))
+        .unwrap();
+        let key = super::super::pipeline_key(&parsed).unwrap();
+        assert!(
+            key.contains("vgridshift|nzgeoid09.sid|true|false;"),
+            "{key}"
+        );
+        // projinfo -o PROJ -q --single-line @nzgd2000_to_nzvd2009_nzgeoid09_sid.json
+        assert_eq!(
+            proj_string_text(&parsed).unwrap(),
+            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=vgridshift +grids=nz_linz_nzgeoid2009.tif +multiplier=1 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
         );
     }
 }

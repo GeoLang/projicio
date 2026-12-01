@@ -1,0 +1,3 @@
+Candidate operations found: 2
+DERIVED_FROM(EPSG):9483, Canada velocity grid v7 from epoch 2010 to epoch 2020, 0.01 m, Canada - onshore - Alberta; British Columbia (BC); Manitoba; New Brunswick (NB); Newfoundland and Labrador; Northwest Territories (NWT); Nova Scotia (NS); Nunavut; Ontario; Prince Edward Island (PEI); Quebec; Saskatchewan; Yukon., at least one grid missing
+unknown id, Ballpark geographic offset from NAD83(CSRS)v7 renamed to NAD83(CSRS)v7, unknown accuracy, Canada - onshore and offshore - Alberta; British Columbia; Manitoba; New Brunswick; Newfoundland and Labrador; Northwest Territories; Nova Scotia; Nunavut; Ontario; Prince Edward Island; Quebec; Saskatchewan; Yukon., has ballpark transformation

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
 
+use projicio_core::operation_factory::{CoordinateUnits, ProjPipeline};
 use projicio_core::{
     Coord3d, Ellipsoid, Error, GeocentricConversion, GeodeticCoord, Transform,
     horizontal_shift_grid,
@@ -33,11 +34,12 @@ const TAGS: [&str; 19] = [
 
 const DEFAULT_TOLERANCE: f64 = 0.0005;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Setup {
     CrsPair { source: u32, target: u32 },
     InitPair { source: u32, target: u32 },
-    ProjString,
+    ProjString { operation: String },
+    OperationUrn,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -98,7 +100,7 @@ impl fmt::Display for Failure {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SkipReason {
-    ProjString,
+    OperationUrn,
     RequiredGridNotRegistered,
     ErrorCode,
 }
@@ -106,7 +108,7 @@ pub enum SkipReason {
 impl SkipReason {
     pub fn label(self) -> &'static str {
         match self {
-            SkipReason::ProjString => "PROJ string operation",
+            SkipReason::OperationUrn => "operation given by URN",
             SkipReason::RequiredGridNotRegistered => "require_grid not registered",
             SkipReason::ErrorCode => "PROJ error code expected",
         }
@@ -409,14 +411,20 @@ fn epsg_code(spec: &str) -> Option<u32> {
 }
 
 fn operation_setup(operation: &str) -> Setup {
+    if operation.starts_with("urn:") {
+        return Setup::OperationUrn;
+    }
+    let proj_string = || Setup::ProjString {
+        operation: operation.to_string(),
+    };
     let words: Vec<&str> = operation.split(' ').collect();
     let ["proj=pipeline", "step", source, "inv", "step", target] = words[..] else {
-        return Setup::ProjString;
+        return proj_string();
     };
     let init_code = |word: &str| epsg_code(word.strip_prefix("init=")?);
     match (init_code(source), init_code(target)) {
         (Some(source), Some(target)) => Setup::InitPair { source, target },
-        _ => Setup::ProjString,
+        _ => proj_string(),
     }
 }
 
@@ -503,8 +511,9 @@ pub fn parse(text: &str) -> Result<Vec<Case>, String> {
                 } else {
                     roundtrip(&args, settings.tolerance).map_err(|e| format!("line {line}: {e}"))?
                 };
-                let setup =
-                    setup.ok_or_else(|| format!("line {line}: {tag} before any operation"))?;
+                let setup = setup
+                    .clone()
+                    .ok_or_else(|| format!("line {line}: {tag} before any operation"))?;
                 cases.push(Case {
                     line,
                     setup,
@@ -568,24 +577,32 @@ impl Side {
         if !self.angular {
             return (a.x - b.x).hypot(a.y - b.y).hypot(vertical);
         }
-        // the chord on GRS80 is within a micrometre of gie's geodesic distance below 1 km
-        let grs80 = GeocentricConversion::new(&Ellipsoid::GRS80).expect("GRS80 is an ellipsoid");
-        let geocentric = |point: Coord3d| {
-            grs80.forward(GeodeticCoord {
-                longitude: point.x.to_radians(),
-                latitude: point.y.to_radians(),
-                height: 0.0,
-            })
-        };
-        // a latitude past the pole has no geocentric point, and matches nothing
-        let (Ok(p), Ok(q)) = (geocentric(a), geocentric(b)) else {
-            return f64::INFINITY;
-        };
         // proj_lpz_dist is the hypotenuse of the geodesic distance and the height difference
-        ((p.x - q.x).powi(2) + (p.y - q.y).powi(2) + (p.z - q.z).powi(2))
-            .sqrt()
-            .hypot(vertical)
+        surface_distance(
+            &Ellipsoid::GRS80,
+            [a.x.to_radians(), a.y.to_radians()],
+            [b.x.to_radians(), b.y.to_radians()],
+        )
+        .hypot(vertical)
     }
+}
+
+fn surface_distance(ellipsoid: &Ellipsoid, a: [f64; 2], b: [f64; 2]) -> f64 {
+    // the chord is within a micrometre of gie's geodesic distance below 1 km
+    let conversion =
+        GeocentricConversion::new(ellipsoid).expect("ProjPipeline::new and GRS80 give ellipsoids");
+    let geocentric = |[longitude, latitude]: [f64; 2]| {
+        conversion.forward(GeodeticCoord {
+            longitude,
+            latitude,
+            height: 0.0,
+        })
+    };
+    // a latitude past the pole has no geocentric point, and matches nothing
+    let (Ok(p), Ok(q)) = (geocentric(a), geocentric(b)) else {
+        return f64::INFINITY;
+    };
+    ((p.x - q.x).powi(2) + (p.y - q.y).powi(2) + (p.z - q.z).powi(2)).sqrt()
 }
 
 pub struct AxisTable(HashMap<u32, CrsAxis>);
@@ -703,12 +720,188 @@ fn roundtrip_distance(
     Ok(source.distance(start, inverse.convert(point)?))
 }
 
-pub fn run(case: &Case, axes: &AxisTable) -> Outcome {
-    let (source, target) = match case.setup {
-        Setup::CrsPair { source, target } => (axes.crs_side(source), axes.crs_side(target)),
-        Setup::InitPair { source, target } => (axes.init_side(source), axes.init_side(target)),
-        Setup::ProjString => return Outcome::Skipped(SkipReason::ProjString),
+fn angular_components(operation: &str, direction: Direction) -> [bool; 4] {
+    // gie's torad_coord converts the coordinates whose letter in +axis is n, e, w or s, reading +axis in the inverse direction only and enut otherwise
+    let axis = match direction {
+        Direction::Inverse => operation
+            .split(' ')
+            .find_map(|word| word.strip_prefix("axis="))
+            .unwrap_or("enut"),
+        Direction::Forward => "enut",
     };
+    let mut components = [false; 4];
+    for (component, letter) in components.iter_mut().zip(axis.chars()) {
+        *component = "news".contains(letter);
+    }
+    components
+}
+
+fn in_radians(values: [f64; 4], components: [bool; 4]) -> [f64; 4] {
+    std::array::from_fn(|index| {
+        if components[index] {
+            values[index].to_radians()
+        } else {
+            values[index]
+        }
+    })
+}
+
+fn lpz_distance(ellipsoid: &Ellipsoid, a: [f64; 4], b: [f64; 4]) -> f64 {
+    // dist.cpp proj_lpz_dist, HUGE_VAL for a HUGE_VAL longitude
+    if a[0] == f64::INFINITY || b[0] == f64::INFINITY {
+        return f64::INFINITY;
+    }
+    surface_distance(ellipsoid, [a[0], a[1]], [b[0], b[1]]).hypot(a[2] - b[2])
+}
+
+fn xyz_distance(a: [f64; 4], b: [f64; 4]) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2])
+}
+
+struct ProjStringRun<'a> {
+    pipeline: &'a ProjPipeline,
+    forward: bool,
+}
+
+impl ProjStringRun<'_> {
+    fn there(&self, point: [f64; 4]) -> Result<[f64; 4], Error> {
+        if self.forward {
+            self.pipeline.forward(point)
+        } else {
+            self.pipeline.inverse(point)
+        }
+    }
+
+    fn back(&self, point: [f64; 4]) -> Result<[f64; 4], Error> {
+        if self.forward {
+            self.pipeline.inverse(point)
+        } else {
+            self.pipeline.forward(point)
+        }
+    }
+
+    fn input_units(&self) -> CoordinateUnits {
+        if self.forward {
+            self.pipeline.input_units()
+        } else {
+            self.pipeline.output_units()
+        }
+    }
+
+    fn output_units(&self) -> CoordinateUnits {
+        if self.forward {
+            self.pipeline.output_units()
+        } else {
+            self.pipeline.input_units()
+        }
+    }
+
+    fn roundtrip_distance(&self, start: [f64; 4], trips: u32) -> Result<f64, Error> {
+        // proj_roundtrip takes half a step, trips - 1 full steps back and forth, then half a step back
+        let mut point = self.there(start)?;
+        for _ in 1..trips {
+            point = self.there(self.back(point)?)?;
+        }
+        let end = self.back(point)?;
+        // proj_roundtrip counts all NaN output from a start with a NaN as no deviation
+        if start.iter().any(|value| value.is_nan()) && end.iter().all(|value| value.is_nan()) {
+            return Ok(0.0);
+        }
+        Ok(if self.input_units() == CoordinateUnits::Radians {
+            lpz_distance(&self.pipeline.ellipsoid(), start, end)
+        } else {
+            xyz_distance(start, end)
+        })
+    }
+}
+
+fn compare_proj_string_output(
+    run: &ProjStringRun,
+    output: [f64; 4],
+    expected: &Coordinate,
+    components: [bool; 4],
+    tolerance: f64,
+) -> Outcome {
+    // gie's expect zeroes the output coordinates the expected coordinate does not give
+    let mut output = output;
+    if expected.dimensions < 4 {
+        output[3] = 0.0;
+    }
+    if expected.dimensions < 3 {
+        output[2] = 0.0;
+    }
+    let output_units = run.output_units();
+    let expected_values = if output_units == CoordinateUnits::Radians {
+        in_radians(expected.values, components)
+    } else {
+        expected.values
+    };
+    let ellipsoid = run.pipeline.ellipsoid();
+    let error = if output[0].is_nan() && expected_values[0].is_nan() {
+        0.0
+    } else {
+        match output_units {
+            CoordinateUnits::Radians => lpz_distance(&ellipsoid, expected_values, output),
+            CoordinateUnits::Degrees => lpz_distance(
+                &ellipsoid,
+                in_radians(expected_values, [true, true, false, false]),
+                in_radians(output, [true, true, false, false]),
+            ),
+            CoordinateUnits::Whatever | CoordinateUnits::Projected | CoordinateUnits::Cartesian => {
+                xyz_distance(expected_values, output)
+            }
+        }
+    };
+    let years = (expected_values[3] - output[3]).abs();
+    match within(error, tolerance) {
+        Outcome::Passed if expected.dimensions == 4 && years > TIME_TOLERANCE_IN_YEARS => {
+            Outcome::Failed(Failure::TimeOutside { years })
+        }
+        outcome => outcome,
+    }
+}
+
+fn run_proj_string(case: &Case, operation: &str) -> Outcome {
+    let pipeline = match ProjPipeline::new(operation) {
+        Ok(pipeline) => pipeline,
+        Err(error) => {
+            // gie counts an operation proj_create refuses as the expected failure, and an operator projicio has not ported is no such refusal
+            let refused_by_proj = !matches!(error, Error::OperationNotExecutable { .. });
+            if refused_by_proj && matches!(case.check, Check::Failure { .. }) {
+                return Outcome::Passed;
+            }
+            return Outcome::Failed(Failure::Raised(error));
+        }
+    };
+    let run = ProjStringRun {
+        pipeline: &pipeline,
+        forward: case.direction == Direction::Forward,
+    };
+    let components = angular_components(operation, case.direction);
+    let start = if run.input_units() == CoordinateUnits::Radians {
+        in_radians(case.accept.values, components)
+    } else {
+        case.accept.values
+    };
+    match &case.check {
+        Check::Coordinate(expected) => match run.there(start) {
+            Ok(output) => {
+                compare_proj_string_output(&run, output, expected, components, case.tolerance)
+            }
+            Err(error) => Outcome::Failed(Failure::Raised(error)),
+        },
+        Check::Failure { .. } => match run.there(start) {
+            Ok(_) => Outcome::Failed(Failure::DidNotFail),
+            Err(_) => Outcome::Passed,
+        },
+        Check::Roundtrip { trips, tolerance } => match run.roundtrip_distance(start, *trips) {
+            Ok(distance) => within(distance, *tolerance),
+            Err(error) => Outcome::Failed(Failure::Raised(error)),
+        },
+    }
+}
+
+pub fn run(case: &Case, axes: &AxisTable) -> Outcome {
     if case
         .required_grids
         .iter()
@@ -716,13 +909,19 @@ pub fn run(case: &Case, axes: &AxisTable) -> Outcome {
     {
         return Outcome::Skipped(SkipReason::RequiredGridNotRegistered);
     }
+    if matches!(case.check, Check::Failure { errno: Some(_) }) {
+        return Outcome::Skipped(SkipReason::ErrorCode);
+    }
+    let (source, target) = match &case.setup {
+        Setup::CrsPair { source, target } => (axes.crs_side(*source), axes.crs_side(*target)),
+        Setup::InitPair { source, target } => (axes.init_side(*source), axes.init_side(*target)),
+        Setup::ProjString { operation } => return run_proj_string(case, operation),
+        Setup::OperationUrn => return Outcome::Skipped(SkipReason::OperationUrn),
+    };
     let (source, target) = match case.direction {
         Direction::Forward => (source, target),
         Direction::Inverse => (target, source),
     };
-    if matches!(case.check, Check::Failure { errno: Some(_) }) {
-        return Outcome::Skipped(SkipReason::ErrorCode);
-    }
 
     let accepted_time = case.accept.values[3];
     let transform_between = |from: &Side, to: &Side| {

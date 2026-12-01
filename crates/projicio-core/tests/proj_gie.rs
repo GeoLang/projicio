@@ -10,7 +10,7 @@ use gie::{
     gie_files, parse, run,
 };
 use proj_data::proj_data_directory;
-use projicio_core::horizontal_shift_grid;
+use projicio_core::{Error, horizontal_shift_grid};
 
 const EPSG_GRID_HEIGHT_GRIDS: [&str; 3] = [
     "us_nga_egm08_25.tif",
@@ -252,7 +252,7 @@ fn direction_and_expected_failures_follow_gie() {
     let cases = cases_of("proj-gie/more_builtins.gie");
 
     let inverse = case_at(&cases, 22);
-    assert_eq!(inverse.setup, Setup::ProjString);
+    assert!(matches!(inverse.setup, Setup::ProjString { .. }));
     assert_eq!(inverse.direction, Direction::Inverse);
     assert_eq!(inverse.tolerance, 0.001);
     assert_eq!(inverse.accept, coordinate(&[300000.0, 400000.0]));
@@ -305,10 +305,8 @@ fn tolerance_unit_glued_to_the_number_reads_as_metres() {
     let cases = cases_of("proj-gie/more_builtins.gie");
     let case = case_at(&cases, 701);
     assert_eq!(case.tolerance, 1.0);
-    assert!(matches!(
-        run(case, &axes()),
-        Outcome::Skipped(SkipReason::ProjString)
-    ));
+    let outcome = run(case, &axes());
+    assert!(matches!(outcome, Outcome::Passed), "{outcome:?}");
 }
 
 #[test]
@@ -355,6 +353,83 @@ fn runner_converts_and_compares_in_each_crs_axis_order() {
     match outcome(11) {
         Outcome::Failed(Failure::Outside { error }) => assert!(error > 1e6, "{error}"),
         other => panic!("{other:?}"),
+    }
+}
+
+fn outcome_at(file: &str, line: usize) -> Outcome {
+    let cases = cases_of(file);
+    run(case_at(&cases, line), &axes())
+}
+
+#[test]
+fn proj_string_operations_run_in_both_directions() {
+    let cases = [
+        // utm and its inverse under the pipeline parameter zone=32, which PROJStringFormatter cancels
+        ("proj-gie/more_builtins.gie", 135),
+        ("proj-gie/more_builtins.gie", 140),
+        ("proj-gie/more_builtins.gie", 149),
+        ("proj-gie/more_builtins.gie", 151),
+        // a one-step pipeline to UTM zone 32 and back
+        ("proj-gie/more_builtins.gie", 185),
+        ("proj-gie/more_builtins.gie", 188),
+        // geogoffset by one degree and three metres, then its roundtrip
+        ("proj-gie/more_builtins.gie", 711),
+        ("proj-gie/more_builtins.gie", 712),
+        ("proj-gie/more_builtins.gie", 719),
+        // cart on GRS80 forward and inverse
+        ("proj-gie/more_builtins.gie", 832),
+        ("proj-gie/more_builtins.gie", 841),
+        ("proj-gie/more_builtins.gie", 862),
+        ("proj-gie/more_builtins.gie", 871),
+        // metres to decimetres and centimetres to millimetres
+        ("proj-gie/unitconvert.gie", 10),
+        ("proj-gie/axisswap.gie", 16),
+        ("proj-gie/axisswap.gie", 17),
+    ];
+    for (file, line) in cases {
+        let outcome = outcome_at(file, line);
+        assert!(
+            matches!(outcome, Outcome::Passed),
+            "{file} line {line}: {outcome:?}"
+        );
+    }
+}
+
+#[test]
+fn operation_proj_create_refuses_counts_as_the_expected_failure() {
+    let cases = [
+        // two projections in a row, and latlong, merc and helmert, have mismatched units
+        ("proj-gie/4D-API_cs2cs-style.gie", 277),
+        ("proj-gie/4D-API_cs2cs-style.gie", 283),
+        // proj= before the first step
+        ("proj-gie/4D-API_cs2cs-style.gie", 297),
+        // a nested pipeline, a step outside a pipeline and a pipeline without a step
+        ("proj-gie/more_builtins.gie", 230),
+        ("proj-gie/more_builtins.gie", 233),
+        ("proj-gie/more_builtins.gie", 236),
+    ];
+    for (file, line) in cases {
+        let outcome = outcome_at(file, line);
+        assert!(
+            matches!(outcome, Outcome::Passed),
+            "{file} line {line}: {outcome:?}"
+        );
+    }
+}
+
+#[test]
+fn operator_projicio_has_not_ported_fails_naming_it() {
+    let expectations = [
+        ("proj-gie/more_builtins.gie", 91, "step bertin1953"),
+        ("gigs/5101.1-jhs.gie", 18, "+init=epsg:4326"),
+    ];
+    for (file, line, name) in expectations {
+        match outcome_at(file, line) {
+            Outcome::Failed(Failure::Raised(Error::OperationNotExecutable { reason, .. })) => {
+                assert!(reason.contains(name), "{file} line {line}: {reason}");
+            }
+            other => panic!("{file} line {line}: {other:?}"),
+        }
     }
 }
 

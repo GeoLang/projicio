@@ -4,7 +4,7 @@ use super::streaming_writer::StreamingWriter;
 use crate::Error;
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use crate::iso19111::coordinate_operation::{
-    ConcatenatedOperation, CoordinateOperation, PointMotionOperation, ProjStringOperation,
+    ConcatenatedOperation, CoordinateOperation, PointMotionOperation,
 };
 use crate::iso19111::coordinate_system::{CoordinateSystemAxis, Meridian};
 use crate::iso19111::crs::{
@@ -19,6 +19,7 @@ use crate::iso19111::metadata::Identifier;
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
 };
+use crate::operation_factory::proj_string_text;
 
 const PROJJSON_SCHEMA: &str = "https://proj.org/schemas/v0.7/projjson.schema.json";
 
@@ -879,31 +880,38 @@ fn write_coordinate_operation(
         CoordinateOperation::Concatenated(operation) => {
             return write_concatenated_operation(f, operation);
         }
-        // projbasedoperation.cpp writes the operation's PROJ string as its method name
-        CoordinateOperation::ProjBased(operation) => {
-            return Err(Error::UnsupportedProjJson(format!(
-                "{} is a PROJ-based operation, which PROJ writes with its PROJ string, and projicio builds no PROJ string",
-                operation.name
-            )));
+        CoordinateOperation::ProjBased(_) => {
+            // projbasedoperation.cpp PROJBasedOperation::create names the method after the PROJ string a fresh PROJStringFormatter writes for the steps
+            let method_name = format!(
+                "PROJ-based operation method (approximate): {}",
+                proj_string_text(operation)?
+            );
+            write_proj_based_operation(f, operation, method_name);
         }
-        CoordinateOperation::ProjString(operation) => write_proj_string_operation(f, operation),
+        CoordinateOperation::ProjString(proj_string) => {
+            write_proj_based_operation(f, operation, proj_string.method_name());
+        }
     }
     Ok(())
 }
 
-fn write_proj_string_operation(f: &mut Formatter, operation: &ProjStringOperation) {
-    // projbasedoperation.cpp PROJBasedOperation::_exportToJSON writes no accuracy, usage or identifier
+fn write_proj_based_operation(
+    f: &mut Formatter,
+    operation: &CoordinateOperation,
+    method_name: String,
+) {
+    // projbasedoperation.cpp PROJBasedOperation::_exportToJSON writes no interpolation crs, accuracy, usage or identifier
     f.object(
         Some("Transformation"),
-        !operation.identifiers.is_empty(),
+        !operation.identifiers().is_empty(),
         |f| {
-            f.name_or_unnamed(&operation.name);
-            write_operation_crs(f, "source_crs", &operation.source_crs);
-            write_operation_crs(f, "target_crs", &operation.target_crs);
+            f.name_or_unnamed(operation.name());
+            write_operation_crs(f, "source_crs", operation.source_crs());
+            write_operation_crs(f, "target_crs", operation.target_crs());
             write_operation_method(
                 f,
                 &OperationMethod {
-                    name: operation.method_name(),
+                    name: method_name,
                     identifiers: Vec::new(),
                 },
             );

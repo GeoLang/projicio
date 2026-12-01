@@ -1,0 +1,5 @@
+{"type":"Transformation","name":"NGVD29 height (m) to NAVD88 height by the gtx method",
+"source_crs":{"type":"VerticalCRS","name":"NGVD29 height (m)","datum":{"type":"VerticalReferenceFrame","name":"National Geodetic Vertical Datum 1929"},"coordinate_system":{"subtype":"vertical","axis":[{"name":"Gravity-related height","abbreviation":"H","direction":"up","unit":"metre"}]},"id":{"authority":"EPSG","code":7968}},
+"target_crs":{"type":"VerticalCRS","name":"NAVD88 height","datum":{"type":"VerticalReferenceFrame","name":"North American Vertical Datum 1988"},"coordinate_system":{"subtype":"vertical","axis":[{"name":"Gravity-related height","abbreviation":"H","direction":"up","unit":"metre"}]},"id":{"authority":"EPSG","code":5703}},
+"method":{"name":"Vertical Offset by Grid Interpolation (gtx)","id":{"authority":"EPSG","code":1084}},
+"parameters":[{"name":"Vertical offset file","value":"us_noaa_vertconc.tif","id":{"authority":"EPSG","code":8732}}]}

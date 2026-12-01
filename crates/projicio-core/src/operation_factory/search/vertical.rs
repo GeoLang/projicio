@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock};
 
-use super::{Search, geographic_to_geographic, inverses, operations_from_any};
+use super::{
+    Search, exact_name_search_up_to_two, geographic_to_geographic, inverses, operations_from_any,
+};
 use crate::Error;
 use crate::iso19111::authority_factory::create_vertical_datum;
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure};
@@ -14,9 +16,7 @@ use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, VerticalCs,
 };
 use crate::iso19111::datum::VerticalReferenceFrame;
-use crate::iso19111::metadata::{
-    Identifier, is_equivalent_name, is_equivalent_name_without_bigger_differences,
-};
+use crate::iso19111::metadata::Identifier;
 use crate::iso19111::method_and_parameter_codes::{
     HORIZONTAL_SHIFT_GTIFF, METHOD_CARTESIAN_GRID_OFFSETS, METHOD_CHANGE_VERTICAL_UNIT,
     METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D,
@@ -25,16 +25,16 @@ use crate::iso19111::method_and_parameter_codes::{
 };
 use crate::iso19111::operation::{Conversion, OperationParameterValue, ParameterValue};
 use crate::iso19111::{
-    BoundCrs, CompoundCrs, CoordinateOperation, Criterion, Crs, GeographicCrs, ProjBasedOperation,
-    ProjectedCrs, VerticalCrs, VerticalHorizontalCrs, first_epsg_geographic_crs_named,
-    proj_to_string,
+    BoundCrs, CompoundCrs, CoordinateOperation, Criterion, Crs, GeographicCrs, NameRow, NameTable,
+    ProjBasedOperation, ProjectedCrs, VerticalCrs, VerticalHorizontalCrs,
+    first_epsg_geographic_crs_named, objects_named, proj_to_string,
 };
 use crate::operation_factory::candidate::{
     BALLPARK_VERTICAL_TRANSFORMATION, CandidateOperation, INVERSE_OF, NULL_GEOGRAPHIC_OFFSET,
     accuracy_of_steps, candidates_equivalent, concatenate, concatenated_name, crs_equivalent,
     extent_of, extent_of_steps,
 };
-use crate::operation_factory::context::{GridAvailabilityUse, OperationAuthority};
+use crate::operation_factory::context::GridAvailabilityUse;
 use crate::operation_factory::extent::{AreaOfUse, crs_area_of_use};
 use crate::operation_factory::filter::grid_info;
 use crate::operation_factory::synthesized::{
@@ -875,32 +875,6 @@ fn refuse_geoid_grids_with_another_datum(
     )))
 }
 
-fn records_of_table(table: ObjectNameTable) -> &'static [ObjectNameRecord] {
-    static BY_TABLE: OnceLock<HashMap<ObjectNameTable, &'static [ObjectNameRecord]>> =
-        OnceLock::new();
-    let by_table = BY_TABLE.get_or_init(|| {
-        // generate.py writes the rows of each table together
-        registry::crs_and_vertical_datum_names()
-            .chunk_by(|record, next| record.table == next.table)
-            .map(|records| (records[0].table, records))
-            .collect()
-    });
-    by_table[&table]
-}
-
-fn official_name(row: &ObjectNameRecord) -> &'static str {
-    let records = records_of_table(row.table);
-    let key = |record: &ObjectNameRecord| (record.auth_name, record.code);
-    // generate.py sorts the rows of each table by authority and code
-    let start = records.partition_point(|record| key(record) < key(row));
-    records[start..]
-        .iter()
-        .take_while(|record| key(record) == key(row))
-        .find(|record| !record.is_alias)
-        .expect("proj.db joins every alias to its object")
-        .name
-}
-
 pub(crate) fn records_named_ignoring_ascii_case(
     table: ObjectNameTable,
     name: &str,
@@ -926,84 +900,9 @@ pub(crate) fn records_named_ignoring_ascii_case(
         .filter(move |record| record.name.eq_ignore_ascii_case(name))
 }
 
-pub(super) fn objects_named_up_to_two(
-    table: ObjectNameTable,
-    searched_name: &str,
-    authority: OperationAuthority,
-) -> Vec<&'static ObjectNameRecord> {
-    // proj's createObjectsFromNameEx with approximateMatch false and a limit of two results
-    let (name, deprecated_only) = match searched_name.strip_suffix(" (deprecated)") {
-        Some(name) => (name, true),
-        None => (searched_name, false),
-    };
-    let epsg_only = authority == OperationAuthority::Epsg;
-    // proj.db compares names with COLLATE NOCASE, which folds ASCII letters only
-    let mut rows: Vec<&'static ObjectNameRecord> = records_named_ignoring_ascii_case(table, name)
-        .filter(|record| {
-            (record.deprecated || !deprecated_only) && (record.auth_name == "EPSG" || !epsg_only)
-        })
-        .collect();
-    // ORDER BY deprecated, is_alias, length(name), name LIMIT 2
-    rows.sort_by_key(|row| {
-        (
-            row.deprecated,
-            row.is_alias,
-            row.name.chars().count(),
-            row.name,
-        )
-    });
-    rows.truncate(2);
-    let mut found: Vec<&'static ObjectNameRecord> = Vec::new();
-    let mut first_is_deprecated = None;
-    for row in rows {
-        let seen = found
-            .iter()
-            .any(|kept| (kept.auth_name, kept.code) == (row.auth_name, row.code));
-        if seen {
-            continue;
-        }
-        let first_deprecated = *first_is_deprecated.get_or_insert(row.deprecated);
-        // a deprecated row after a current one ends the search
-        if row.deprecated && !found.is_empty() && !first_deprecated {
-            break;
-        }
-        found.push(row);
-    }
-    let exact_matches = found
-        .iter()
-        .filter(|row| {
-            is_equivalent_name_without_bigger_differences(official_name(row), searched_name)
-        })
-        .count();
-    let exact_alias_matches = found
-        .iter()
-        .filter(|row| {
-            !is_equivalent_name_without_bigger_differences(official_name(row), searched_name)
-                && is_equivalent_name_without_bigger_differences(row.name, searched_name)
-        })
-        .count();
-    if exact_matches + exact_alias_matches == 0 {
-        return found;
-    }
-    // proj keeps the exact matches when every match has the same type, as these do
-    let name_matches = |candidate: &str| {
-        if exact_matches == 0 {
-            is_equivalent_name(candidate, searched_name)
-        } else {
-            is_equivalent_name_without_bigger_differences(candidate, searched_name)
-        }
-    };
-    found
-        .into_iter()
-        .filter(|row| {
-            name_matches(official_name(row)) || (exact_matches == 0 && name_matches(row.name))
-        })
-        .collect()
-}
-
-fn registered_code(found: &ObjectNameRecord) -> Option<u32> {
+fn registered_code(found: &NameRow) -> Option<u32> {
     // the registry holds the current EPSG objects only
-    if found.auth_name != "EPSG" || found.deprecated {
+    if found.code_space != "EPSG" || found.deprecated {
         return None;
     }
     found.code.parse().ok()
@@ -1433,10 +1332,10 @@ impl Search<'_> {
         vertical_name: &str,
     ) -> Result<Vec<Crs>, Error> {
         // the lookup by name in proj's findCandidateVertCRSForDatum, which goes on only with a single match
-        let matches = objects_named_up_to_two(
-            ObjectNameTable::VerticalDatum,
+        let matches = objects_named(
+            NameTable::VerticalReferenceFrame,
             &datum.name,
-            self.context.authority,
+            exact_name_search_up_to_two(self.context.authority),
         );
         let [found] = matches.as_slice() else {
             return Ok(Vec::new());
@@ -1444,7 +1343,7 @@ impl Search<'_> {
         let code = registered_code(found).ok_or_else(|| {
             Error::UnsupportedCrs(format!(
                 "the vertical datum {} of {vertical_name} has no identifier and its name finds {}:{}, which the registry does not hold",
-                datum.name, found.auth_name, found.code
+                datum.name, found.code_space, found.code
             ))
         })?;
         if registry::vertical_datum(code).is_some_and(|record| record.ensemble.is_some()) {
@@ -1467,10 +1366,10 @@ impl Search<'_> {
         vertical: &VerticalCrs,
     ) -> Result<Option<Crs>, Error> {
         // the lookup by name in proj's createOperationsVertToGeog, which goes on only with a single match
-        let matches = objects_named_up_to_two(
-            ObjectNameTable::VerticalCrs,
+        let matches = objects_named(
+            NameTable::VerticalCrs,
             &vertical.name,
-            self.context.authority,
+            exact_name_search_up_to_two(self.context.authority),
         );
         let [found] = matches.as_slice() else {
             return Ok(None);
@@ -1478,7 +1377,7 @@ impl Search<'_> {
         let code = registered_code(found).ok_or_else(|| {
             Error::UnsupportedCrs(format!(
                 "{} has no identifier and its name finds {}:{}, which the registry does not hold",
-                vertical.name, found.auth_name, found.code
+                vertical.name, found.code_space, found.code
             ))
         })?;
         let registered = self.registry_crs(code)?;

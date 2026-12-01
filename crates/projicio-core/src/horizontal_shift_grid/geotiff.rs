@@ -702,6 +702,7 @@ pub(super) struct GenericShiftGrid {
     pub raster: Arc<GeoTiffRaster>,
     // grids.cpp GTiffGenericGrid reads an item it lacks from the file's first grid when it has no TYPE of its own
     first_grid: Option<Arc<GeoTiffRaster>>,
+    grid_type: Option<String>,
     child_indices: Vec<usize>,
 }
 
@@ -740,9 +741,9 @@ impl GenericShiftGridSet {
         // grids.cpp GenericShiftGridSet::gridAt and GenericShiftGrid::gridAt test extents with no tolerance, and the type at the top level only
         let contains = |index: &usize| self.grids[*index].raster.extent.contains(point, 0.0);
         let mut index = self.top_level_indices.iter().copied().find(|index| {
-            grid_type.is_none_or(|grid_type| {
-                self.grids[*index].metadata_item("TYPE", None) == Some(grid_type)
-            }) && contains(index)
+            grid_type
+                .is_none_or(|grid_type| self.grids[*index].grid_type.as_deref() == Some(grid_type))
+                && contains(index)
         })?;
         while let Some(child) = self.grids[index]
             .child_indices
@@ -769,9 +770,11 @@ pub(super) fn generic_shift_grids(
         .map(|(position, raster)| {
             let inherits =
                 position > 0 && first_has_type && raster.metadata_item("TYPE", None).is_none();
+            let type_raster = if inherits { first } else { raster };
             GenericShiftGrid {
                 raster: Arc::clone(raster),
                 first_grid: inherits.then(|| Arc::clone(first)),
+                grid_type: type_raster.metadata_item("TYPE", None).map(str::to_string),
                 child_indices: Vec::new(),
             }
         })
@@ -783,7 +786,7 @@ pub(super) fn generic_shift_grids(
                 extent: grid.raster.extent,
                 grid_name: grid.raster.metadata_item("grid_name", None),
                 parent_grid_name: grid.raster.metadata_item("parent_grid_name", None),
-                grid_type: grid.metadata_item("TYPE", None),
+                grid_type: grid.grid_type.as_deref(),
             })
             .collect();
         grid_tree(&entries)
@@ -795,5 +798,38 @@ pub(super) fn generic_shift_grids(
         name: name.to_string(),
         grids,
         top_level_indices: tree.top_level_indices,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::horizontal_shift_grid::GridFile;
+    use crate::horizontal_shift_grid::reader::read_grid_file;
+
+    #[test]
+    fn loaded_grids_report_the_type_of_their_metadata() {
+        let name = "gridshift_mixed_types.tif";
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/horizontal_shift_grid/gridshift_mixed_types.tif"
+        ))
+        .unwrap();
+        let GridFile::GeoTiff(rasters) = read_grid_file(name, &bytes).unwrap() else {
+            panic!("{name} is not read as a GeoTIFF");
+        };
+        let grids = generic_shift_grids(name, &rasters);
+        let types: Vec<Option<&str>> = grids
+            .grids
+            .iter()
+            .map(|grid| grid.grid_type.as_deref())
+            .collect();
+        assert_eq!(
+            types,
+            [Some("GEOGRAPHIC_3D_OFFSET"), Some("HORIZONTAL_OFFSET")]
+        );
+        for grid in &grids.grids {
+            assert_eq!(grid.grid_type.as_deref(), grid.metadata_item("TYPE", None));
+        }
     }
 }

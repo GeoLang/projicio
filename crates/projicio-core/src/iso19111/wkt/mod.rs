@@ -8,8 +8,9 @@ mod reader;
 mod writer;
 
 pub(super) use database::{
-    canonicalize_name, crs_aliases, geodetic_datum_aliases_of_code, geodetic_datum_aliases_of_name,
-    geodetic_datum_official_name, geodetic_datum_rows, geodetic_datums_named,
+    DatumSearchRow, canonicalize_name, geodetic_datum_aliases_of_code,
+    geodetic_datum_aliases_of_name, geodetic_datum_official_name, geodetic_datum_rows,
+    geodetic_datums_named,
 };
 pub(super) use mappings::{MethodMapping, PARAM_NAME_CODES};
 pub(super) use methods::{

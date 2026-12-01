@@ -1,4 +1,4 @@
-# writes every geographic 2D, geographic 3D, projected, vertical and compound CRS name and every vertical datum name in proj.db, of every authority, deprecated rows and aliases included, which PROJ's createObjectsFromNameEx searches
+# writes every geodetic, projected, vertical and compound CRS name and every vertical datum name in proj.db, of every authority, deprecated rows and aliases included, which PROJ's createObjectsFromNameEx searches
 # usage: uv run tools/gen-crs-and-vertical-datum-names/generate.py <proj.db>
 import sqlite3
 import sys
@@ -6,13 +6,15 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 TSV_OUT = REPO / "crates/projicio-core/data/crs_and_vertical_datum_names.tsv"
-# createObjectsFromNameEx searches geodetic_crs rows of one type for GEOGRAPHIC_2D_CRS and GEOGRAPHIC_3D_CRS
+# createObjectsFromNameEx searches geodetic_crs rows of one type for GEOGRAPHIC_2D_CRS and GEOGRAPHIC_3D_CRS, and of every type for GEODETIC_CRS
 SOURCES = [
     ("vertical_crs", "vertical_crs", None),
     ("vertical_datum", "vertical_datum", None),
     ("compound_crs", "compound_crs", None),
     ("geographic_2D_crs", "geodetic_crs", "geographic 2D"),
     ("geographic_3D_crs", "geodetic_crs", "geographic 3D"),
+    ("geocentric_crs", "geodetic_crs", "geocentric"),
+    ("other_geodetic_crs", "geodetic_crs", "other"),
     ("projected_crs", "projected_crs", None),
 ]
 

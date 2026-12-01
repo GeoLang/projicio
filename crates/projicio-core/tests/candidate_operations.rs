@@ -5,7 +5,7 @@ use projicio_core::Error;
 use projicio_core::iso19111::authority_factory::{
     create_coordinate_reference_system, create_coordinate_reference_system_of,
 };
-use projicio_core::iso19111::{CompoundCrs, CoordinateOperation, Crs};
+use projicio_core::iso19111::{CompoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs};
 use projicio_core::operation_factory::{
     AreaOfUse, CandidateOperation, CandidateOperations, CrsToCrsOptions, GridAvailabilityUse,
     IntermediateCrsUse, OperationAuthority, OperationContext, SpatialCriterion, create_operations,
@@ -433,6 +433,60 @@ fn base_crs_without_identifiers_is_looked_up_by_name_in_the_search_as_projinfo_d
     assert_lists_to_wgs84_as_projinfo(
         &source,
         "projinfo/cadastre_1997_utm_38s_renamed_without_identifiers_or_usage_to_epsg_4326.txt",
+    );
+}
+
+#[test]
+fn geodetic_datum_without_identifier_is_looked_up_by_name_for_the_datum_pivot_as_projinfo_does() {
+    // projinfo -o PROJJSON -q EPSG:4267 without its ids and usage, with the name NAD27 renamed, so only its datum name finds a registry object, EPSG:6267
+    // PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF projinfo -s @nad27_renamed_without_identifiers_or_usage.json -t EPSG:4326 --spatial-test intersects --grid-check known_available --summary lists the 78 NAD27 to WGS 84 transformations and the ballpark
+    let source =
+        Crs::from_projjson(&read("nad27_renamed_without_identifiers_or_usage.json")).unwrap();
+    assert!(source.identifiers().is_empty());
+    assert_lists_to_wgs84_as_projinfo(
+        &source,
+        "projinfo/nad27_renamed_without_identifiers_or_usage_to_epsg_4326.txt",
+    );
+}
+
+fn assert_lists_from_2010_to_2020_as_projinfo(source_file: &str, target: u32) {
+    // PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF projinfo -s @<source_file> --s_epoch 2010 -t EPSG:<target> --t_epoch 2020 --spatial-test intersects --grid-check known_available --summary
+    let source = Crs::from_projjson(&read(source_file)).unwrap();
+    assert!(source.identifiers().is_empty());
+    let context = OperationContext {
+        coordinate_epochs: Some(CoordinateEpochs {
+            source: 2010.0,
+            target: 2020.0,
+        }),
+        ..OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable)
+    };
+    let operations = create_operations(&source, &crs(target), &context).unwrap();
+    let stem = source_file.trim_end_matches(".json");
+    assert_eq!(
+        names(&operations),
+        projinfo_names(&format!(
+            "projinfo/{stem}_at_2010_to_epsg_{target}_at_2020.txt"
+        ))
+    );
+}
+
+#[test]
+fn geodetic_datum_without_identifier_is_looked_up_by_name_for_its_point_motion_as_projinfo_does() {
+    // projinfo -o PROJJSON -q EPSG:8254 without its id, with the name NAD83(CSRS)v7 renamed, whose datum name finds EPSG:1198, and EPSG:9483 is the point motion of EPSG:8254 on that datum
+    // projinfo lists "Canada velocity grid v7 from epoch 2010 to epoch 2020" and the ballpark
+    assert_lists_from_2010_to_2020_as_projinfo(
+        "nad83_csrs_v7_renamed_without_identifiers.json",
+        8254,
+    );
+}
+
+#[test]
+fn first_step_to_a_candidate_crs_of_the_source_datum_is_searched_without_epochs_as_projinfo_does() {
+    // projinfo -o PROJJSON -q EPSG:8254 without its id, with the name NAD83(CSRS)v7 renamed and the datum id EPSG:1198 added
+    // findsOpsInRegistryWithIntermediate goes through EPSG:8254, and the step to it is searched without the 2010 and 2020 epochs, so no EPSG:9483 point motion joins the chain projinfo lists through NAD83(2011)
+    assert_lists_from_2010_to_2020_as_projinfo(
+        "nad83_csrs_v7_renamed_with_datum_identifier.json",
+        4979,
     );
 }
 
@@ -1429,17 +1483,90 @@ fn compound_to_geographic_3d_through_a_proj_geoid_operation_lists_as_projinfo() 
     );
 }
 
-#[test]
-fn proj_based_operation_raises_when_written_to_projjson() {
+fn projinfo_projjson_operations(file: &str) -> Vec<serde_json::Value> {
+    // projinfo -o PROJJSON --single-line prints each candidate's PROJJSON on one line
+    read(file)
+        .lines()
+        .filter(|line| line.starts_with('{'))
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|e| panic!("{file}: {e}")))
+        .collect()
+}
+
+fn assert_proj_based_operations_write_projinfo_projjson(source: u32, target: u32, file: &str) {
+    let projinfo = projinfo_projjson_operations(file);
     let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
-    let operations = create_operations(&crs(5498), &crs(4979), &context).unwrap();
-    let proj_based = operations
-        .iter()
-        .find(|operation| matches!(operation.operation(), CoordinateOperation::ProjBased(_)))
-        .expect("EPSG:5498 to EPSG:4979 has a PROJ-based operation");
-    // projbasedoperation.cpp writes the PROJ string, which projicio does not build, as the method name
-    let error = proj_based.operation().to_projjson().unwrap_err();
-    assert!(matches!(error, Error::UnsupportedProjJson(_)), "{error}");
+    let operations = create_operations(&crs(source), &crs(target), &context).unwrap();
+    assert_eq!(
+        operations.len(),
+        projinfo.len(),
+        "{:#?}",
+        names(&operations)
+    );
+    for expected in &projinfo {
+        let name = expected["name"]
+            .as_str()
+            .expect("projinfo names every operation");
+        let operation = operations
+            .iter()
+            .find(|operation| operation.name() == name)
+            .unwrap_or_else(|| panic!("{name} is not in {:#?}", names(&operations)))
+            .operation();
+        assert!(
+            matches!(operation, CoordinateOperation::ProjBased(_)),
+            "{name} is not PROJ-based"
+        );
+        let written = operation
+            .to_projjson()
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let written_value: serde_json::Value = serde_json::from_str(&written).unwrap();
+        assert_eq!(&written_value, expected, "{name}");
+
+        // io.cpp JSONParser::buildTransformation reads a PROJ-based operation back as a transformation whose method is named after the PROJ string
+        let read_back = CoordinateOperation::from_projjson(&written)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let CoordinateOperation::Transformation(transformation) = &read_back else {
+            panic!("{name} reads back as {read_back:?}");
+        };
+        assert_eq!(transformation.name, name);
+        assert_eq!(
+            transformation.method.name,
+            expected["method"]["name"].as_str().unwrap()
+        );
+        assert!(transformation.parameter_values.is_empty(), "{name}");
+        assert!(
+            transformation
+                .source_crs
+                .is_equivalent_to(operation.source_crs(), Criterion::Equivalent),
+            "{name}"
+        );
+        assert!(
+            transformation
+                .target_crs
+                .is_equivalent_to(operation.target_crs(), Criterion::Equivalent),
+            "{name}"
+        );
+        assert_eq!(read_back.to_projjson().unwrap(), written, "{name}");
+    }
+}
+
+#[test]
+fn proj_based_operations_from_a_compound_crs_write_the_projjson_projinfo_writes() {
+    // projinfo -s EPSG:5628 -t EPSG:4979 --spatial-test intersects --grid-check known_available -o PROJJSON --single-line, whose method names hold the vgridshift pipeline of the PROJ geoid operation and +proj=noop for the two ballpark ones
+    assert_proj_based_operations_write_projinfo_projjson(
+        5628,
+        4979,
+        "projinfo/epsg_5628_to_epsg_4979_projjson.txt",
+    );
+}
+
+#[test]
+fn inverted_proj_based_operations_write_the_projjson_projinfo_writes() {
+    // projinfo -s EPSG:4979 -t EPSG:5628 --spatial-test intersects --grid-check known_available -o PROJJSON --single-line, whose first method name holds the inverted vgridshift
+    assert_proj_based_operations_write_projinfo_projjson(
+        4979,
+        5628,
+        "projinfo/epsg_4979_to_epsg_5628_projjson.txt",
+    );
 }
 
 fn step_names(steps: &[CoordinateOperation]) -> Vec<String> {

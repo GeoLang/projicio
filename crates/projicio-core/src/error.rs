@@ -37,9 +37,6 @@ pub enum Error {
     #[error("invalid PROJJSON: {0}")]
     InvalidProjJson(String),
 
-    #[error("cannot write PROJJSON: {0}")]
-    UnsupportedProjJson(String),
-
     #[error("cannot write PROJ string: {0}")]
     UnsupportedProjString(String),
 

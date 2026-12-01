@@ -355,6 +355,9 @@ pub enum ObjectNameTable {
     CompoundCrs,
     Geographic2dCrs,
     Geographic3dCrs,
+    GeocentricCrs,
+    // proj.db's geodetic CRSs of type "other", which IAU_2015 gives to its spherical planetocentric CRSs
+    OtherGeodeticCrs,
     ProjectedCrs,
 }
 
@@ -389,6 +392,8 @@ pub fn crs_and_vertical_datum_names() -> &'static [ObjectNameRecord] {
                         "compound_crs" => ObjectNameTable::CompoundCrs,
                         "geographic_2D_crs" => ObjectNameTable::Geographic2dCrs,
                         "geographic_3D_crs" => ObjectNameTable::Geographic3dCrs,
+                        "geocentric_crs" => ObjectNameTable::GeocentricCrs,
+                        "other_geodetic_crs" => ObjectNameTable::OtherGeodeticCrs,
                         "projected_crs" => ObjectNameTable::ProjectedCrs,
                         _ => malformed_name_line(line),
                     },

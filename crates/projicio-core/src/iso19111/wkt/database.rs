@@ -23,8 +23,6 @@ struct EsriNames {
     // name, authority and code, official name, deprecated
     datum_search_lines: Vec<[&'static str; 4]>,
     geodetic_crs_remarks: HashMap<&'static str, &'static str>,
-    // table, EPSG code, alias
-    crs_aliases: Vec<(&'static str, u32, &'static str)>,
     // authority and code, alias, source
     datum_aliases: Vec<(&'static str, &'static str, &'static str)>,
 }
@@ -106,13 +104,6 @@ impl EsriNames {
                 }
                 ["crs_remarks", _, code_key, remarks] => {
                     names.geodetic_crs_remarks.insert(*code_key, *remarks);
-                }
-                ["crs_alias", table, code_key, alias] => {
-                    let code = code_key
-                        .strip_prefix("EPSG:")
-                        .and_then(|code| code.parse().ok())
-                        .unwrap_or_else(|| panic!("esri_names.tsv has a malformed line: {line}"));
-                    names.crs_aliases.push((*table, code, *alias));
                 }
                 ["datum_alias", code_key, alias, source] => {
                     names.datum_aliases.push((*code_key, *alias, *source));
@@ -441,15 +432,6 @@ pub(in crate::iso19111) fn geodetic_datums_named(
 pub(in crate::iso19111) fn geodetic_datum_rows() -> &'static [DatumSearchRow] {
     // every geodetic_datum name and alias in proj.db, ordered by deprecated, is_alias, length(name), name
     &datum_search().rows
-}
-
-pub(in crate::iso19111) fn crs_aliases(table: &str) -> impl Iterator<Item = (u32, &'static str)> {
-    // alias_name rows of EPSG CRSs other than EPSG_OLD ones
-    esri_names()
-        .crs_aliases
-        .iter()
-        .filter(move |(alias_table, _, _)| *alias_table == table)
-        .map(|(_, code, alias)| (*code, *alias))
 }
 
 #[derive(Default)]

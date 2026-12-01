@@ -172,7 +172,7 @@ release tarball and regenerates the blob with `--check` to prove it still matche
 for byte.
 
 The WKT method and parameter tables (`src/iso19111/wkt/mappings.rs`) and the ESRI name
-table (`data/esri_names.tsv`, 2.2 MB, embedded) come from a
+table (`data/esri_names.tsv`, 1.4 MB, embedded) come from a
 PROJ 9.8.1 source checkout and its proj.db:
 
 ```bash
@@ -180,7 +180,7 @@ uv run tools/gen-wkt-tables/generate.py <PROJ 9.8.1 source> /usr/share/proj/proj
 ```
 
 The CRS and vertical datum name table (`data/crs_and_vertical_datum_names.tsv`, 1.7 MB,
-embedded), every geographic 2D, geographic 3D, projected, vertical and compound CRS name and
+embedded), every geodetic, projected, vertical and compound CRS name and
 vertical datum name proj.db holds with its authority, code, deprecated flag and whether it
 is an alias, comes from proj.db alone:
 
@@ -328,9 +328,12 @@ form `proj=pipeline step init=epsg:A inv step init=epsg:B`, in longitude, latitu
 The accepted height goes into the conversion. As in gie, the height is compared when
 `expect` gives three or four values, and the time when it gives four. The output time is the
 accepted time, since `Coord3d` has no time, and must be within 1e-4 years of the expected time.
-These cases are skipped with a reason:
+Any other `operation` runs through `operation_factory::ProjPipeline`, forward or inverse as
+`direction` says, with angles in radians where the operation takes or gives them, as gie converts
+them. An operator projicio has not ported raises `OperationNotExecutable` naming it, and the case
+fails. These cases are skipped with a reason:
 
-- any other `operation`, since a PROJ pipeline is an operation, not a pair of CRSs
+- an `operation` given by URN, a registry operation rather than a PROJ string
 - a `require_grid` that is not registered with `horizontal_shift_grid`
 - `expect failure errno`, since projicio errors have no PROJ error code
 
@@ -340,7 +343,8 @@ cargo run --release -p projicio-core --example gie_report -- crates/projicio-cor
 
 prints, per file and for each suite, the cases passed, failed and skipped, the largest
 error with its tolerance, and the skip reasons. Errors and tolerances are metres for
-geographic output, as the chord between the two points on GRS80, and the CRS's unit
+geographic output, as the chord between the two points on GRS80, or on the ellipsoid of a PROJ
+string operation, and the CRS's unit
 otherwise, combined with the height difference as the hypotenuse, as in `proj_lpz_dist` and
 `proj_xyz_dist`. `--manifest` prints the passing cases instead, as `gie_passing.txt` lists them, and
 `cargo test -p projicio-core --test proj_gie` fails when a listed case stops passing, or
@@ -821,8 +825,10 @@ PROJ:<code>> <grid directory> <x> <y> <z> [epoch]` lines in the source
 CRS's own axis order and units (longitude and latitude in degrees for a vertical source),
 registering the operation's grids from the directory, and prints `x y z` or `error`.
 
-`CoordinateOperation::to_projjson` raises for a PROJ-based operation, which PROJ writes with
-its PROJ string.
+`CoordinateOperation::to_projjson` writes a PROJ-based operation as PROJ does, a
+`Transformation` whose method is named "PROJ-based operation method (approximate): " and
+the PROJ string `proj_string_text` gives, with no parameters, accuracy, usage or identifier.
+It raises where `proj_string_text` raises.
 
 A vertical CRS or datum without an identifier is looked up by name as
 `createOperationsVertToGeog` and `findCandidateVertCRSForDatum` do, through
@@ -871,6 +877,20 @@ NKG:ETRF14, EPSG:7789 to 4258 joins NKG:ITRF2014_TO_NKG_ETRF14 and NKG:ETRF14_TO
 NKG_ETRF14 datum, and PROJ:S_JTSK_BALTIC_HEIGHT to EPSG:8360 goes through ETRS89 3D, as
 projinfo does. The datum pivot (`createOperationsWithDatumPivot`) lists the candidate CRSs of
 NKG datums as well as EPSG ones, so NKG:ETRF14 to EPSG:4619 goes through SWEREF99 geocentric.
+The step to a candidate CRS of the source datum in `findsOpsInRegistryWithIntermediate` is
+searched without epochs, as in PROJ.
+
+A geodetic datum without an identifier is looked up by name as `createGeodeticCRSFromDatum`
+does, through proj.db's geodetic datum names and aliases of every authority. A single
+match equivalent to the datum gives the candidate CRSs of the datum pivot, of the searches
+through an intermediate CRS and of the point motion search. So a geographic CRS without
+identifiers named NAD27 renamed, on a datum named North American Datum 1927, lists the 78
+NAD27 to WGS 84 transformations to EPSG:4326, as projinfo does. A match of the ESRI, IGNF,
+IAU_2015 or OGC authority gives no candidate, where PROJ takes that datum's CRSs.
+
+An error building the registry CRS an identifier or a name finds, in `getResolvedCRS`,
+`buildCRSIds` and the projected CRS check of `createFromCoordinateReferenceSystemCodes`,
+leaves that CRS out and the search goes on, as PROJ's `catch` does.
 
 Left out, and raising:
 geoid models without an EPSG identifier, vertical and compound CRSs and vertical datums
@@ -879,10 +899,7 @@ does not hold, a vertical datum
 without an identifier named after a vertical datum ensemble, and a compound CRS with BoundCRS
 horizontal and vertical components to a geographic CRS of another datum, also when it is a
 step to a hub between two compound CRSs. A compound CRS as a target of a BoundCRS finds no
-operation. Also left out: datum publication dates in the pivot searches, the lookup by name
-`createGeodeticCRSFromDatum` does for a geodetic datum without an identifier, and the search
-without epochs of the first step `findsOpsInRegistryWithIntermediate` takes to a candidate CRS
-of the source datum.
+operation. Also left out: datum publication dates in the pivot searches.
 The sort counts the steps of an operation's PROJ string as PROJ does, velocity grid, point
 motion and deformation model steps included whether or not their grids are registered, and
 an affine step beside its inverse counts as none. An operation with an xyzgridshift step

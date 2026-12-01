@@ -44,7 +44,7 @@ use crate::iso19111::datum::{
     Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum, GeodeticReferenceFrame,
     PrimeMeridian, UNKNOWN_ENGINEERING_DATUM, VerticalDatum, VerticalReferenceFrame,
 };
-use crate::iso19111::identify::{NameTable, objects_named};
+use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameSearch, NameTable, objects_named};
 use crate::iso19111::metadata::{EPSG, Identifier, is_equivalent_name};
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
@@ -1481,9 +1481,9 @@ struct GeographicParameters {
 
 fn official_name(table: NameTable, name: &str) -> Option<i32> {
     // GTIFGetOfficialCRS and GTIFGetEPSGOfficialName, an exact EPSG name search keeping one result
-    objects_named(table, name, false)
+    objects_named(table, name, EPSG_NAME_SEARCH)
         .first()
-        .map(|row| i32::try_from(row.code).unwrap_or(USER_DEFINED))
+        .map(|row| i32::try_from(row.epsg_code()).unwrap_or(USER_DEFINED))
 }
 
 fn geographic_parameters(
@@ -1622,19 +1622,25 @@ fn datum_name_from_wkt1(name: &str) -> Result<String, Error> {
     if !name.contains('_') {
         return Ok(name.to_string());
     }
-    let Some(row) = objects_named(NameTable::GeodeticReferenceFrame, name, true)
+    let search = NameSearch {
+        approximate: true,
+        ..EPSG_NAME_SEARCH
+    };
+    let Some(row) = objects_named(NameTable::GeodeticReferenceFrame, name, search)
         .into_iter()
         .next()
     else {
         return Ok(name.to_string());
     };
-    let Some(reference) = found(create_geodetic_datum(row.code))? else {
+    let Some(reference) = found(create_geodetic_datum(row.epsg_code()))? else {
         return Ok(name.to_string());
     };
     if is_equivalent_name(name, &reference.name)
-        || crate::iso19111::wkt::geodetic_datum_aliases_of_code(&epsg_identifier(row.code as i32))
-            .iter()
-            .any(|alias| is_equivalent_name(name, alias))
+        || crate::iso19111::wkt::geodetic_datum_aliases_of_code(&epsg_identifier(
+            row.epsg_code() as i32
+        ))
+        .iter()
+        .any(|alias| is_equivalent_name(name, alias))
     {
         return Ok(reference.name);
     }
@@ -2198,8 +2204,8 @@ fn manual_vertical_crs(name: &str, vertical: &VerticalKeys) -> Result<VerticalCr
         }
     } else if vertical.datum == USER_DEFINED {
         let mut first: Option<(String, i32)> = None;
-        for row in objects_named(NameTable::VerticalCrs, name, false) {
-            let Some(Crs::Vertical(crs)) = registry_crs(row.code as i32)? else {
+        for row in objects_named(NameTable::VerticalCrs, name, EPSG_NAME_SEARCH) {
+            let Some(Crs::Vertical(crs)) = registry_crs(row.epsg_code() as i32)? else {
                 continue;
             };
             let frame = crs.datum.as_reference_frame();
@@ -2372,8 +2378,12 @@ fn without_known_towgs84(horizontal: Crs, towgs84: Option<[f64; 7]>) -> Result<C
         || datum.as_ref().is_some_and(|datum| {
             !datum.identifiers.is_empty()
                 || (datum.name != "unknown"
-                    && !objects_named(NameTable::GeodeticReferenceFrame, &datum.name, false)
-                        .is_empty())
+                    && !objects_named(
+                        NameTable::GeodeticReferenceFrame,
+                        &datum.name,
+                        EPSG_NAME_SEARCH,
+                    )
+                    .is_empty())
         });
     if known {
         return Ok(horizontal);

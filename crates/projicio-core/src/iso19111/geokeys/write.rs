@@ -34,7 +34,7 @@ use crate::Error;
 use crate::iso19111::authority_factory::create_coordinate_reference_system;
 use crate::iso19111::common::leading_integer;
 use crate::iso19111::crs::Crs;
-use crate::iso19111::identify::{NameTable, objects_named};
+use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameSearch, NameTable, objects_named};
 use crate::iso19111::operation::towgs84_parameters;
 use crate::iso19111::wkt::{WktDialect, WktLayout, WktNode, strip_quotes};
 use crate::registry;
@@ -299,15 +299,19 @@ fn datum_code_from_name(name: &str) -> i32 {
     {
         return *code;
     }
-    objects_named(NameTable::GeodeticReferenceFrame, name, true)
+    let search = NameSearch {
+        approximate: true,
+        ..EPSG_NAME_SEARCH
+    };
+    objects_named(NameTable::GeodeticReferenceFrame, name, search)
         .into_iter()
         .take(10)
         .find(|row| {
-            registry::geodetic_datum(row.code)
+            registry::geodetic_datum(row.epsg_code())
                 .is_some_and(|datum| massaged_datum_name(datum.name).eq_ignore_ascii_case(name))
         })
         .map_or(USER_DEFINED, |row| {
-            i32::try_from(row.code).unwrap_or(USER_DEFINED)
+            i32::try_from(row.epsg_code()).unwrap_or(USER_DEFINED)
         })
 }
 
@@ -930,11 +934,15 @@ impl Crs {
             if !version_1_0 {
                 let candidate = geographic;
                 geographic = USER_DEFINED;
-                if let Some(row) =
-                    objects_named(NameTable::Geographic2dCrs, &epsg_geographic.name, false).first()
+                if let Some(row) = objects_named(
+                    NameTable::Geographic2dCrs,
+                    &epsg_geographic.name,
+                    EPSG_NAME_SEARCH,
+                )
+                .first()
                 {
                     vertical_crs_value = candidate;
-                    geographic = i32::try_from(row.code).unwrap_or(USER_DEFINED);
+                    geographic = i32::try_from(row.epsg_code()).unwrap_or(USER_DEFINED);
                 }
             }
         }

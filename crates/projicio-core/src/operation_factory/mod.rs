@@ -13,6 +13,7 @@ pub use context::{
     GridAvailabilityUse, IntermediateCrsUse, OperationAuthority, OperationContext, SpatialCriterion,
 };
 pub use execution::proj_string_text;
+pub use execution::{CoordinateUnits, ProjPipeline};
 pub use extent::{AreaOfUse, BoundingBox};
 pub use search::create_operations;
 pub(crate) use search::records_named_ignoring_ascii_case;

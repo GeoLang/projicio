@@ -524,6 +524,10 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-02: the gie runner runs `step init=epsg:A inv step init=epsg:B` pipelines through
+  `ProjPipeline`, where it ran them through `Transform` between the two EPSG CRSs. GIGS passes
+  1483 of 1866, up from 1432, and 5208 passes all 42 cases, as PROJ does. `crs_axes.tsv` drops
+  its CRS type column and the codes only those pipelines named.
 - 2026-12-01: one port of PROJ's `createObjectsFromNameEx`, `identify::objects_named`, serves
   `identify`, the GeoTIFF keys and the operation search, with the authority, the approximate
   match and the result limit as arguments. It reads every table from

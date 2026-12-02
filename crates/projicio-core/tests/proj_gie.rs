@@ -68,9 +68,7 @@ fn every_copied_file_parses_and_its_epsg_codes_have_axes() {
             let cases = cases_of(&file);
             assert!(!cases.is_empty(), "{file} has no cases");
             for case in &cases {
-                let (Setup::CrsPair { source, target } | Setup::InitPair { source, target }) =
-                    case.setup
-                else {
+                let Setup::CrsPair { source, target } = case.setup else {
                     continue;
                 };
                 for code in [source, target] {
@@ -205,9 +203,8 @@ fn strict_continuation_lines_join_into_one_init_pipeline() {
     let case = case_at(&cases, 24);
     assert_eq!(
         case.setup,
-        Setup::InitPair {
-            source: 4978,
-            target: 4326
+        Setup::ProjString {
+            operation: "proj=pipeline step init=epsg:4978 inv step init=epsg:4326".to_string()
         }
     );
     assert_eq!(case.tolerance, 0.01);
@@ -237,9 +234,8 @@ fn loose_block_operation_runs_until_the_decoration_line() {
     let case = case_at(&cases, 16);
     assert_eq!(
         case.setup,
-        Setup::InitPair {
-            source: 4313,
-            target: 4326
+        Setup::ProjString {
+            operation: "proj=pipeline step init=epsg:4313 inv step init=epsg:4326".to_string()
         }
     );
     assert_eq!(case.tolerance, 2.77777777778e-07);

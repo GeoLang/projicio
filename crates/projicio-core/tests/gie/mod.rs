@@ -37,7 +37,6 @@ const DEFAULT_TOLERANCE: f64 = 0.0005;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Setup {
     CrsPair { source: u32, target: u32 },
-    InitPair { source: u32, target: u32 },
     ProjString { operation: String },
     OperationUrn,
 }
@@ -462,17 +461,8 @@ fn operation_setup(operation: &str) -> Setup {
     if operation.starts_with("urn:") {
         return Setup::OperationUrn;
     }
-    let proj_string = || Setup::ProjString {
+    Setup::ProjString {
         operation: operation.to_string(),
-    };
-    let words: Vec<&str> = operation.split(' ').collect();
-    let ["proj=pipeline", "step", source, "inv", "step", target] = words[..] else {
-        return proj_string();
-    };
-    let init_code = |word: &str| epsg_code(word.strip_prefix("init=")?);
-    match (init_code(source), init_code(target)) {
-        (Some(source), Some(target)) => Setup::InitPair { source, target },
-        _ => proj_string(),
     }
 }
 
@@ -591,7 +581,6 @@ pub fn parse(text: &str) -> Result<Vec<Case>, String> {
 }
 
 pub struct CrsAxis {
-    kind: String,
     unit: String,
     first_axis: String,
 }
@@ -664,9 +653,9 @@ impl AxisTable {
                 continue;
             }
             let fields: Vec<&str> = line.split('\t').collect();
-            let [code, kind, unit, first_axis] = fields[..] else {
+            let [code, unit, first_axis] = fields[..] else {
                 return Err(format!(
-                    "{}: want four tab-separated fields in {line:?}",
+                    "{}: want three tab-separated fields in {line:?}",
                     path.display()
                 ));
             };
@@ -676,7 +665,6 @@ impl AxisTable {
             axes.insert(
                 code,
                 CrsAxis {
-                    kind: kind.to_string(),
                     unit: unit.to_string(),
                     first_axis: first_axis.to_string(),
                 },
@@ -703,16 +691,6 @@ impl AxisTable {
             code,
             swap_axes,
             angular: axis.unit == "degree",
-        }
-    }
-
-    fn init_side(&self, code: u32) -> Side {
-        let axis = self.axis(code);
-        // proj4 init definitions have longitude or easting first, with longitude in degrees
-        Side {
-            code,
-            swap_axes: false,
-            angular: axis.kind == "GeographicCRS",
         }
     }
 }
@@ -962,7 +940,6 @@ pub fn run(case: &Case, axes: &AxisTable) -> Outcome {
     }
     let (source, target) = match &case.setup {
         Setup::CrsPair { source, target } => (axes.crs_side(*source), axes.crs_side(*target)),
-        Setup::InitPair { source, target } => (axes.init_side(*source), axes.init_side(*target)),
         Setup::ProjString { operation } => return run_proj_string(case, operation),
         Setup::OperationUrn => return Outcome::Skipped(SkipReason::OperationUrn),
     };

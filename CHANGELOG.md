@@ -6,6 +6,34 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-02: `ProjPipeline` runs the PROJ projections boggs, collg, crast, denoy, fahey,
+  fouc_s, hatano, larr, lask, mbt_fps, mbtfpp, mbtfpq, nell, nell_h, nicol and urm5, where
+  they raised. boggs, denoy, larr, lask, nicol and urm5 have no inverse, as in PROJ.
+- 2026-12-02: `projection/by_proj_name` runs aitoff, apian, august, bacon, fouc, gins8, kav5,
+  mbt_s, ortel, patterson, putp2, putp3, putp3p, putp4p, putp5, putp5p, putp6, putp6p,
+  qua_aut, times, vandg, vandg2, vandg3, vandg4, weren and wintri, ported from PROJ 9.8.1,
+  where they raised. august, apian, bacon, gins8, ortel, vandg2, vandg3 and vandg4 have no
+  inverse in PROJ and raise on one.
+- 2026-12-02: `projection/by_proj_name` runs PROJ 9.8.1's conic projections bipc, bonne,
+  ccon, eqdc, euler, imw_p, lcca, leac, murd1, murd2, murd3, pconic, rpoly, tissot and vitk1,
+  where they raised. leac runs the Albers forward and inverse that the EPSG method path uses.
+- 2026-12-02: `ProjPipeline` runs airy, cc, chamb, comill, geos, gnom, gstmerc, lagrng, nsper,
+  ocea, rouss, tcc, tobmerc, tpeqd, tpers and ups from `projection/by_proj_name`, where they
+  raised. Ellipsoidal gnom runs on the `geodesic.c` port, which now gives the reduced length
+  and geodesic scale and a geodesic line, and ups runs the polar stereographic of the EPSG
+  path.
+- 2026-12-02: `ProjPipeline` runs the PROJ projections healpix, rhealpix, isea, qsc, som,
+  misrsom and lsat, where they raised. isea runs its inverse only in plane mode with the
+  default aperture, resolution and azimuth and the isea or pole orientation, as PROJ 9.8.1
+  does. Integer parameters such as `+path` and `+north_square` are refused when they hold any
+  character but a digit, as PROJ refuses them.
+- 2026-12-02: `ProjPipeline` runs the PROJ projections airocean, bertin1953, calcofi, goode,
+  igh, igh_o, imoll, imoll_o, s2 and sch, where they raised. calcofi's `over`, s2's
+  `from_greenwich` and unscaled output, and sch's height are carried as PROJ's setup sets them.
+- 2026-12-02: `ProjPipeline` runs adams.cpp's guyou, peirce_q, adams_hemi, adams_ws1 and
+  adams_ws2, spilhaus, and ob_tran, where they raised. ob_tran rotates an `+o_proj=` with an EPSG
+  method, one in `projection/by_proj_name` or latlong, and raises `OperationNotExecutable` for
+  utm, omerc, krovak, mod_krovak and nzmg, whose PROJ setups set their own origin.
 - 2026-12-01: `ProjPipeline` runs projection steps whose `+proj=` name maps to no EPSG method
   through PROJ's own setup, forward and inverse, ported into `projection/by_proj_name`: alsk,
   eck1 to eck6, gall, gn_sinu, gs48, gs50, hammer, kav7, lee_os, loxim, mbtfps, mil_os, mill,

@@ -11,6 +11,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 pub use proj_pipeline::{CoordinateUnits, ProjPipeline};
+pub(crate) use proj_pipeline::{RotatedProjection, rotated_projection};
 pub(crate) use proj_string_steps::proj_string_export;
 pub use proj_string_steps::proj_string_text;
 

@@ -109,7 +109,9 @@ used under its MIT license, kept in [LICENSES/PROJ-MIT.txt](LICENSES/PROJ-MIT.tx
 grid mapping reader and writer are ported from [GDAL](https://github.com/OSGeo/gdal)'s
 `ogr_srs_cf1.cpp`, and the GeoTIFF geokey reader and writer from its `gt_wkt_srs.cpp`,
 `gt_citation.cpp` and bundled libgeotiff, used under its MIT license, kept in
-[LICENSES/GDAL-MIT.txt](LICENSES/GDAL-MIT.txt).
+[LICENSES/GDAL-MIT.txt](LICENSES/GDAL-MIT.txt). The Patterson projection is ported from PROJ's
+`patterson.cpp`, copyright 2014 Bojan Savric, used under the Apache License 2.0, kept in
+[LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt).
 
 ## License
 

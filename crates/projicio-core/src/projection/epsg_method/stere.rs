@@ -19,7 +19,7 @@ enum Mode {
     Equatorial,
 }
 
-pub(super) struct Stereographic {
+pub(crate) struct Stereographic {
     e: f64,
     spherical: bool,
     phi0: f64,
@@ -39,7 +39,7 @@ fn ssfn(phit: f64, sinphi: f64, eccen: f64) -> f64 {
 }
 
 impl Stereographic {
-    pub(super) fn new(shape: &EllipsoidConstants, phi0: f64, phits: f64, k0: f64) -> Self {
+    pub(crate) fn new(shape: &EllipsoidConstants, phi0: f64, phits: f64, k0: f64) -> Self {
         let t = phi0.abs();
         let mode = if (t - FRAC_PI_2).abs() < EPS10 {
             if phi0 < 0.0 {

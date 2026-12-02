@@ -49,13 +49,22 @@ impl GeocentricConversion {
 
     pub fn forward(&self, point: GeodeticCoord) -> Result<GeocentricCoord, Error> {
         let prepared = prepare_angular_input(point.longitude, point.latitude)?;
-        let (sin_phi, cos_phi) = prepared.phi.sin_cos();
+        Ok(self.cartesian(GeodeticCoord {
+            longitude: prepared.lambda,
+            latitude: prepared.phi,
+            height: point.height,
+        }))
+    }
+
+    pub(crate) fn cartesian(&self, point: GeodeticCoord) -> GeocentricCoord {
+        // cart.cpp cartesian, without the input checks of fwd.cpp, as sch.cpp calls it
+        let (sin_phi, cos_phi) = point.latitude.sin_cos();
         let n = normal_radius_of_curvature(self.a, self.es, sin_phi);
-        Ok(GeocentricCoord {
-            x: (n + point.height) * cos_phi * prepared.lambda.cos(),
-            y: (n + point.height) * cos_phi * prepared.lambda.sin(),
+        GeocentricCoord {
+            x: (n + point.height) * cos_phi * point.longitude.cos(),
+            y: (n + point.height) * cos_phi * point.longitude.sin(),
             z: (n * (1.0 - self.es) + point.height) * sin_phi,
-        })
+        }
     }
 
     pub fn inverse(&self, point: GeocentricCoord) -> GeodeticCoord {

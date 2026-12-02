@@ -190,7 +190,7 @@ pub(crate) fn msfn(sin_phi: f64, cos_phi: f64, es: f64) -> f64 {
     cos_phi / (1.0 - es * sin_phi * sin_phi).sqrt()
 }
 
-pub(super) fn sinhpsi2tanphi(taup: f64, e: f64) -> Result<f64, Error> {
+pub(crate) fn sinhpsi2tanphi(taup: f64, e: f64) -> Result<f64, Error> {
     const ITERATIONS: usize = 5;
     let rooteps = f64::EPSILON.sqrt();
     let tol = rooteps / 10.0;
@@ -345,15 +345,19 @@ pub(crate) fn outside_domain() -> Error {
     Error::ProjectionError("coordinate outside the projection domain".into())
 }
 
-pub(crate) fn aasin(v: f64) -> Result<f64, Error> {
+pub(crate) fn aasin_with_tolerance(v: f64, one_tolerance: f64) -> Result<f64, Error> {
     let av = v.abs();
     if av >= 1.0 {
-        if av > ONE_TOL {
+        if av > one_tolerance {
             return Err(outside_domain());
         }
         return Ok(if v < 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 });
     }
     Ok(v.asin())
+}
+
+pub(crate) fn aasin(v: f64) -> Result<f64, Error> {
+    aasin_with_tolerance(v, ONE_TOL)
 }
 
 pub(crate) fn aacos(v: f64) -> Result<f64, Error> {

@@ -23,7 +23,7 @@ const MAXIT1: u32 = 20;
 // geodesic.c adds DBL_MANT_DIG, 53 for IEEE doubles
 const MAXIT2: u32 = MAXIT1 + 53 + 10;
 
-pub(super) struct Geodesic {
+pub(crate) struct Geodesic {
     a: f64,
     f: f64,
     f1: f64,
@@ -35,14 +35,50 @@ pub(super) struct Geodesic {
     c3x: [f64; N_C3X],
 }
 
-pub(super) struct GeodesicInverse {
-    pub(super) s12: f64,
-    pub(super) azi1: f64,
+pub(crate) struct GeodesicInverse {
+    pub(crate) s12: f64,
+    pub(crate) azi1: f64,
+    pub(crate) reduced_length: f64,
+    pub(crate) geodesic_scale: f64,
 }
 
-pub(super) struct GeodesicDirect {
-    pub(super) lat2: f64,
-    pub(super) lon2: f64,
+pub(crate) struct GeodesicLine {
+    f: f64,
+    f1: f64,
+    b: f64,
+    lon1: f64,
+    dn1: f64,
+    salp0: f64,
+    calp0: f64,
+    ssig1: f64,
+    csig1: f64,
+    somg1: f64,
+    comg1: f64,
+    k2: f64,
+    a1m1: f64,
+    c1a: [f64; N_C],
+    b11: f64,
+    stau1: f64,
+    ctau1: f64,
+    c1pa: [f64; N_C],
+    a2m1: f64,
+    c2a: [f64; N_C],
+    b21: f64,
+    c3a: [f64; N_C],
+    a3c: f64,
+    b31: f64,
+}
+
+pub(crate) struct GeodesicPosition {
+    pub(crate) lat2: f64,
+    pub(crate) lon2: f64,
+    pub(crate) reduced_length: f64,
+    pub(crate) geodesic_scale: f64,
+}
+
+struct GeodesicScales {
+    scale_12: f64,
+    scale_21: f64,
 }
 
 fn sq(x: f64) -> f64 {
@@ -330,9 +366,10 @@ fn astroid(x: f64, y: f64) -> f64 {
     uv / ((uv + sq(w)).sqrt() + w)
 }
 
-struct DistanceAndReducedLength {
+struct Lengths {
     s12b: f64,
     m12b: f64,
+    scales: GeodesicScales,
 }
 
 struct ReducedLength {
@@ -355,6 +392,8 @@ struct InverseSolution {
     salp2: f64,
     calp2: f64,
     s12x: f64,
+    m12x: f64,
+    scales: GeodesicScales,
 }
 
 struct InverseStart {
@@ -388,31 +427,6 @@ struct ReducedLatitudes {
     dn2: f64,
 }
 
-fn distance_and_reduced_length(
-    eps: f64,
-    sig12: f64,
-    sigma: &SigmaEndpoints,
-) -> DistanceAndReducedLength {
-    // geodesic.c Lengths with both ps12b and pm12b requested
-    let mut a1 = a1m1f(eps);
-    let ca = c1f(eps);
-    let mut a2 = a2m1f(eps);
-    let cb = c2f(eps);
-    let m0 = a1 - a2;
-    a2 += 1.0;
-    a1 += 1.0;
-    let b1 = sin_series(sigma.ssig2, sigma.csig2, &ca, ORDER)
-        - sin_series(sigma.ssig1, sigma.csig1, &ca, ORDER);
-    let s12b = a1 * (sig12 + b1);
-    let b2 = sin_series(sigma.ssig2, sigma.csig2, &cb, ORDER)
-        - sin_series(sigma.ssig1, sigma.csig1, &cb, ORDER);
-    let j12 = m0 * sig12 + (a1 * b1 - a2 * b2);
-    let m12b = sigma.dn2 * (sigma.csig1 * sigma.ssig2)
-        - sigma.dn1 * (sigma.ssig1 * sigma.csig2)
-        - sigma.csig1 * sigma.csig2 * j12;
-    DistanceAndReducedLength { s12b, m12b }
-}
-
 fn reduced_length(eps: f64, sig12: f64, sigma: &SigmaEndpoints) -> ReducedLength {
     // geodesic.c Lengths with ps12b null sums the two series in a different order
     let mut a1 = a1m1f(eps);
@@ -435,7 +449,7 @@ fn reduced_length(eps: f64, sig12: f64, sigma: &SigmaEndpoints) -> ReducedLength
 }
 
 impl Geodesic {
-    pub(super) fn new(f: f64) -> Self {
+    pub(crate) fn new(f: f64) -> Self {
         // aeqd.cpp runs the geodesic on a unit semi-major axis
         let a = 1.0;
         let f1 = 1.0 - f;
@@ -470,6 +484,43 @@ impl Geodesic {
             o += m + 1;
         }
         c
+    }
+
+    fn lengths(
+        &self,
+        eps: f64,
+        sig12: f64,
+        sigma: &SigmaEndpoints,
+        cbet1: f64,
+        cbet2: f64,
+    ) -> Lengths {
+        // geodesic.c Lengths with ps12b, pm12b, pM12 and pM21 requested
+        let mut a1 = a1m1f(eps);
+        let ca = c1f(eps);
+        let mut a2 = a2m1f(eps);
+        let cb = c2f(eps);
+        let m0 = a1 - a2;
+        a2 += 1.0;
+        a1 += 1.0;
+        let b1 = sin_series(sigma.ssig2, sigma.csig2, &ca, ORDER)
+            - sin_series(sigma.ssig1, sigma.csig1, &ca, ORDER);
+        let s12b = a1 * (sig12 + b1);
+        let b2 = sin_series(sigma.ssig2, sigma.csig2, &cb, ORDER)
+            - sin_series(sigma.ssig1, sigma.csig1, &cb, ORDER);
+        let j12 = m0 * sig12 + (a1 * b1 - a2 * b2);
+        let m12b = sigma.dn2 * (sigma.csig1 * sigma.ssig2)
+            - sigma.dn1 * (sigma.ssig1 * sigma.csig2)
+            - sigma.csig1 * sigma.csig2 * j12;
+        let csig12 = sigma.csig1 * sigma.csig2 + sigma.ssig1 * sigma.ssig2;
+        let t = self.ep2 * (cbet1 - cbet2) * (cbet1 + cbet2) / (sigma.dn1 + sigma.dn2);
+        Lengths {
+            s12b,
+            m12b,
+            scales: GeodesicScales {
+                scale_12: csig12 + (t * sigma.ssig2 - sigma.csig2 * j12) * sigma.ssig1 / sigma.dn1,
+                scale_21: csig12 - (t * sigma.ssig1 - sigma.csig1 * j12) * sigma.ssig2 / sigma.dn2,
+            },
+        }
     }
 
     fn inverse_start(
@@ -703,7 +754,7 @@ impl Geodesic {
         lengths.m12b * (self.f1 / (lambda.calp2 * points.cbet2))
     }
 
-    pub(super) fn inverse(&self, lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> GeodesicInverse {
+    pub(crate) fn inverse(&self, lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> GeodesicInverse {
         let (mut lon12, mut lon12s) = ang_diff(lon1, lon2);
         let mut lonsign = if lon12.is_sign_negative() { -1.0 } else { 1.0 };
         lon12 *= lonsign;
@@ -762,7 +813,7 @@ impl Geodesic {
 
             let sig12 = (0.0_f64.max(csig1 * ssig2 - ssig1 * csig2) + 0.0)
                 .atan2(csig1 * csig2 + ssig1 * ssig2);
-            let lengths = distance_and_reduced_length(
+            let lengths = self.lengths(
                 self.n,
                 sig12,
                 &SigmaEndpoints {
@@ -773,13 +824,16 @@ impl Geodesic {
                     csig2,
                     dn2,
                 },
+                cbet1,
+                cbet2,
             );
             let mut s12x = lengths.s12b;
-            let m12x = lengths.m12b;
+            let mut m12x = lengths.m12b;
             // geodesic.c drops to the general solution for prolate lines close to antipodal, where m12 < 0
             if sig12 < TOL2 || m12x >= 0.0 {
                 if sig12 < 3.0 * TINY || (sig12 < TOL0 && (s12x < 0.0 || m12x < 0.0)) {
                     s12x = 0.0;
+                    m12x = 0.0;
                 }
                 meridian_solution = Some(InverseSolution {
                     salp1,
@@ -787,19 +841,29 @@ impl Geodesic {
                     salp2,
                     calp2,
                     s12x: s12x * self.b,
+                    m12x: m12x * self.b,
+                    scales: lengths.scales,
                 });
             }
         }
 
         let solution = match meridian_solution {
             Some(solution) => solution,
-            None if sbet1 == 0.0 && (self.f <= 0.0 || lon12s >= self.f * HD) => InverseSolution {
-                salp1: 1.0,
-                calp1: 0.0,
-                salp2: 1.0,
-                calp2: 0.0,
-                s12x: self.a * lam12,
-            },
+            None if sbet1 == 0.0 && (self.f <= 0.0 || lon12s >= self.f * HD) => {
+                let sig12 = lam12 / self.f1;
+                InverseSolution {
+                    salp1: 1.0,
+                    calp1: 0.0,
+                    salp2: 1.0,
+                    calp2: 0.0,
+                    s12x: self.a * lam12,
+                    m12x: self.b * sig12.sin(),
+                    scales: GeodesicScales {
+                        scale_12: sig12.cos(),
+                        scale_21: sig12.cos(),
+                    },
+                }
+            }
             None => {
                 let points = ReducedLatitudes {
                     sbet1,
@@ -811,12 +875,18 @@ impl Geodesic {
                 };
                 let start = self.inverse_start(&points, lam12, slam12, clam12);
                 if start.sig12 >= 0.0 {
+                    let scale = (start.sig12 / start.dnm).cos();
                     InverseSolution {
                         salp1: start.salp1,
                         calp1: start.calp1,
                         salp2: start.salp2,
                         calp2: start.calp2,
                         s12x: start.sig12 * self.b * start.dnm,
+                        m12x: sq(start.dnm) * self.b * (start.sig12 / start.dnm).sin(),
+                        scales: GeodesicScales {
+                            scale_12: scale,
+                            scale_21: scale,
+                        },
                     }
                 } else {
                     let mut salp1 = start.salp1;
@@ -870,7 +940,7 @@ impl Geodesic {
                             || (salp1 - salp1b).abs() + (calp1 - calp1b) < TOLB;
                         numit += 1;
                     };
-                    let lengths = distance_and_reduced_length(
+                    let lengths = self.lengths(
                         lambda.eps,
                         lambda.sig12,
                         &SigmaEndpoints {
@@ -881,6 +951,8 @@ impl Geodesic {
                             csig2: lambda.csig2,
                             dn2,
                         },
+                        cbet1,
+                        cbet2,
                     );
                     InverseSolution {
                         salp1,
@@ -888,26 +960,31 @@ impl Geodesic {
                         salp2: lambda.salp2,
                         calp2: lambda.calp2,
                         s12x: lengths.s12b * self.b,
+                        m12x: lengths.m12b * self.b,
+                        scales: lengths.scales,
                     }
                 }
             }
         };
 
         let s12 = 0.0 + solution.s12x;
-        let (salp1, calp1) = if swapp < 0.0 {
-            (solution.salp2, solution.calp2)
+        let reduced_length = 0.0 + solution.m12x;
+        let (salp1, calp1, geodesic_scale) = if swapp < 0.0 {
+            (solution.salp2, solution.calp2, solution.scales.scale_21)
         } else {
-            (solution.salp1, solution.calp1)
+            (solution.salp1, solution.calp1, solution.scales.scale_12)
         };
 
         GeodesicInverse {
             s12,
             azi1: atan2dx(salp1 * (swapp * lonsign), calp1 * (swapp * latsign)),
+            reduced_length,
+            geodesic_scale,
         }
     }
 
-    pub(super) fn direct(&self, lat1: f64, lon1: f64, azi1: f64, s12: f64) -> GeodesicDirect {
-        // geod_direct builds a geodesic line with the C1, C1p and C3 capabilities and evaluates it at s12
+    pub(crate) fn line(&self, lat1: f64, lon1: f64, azi1: f64) -> GeodesicLine {
+        // geod_lineinit with the C1, C1p, C2 and C3 capabilities
         let azi1 = ang_normalize(azi1);
         let (salp1, calp1) = sincosdx(ang_round(azi1));
 
@@ -916,6 +993,7 @@ impl Geodesic {
         sbet1 *= self.f1;
         norm2(&mut sbet1, &mut cbet1);
         cbet1 = TINY.max(cbet1);
+        let dn1 = (1.0 + self.ep2 * sq(sbet1)).sqrt();
 
         let salp0 = salp1 * cbet1;
         let calp0 = calp1.hypot(salp1 * sbet1);
@@ -942,44 +1020,108 @@ impl Geodesic {
 
         let c1pa = c1pf(eps);
 
+        let a2m1 = a2m1f(eps);
+        let c2a = c2f(eps);
+        let b21 = sin_series(ssig1, csig1, &c2a, ORDER);
+
         let c3a = self.c3f(eps);
         let a3c = -self.f * salp0 * self.a3f(eps);
         let b31 = sin_series(ssig1, csig1, &c3a, ORDER - 1);
 
-        let tau12 = s12 / (self.b * (1.0 + a1m1));
+        GeodesicLine {
+            f: self.f,
+            f1: self.f1,
+            b: self.b,
+            lon1,
+            dn1,
+            salp0,
+            calp0,
+            ssig1,
+            csig1,
+            somg1,
+            comg1,
+            k2,
+            a1m1,
+            c1a,
+            b11,
+            stau1,
+            ctau1,
+            c1pa,
+            a2m1,
+            c2a,
+            b21,
+            c3a,
+            a3c,
+            b31,
+        }
+    }
+}
+
+impl GeodesicLine {
+    pub(crate) fn position(&self, s12: f64) -> GeodesicPosition {
+        // geod_genposition without GEOD_ARCMODE or GEOD_LONG_UNROLL
+        let tau12 = s12 / (self.b * (1.0 + self.a1m1));
         let s = tau12.sin();
         let c = tau12.cos();
-        let b12 = -sin_series(stau1 * c + ctau1 * s, ctau1 * c - stau1 * s, &c1pa, ORDER);
-        let mut sig12 = tau12 - (b12 - b11);
+        let mut b12 = -sin_series(
+            self.stau1 * c + self.ctau1 * s,
+            self.ctau1 * c - self.stau1 * s,
+            &self.c1pa,
+            ORDER,
+        );
+        let mut sig12 = tau12 - (b12 - self.b11);
         let mut ssig12 = sig12.sin();
         let mut csig12 = sig12.cos();
-        if self.f.abs() > 0.01 {
-            let ssig2 = ssig1 * csig12 + csig1 * ssig12;
-            let csig2 = csig1 * csig12 - ssig1 * ssig12;
-            let b12 = sin_series(ssig2, csig2, &c1a, ORDER);
-            let serr = (1.0 + a1m1) * (sig12 + (b12 - b11)) - s12 / self.b;
-            sig12 -= serr / (1.0 + k2 * sq(ssig2)).sqrt();
+        let corrected = self.f.abs() > 0.01;
+        if corrected {
+            let ssig2 = self.ssig1 * csig12 + self.csig1 * ssig12;
+            let csig2 = self.csig1 * csig12 - self.ssig1 * ssig12;
+            b12 = sin_series(ssig2, csig2, &self.c1a, ORDER);
+            let serr = (1.0 + self.a1m1) * (sig12 + (b12 - self.b11)) - s12 / self.b;
+            sig12 -= serr / (1.0 + self.k2 * sq(ssig2)).sqrt();
             ssig12 = sig12.sin();
             csig12 = sig12.cos();
         }
 
-        let ssig2 = ssig1 * csig12 + csig1 * ssig12;
-        let mut csig2 = csig1 * csig12 - ssig1 * ssig12;
-        let sbet2 = calp0 * ssig2;
-        let mut cbet2 = salp0.hypot(calp0 * csig2);
+        let ssig2 = self.ssig1 * csig12 + self.csig1 * ssig12;
+        let mut csig2 = self.csig1 * csig12 - self.ssig1 * ssig12;
+        let dn2 = (1.0 + self.k2 * sq(ssig2)).sqrt();
+        // geod_genposition recomputes B12 at the corrected sig2 and keeps the reverted series value otherwise
+        if corrected {
+            b12 = sin_series(ssig2, csig2, &self.c1a, ORDER);
+        }
+        let ab1 = (1.0 + self.a1m1) * (b12 - self.b11);
+        let sbet2 = self.calp0 * ssig2;
+        let mut cbet2 = self.salp0.hypot(self.calp0 * csig2);
         if cbet2 == 0.0 {
             cbet2 = TINY;
             csig2 = TINY;
         }
 
-        let somg2 = salp0 * ssig2;
+        let somg2 = self.salp0 * ssig2;
         let comg2 = csig2;
-        let omg12 = (somg2 * comg1 - comg2 * somg1).atan2(comg2 * comg1 + somg2 * somg1);
-        let lam12 = omg12 + a3c * (sig12 + (sin_series(ssig2, csig2, &c3a, ORDER - 1) - b31));
+        let omg12 = (somg2 * self.comg1 - comg2 * self.somg1)
+            .atan2(comg2 * self.comg1 + somg2 * self.somg1);
+        let lam12 = omg12
+            + self.a3c * (sig12 + (sin_series(ssig2, csig2, &self.c3a, ORDER - 1) - self.b31));
         let lon12 = lam12 / DEGREE;
-        let lon2 = ang_normalize(ang_normalize(lon1) + ang_normalize(lon12));
+        let lon2 = ang_normalize(ang_normalize(self.lon1) + ang_normalize(lon12));
         let lat2 = atan2dx(sbet2, self.f1 * cbet2);
 
-        GeodesicDirect { lat2, lon2 }
+        let b22 = sin_series(ssig2, csig2, &self.c2a, ORDER);
+        let ab2 = (1.0 + self.a2m1) * (b22 - self.b21);
+        let j12 = (self.a1m1 - self.a2m1) * sig12 + (ab1 - ab2);
+        let reduced_length = self.b
+            * ((dn2 * (self.csig1 * ssig2) - self.dn1 * (self.ssig1 * csig2))
+                - self.csig1 * csig2 * j12);
+        let t = self.k2 * (ssig2 - self.ssig1) * (ssig2 + self.ssig1) / (self.dn1 + dn2);
+        let geodesic_scale = csig12 + (t * ssig2 - csig2 * j12) * self.ssig1 / self.dn1;
+
+        GeodesicPosition {
+            lat2,
+            lon2,
+            reduced_length,
+            geodesic_scale,
+        }
     }
 }

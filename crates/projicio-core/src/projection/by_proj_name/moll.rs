@@ -7,14 +7,14 @@ use crate::projection::epsg_method::math::{aasin, outside_domain};
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
-struct Mollweide {
+pub(super) struct Mollweide {
     c_x: f64,
     c_y: f64,
     c_p: f64,
 }
 
 impl Mollweide {
-    fn with_parallel(p: f64) -> Self {
+    pub(super) fn with_parallel(p: f64) -> Self {
         // moll.cpp setup
         let p2 = p + p;
         let sp = p.sin();

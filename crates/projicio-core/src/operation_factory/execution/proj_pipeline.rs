@@ -31,11 +31,10 @@ use crate::iso19111::{Crs, proj_named_ellipsoid, words};
 use crate::projection::by_proj_name::{
     ProjNamedProjection, ProjectionParameters, SetupError, proj_named_projection,
 };
-use crate::projection::epsg_method::LambdaPhi;
 use crate::projection::epsg_method::math::{adjlon, prepare_angular_input};
 use crate::{
-    Coord, DatumTransformation, Ellipsoid, Error, GeocentricCoord, GeodeticCoord, Geographic,
-    Projection, from_epsg_method,
+    Coord, Coord3d, DatumTransformation, Ellipsoid, Error, GeocentricCoord, GeodeticCoord,
+    Geographic, Projection, from_epsg_method,
 };
 
 mod ellipsoid_set;
@@ -486,7 +485,11 @@ fn common_parameters(
     step: &PipelineStep,
     operation: &StepOperation,
 ) -> Result<CommonParameters, NotExecutable> {
-    let over = step_flag(step, "over")?;
+    let over = match operation {
+        // calcofi.cpp sets over in its setup function, after init.cpp reads +over
+        StepOperation::ProjNamedProjection(projection) => projection.over,
+        _ => step_flag(step, "over")?,
+    };
     // the EPSG method projections wrap longitudes themselves
     if over && matches!(operation, StepOperation::Projection(_)) {
         return Err(unported(
@@ -517,6 +520,13 @@ fn common_parameters(
         return Err(refused(step, "Invalid value for lon_wrap"));
     }
     let metres_per_unit = linear_unit(step, "units", "to_meter")?.unwrap_or(1.0);
+    let step_prime_meridian = prime_meridian_radians(step)?;
+    let prime_meridian = match operation {
+        StepOperation::ProjNamedProjection(projection) => {
+            projection.from_greenwich.unwrap_or(step_prime_meridian)
+        }
+        _ => step_prime_meridian,
+    };
     Ok(CommonParameters {
         longitude_origin: match operation {
             // the projection takes lon_0 off itself
@@ -524,7 +534,7 @@ fn common_parameters(
             StepOperation::ProjNamedProjection(projection) => projection.lam0,
             _ => degrees_in_radians(step, "lon_0")?.unwrap_or(0.0),
         },
-        prime_meridian: prime_meridian_radians(step)?,
+        prime_meridian,
         longitude_wrap_centre,
         metres_per_unit,
         metres_per_vertical_unit: linear_unit(step, "vunits", "vto_meter")?
@@ -794,15 +804,92 @@ const PARAMETERS_OUTSIDE_THE_CONVERSION: [&str; 9] = [
     "t_0",
 ];
 
+pub(crate) enum RotatedProjection {
+    LongitudeLatitude,
+    EpsgMethod(Box<dyn Projection + Send + Sync>),
+    ProjNamed(ProjNamedProjection),
+}
+
+// PROJ's setups of these set their own lam0, x0, y0 or a, which ob_tran.cpp skips by calling their fwd and inv alone
+const ROTATED_PROJECTIONS_SETTING_THEIR_ORIGIN: [&str; 5] =
+    ["utm", "omerc", "krovak", "mod_krovak", "nzmg"];
+// fwd.cpp and inv.cpp apply these around a projection, where the EPSG method projections apply them inside
+const ORIGIN_PARAMETERS: [&str; 3] = ["lon_0", "x_0", "y_0"];
+
+pub(crate) fn rotated_projection(
+    parameters: &[StepParameter],
+) -> Result<RotatedProjection, SetupError> {
+    if !parameters.iter().any(|parameter| parameter.key == "o_proj") {
+        return Err(SetupError::Refused("Missing parameter: o_proj".to_string()));
+    }
+    // ob_tran.cpp ob_tran_target_params gives the rotated projection every parameter of the step, its first +o_proj= as +proj=
+    let position = parameters
+        .iter()
+        .position(|parameter| parameter.key == "o_proj" && !parameter.value.is_empty())
+        .ok_or_else(|| SetupError::Refused("Projection to be rotated is unknown".to_string()))?;
+    let name = parameters[position].value.clone();
+    if name == "ob_tran" {
+        return Err(SetupError::Refused(
+            "Failed to find projection to be rotated".to_string(),
+        ));
+    }
+    if ROTATED_PROJECTIONS_SETTING_THEIR_ORIGIN.contains(&name.as_str()) {
+        return Err(SetupError::Unported(format!(
+            "ob_tran of {name} is not ported"
+        )));
+    }
+    let has_epsg_method = proj_name_has_epsg_method(&name);
+    let rotated = PipelineStep {
+        parameters: parameters
+            .iter()
+            .enumerate()
+            .filter(|(index, parameter)| {
+                *index != position
+                    && !(has_epsg_method && ORIGIN_PARAMETERS.contains(&parameter.key.as_str()))
+            })
+            .map(|(_, parameter)| parameter.clone())
+            .collect(),
+        name,
+        inverted: false,
+    };
+    let operator = step_operator(&rotated).map_err(|error| match error.kind {
+        NotExecutableKind::NoProjImplementation => SetupError::Refused(error.reason),
+        NotExecutableKind::Unported | NotExecutableKind::MissingGrid => {
+            SetupError::Unported(error.reason)
+        }
+    })?;
+    match operator.operation {
+        StepOperation::LongitudeLatitude => Ok(RotatedProjection::LongitudeLatitude),
+        StepOperation::Projection(projection) => Ok(RotatedProjection::EpsgMethod(projection)),
+        StepOperation::ProjNamedProjection(projection) => {
+            Ok(RotatedProjection::ProjNamed(projection))
+        }
+        _ => Err(SetupError::Unported(format!(
+            "ob_tran of {} is not ported",
+            rotated.name
+        ))),
+    }
+}
+
 fn projection(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
     let ellipsoid = step_ellipsoid(step)?;
     if !proj_name_has_epsg_method(&step.name) {
         let projection = proj_named_projection(&step.name, &step.parameters, &ellipsoid)
             .map_err(|error| setup_failure(step, error))?;
+        // ob_tran.cpp gives its step PJ_IO_UNITS_WHATEVER output where the projection it rotates outputs radians, as latlong does
+        let rotates_longitude_latitude = step.name == "ob_tran"
+            && matches!(
+                rotated_projection(&step.parameters).map_err(|error| setup_failure(step, error))?,
+                RotatedProjection::LongitudeLatitude
+            );
         return Ok(StepOperator {
             operation: StepOperation::ProjNamedProjection(projection),
             left: Radians,
-            right: Projected,
+            right: if rotates_longitude_latitude {
+                Whatever
+            } else {
+                Projected
+            },
         });
     }
     // io.cpp's PROJ string reader maps the projection and its parameters to an EPSG conversion, which from_epsg_method runs on the ellipsoid ell_set.cpp gives, spherification included
@@ -1674,12 +1761,12 @@ impl StepOperation {
                 ])
             }
             StepOperation::ProjNamedProjection(projection) if forward => {
-                let projected = projection.forward(LambdaPhi { lambda: x, phi: y })?;
-                Ok([projected.x, projected.y, z, t])
+                let projected = projection.forward(geodetic(point))?;
+                Ok([projected.x, projected.y, projected.z, t])
             }
             StepOperation::ProjNamedProjection(projection) => {
-                let geographic = projection.inverse(Coord::new(x, y))?;
-                Ok([geographic.lambda, geographic.phi, z, t])
+                let geodetic = projection.inverse(Coord3d { x, y, z })?;
+                Ok([geodetic.longitude, geodetic.latitude, geodetic.height, t])
             }
             StepOperation::Cart(conversion) if forward => {
                 let geocentric = conversion.forward(geodetic(point))?;

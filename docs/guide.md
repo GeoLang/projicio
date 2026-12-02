@@ -411,11 +411,9 @@ also runs, and PROJ's gie cases for `+proj=ortho` check it instead.
 
 A projection step of a PROJ string operation whose `+proj=` name maps to no EPSG method runs
 PROJ's own setup, forward and inverse from `projection/by_proj_name`, one file for each file
-of PROJ's `src/projections`: alsk, eck1 to eck6, gall, gn_sinu, gs48, gs50, hammer, kav7,
-lee_os, loxim, mbtfps, mil_os, mill, moll, natearth, natearth2, oea, putp1, robin, sinu,
-tcea, urmfps, wag1 to wag7, wink1 and wink2. Any other name raises `OperationNotExecutable`
-naming it. Whether a name has an EPSG method is `proj_name_has_epsg_method`, decided from the
-name alone.
+of PROJ's `src/projections`. `PROJ_NAMED_PROJECTIONS` holds the 133 projection names of PROJ
+9.8.1's `pj_list.h` that map to no EPSG method. Whether a name has an EPSG method is
+`proj_name_has_epsg_method`, decided from the name alone.
 
 Every PROJ string step reads its ellipsoid as `ell_set.cpp` does, after `init.cpp`'s default
 `+ellps=GRS80` and the `+ellps=` of a `+datum`: `+R`, `+a`, `+ellps`, then one of `+rf`, `+f`,
@@ -433,12 +431,18 @@ To add a projection from `src/projections/<file>.cpp`:
    `PROJ_NAMED_PROJECTIONS`, in alphabetical order.
 
 `setup.parameters` reads parameters as `pj_param` does: `has` for `t`, `number` for `d`,
-`radians` for `r` and `flag` for `b`, with 0 or false for an absent key. There is no reader
-for `i` and `s` yet. `setup.ellipsoid` has `a`, `es`, `e`, `one_es`, `rone_es` and `n`, and
+`radians` for `r`, `flag` for `b`, `integer` for `i` and `value` for `s`, with 0, false or
+`None` for an absent key. `integer` refuses a value with any character but a digit, a minus
+sign included, as `init.cpp` refuses the error `pj_param` sets for it. `setup.ellipsoid` has `a`, `es`, `e`, `one_es`, `rone_es` and `n`, and
 `setup.lam0`, `phi0`, `k0`, `x0`, `y0` and `over` are `init.cpp`'s, with `lat_0` and `k_0`
-already checked. `setup.projection(p)` keeps `init.cpp`'s `a`, `lam0`, `x0` and `y0`. A setup
-that changes them, as `mod_ster.cpp` does, sets them on the `ProjNamedProjection` it returns.
-Return `SetupError::Refused` where PROJ's setup fails and `SetupError::Unported` for an option
+already checked. `setup.projection(p)` keeps `init.cpp`'s `a`, `lam0`, `x0`, `y0` and `over`,
+and `init.cpp`'s `+pm`. A setup that changes them, as `mod_ster.cpp` and `calcofi.cpp` do, sets
+them on the `ProjNamedProjection` it returns, and one that sets `P->from_greenwich`, as
+`s2.cpp` does, sets `from_greenwich`. A projection whose `P->right` is
+`PJ_IO_UNITS_PROJECTED`, so x and y are not scaled by the semi-major axis, passes
+`ForwardAndInverse::Projected(p)` to `setup.with_forward_and_inverse`, and one with PROJ's
+`fwd3d` and `inv3d`, which map the height too, implements `ThreeDimensionalProjection` and passes
+`ForwardAndInverse::ThreeDimensional(p)`. Return `SetupError::Refused` where PROJ's setup fails and `SetupError::Unported` for an option
 not ported. In `forward` and `inverse`, return `outside_domain()` where PROJ sets
 `PROJ_ERR_COORD_TRANSFM_OUTSIDE_PROJECTION_DOMAIN` or leaves an iteration unconverged, and an
 error from the `inverse` of a projection PROJ gives no inverse.

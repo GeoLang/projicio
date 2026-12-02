@@ -37,7 +37,7 @@ impl ClassicProjection for EllipsoidalSinusoidal {
     }
 }
 
-struct SphericalSinusoidal {
+pub(super) struct SphericalSinusoidal {
     m: f64,
     n: f64,
     c_x: f64,
@@ -45,7 +45,7 @@ struct SphericalSinusoidal {
 }
 
 impl SphericalSinusoidal {
-    fn new(m: f64, n: f64) -> Self {
+    pub(super) fn new(m: f64, n: f64) -> Self {
         // gn_sinu.cpp pj_gn_sinu_setup, which runs for spheres only
         let c_y = ((m + 1.0) / n).sqrt();
         Self {

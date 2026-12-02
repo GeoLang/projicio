@@ -9,7 +9,7 @@ use crate::{Coord, Error};
 const EPS10: f64 = 1e-10;
 const TOL7: f64 = 1e-7;
 
-pub(super) struct AlbersEqualArea {
+pub(crate) struct AlbersEqualArea {
     n: f64,
     c: f64,
     dd: f64,
@@ -37,7 +37,7 @@ fn outside_domain() -> Error {
 }
 
 impl AlbersEqualArea {
-    pub(super) fn new(
+    pub(crate) fn new(
         shape: &EllipsoidConstants,
         phi0: f64,
         phi1: f64,

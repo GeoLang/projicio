@@ -214,10 +214,10 @@ impl AzimuthalEquidistant {
                 let lon1 = 0.0;
                 // aeqd.cpp measures the azimuth clockwise from north
                 let azi1 = xy.x.atan2(xy.y) / DEG_TO_RAD;
-                let direct = self.geodesic.direct(lat1, lon1, azi1, s12);
+                let position = self.geodesic.line(lat1, lon1, azi1).position(s12);
                 LambdaPhi {
-                    lambda: direct.lon2 * DEG_TO_RAD,
-                    phi: direct.lat2 * DEG_TO_RAD,
+                    lambda: position.lon2 * DEG_TO_RAD,
+                    phi: position.lat2 * DEG_TO_RAD,
                 }
             }
             Mode::NorthPole => LambdaPhi {

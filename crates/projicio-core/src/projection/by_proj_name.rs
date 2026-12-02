@@ -6,26 +6,98 @@ use super::epsg_method::math::outside_domain;
 use super::epsg_method::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::iso19111::dmstor;
 use crate::iso19111::proj_pipeline::StepParameter;
-use crate::{Coord, Ellipsoid, Error};
+use crate::{Coord, Coord3d, Ellipsoid, Error, GeodeticCoord};
 
+mod adams;
+mod aea;
+mod airocean;
+mod airy;
+mod aitoff;
+mod august;
+mod bacon;
+mod bertin1953;
+mod bipc;
+mod boggs;
+mod bonne;
+mod calcofi;
+mod cc;
+mod ccon;
+mod chamb;
+mod collg;
+mod comill;
+mod crast;
+mod denoy;
 mod eck1;
 mod eck2;
 mod eck3;
 mod eck4;
 mod eck5;
+mod eqdc;
+mod fahey;
+mod fouc_s;
 mod gall;
+mod geos;
+mod gins8;
 mod gn_sinu;
+mod gnom;
+mod goode;
+mod gstmerc;
 mod hammer;
+mod hatano;
+mod healpix;
+mod igh;
+mod igh_o;
+mod imoll;
+mod imoll_o;
+mod imw_p;
+mod isea;
+mod lagrng;
+mod larr;
+mod lask;
+mod lcca;
 mod loxim;
+mod mbt_fps;
+mod mbtfpp;
+mod mbtfpq;
 mod mill;
 mod mod_ster;
 mod moll;
 mod natearth;
 mod natearth2;
+mod nell;
+mod nell_h;
+mod nicol;
+mod nsper;
+mod ob_tran;
+mod ocea;
 mod oea;
+mod patterson;
+mod putp2;
+mod putp3;
+mod putp4p;
+mod putp5;
+mod putp6;
+mod qsc;
 mod robin;
+mod rouss;
+mod rpoly;
+mod s2;
+mod sch;
+mod sconics;
+mod som;
+mod spilhaus;
+mod stere;
+mod sts;
+mod tcc;
 mod tcea;
+mod times;
+mod tobmerc;
+mod tpeqd;
+mod urm5;
 mod urmfps;
+mod vandg;
+mod vandg2;
+mod vandg4;
 mod wag2;
 mod wag3;
 mod wag7;
@@ -79,6 +151,22 @@ impl<'a> ProjectionParameters<'a> {
             .ok_or_else(|| SetupError::Refused(format!("Invalid value for {key}")))
     }
 
+    fn integer(&self, key: &str) -> Result<i32, SetupError> {
+        // pj_param reads an integer with atoi, and any character but a digit, a minus sign included, sets PROJ_ERR_INVALID_OP_ILLEGAL_ARG_VALUE, which init.cpp refuses
+        let Some(text) = self.value(key) else {
+            return Ok(0);
+        };
+        if !text.chars().all(|character| character.is_ascii_digit()) {
+            return Err(SetupError::Refused(format!("Invalid value for {key}")));
+        }
+        if text.is_empty() {
+            return Ok(0);
+        }
+        text.parse().map_err(|_| {
+            SetupError::Unported(format!("+{key}={text} is outside the range of an int"))
+        })
+    }
+
     pub(crate) fn flag(&self, key: &str) -> Result<bool, SetupError> {
         // pj_param reads a key without a value, or a value starting with T or t, as true and one starting with F or f as false
         match self.value(key).map(|text| text.chars().next()) {
@@ -106,80 +194,239 @@ impl ProjectionSetup<'_> {
         &self,
         projection: impl ClassicProjection + Send + Sync + 'static,
     ) -> ProjNamedProjection {
+        self.with_forward_and_inverse(ForwardAndInverse::Classic(Box::new(projection)))
+    }
+
+    fn with_forward_and_inverse(
+        &self,
+        forward_and_inverse: ForwardAndInverse,
+    ) -> ProjNamedProjection {
         ProjNamedProjection {
-            projection: Box::new(projection),
+            projection: forward_and_inverse,
             a: self.ellipsoid.a,
             lam0: self.lam0,
             x0: self.x0,
             y0: self.y0,
+            over: self.over,
+            from_greenwich: None,
         }
     }
 }
 
+trait ThreeDimensionalProjection {
+    fn forward(&self, lpz: GeodeticCoord) -> Result<Coord3d, Error>;
+    fn inverse(&self, xyz: Coord3d) -> Result<GeodeticCoord, Error>;
+}
+
+enum ForwardAndInverse {
+    // PROJ's fwd and inv, in units of the semi-major axis, which leave the height as it is
+    Classic(Box<dyn ClassicProjection + Send + Sync>),
+    // s2.cpp's fwd and inv, whose P->right of PJ_IO_UNITS_PROJECTED leaves x and y unscaled by the semi-major axis
+    Projected(Box<dyn ClassicProjection + Send + Sync>),
+    // sch.cpp's fwd3d and inv3d, which pj_fwd4d and pj_inv4d call with the height, x and y in units of the semi-major axis
+    ThreeDimensional(Box<dyn ThreeDimensionalProjection + Send + Sync>),
+}
+
 pub(crate) struct ProjNamedProjection {
-    // PROJ's classic forward and inverse, in units of the semi-major axis
-    projection: Box<dyn ClassicProjection + Send + Sync>,
+    projection: ForwardAndInverse,
     // PROJ setup functions such as calcofi.cpp's and mod_ster.cpp's change these after init.cpp sets them
     a: f64,
     pub(crate) lam0: f64,
     x0: f64,
     y0: f64,
+    pub(crate) over: bool,
+    // s2.cpp sets P->from_greenwich, which fwd.cpp and inv.cpp then use in place of init.cpp's +pm
+    pub(crate) from_greenwich: Option<f64>,
 }
 
 impl ProjNamedProjection {
-    pub(crate) fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
-        let xy = self.projection.forward(lp)?;
-        // pj_fwd4d fails a HUGE_VAL x, and fwd_finalize scales PJ_IO_UNITS_CLASSIC output by the semi-major axis before adding the false origin
-        if xy.x == f64::INFINITY {
-            return Err(outside_domain());
+    fn semi_major_axis_scale(&self) -> f64 {
+        // fwd_finalize and inv_prepare scale PJ_IO_UNITS_CLASSIC coordinates by the semi-major axis and leave PJ_IO_UNITS_PROJECTED ones
+        match self.projection {
+            ForwardAndInverse::Projected(_) => 1.0,
+            ForwardAndInverse::Classic(_) | ForwardAndInverse::ThreeDimensional(_) => self.a,
         }
-        Ok(Coord::new(xy.x * self.a + self.x0, xy.y * self.a + self.y0))
     }
 
-    pub(crate) fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
-        // inv_prepare takes the false origin off and multiplies by ra, the inverse of the semi-major axis
-        let ra = 1.0 / self.a;
-        let lp = self
-            .projection
-            .inverse(Coord::new((xy.x - self.x0) * ra, (xy.y - self.y0) * ra))?;
-        if lp.lambda == f64::INFINITY {
+    pub(crate) fn forward(&self, lpz: GeodeticCoord) -> Result<Coord3d, Error> {
+        let xyz = match &self.projection {
+            ForwardAndInverse::Classic(projection) | ForwardAndInverse::Projected(projection) => {
+                let xy = projection.forward(LambdaPhi {
+                    lambda: lpz.longitude,
+                    phi: lpz.latitude,
+                })?;
+                Coord3d {
+                    x: xy.x,
+                    y: xy.y,
+                    z: lpz.height,
+                }
+            }
+            ForwardAndInverse::ThreeDimensional(projection) => projection.forward(lpz)?,
+        };
+        // pj_fwd4d fails a HUGE_VAL x, and fwd_finalize scales by the semi-major axis before adding the false origin
+        if xyz.x == f64::INFINITY {
             return Err(outside_domain());
         }
-        Ok(lp)
+        let scale = self.semi_major_axis_scale();
+        Ok(Coord3d {
+            x: xyz.x * scale + self.x0,
+            y: xyz.y * scale + self.y0,
+            z: xyz.z,
+        })
+    }
+
+    pub(crate) fn inverse(&self, xyz: Coord3d) -> Result<GeodeticCoord, Error> {
+        // inv_prepare takes the false origin off and multiplies by ra, the inverse of the semi-major axis
+        let ra = 1.0 / self.semi_major_axis_scale();
+        let xy = Coord::new((xyz.x - self.x0) * ra, (xyz.y - self.y0) * ra);
+        let lpz = match &self.projection {
+            ForwardAndInverse::Classic(projection) | ForwardAndInverse::Projected(projection) => {
+                let lp = projection.inverse(xy)?;
+                GeodeticCoord {
+                    longitude: lp.lambda,
+                    latitude: lp.phi,
+                    height: xyz.z,
+                }
+            }
+            ForwardAndInverse::ThreeDimensional(projection) => projection.inverse(Coord3d {
+                x: xy.x,
+                y: xy.y,
+                z: xyz.z,
+            })?,
+        };
+        if lpz.longitude == f64::INFINITY {
+            return Err(outside_domain());
+        }
+        Ok(lpz)
     }
 }
 
 type Constructor = fn(&ProjectionSetup) -> Result<ProjNamedProjection, SetupError>;
 
 // pj_list.h names, each with the PJ_PROJECTION setup function of its file in PROJ's src/projections
-const PROJ_NAMED_PROJECTIONS: [(&str, Constructor); 36] = [
+const PROJ_NAMED_PROJECTIONS: [(&str, Constructor); 133] = [
+    ("adams_hemi", adams::adams_hemi),
+    ("adams_ws1", adams::adams_ws1),
+    ("adams_ws2", adams::adams_ws2),
+    ("airocean", airocean::airocean),
+    ("airy", airy::airy),
+    ("aitoff", aitoff::aitoff),
     ("alsk", mod_ster::alsk),
+    ("apian", bacon::apian),
+    ("august", august::august),
+    ("bacon", bacon::bacon),
+    ("bertin1953", bertin1953::bertin1953),
+    ("bipc", bipc::bipc),
+    ("boggs", boggs::boggs),
+    ("bonne", bonne::bonne),
+    ("calcofi", calcofi::calcofi),
+    ("cc", cc::cc),
+    ("ccon", ccon::ccon),
+    ("chamb", chamb::chamb),
+    ("collg", collg::collg),
+    ("comill", comill::comill),
+    ("crast", crast::crast),
+    ("denoy", denoy::denoy),
     ("eck1", eck1::eck1),
     ("eck2", eck2::eck2),
     ("eck3", eck3::eck3),
     ("eck4", eck4::eck4),
     ("eck5", eck5::eck5),
     ("eck6", gn_sinu::eck6),
+    ("eqdc", eqdc::eqdc),
+    ("euler", sconics::euler),
+    ("fahey", fahey::fahey),
+    ("fouc", sts::fouc),
+    ("fouc_s", fouc_s::fouc_s),
     ("gall", gall::gall),
+    ("geos", geos::geos),
+    ("gins8", gins8::gins8),
     ("gn_sinu", gn_sinu::gn_sinu),
+    ("gnom", gnom::gnom),
+    ("goode", goode::goode),
     ("gs48", mod_ster::gs48),
     ("gs50", mod_ster::gs50),
+    ("gstmerc", gstmerc::gstmerc),
+    ("guyou", adams::guyou),
     ("hammer", hammer::hammer),
+    ("hatano", hatano::hatano),
+    ("healpix", healpix::healpix),
+    ("igh", igh::igh),
+    ("igh_o", igh_o::igh_o),
+    ("imoll", imoll::imoll),
+    ("imoll_o", imoll_o::imoll_o),
+    ("imw_p", imw_p::imw_p),
+    ("isea", isea::isea),
+    ("kav5", sts::kav5),
     ("kav7", eck3::kav7),
+    ("lagrng", lagrng::lagrng),
+    ("larr", larr::larr),
+    ("lask", lask::lask),
+    ("lcca", lcca::lcca),
+    ("leac", aea::leac),
     ("lee_os", mod_ster::lee_os),
     ("loxim", loxim::loxim),
+    ("lsat", som::lsat),
+    ("mbt_fps", mbt_fps::mbt_fps),
+    ("mbt_s", sts::mbt_s),
+    ("mbtfpp", mbtfpp::mbtfpp),
+    ("mbtfpq", mbtfpq::mbtfpq),
     ("mbtfps", gn_sinu::mbtfps),
     ("mil_os", mod_ster::mil_os),
     ("mill", mill::mill),
+    ("misrsom", som::misrsom),
     ("moll", moll::moll),
+    ("murd1", sconics::murd1),
+    ("murd2", sconics::murd2),
+    ("murd3", sconics::murd3),
     ("natearth", natearth::natearth),
     ("natearth2", natearth2::natearth2),
+    ("nell", nell::nell),
+    ("nell_h", nell_h::nell_h),
+    ("nicol", nicol::nicol),
+    ("nsper", nsper::nsper),
+    ("ob_tran", ob_tran::ob_tran),
+    ("ocea", ocea::ocea),
     ("oea", oea::oea),
+    ("ortel", bacon::ortel),
+    ("patterson", patterson::patterson),
+    ("pconic", sconics::pconic),
+    ("peirce_q", adams::peirce_q),
     ("putp1", eck3::putp1),
+    ("putp2", putp2::putp2),
+    ("putp3", putp3::putp3),
+    ("putp3p", putp3::putp3p),
+    ("putp4p", putp4p::putp4p),
+    ("putp5", putp5::putp5),
+    ("putp5p", putp5::putp5p),
+    ("putp6", putp6::putp6),
+    ("putp6p", putp6::putp6p),
+    ("qsc", qsc::qsc),
+    ("qua_aut", sts::qua_aut),
+    ("rhealpix", healpix::rhealpix),
     ("robin", robin::robin),
+    ("rouss", rouss::rouss),
+    ("rpoly", rpoly::rpoly),
+    ("s2", s2::s2),
+    ("sch", sch::sch),
     ("sinu", gn_sinu::sinu),
+    ("som", som::som),
+    ("spilhaus", spilhaus::spilhaus),
+    ("tcc", tcc::tcc),
     ("tcea", tcea::tcea),
+    ("times", times::times),
+    ("tissot", sconics::tissot),
+    ("tobmerc", tobmerc::tobmerc),
+    ("tpeqd", tpeqd::tpeqd),
+    ("tpers", nsper::tpers),
+    ("ups", stere::ups),
+    ("urm5", urm5::urm5),
     ("urmfps", urmfps::urmfps),
+    ("vandg", vandg::vandg),
+    ("vandg2", vandg2::vandg2),
+    ("vandg3", vandg2::vandg3),
+    ("vandg4", vandg4::vandg4),
+    ("vitk1", sconics::vitk1),
     ("wag1", urmfps::wag1),
     ("wag2", wag2::wag2),
     ("wag3", wag3::wag3),
@@ -187,8 +434,10 @@ const PROJ_NAMED_PROJECTIONS: [(&str, Constructor); 36] = [
     ("wag5", moll::wag5),
     ("wag6", eck3::wag6),
     ("wag7", wag7::wag7),
+    ("weren", putp4p::weren),
     ("wink1", wink1::wink1),
     ("wink2", wink2::wink2),
+    ("wintri", aitoff::wintri),
 ];
 
 pub(crate) fn proj_named_projection(
@@ -233,4 +482,39 @@ pub(crate) fn proj_named_projection(
         parameters,
     };
     constructor(&setup)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parameter(key: &str, value: &str) -> StepParameter {
+        StepParameter {
+            key: key.to_string(),
+            value: value.to_string(),
+        }
+    }
+
+    #[test]
+    fn integer_parameters_refuse_any_character_but_a_digit() {
+        // cct refuses +proj=rhealpix +north_square=-1 and +proj=lsat +lsat=1 +path=2x with error 1027
+        let parameters = [
+            parameter("path", "12"),
+            parameter("north_square", "-1"),
+            parameter("lsat", "2x"),
+            parameter("south_square", ""),
+        ];
+        let parameters = ProjectionParameters::new(&parameters);
+        assert!(matches!(parameters.integer("path"), Ok(12)));
+        assert!(matches!(
+            parameters.integer("north_square"),
+            Err(SetupError::Refused(_))
+        ));
+        assert!(matches!(
+            parameters.integer("lsat"),
+            Err(SetupError::Refused(_))
+        ));
+        assert!(matches!(parameters.integer("south_square"), Ok(0)));
+        assert!(matches!(parameters.integer("resolution"), Ok(0)));
+    }
 }

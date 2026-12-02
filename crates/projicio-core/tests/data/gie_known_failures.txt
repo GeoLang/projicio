@@ -1,2 +1,1 @@
 # gie cases with a height or time that projicio fails, one per line: a file under tests/data, the line of its expect or roundtrip, then the cause
-proj-gie/epsg_grid.gie 50 EPSG:11214 and EPSG:11512 are newer than PROJ 9.8.1's proj.db, which projicio's registry is built from, and PROJ 9.8.1 refuses them too

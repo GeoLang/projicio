@@ -115,6 +115,6 @@ grid mapping reader and writer are ported from [GDAL](https://github.com/OSGeo/g
 
 ## License
 
-MPL-2.0, see [LICENSE](LICENSE).
+MPL-2.0, see [LICENSE](LICENSE). projicio-core is `MPL-2.0 AND Apache-2.0`, since it includes the Apache-2.0 Patterson port named under Credits.
 
 Copyright (C) 2026 Grok Image Compression Inc.

@@ -3,7 +3,7 @@ name = "projicio-core"
 description = "Pure-Rust coordinate reference system and map projection engine"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "MPL-2.0 AND Apache-2.0"
 repository.workspace = true
 rust-version.workspace = true
 

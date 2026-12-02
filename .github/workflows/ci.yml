@@ -93,7 +93,6 @@ jobs:
           2fba4e5bcd3e48f737b3655d5a7c196de1c56e199967f7e12311710646d4f0a1 cz_cuzk_CR-2005.tif
           a646bd863c427c7623eb2b365878351bab9a0a9b67aa6792b2dd31c3ef58e0b9 eur_nkg_nkgrf03vel_realigned.tif
           4191d471eefebf24091b56dbc604353cb3b8cf8cc70e448bb9ae56a272bef17a us_nga_egm08_25.tif
-          882340af95eaf5dbd46f7988092fbb84cde8dcbb712ce9764c667e64ead6aa4c be_ign_hBG18.tif
           dc0cc2a38f0ea1029fe72cca3b5b7ed6dfe7e1db2a8d8482b7326ce3d6f25605 fr_ign_RAF20.tif
           EOF
       - name: GeoTIFF grid, TIN, vertical, deformation, PROJ string operation and gie tests

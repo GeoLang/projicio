@@ -552,6 +552,11 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-02: the gie and GIGS suites under `tests/data` are PROJ 9.8.1's, where they were
+  PROJ master 8cf4fde's. builtins.gie and epsg_grid.gie lose master's cases, hourglass.gie,
+  interrupted.gie and the two tinshift_gpkg files go, and GIGS 5110 is `5110.gie.failing`.
+  test/gie passes 5444 of 6753. projicio-core's licence is `MPL-2.0 AND Apache-2.0`, for
+  `by_proj_name/patterson.rs`.
 - 2026-12-02: the gie runner runs `step init=epsg:A inv step init=epsg:B` pipelines through
   `ProjPipeline`, where it ran them through `Transform` between the two EPSG CRSs. GIGS passes
   1483 of 1866, up from 1432, and 5208 passes all 42 cases, as PROJ does. `crs_axes.tsv` drops

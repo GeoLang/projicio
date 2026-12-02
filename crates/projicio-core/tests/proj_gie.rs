@@ -12,11 +12,7 @@ use gie::{
 use proj_data::proj_data_directory;
 use projicio_core::{Error, horizontal_shift_grid};
 
-const EPSG_GRID_HEIGHT_GRIDS: [&str; 3] = [
-    "us_nga_egm08_25.tif",
-    "be_ign_hBG18.tif",
-    "fr_ign_RAF20.tif",
-];
+const EPSG_GRID_HEIGHT_GRIDS: [&str; 2] = ["us_nga_egm08_25.tif", "fr_ign_RAF20.tif"];
 
 fn register_epsg_grid_height_grids() -> bool {
     let Some(directory) = proj_data_directory(&EPSG_GRID_HEIGHT_GRIDS) else {
@@ -180,19 +176,24 @@ fn accepted_time_is_the_epoch_and_is_compared_with_the_expected_time() {
     }
 }
 
+const UNREGISTERED_GRID: &str = "\
+<gie>
+crs_src EPSG:4979
+crs_dst EPSG:9518
+require_grid not_registered.tif
+accept 55 12 10
+expect 55 12 -27.8257
+</gie>
+";
+
 #[test]
 fn require_grid_applies_until_the_next_crs_pair() {
     let cases = cases_of("proj-gie/epsg_grid.gie");
-    let axes = axes();
     assert_eq!(case_at(&cases, 18).required_grids, ["us_nga_egm08_25.tif"]);
-    assert_eq!(
-        case_at(&cases, 32).required_grids,
-        ["be_ign_bd72lb72_etrs89lb08.tif"]
-    );
-    let catalonia = case_at(&cases, 72);
-    assert_eq!(catalonia.required_grids, ["es_cat_icgc_100800401.tif"]);
+    assert_eq!(case_at(&cases, 30).required_grids, ["fr_ign_RAF20.tif"]);
+    let unregistered = parse(UNREGISTERED_GRID).unwrap();
     assert!(matches!(
-        run(catalonia, &axes),
+        run(case_at(&unregistered, 6), &axes()),
         Outcome::Skipped(SkipReason::RequiredGridNotRegistered)
     ));
 }

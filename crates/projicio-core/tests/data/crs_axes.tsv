@@ -1,14 +1,10 @@
 # EPSG code, unit and name of the first axis (of the horizontal CRS for a compound CRS)
 # from projinfo EPSG:<code> -o PROJJSON, PROJ 9.8.1 with EPSG v12.029
-# 11214, 11219 and 11512 are newer than that and come from PROJ master's data/sql
 2393	metre	Northing
-3812	metre	Easting
 3857	metre	Easting
 4123	degree	Geodetic latitude
-4230	degree	Geodetic latitude
 4258	degree	Geodetic latitude
 4326	degree	Geodetic latitude
-4937	degree	Geodetic latitude
 4978	metre	Geocentric X
 4979	degree	Geodetic latitude
 7843	degree	Geodetic latitude
@@ -16,9 +12,4 @@
 9518	degree	Geodetic latitude
 9781	degree	Geodetic latitude
 9785	degree	Geodetic latitude
-9907	degree	Geodetic latitude
-11214	degree	Geodetic latitude
-11219	metre	Easting
-11512	degree	Geodetic latitude
 25832	metre	Easting
-31370	metre	Easting

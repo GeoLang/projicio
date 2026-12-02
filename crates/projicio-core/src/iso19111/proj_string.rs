@@ -219,7 +219,7 @@ fn scanned_number_length(text: &[u8]) -> usize {
     length
 }
 
-fn dmstor(text: &str) -> Option<(f64, usize)> {
+pub(crate) fn dmstor(text: &str) -> Option<(f64, usize)> {
     // dmstor.cpp: radians and the count of bytes read, None where dmstor answers HUGE_VAL
     let bytes = text.as_bytes();
     let leading = bytes
@@ -1666,6 +1666,14 @@ fn method_of_code(epsg_code: i32) -> &'static ProjMethod {
         .expect("the EPSG method is in PROJ_METHODS")
 }
 
+pub(crate) fn proj_name_has_epsg_method(proj_name: &str) -> bool {
+    // buildProjectedCRS maps utm, etmerc and somerc to EPSG methods in branches of their own
+    matches!(proj_name, "utm" | "etmerc" | "somerc")
+        || PROJ_METHODS
+            .iter()
+            .any(|method| method.proj_name == proj_name && method.epsg_code.is_some())
+}
+
 fn method_by_name(step: &Step, base_is_sphere: bool) -> Option<&'static ProjMethod> {
     // getMappingsFromPROJName and the auxiliary parameter match of buildProjectedCRS
     let candidates: Vec<&ProjMethod> = PROJ_METHODS
@@ -2022,8 +2030,8 @@ fn utm_conversion(step: &Step) -> Result<Conversion, Error> {
     )))
 }
 
-// from_epsg_method has no projection for Mercator (Spherical) and Orthographic
-const METHODS_WITHOUT_PROJECTION: [i32; 2] = [1026, 9840];
+// from_epsg_method has no projection for Mercator (Spherical)
+const METHODS_WITHOUT_PROJECTION: [i32; 1] = [1026];
 
 fn projected_crs(step: &Step, title: &str) -> Result<(ProjectedCrs, bool), Error> {
     // PROJStringParser::Private::buildProjectedCRS over buildGeodeticCRS of the same step
@@ -2458,9 +2466,8 @@ mod tests {
 
     #[test]
     fn method_from_epsg_method_lacks_raises_naming_the_projection() {
-        let error =
-            Crs::from_proj_string("+proj=ortho +lat_0=40 +lon_0=-100 +datum=WGS84").unwrap_err();
-        assert!(error.to_string().contains("ortho"), "{error}");
+        let error = Crs::from_proj_string("+proj=merc +R_C +datum=WGS84").unwrap_err();
+        assert!(error.to_string().contains("merc"), "{error}");
     }
 
     #[test]

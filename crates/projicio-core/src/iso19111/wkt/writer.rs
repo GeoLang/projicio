@@ -1293,7 +1293,7 @@ fn write_conversion(
     Ok(())
 }
 
-fn web_mercator_extension(crs: &ProjectedCrs) -> Option<String> {
+pub(crate) fn web_mercator_extension(crs: &ProjectedCrs) -> Option<String> {
     // createPROJ4WebMercator
     let values = &crs.conversion.parameter_values;
     let unit = &crs.coordinate_system.axes[0].unit;

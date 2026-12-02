@@ -3,8 +3,8 @@
 use std::f64::consts::FRAC_PI_2;
 
 use super::math::{
-    AUXILIARY_ORDER, AuxiliaryLatitude, auxiliary_coefficients, auxiliary_convert,
-    auxiliary_convert_with_sine, rectifying_radius,
+    AUXILIARY_ORDER, AuxiliaryLatitude, MeridianDistance, auxiliary_coefficients,
+    auxiliary_convert, auxiliary_convert_with_sine, rectifying_radius,
 };
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
@@ -14,8 +14,31 @@ const EPS10: f64 = 1e-10;
 // tmerc.cpp refuses easting beyond 150 degrees of arc in the normalized plane
 const MAX_NORMALIZED_EASTING: f64 = 2.623395162778;
 
+// tmerc.cpp's FC1 to FC8
+const FC1: f64 = 1.0;
+const FC2: f64 = 0.5;
+const FC3: f64 = 1.0 / 6.0;
+const FC4: f64 = 1.0 / 12.0;
+const FC5: f64 = 0.05;
+const FC6: f64 = 1.0 / 30.0;
+const FC7: f64 = 1.0 / 42.0;
+const FC8: f64 = 1.0 / 56.0;
+
+// tmerc.cpp's TMercAlgo, which +approx and +algo choose
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TransverseMercatorAlgorithm {
+    EvendenSnyder,
+    PoderEngsager,
+    Auto,
+}
+
 pub(super) enum TransverseMercator {
     PoderEngsager(PoderEngsager),
+    EvendenSnyder(EvendenSnyder),
+    Auto {
+        approximate: EvendenSnyder,
+        exact: PoderEngsager,
+    },
     Spherical(Spherical),
 }
 
@@ -35,7 +58,12 @@ pub(super) struct Spherical {
 }
 
 impl TransverseMercator {
-    pub(super) fn new(shape: &EllipsoidConstants, phi0: f64, k0: f64) -> Self {
+    pub(super) fn new(
+        shape: &EllipsoidConstants,
+        phi0: f64,
+        k0: f64,
+        algorithm: TransverseMercatorAlgorithm,
+    ) -> Self {
         if shape.es == 0.0 {
             return Self::Spherical(Spherical {
                 esp: k0,
@@ -43,7 +71,26 @@ impl TransverseMercator {
                 phi0,
             });
         }
-        Self::PoderEngsager(PoderEngsager::new(shape, phi0, k0))
+        // tmerc.cpp getAlgoFromParams runs auto as poder_engsager here, where its switch between the two was never worked out
+        let outside_auto_criterion = shape.es > 0.1 || phi0 != 0.0 || (k0 - 1.0).abs() > 0.01;
+        let algorithm = match algorithm {
+            TransverseMercatorAlgorithm::Auto if outside_auto_criterion => {
+                TransverseMercatorAlgorithm::PoderEngsager
+            }
+            chosen => chosen,
+        };
+        match algorithm {
+            TransverseMercatorAlgorithm::Auto => Self::Auto {
+                approximate: EvendenSnyder::new(shape, phi0, k0),
+                exact: PoderEngsager::new(shape, phi0, k0),
+            },
+            TransverseMercatorAlgorithm::PoderEngsager => {
+                Self::PoderEngsager(PoderEngsager::new(shape, phi0, k0))
+            }
+            TransverseMercatorAlgorithm::EvendenSnyder => {
+                Self::EvendenSnyder(EvendenSnyder::new(shape, phi0, k0))
+            }
+        }
     }
 }
 
@@ -51,6 +98,15 @@ impl ClassicProjection for TransverseMercator {
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         match self {
             Self::PoderEngsager(exact) => exact.forward(lp),
+            Self::EvendenSnyder(approximate) => approximate.forward(lp),
+            // tmerc.cpp auto_e_fwd
+            Self::Auto { approximate, exact } => {
+                if lp.lambda.abs() > 3.0_f64.to_radians() {
+                    exact.forward(lp)
+                } else {
+                    approximate.forward(lp)
+                }
+            }
             Self::Spherical(spherical) => spherical.forward(lp),
         }
     }
@@ -58,8 +114,130 @@ impl ClassicProjection for TransverseMercator {
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
         match self {
             Self::PoderEngsager(exact) => exact.inverse(xy),
+            Self::EvendenSnyder(approximate) => approximate.inverse(xy),
+            // tmerc.cpp auto_e_inv approximates three degrees from the central meridian by this parabola
+            Self::Auto { approximate, exact } => {
+                if xy.x.abs() > 0.053 - 0.022 * xy.y * xy.y {
+                    exact.inverse(xy)
+                } else {
+                    approximate.inverse(xy)
+                }
+            }
             Self::Spherical(spherical) => spherical.inverse(xy),
         }
+    }
+}
+
+pub(super) struct EvendenSnyder {
+    es: f64,
+    k0: f64,
+    esp: f64,
+    ml0: f64,
+    meridian_distance: MeridianDistance,
+}
+
+impl EvendenSnyder {
+    fn new(shape: &EllipsoidConstants, phi0: f64, k0: f64) -> Self {
+        // tmerc.cpp setup_approx
+        let meridian_distance = MeridianDistance::new(shape.n);
+        Self {
+            es: shape.es,
+            k0,
+            esp: shape.es / (1.0 - shape.es),
+            ml0: meridian_distance.mlfn(phi0, phi0.sin(), phi0.cos()),
+            meridian_distance,
+        }
+    }
+
+    fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
+        // tmerc.cpp approx_e_fwd refuses longitudes more than 90 degrees from the central meridian
+        if lp.lambda < -FRAC_PI_2 || lp.lambda > FRAC_PI_2 {
+            return Err(outside_domain());
+        }
+        let sinphi = lp.phi.sin();
+        let cosphi = lp.phi.cos();
+        let mut t = if cosphi.abs() > 1e-10 {
+            sinphi / cosphi
+        } else {
+            0.0
+        };
+        t *= t;
+        let mut al = cosphi * lp.lambda;
+        let als = al * al;
+        al /= (1.0 - self.es * sinphi * sinphi).sqrt();
+        let n = self.esp * cosphi * cosphi;
+        let x = self.k0
+            * al
+            * (FC1
+                + FC3
+                    * als
+                    * (1.0 - t
+                        + n
+                        + FC5
+                            * als
+                            * (5.0
+                                + t * (t - 18.0)
+                                + n * (14.0 - 58.0 * t)
+                                + FC7 * als * (61.0 + t * (t * (179.0 - t) - 479.0)))));
+        let y = self.k0
+            * (self.meridian_distance.mlfn(lp.phi, sinphi, cosphi) - self.ml0
+                + sinphi
+                    * al
+                    * lp.lambda
+                    * FC2
+                    * (1.0
+                        + FC4
+                            * als
+                            * (5.0 - t
+                                + n * (9.0 + 4.0 * n)
+                                + FC6
+                                    * als
+                                    * (61.0
+                                        + t * (t - 58.0)
+                                        + n * (270.0 - 330.0 * t)
+                                        + FC8 * als * (1385.0 + t * (t * (543.0 - t) - 3111.0))))));
+        Ok(Coord::new(x, y))
+    }
+
+    fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
+        // tmerc.cpp approx_e_inv
+        let mut phi = self.meridian_distance.inv_mlfn(self.ml0 + xy.y / self.k0);
+        if phi.abs() >= FRAC_PI_2 {
+            return Ok(LambdaPhi {
+                lambda: 0.0,
+                phi: if xy.y < 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 },
+            });
+        }
+        let sinphi = phi.sin();
+        let cosphi = phi.cos();
+        let mut t = if cosphi.abs() > 1e-10 {
+            sinphi / cosphi
+        } else {
+            0.0
+        };
+        let n = self.esp * cosphi * cosphi;
+        let mut con = 1.0 - self.es * sinphi * sinphi;
+        let d = xy.x * con.sqrt() / self.k0;
+        con *= t;
+        t *= t;
+        let ds = d * d;
+        phi -= (con * ds / (1.0 - self.es))
+            * FC2
+            * (1.0
+                - ds * FC4
+                    * (5.0 + t * (3.0 - 9.0 * n) + n * (1.0 - 4.0 * n)
+                        - ds * FC6
+                            * (61.0 + t * (90.0 - 252.0 * n + 45.0 * t) + 46.0 * n
+                                - ds * FC8 * (1385.0 + t * (3633.0 + t * (4095.0 + 1575.0 * t))))));
+        let lambda = d
+            * (FC1
+                - ds * FC3
+                    * (1.0 + 2.0 * t + n
+                        - ds * FC5
+                            * (5.0 + t * (28.0 + 24.0 * t + 8.0 * n) + 6.0 * n
+                                - ds * FC7 * (61.0 + t * (662.0 + t * (1320.0 + 720.0 * t))))))
+            / cosphi;
+        Ok(LambdaPhi { lambda, phi })
     }
 }
 

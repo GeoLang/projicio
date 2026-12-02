@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use projicio_core::operation_factory::{CoordinateUnits, ProjPipeline};
 use projicio_core::{
@@ -115,7 +115,7 @@ impl SkipReason {
     }
 }
 
-pub fn gie_files(directory: &Path) -> Result<Vec<String>, String> {
+fn file_names(directory: &Path) -> Result<Vec<String>, String> {
     let entries =
         std::fs::read_dir(directory).map_err(|e| format!("{}: {e}", directory.display()))?;
     let mut names = Vec::new();
@@ -125,12 +125,60 @@ pub fn gie_files(directory: &Path) -> Result<Vec<String>, String> {
             .file_name()
             .into_string()
             .map_err(|name| format!("{}: file name {name:?} is not UTF-8", directory.display()))?;
-        if name.contains(".gie") {
-            names.push(name);
-        }
+        names.push(name);
     }
     names.sort();
     Ok(names)
+}
+
+pub fn gie_files(directory: &Path) -> Result<Vec<String>, String> {
+    let mut names = file_names(directory)?;
+    names.retain(|name| name.contains(".gie"));
+    Ok(names)
+}
+
+pub struct UnreadableTestFile {
+    pub name: String,
+    pub reason: String,
+}
+
+// PROJ 9.8.1's data/CMakeLists.txt copies these from data/tests beside proj.db, two of them renamed, and +datum=NAD27 and +datum=potsdam name them
+const TOP_LEVEL_TEST_FILES: [(&str, &str); 7] = [
+    ("alaska", "alaska"),
+    ("BETA2007.gsb", "BETA2007.gsb"),
+    ("conus", "conus"),
+    ("egm96_15.gtx", "egm96_15_downsampled.gtx"),
+    ("ntf_r93.gsb", "ntf_r93.gsb"),
+    ("ntv1_can.dat", "ntv1_can.dat"),
+    ("ntv2_0.gsb", "ntv2_0_downsampled.gsb"),
+];
+
+pub fn register_proj_test_files(data: &Path) -> Result<Vec<UnreadableTestFile>, String> {
+    let directory = data.join("proj-gie/tests");
+    let mut files: Vec<(String, PathBuf)> = TOP_LEVEL_TEST_FILES
+        .iter()
+        .map(|(name, file_name)| (name.to_string(), directory.join(file_name)))
+        .collect();
+    // PROJ's tests read data/tests from their copy in for_tests/tests, so the suites name each file tests/<file>
+    for file_name in file_names(&directory)? {
+        files.push((format!("tests/{file_name}"), directory.join(&file_name)));
+    }
+    let mut unreadable = Vec::new();
+    for (name, path) in files {
+        if horizontal_shift_grid::is_registered(&name) {
+            continue;
+        }
+        match horizontal_shift_grid::register_file(&name, &path) {
+            Ok(()) => {}
+            // tests running in parallel can register the same name between is_registered and register_file
+            Err(_) if horizontal_shift_grid::is_registered(&name) => {}
+            Err(error) => unreadable.push(UnreadableTestFile {
+                name,
+                reason: error.to_string(),
+            }),
+        }
+    }
+    Ok(unreadable)
 }
 
 fn chomp(line: &str) -> &str {

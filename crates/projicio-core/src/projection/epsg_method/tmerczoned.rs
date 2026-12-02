@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use super::tmerc::TransverseMercator;
+use super::tmerc::{TransverseMercator, TransverseMercatorAlgorithm};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -21,7 +21,12 @@ impl TransverseMercatorZoned {
         }
         // tmerczoned.cpp builds its inner tmerc with a zero latitude of origin
         Ok(Self {
-            tmerc: TransverseMercator::new(shape, 0.0, k0),
+            tmerc: TransverseMercator::new(
+                shape,
+                0.0,
+                k0,
+                TransverseMercatorAlgorithm::PoderEngsager,
+            ),
             zone_width,
             per_zone_easting_offset: 1_000_000.0 / shape.a,
         })

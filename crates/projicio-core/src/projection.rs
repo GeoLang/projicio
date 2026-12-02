@@ -1,5 +1,6 @@
 use crate::{Coord, Ellipsoid, Error, Geographic};
 
+pub(crate) mod by_proj_name;
 pub(crate) mod epsg_method;
 
 pub use epsg_method::from_epsg_method;

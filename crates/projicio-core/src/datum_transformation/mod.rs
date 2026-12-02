@@ -244,13 +244,22 @@ pub fn transformation_from_epsg_method(
             longitude: epsg_parameters.get(LONGITUDE_OFFSET)?,
             height: epsg_parameters.get(GEOID_HEIGHT)?,
         })),
-        _ => {
-            let helmert = geocentric_transformation_from_epsg_method(method_code, parameters)?;
-            Ok(Box::new(GeographicHelmert {
-                source: GeocentricConversion::new(source_ellipsoid)?,
-                helmert,
-                target: GeocentricConversion::new(target_ellipsoid)?,
-            }))
-        }
+        _ => geographic_helmert(
+            geocentric_transformation_from_epsg_method(method_code, parameters)?,
+            source_ellipsoid,
+            target_ellipsoid,
+        ),
     }
+}
+
+pub(crate) fn geographic_helmert(
+    helmert: Helmert,
+    source_ellipsoid: &Ellipsoid,
+    target_ellipsoid: &Ellipsoid,
+) -> Result<Box<dyn DatumTransformation + Send + Sync>, Error> {
+    Ok(Box::new(GeographicHelmert {
+        source: GeocentricConversion::new(source_ellipsoid)?,
+        helmert,
+        target: GeocentricConversion::new(target_ellipsoid)?,
+    }))
 }

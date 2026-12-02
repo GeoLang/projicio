@@ -21,6 +21,7 @@ pub(crate) mod math;
 mod merc;
 mod nzmg;
 mod omerc;
+pub(crate) mod options_without_epsg_method;
 mod ortho;
 mod poly;
 mod somerc;
@@ -30,6 +31,7 @@ mod tmerc;
 mod tmerczoned;
 
 use math::{adjlon, prepare_angular_input};
+use tmerc::TransverseMercatorAlgorithm;
 
 const LATITUDE_OF_NATURAL_ORIGIN: u32 = 8801;
 const LONGITUDE_OF_NATURAL_ORIGIN: u32 = 8802;
@@ -65,7 +67,7 @@ pub(crate) struct LambdaPhi {
     pub(crate) phi: f64,
 }
 
-pub(super) trait ClassicProjection {
+pub(crate) trait ClassicProjection {
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error>;
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error>;
 }
@@ -212,10 +214,10 @@ impl Parameters<'_> {
     }
 }
 
-struct Origin {
-    lam0: f64,
-    x0: f64,
-    y0: f64,
+pub(crate) struct Origin {
+    pub(crate) lam0: f64,
+    pub(crate) x0: f64,
+    pub(crate) y0: f64,
 }
 
 impl Origin {
@@ -272,11 +274,18 @@ fn oblique_mercator(
         let somerc = somerc::SwissObliqueMercator::new(shape, phi0, k0)?;
         return Ok(boxed(ellipsoid, shape.a, origin, somerc));
     }
-    let omerc = if parameters.method_code == 9812 {
-        omerc::ObliqueMercator::variant_a(shape, phi0, lonc, alpha, gamma, k0)?
-    } else {
-        omerc::ObliqueMercator::variant_b(shape, phi0, lonc, alpha, gamma, k0)?
+    let definition = omerc::ObliqueMercatorDefinition {
+        phi0,
+        k0,
+        central_line: omerc::CentralLine::Azimuth {
+            centre_longitude: lonc,
+            azimuth: alpha,
+            rectified_grid_angle: gamma,
+            no_offset: parameters.method_code == 9812,
+        },
+        no_rotation: false,
     };
+    let omerc = omerc::ObliqueMercator::new(shape, &definition)?;
     let origin = Origin {
         lam0: omerc.lam0,
         x0,
@@ -302,6 +311,7 @@ fn require_semi_major_axis(
 fn krovak(
     parameters: &Parameters,
     ellipsoid: &Ellipsoid,
+    axes: krovak::KrovakAxes,
 ) -> Result<Box<dyn Projection + Send + Sync>, Error> {
     require_semi_major_axis(parameters, ellipsoid, krovak::BESSEL_SEMI_MAJOR_AXIS)?;
     // conversion.cpp refuses any other cone axis or pseudo standard parallel, krovak.cpp hardcodes them
@@ -324,9 +334,9 @@ fn krovak(
     let phi0 = parameters.get(LATITUDE_OF_PROJECTION_CENTRE)?;
     let k0 = parameters.scale_factor(SCALE_FACTOR_ON_PSEUDO_STANDARD_PARALLEL)?;
     let projection = if matches!(parameters.method_code, 1042 | 1043) {
-        krovak::Krovak::modified(phi0, origin.lam0, k0, origin.x0, origin.y0)?
+        krovak::Krovak::modified(phi0, k0, &origin, axes)?
     } else {
-        krovak::Krovak::standard(phi0, origin.lam0, k0, origin.x0, origin.y0)?
+        krovak::Krovak::standard(phi0, k0, &origin, axes)?
     };
     Ok(boxed(
         ellipsoid,
@@ -388,6 +398,7 @@ pub fn from_epsg_method(
                 &shape,
                 p.get(LATITUDE_OF_NATURAL_ORIGIN)?,
                 p.scale_factor(SCALE_FACTOR_AT_NATURAL_ORIGIN)?,
+                TransverseMercatorAlgorithm::PoderEngsager,
             );
             boxed(ellipsoid, a, Origin::natural(&p)?, tmerc)
         }
@@ -399,6 +410,7 @@ pub fn from_epsg_method(
                 &shape,
                 p.get(LATITUDE_OF_NATURAL_ORIGIN)?,
                 p.scale_factor(SCALE_FACTOR_AT_NATURAL_ORIGIN)?,
+                TransverseMercatorAlgorithm::PoderEngsager,
             );
             boxed(ellipsoid, a, Origin::natural(&p)?, tmerc)
         }
@@ -552,7 +564,7 @@ pub fn from_epsg_method(
             boxed(ellipsoid, a, Origin::natural(&p)?, merc)
         }
         1024 => boxed(ellipsoid, a, Origin::natural(&p)?, merc::Mercator::web()),
-        9819 | 1041 | 1042 | 1043 => krovak(&p, ellipsoid)?,
+        9819 | 1041 | 1042 | 1043 => krovak(&p, ellipsoid, krovak::KrovakAxes::EastingNorthing)?,
         9818 => {
             let poly = poly::Polyconic::new(&shape, p.get(LATITUDE_OF_NATURAL_ORIGIN)?);
             boxed(ellipsoid, a, Origin::natural(&p)?, poly)
@@ -606,6 +618,11 @@ pub fn from_epsg_method(
             Origin::natural(&p)?,
             eqearth::EqualEarth::new(&shape),
         ),
+        9840 => {
+            let ortho =
+                ortho::Orthographic::new(&shape, p.get(LATITUDE_OF_NATURAL_ORIGIN)?, 0.0, 1.0);
+            boxed(ellipsoid, a, Origin::natural(&p)?, ortho)
+        }
         1130 => {
             let ortho = ortho::Orthographic::new(
                 &shape,

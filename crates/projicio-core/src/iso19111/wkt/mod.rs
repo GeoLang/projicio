@@ -35,6 +35,7 @@ pub(super) use reader::{
     wgs84_geographic_crs, with_meridian,
 };
 pub(super) use writer::demoted_projected_crs;
+pub(crate) use writer::web_mercator_extension;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WktDialect {

@@ -330,8 +330,13 @@ The accepted height goes into the conversion. As in gie, the height is compared 
 accepted time, since `Coord3d` has no time, and must be within 1e-4 years of the expected time.
 Any other `operation` runs through `operation_factory::ProjPipeline`, forward or inverse as
 `direction` says, with angles in radians where the operation takes or gives them, as gie converts
-them. An operator projicio has not ported raises `OperationNotExecutable` naming it, and the case
-fails. These cases are skipped with a reason:
+them. A step `+init=epsg:<code>` takes the parameters of the registry CRS's PROJ.4 string after
+its own, as PROJ 9.8.1 expands it with `use_proj4_init_rules true`. An operator projicio has not
+ported raises `OperationNotExecutable` naming it, and the case fails. `gie_report` and the manifest tests first register the grids, deformation models and
+triangulations from PROJ's `data/tests` that the suites name, kept in `tests/data/proj-gie/tests`,
+under the names the suites give them, `tests/<file>` and the bare names of PROJ's test data
+directory such as `egm96_15.gtx`. A file projicio cannot read stays unregistered, its cases
+fail, and `gie_report` lists it with the reason. These cases are skipped with a reason:
 
 - an `operation` given by URN, a registry operation rather than a PROJ string
 - a `require_grid` that is not registered with `horizontal_shift_grid`
@@ -399,7 +404,56 @@ The other five have no PROJ implementation and return an error: Tunisia Mining G
 (9816), Lambert Conic Near-Conformal (9817), Lambert Conic Conformal West Orientated
 (9826), Bonne South Orientated (9828) and Polar Stereographic variant C (9830). The
 `epsg_method` tests compare every implemented method against PROJ 9.8.1's `cs2cs` to
-1 mm forward and 1e-9 degrees inverse.
+1 mm forward and 1e-9 degrees inverse. Orthographic (9840), which no current EPSG CRS uses,
+also runs, and PROJ's gie cases for `+proj=ortho` check it instead.
+
+### Projections by PROJ name
+
+A projection step of a PROJ string operation whose `+proj=` name maps to no EPSG method runs
+PROJ's own setup, forward and inverse from `projection/by_proj_name`, one file for each file
+of PROJ's `src/projections`: alsk, eck1 to eck6, gall, gn_sinu, gs48, gs50, hammer, kav7,
+lee_os, loxim, mbtfps, mil_os, mill, moll, natearth, natearth2, oea, putp1, robin, sinu,
+tcea, urmfps, wag1 to wag7, wink1 and wink2. Any other name raises `OperationNotExecutable`
+naming it. Whether a name has an EPSG method is `proj_name_has_epsg_method`, decided from the
+name alone.
+
+Every PROJ string step reads its ellipsoid as `ell_set.cpp` does, after `init.cpp`'s default
+`+ellps=GRS80` and the `+ellps=` of a `+datum`: `+R`, `+a`, `+ellps`, then one of `+rf`, `+f`,
+`+es`, `+e` and `+b`, then one of `+R_A`, `+R_V`, `+R_a`, `+R_g`, `+R_h`, `+R_lat_a`,
+`+R_lat_g` and `+R_C`. The EPSG method projections run on that ellipsoid too.
+
+To add a projection from `src/projections/<file>.cpp`:
+
+1. Write `projection/by_proj_name/<file>.rs` with a struct implementing `ClassicProjection`,
+   whose `forward` and `inverse` are PROJ's `fwd` and `inv`: longitude from the central
+   meridian and latitude in radians, x and y in units of the semi-major axis. Add a
+   `pub(super) fn <name>(setup: &ProjectionSetup) -> Result<ProjNamedProjection, SetupError>`
+   for each `PJ_PROJECTION(<name>)` in the file.
+2. In `by_proj_name.rs`, add `mod <file>;` and the row `("<name>", <file>::<name>)` to
+   `PROJ_NAMED_PROJECTIONS`, in alphabetical order.
+
+`setup.parameters` reads parameters as `pj_param` does: `has` for `t`, `number` for `d`,
+`radians` for `r` and `flag` for `b`, with 0 or false for an absent key. There is no reader
+for `i` and `s` yet. `setup.ellipsoid` has `a`, `es`, `e`, `one_es`, `rone_es` and `n`, and
+`setup.lam0`, `phi0`, `k0`, `x0`, `y0` and `over` are `init.cpp`'s, with `lat_0` and `k_0`
+already checked. `setup.projection(p)` keeps `init.cpp`'s `a`, `lam0`, `x0` and `y0`. A setup
+that changes them, as `mod_ster.cpp` does, sets them on the `ProjNamedProjection` it returns.
+Return `SetupError::Refused` where PROJ's setup fails and `SetupError::Unported` for an option
+not ported. In `forward` and `inverse`, return `outside_domain()` where PROJ sets
+`PROJ_ERR_COORD_TRANSFM_OUTSIDE_PROJECTION_DOMAIN` or leaves an iteration unconverged, and an
+error from the `inverse` of a projection PROJ gives no inverse.
+
+The executor does what `fwd.cpp` and `inv.cpp` do around the projection: input range checks,
+`+lon_0` and `+pm` with `adjlon` unless `+over`, the semi-major axis, `+x_0`, `+y_0`,
+`+units` and `+to_meter`, and a HUGE_VAL x or longitude as an error. `+geoc` runs on steps
+other than projections, and `+over` on every step but the EPSG method projections, which
+raise `OperationNotExecutable` for them.
+
+PROJ's shared helpers are in `projection/epsg_method/math.rs`: `MeridianDistance` for
+`pj_enfn`, `pj_mlfn` and `pj_inv_mlfn`, `msfn`, `tsfn`, `phi2`, `authalic_q` and
+`AuthalicLatitude` for `pj_qsfn`, `pj_authset` and `pj_authlat` (9.8.1's
+`pj_authalic_lat_q`, `pj_authalic_lat` and `pj_authalic_lat_inverse`), `aasin`, `aacos`,
+`asqrt`, `aatan2`, `zpoly1`, `zpolyd1`, `adjlon` and `generic_inverse_2d`.
 
 ## Datum Transforms
 

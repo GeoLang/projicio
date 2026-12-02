@@ -1,4 +1,4 @@
-// adapted from PROJ src/latitudes.cpp, src/mlfn.cpp, src/tsfn.cpp, src/msfn.cpp, src/phi2.cpp, src/adjlon.cpp, src/aasincos.cpp, src/generic_inverse.cpp, src/fwd.cpp (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/latitudes.cpp, src/mlfn.cpp, src/tsfn.cpp, src/msfn.cpp, src/phi2.cpp, src/adjlon.cpp, src/aasincos.cpp, src/zpoly1.cpp, src/generic_inverse.cpp, src/fwd.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
@@ -144,14 +144,14 @@ pub(super) fn rectifying_radius(n: f64) -> f64 {
 }
 
 #[derive(Clone)]
-pub(super) struct MeridianDistance {
+pub(crate) struct MeridianDistance {
     radius: f64,
     to_rectifying: [f64; AUXILIARY_ORDER],
     to_geographic: [f64; AUXILIARY_ORDER],
 }
 
 impl MeridianDistance {
-    pub(super) fn new(n: f64) -> Self {
+    pub(crate) fn new(n: f64) -> Self {
         Self {
             radius: rectifying_radius(n),
             to_rectifying: auxiliary_coefficients(
@@ -167,11 +167,11 @@ impl MeridianDistance {
         }
     }
 
-    pub(super) fn mlfn(&self, phi: f64, sin_phi: f64, cos_phi: f64) -> f64 {
+    pub(crate) fn mlfn(&self, phi: f64, sin_phi: f64, cos_phi: f64) -> f64 {
         self.radius * auxiliary_convert_with_sine(phi, sin_phi, cos_phi, &self.to_rectifying)
     }
 
-    pub(super) fn inv_mlfn(&self, mu: f64) -> f64 {
+    pub(crate) fn inv_mlfn(&self, mu: f64) -> f64 {
         auxiliary_convert(mu / self.radius, &self.to_geographic)
     }
 }
@@ -221,11 +221,11 @@ pub(super) fn sinhpsi2tanphi(taup: f64, e: f64) -> Result<f64, Error> {
     ))
 }
 
-pub(super) fn phi2(ts0: f64, e: f64) -> Result<f64, Error> {
+pub(crate) fn phi2(ts0: f64, e: f64) -> Result<f64, Error> {
     Ok(sinhpsi2tanphi((1.0 / ts0 - ts0) / 2.0, e)?.atan())
 }
 
-pub(super) fn authalic_q(sin_phi: f64, shape: &EllipsoidConstants) -> f64 {
+pub(crate) fn authalic_q(sin_phi: f64, shape: &EllipsoidConstants) -> f64 {
     const EPSILON: f64 = 1e-7;
     if shape.e < EPSILON {
         return 2.0 * sin_phi;
@@ -243,14 +243,14 @@ fn authalic_series_valid(n: f64) -> bool {
 }
 
 #[derive(Clone)]
-pub(super) struct AuthalicLatitude {
+pub(crate) struct AuthalicLatitude {
     to_geographic: [f64; AUXILIARY_ORDER],
     to_authalic: Option<[f64; AUXILIARY_ORDER]>,
-    pub(super) qp: f64,
+    pub(crate) qp: f64,
 }
 
 impl AuthalicLatitude {
-    pub(super) fn new(shape: &EllipsoidConstants, qp: f64) -> Self {
+    pub(crate) fn new(shape: &EllipsoidConstants, qp: f64) -> Self {
         let to_authalic = authalic_series_valid(shape.n).then(|| {
             auxiliary_coefficients(
                 shape.n,
@@ -269,7 +269,7 @@ impl AuthalicLatitude {
         }
     }
 
-    pub(super) fn authalic(
+    pub(crate) fn authalic(
         &self,
         phi: f64,
         sin_phi: f64,
@@ -284,7 +284,7 @@ impl AuthalicLatitude {
         ratio.asin()
     }
 
-    pub(super) fn geographic(&self, beta: f64, shape: &EllipsoidConstants) -> f64 {
+    pub(crate) fn geographic(&self, beta: f64, shape: &EllipsoidConstants) -> f64 {
         let mut phi = auxiliary_convert(beta, &self.to_geographic);
         if self.to_authalic.is_some() {
             return phi;
@@ -341,11 +341,11 @@ pub(crate) fn prepare_angular_input(lambda: f64, phi: f64) -> Result<LambdaPhi, 
 
 const ONE_TOL: f64 = 1.000_000_000_000_01;
 
-fn outside_domain() -> Error {
+pub(crate) fn outside_domain() -> Error {
     Error::ProjectionError("coordinate outside the projection domain".into())
 }
 
-pub(super) fn aasin(v: f64) -> Result<f64, Error> {
+pub(crate) fn aasin(v: f64) -> Result<f64, Error> {
     let av = v.abs();
     if av >= 1.0 {
         if av > ONE_TOL {
@@ -356,6 +356,84 @@ pub(super) fn aasin(v: f64) -> Result<f64, Error> {
     Ok(v.asin())
 }
 
+pub(crate) fn aacos(v: f64) -> Result<f64, Error> {
+    let av = v.abs();
+    if av >= 1.0 {
+        if av > ONE_TOL {
+            return Err(outside_domain());
+        }
+        return Ok(if v < 0.0 { PI } else { 0.0 });
+    }
+    Ok(v.acos())
+}
+
+pub(crate) fn asqrt(v: f64) -> f64 {
+    if v <= 0.0 { 0.0 } else { v.sqrt() }
+}
+
+pub(crate) fn aatan2(n: f64, d: f64) -> f64 {
+    const ATOL: f64 = 1e-50;
+    if n.abs() < ATOL && d.abs() < ATOL {
+        0.0
+    } else {
+        n.atan2(d)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Complex {
+    pub(crate) r: f64,
+    pub(crate) i: f64,
+}
+
+// zpoly1.cpp's coefficients run from C_1 to C_n, C_0 is zero
+pub(crate) fn zpoly1(z: Complex, c: &[Complex]) -> Complex {
+    let mut a = c[c.len() - 1];
+    for coefficient in c[..c.len() - 1].iter().rev() {
+        let t = a.r;
+        a.r = coefficient.r + z.r * t - z.i * a.i;
+        a.i = coefficient.i + z.r * a.i + z.i * t;
+    }
+    let t = a.r;
+    Complex {
+        r: z.r * t - z.i * a.i,
+        i: z.r * a.i + z.i * t,
+    }
+}
+
+pub(crate) struct ValueAndDerivative {
+    pub(crate) value: Complex,
+    pub(crate) derivative: Complex,
+}
+
+pub(crate) fn zpolyd1(z: Complex, c: &[Complex]) -> ValueAndDerivative {
+    let mut a = c[c.len() - 1];
+    let mut b = a;
+    let mut first = true;
+    for coefficient in c[..c.len() - 1].iter().rev() {
+        if first {
+            first = false;
+        } else {
+            let t = b.r;
+            b.r = a.r + z.r * t - z.i * b.i;
+            b.i = a.i + z.r * b.i + z.i * t;
+        }
+        let t = a.r;
+        a.r = coefficient.r + z.r * t - z.i * a.i;
+        a.i = coefficient.i + z.r * a.i + z.i * t;
+    }
+    let t = b.r;
+    b.r = a.r + z.r * t - z.i * b.i;
+    b.i = a.i + z.r * b.i + z.i * t;
+    let t = a.r;
+    a.r = z.r * t - z.i * a.i;
+    a.i = z.r * a.i + z.i * t;
+    ValueAndDerivative {
+        value: a,
+        derivative: b,
+    }
+}
+
 struct InverseJacobian {
     lambda_x: f64,
     lambda_y: f64,
@@ -363,7 +441,7 @@ struct InverseJacobian {
     phi_y: f64,
 }
 
-pub(super) fn generic_inverse_2d(
+pub(crate) fn generic_inverse_2d(
     xy: Coord,
     initial: LambdaPhi,
     delta_xy_tolerance: f64,

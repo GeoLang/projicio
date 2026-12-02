@@ -6,6 +6,70 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-01: `ProjPipeline` runs projection steps whose `+proj=` name maps to no EPSG method
+  through PROJ's own setup, forward and inverse, ported into `projection/by_proj_name`: alsk,
+  eck1 to eck6, gall, gn_sinu, gs48, gs50, hammer, kav7, lee_os, loxim, mbtfps, mil_os, mill,
+  moll, natearth, natearth2, oea, putp1, robin, sinu, tcea, urmfps, wag1 to wag7, wink1 and
+  wink2, where they raised. Other names still raise `OperationNotExecutable` naming them.
+  docs/guide.md says how to add one.
+- 2026-12-01: `ProjPipeline` reads the ellipsoid of every PROJ string step as `ell_set.cpp`
+  does, `+R_A`, `+R_V`, `+R_a`, `+R_g`, `+R_h`, `+R_lat_a`, `+R_lat_g` and `+R_C` included, and
+  the `+ellps=` of each `+datum` in `datums.cpp`. `+f`, `+e` and `+es` given with `+ellps` now
+  change its shape, where the CRS reader kept the named ellipsoid's flattening, 147 m off at
+  ellipsoid.gie line 167, and an invalid ellipsoid raises `Error::Factory`.
+- 2026-12-01: `ProjPipeline` runs `+over` and `+geoc` as `fwd.cpp` and `inv.cpp` do, where
+  they raised. Both still raise `OperationNotExecutable` on a projection with an EPSG method,
+  and `+geoc` on any projection.
+- 2026-12-01: the gie runner registers the 77 files of PROJ 9.8.1's `data/tests` that the
+  `proj-gie` suites name, through `+datum=NAD27`, `+datum=potsdam`, `require_grid` and the
+  deformation models' components included, copied to `tests/data/proj-gie/tests`. Each is
+  registered as `tests/<file>`, and the files `data/CMakeLists.txt` copies to the top of PROJ's
+  test data directory also as `alaska`, `BETA2007.gsb`, `conus`, `egm96_15.gtx`, `ntf_r93.gsb`,
+  `ntv1_can.dat` and `ntv2_0.gsb`. Cases on those files reach their operator where they raised
+  "not registered" or were skipped by `require_grid`. `gie_report` lists the files projicio
+  cannot read with the reason, among them the big-endian TIFFs `test_vgrid_bigendian.tif` and
+  `test_vgrid_bigendian_bigtiff.tif`, and `test_vgrid_unsupported_byte.tif`, which PROJ refuses
+  too. The `tinshift_*.gpkg` files are not in PROJ 9.8.1, and `tinshift_gpkg.gie` and
+  `tinshift_gpkg_network.gie` still raise.
+- 2026-12-01: `ProjPipeline::new` runs a pipeline step `+init=epsg:<code>` as PROJ 9.8.1
+  does with no `epsg` init file installed. `PROJStringFormatter::toString` keeps the step
+  whole, so `step init=epsg:A inv step init=epsg:A` cancels, and the step then takes the
+  parameters of the registry CRS's PROJ.4 string, `+proj=longlat`, `+proj=geocent` or the
+  projection, `+datum=WGS84`, `NAD27` or `NAD83` or the ellipsoid and `+pm`, `+units`,
+  `+no_defs` and `+type=crs`, with no `+towgs84`, after its own and the pipeline's
+  parameters, which take precedence. EPSG:3857 expands to PROJ's `+proj=merc` string with
+  `+nadgrids=@null`. Another init file, such as `IGNF:` or `nad27:`, an `+init=` outside a
+  pipeline, and a step with both `+init=` and `+proj=` raise `OperationNotExecutable` naming
+  them.
+- 2026-12-01: `ProjPipeline` runs `+datum`, `+towgs84`, `+nadgrids` and `+geoidgrids` on any
+  step as PROJ 9.8.1's `cs2cs_emulation_setup` does. `+datum` appends the ellipsoid and the
+  `towgs84` or `nadgrids` of datums.cpp's table. On angular input the step first shifts from
+  WGS 84 to its datum, through the `+nadgrids` grids, or through geocentric coordinates with an
+  exact position_vector Helmert of `+towgs84`, then applies the `+geoidgrids` grid, and the
+  inverse undoes them in reverse order. A null `+towgs84` on an ellipsoid other than WGS 84
+  still changes the ellipsoid. `helmert` reads `+towgs84`, runs `+exact` with position_vector
+  and with rates, and runs the two-dimensional four parameter form for `+theta`. A list of
+  `+geoidgrids` and `+towgs84` on `geocent` raise `Error::OperationNotExecutable`.
+- 2026-12-01: `from_epsg_method` runs Orthographic (EPSG method 9840) with ortho.cpp's
+  spherical or ellipsoidal formulas, and `Crs::from_proj_string` reads `+proj=ortho` as it
+  without raising.
+- 2026-12-01: the PROJ string executor runs `+proj=krovak` and `+proj=mod_krovak` with
+  `+czech`, which keeps krovak.cpp's westing and southing instead of raising.
+- 2026-12-01: the PROJ string executor runs `+proj=affine` as affine.cpp does: the 3 by 3
+  matrix `s11` to `s33`, `xoff`, `yoff`, `zoff`, `toff` and `tscale`. A matrix with a zero
+  determinant or a zero `tscale` runs forward and raises in reverse.
+- 2026-12-01: the PROJ string executor runs `+proj=unitconvert` with `+t_in` and `+t_out`
+  in `mjd`, `decimalyear`, `gps_week` and `yyyymmdd`, as unitconvert.cpp does. An unknown
+  time unit is refused. An infinite time converted to a decimal year raises, where PROJ
+  never returns.
+- 2026-12-01: the PROJ string executor runs `+proj=tmerc` and `+proj=utm` with `+approx` or
+  `+algo` (`evenden_snyder`, `poder_engsager` or `auto`), with tmerc.cpp's Evenden/Snyder
+  series and its switch between the two algorithms. `+proj=stere` with `+lat_0` off a pole
+  runs stere.cpp's oblique and equatorial aspects. `+proj=omerc` without `+alpha` runs
+  omerc.cpp's setup from `+gamma` or from `+lat_1`, `+lon_1`, `+lat_2` and `+lon_2`, and
+  `+no_rot` runs unrotated. These read the step's parameters as init.cpp does, since the EPSG
+  conversion io.cpp reads has no place for them. `Crs::from_proj_string` reads these options
+  as before.
 - 2026-12-01: `CoordinateOperation::to_projjson` writes a PROJ-based operation built between
   a compound CRS and a geographic CRS, where it raised. As `PROJBasedOperation::_exportToJSON`
   does, it is a `Transformation` with its name, source and target CRS and a method named

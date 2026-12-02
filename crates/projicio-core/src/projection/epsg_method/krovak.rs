@@ -2,7 +2,7 @@
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
-use super::{ClassicProjection, LambdaPhi};
+use super::{ClassicProjection, LambdaPhi, Origin};
 use crate::{Coord, Error};
 
 pub(super) const BESSEL_SEMI_MAJOR_AXIS: f64 = 6377397.155;
@@ -57,6 +57,13 @@ fn mod_krovak_compute_dx_dy(xr: f64, yr: f64) -> Correction {
     Correction { dx, dy }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum KrovakAxes {
+    EastingNorthing,
+    // krovak.cpp's +czech
+    WestingSouthing,
+}
+
 pub(super) struct Krovak {
     e: f64,
     lam0: f64,
@@ -68,23 +75,33 @@ pub(super) struct Krovak {
     rho0: f64,
     ad: f64,
     modified: bool,
+    axes: KrovakAxes,
 }
 
 impl Krovak {
-    pub(super) fn standard(phi0: f64, lam0: f64, k0: f64, x0: f64, y0: f64) -> Result<Self, Error> {
-        Self::setup(phi0, lam0, k0, x0, y0, false)
+    pub(super) fn standard(
+        phi0: f64,
+        k0: f64,
+        origin: &Origin,
+        axes: KrovakAxes,
+    ) -> Result<Self, Error> {
+        Self::setup(phi0, k0, origin, axes, false)
     }
 
-    pub(super) fn modified(phi0: f64, lam0: f64, k0: f64, x0: f64, y0: f64) -> Result<Self, Error> {
-        Self::setup(phi0, lam0, k0, x0, y0, true)
+    pub(super) fn modified(
+        phi0: f64,
+        k0: f64,
+        origin: &Origin,
+        axes: KrovakAxes,
+    ) -> Result<Self, Error> {
+        Self::setup(phi0, k0, origin, axes, true)
     }
 
     fn setup(
         phi0: f64,
-        lam0: f64,
         k0: f64,
-        x0: f64,
-        y0: f64,
+        origin: &Origin,
+        axes: KrovakAxes,
         modified: bool,
     ) -> Result<Self, Error> {
         let es = BESSEL_ECCENTRICITY_SQUARED;
@@ -107,15 +124,16 @@ impl Krovak {
 
         Ok(Self {
             e,
-            lam0,
-            x0,
-            y0,
+            lam0: origin.lam0,
+            x0: origin.x0,
+            y0: origin.y0,
             alpha,
             k,
             n,
             rho0,
             ad,
             modified,
+            axes,
         })
     }
 }
@@ -158,9 +176,11 @@ impl ClassicProjection for Krovak {
 
         std::mem::swap(&mut x, &mut y);
 
-        // krovak.cpp folds the false origin into the sign flip to easting and northing
-        x = -x - 2.0 * self.x0 / a;
-        y = -y - 2.0 * self.y0 / a;
+        if self.axes == KrovakAxes::EastingNorthing {
+            // krovak.cpp folds the false origin into the sign flip to easting and northing
+            x = -x - 2.0 * self.x0 / a;
+            y = -y - 2.0 * self.y0 / a;
+        }
 
         Ok(Coord::new(x, y))
     }
@@ -168,9 +188,12 @@ impl ClassicProjection for Krovak {
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
         let a = BESSEL_SEMI_MAJOR_AXIS;
         let e = self.e;
-        // krovak.cpp pairs y with x0 and x with y0 here, which only inverts the forward when x0 equals y0
-        let mut y = -xy.y - 2.0 * self.x0 / a;
-        let mut x = -xy.x - 2.0 * self.y0 / a;
+        let Coord { mut x, mut y } = xy;
+        if self.axes == KrovakAxes::EastingNorthing {
+            // krovak.cpp pairs y with x0 and x with y0 here, which only inverts the forward when x0 equals y0
+            y = -xy.y - 2.0 * self.x0 / a;
+            x = -xy.x - 2.0 * self.y0 / a;
+        }
 
         std::mem::swap(&mut x, &mut y);
 

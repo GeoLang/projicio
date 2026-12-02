@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use gie::{AxisTable, Case, Failure, Outcome, SUITES, SkipReason, gie_files, parse, run};
+use gie::{
+    AxisTable, Case, Failure, Outcome, SUITES, SkipReason, UnreadableTestFile, gie_files, parse,
+    register_proj_test_files, run,
+};
 
 struct Largest {
     error: f64,
@@ -105,7 +108,14 @@ fn read_suite(data: &Path, directory: &str) -> Vec<(String, Vec<Case>)> {
         .collect()
 }
 
-fn print_report(data: &Path, axes: &AxisTable) {
+fn print_report(data: &Path, axes: &AxisTable, unreadable: &[UnreadableTestFile]) {
+    if !unreadable.is_empty() {
+        println!("PROJ test files projicio cannot read, whose cases raise as not registered:");
+        for file in unreadable {
+            println!("    {}: {}", file.name, file.reason);
+        }
+        println!();
+    }
     for (title, directory) in SUITES {
         let suite = read_suite(data, directory);
         let mut total = Tally::default();
@@ -146,6 +156,7 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let data = PathBuf::from(args.next().expect(usage));
     let axes = AxisTable::load(&data.join("crs_axes.tsv")).unwrap_or_else(|e| panic!("{e}"));
+    let unreadable = register_proj_test_files(&data).unwrap_or_else(|e| panic!("{e}"));
     let mut manifest = false;
     for flag in args {
         match flag.as_str() {
@@ -156,6 +167,6 @@ fn main() {
     if manifest {
         print_manifest(&data, &axes);
     } else {
-        print_report(&data, &axes);
+        print_report(&data, &axes, &unreadable);
     }
 }

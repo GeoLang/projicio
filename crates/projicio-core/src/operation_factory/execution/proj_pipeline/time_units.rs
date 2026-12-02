@@ -1,0 +1,248 @@
+// adapted from PROJ src/conversions/unitconvert.cpp (MIT), see LICENSES/PROJ-MIT.txt
+
+use crate::Error;
+
+// unitconvert.cpp's time_units, which convert through the modified Julian date
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TimeUnit {
+    ModifiedJulianDate,
+    DecimalYear,
+    GpsWeek,
+    YearMonthDay,
+}
+
+// unitconvert.cpp's modified Julian date of 1980-01-06, where GPS weeks start
+const GPS_WEEK_EPOCH: f64 = 44244.0;
+const DAYS_IN_MONTH: [u64; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+fn is_leap_year(year: i64) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+fn days_in_year(year: i64) -> i64 {
+    if is_leap_year(year) { 366 } else { 365 }
+}
+
+fn days_in_month(year: i64, month: u64) -> u64 {
+    let month = month.clamp(1, 12);
+    let days = DAYS_IN_MONTH[(month - 1) as usize];
+    if is_leap_year(year) && month == 2 {
+        days + 1
+    } else {
+        days
+    }
+}
+
+fn day_number_in_year(year: i64, month: u64, day: u64) -> u64 {
+    let month = month.clamp(1, 12);
+    let day = day.min(days_in_month(year, month));
+    (1..month)
+        .map(|earlier| days_in_month(year, earlier))
+        .sum::<u64>()
+        + day
+}
+
+fn decimal_year_to_modified_julian_date(decimal_year: f64) -> f64 {
+    // unitconvert.cpp answers 0 outside these years, NaN included
+    if !(-10000.0..=10000.0).contains(&decimal_year) {
+        return 0.0;
+    }
+    let year = decimal_year.floor() as i64;
+    let fractional_year = decimal_year - year as f64;
+    let leap_days = (1859..year)
+        .filter(|earlier| is_leap_year(*earlier))
+        .count();
+    ((year - 1859) * 365 + 14 + 31) as f64
+        + fractional_year * days_in_year(year) as f64
+        + leap_days as f64
+}
+
+fn modified_julian_date_to_decimal_year(modified_julian_date: f64) -> Result<f64, Error> {
+    // unitconvert.cpp counts years up to the date, a count that never ends for an infinite date
+    if modified_julian_date == f64::INFINITY {
+        return Err(Error::InvalidCoordinate(
+            "unitconvert: an infinite time has no decimal year".to_string(),
+        ));
+    }
+    let mut year_start = 14.0 + 31.0;
+    let mut year: i64 = 1859;
+    while modified_julian_date >= year_start {
+        year_start += days_in_year(year) as f64;
+        year += 1;
+    }
+    year -= 1;
+    year_start -= days_in_year(year) as f64;
+    Ok(year as f64 + (modified_julian_date - year_start) / days_in_year(year) as f64)
+}
+
+fn year_month_day_to_modified_julian_date(date: f64) -> f64 {
+    let year = (date / 10000.0).floor() as i64;
+    let month = ((date - (year * 10000) as f64) / 100.0).floor() as i64;
+    let day = (date - (year * 10000) as f64 - (month * 100) as f64).floor() as i64;
+    // unitconvert.cpp passes the month and day as unsigned, so a negative month reads as December and a negative day as the month's last
+    let days_before_year: i64 = (1859..year).map(days_in_year).sum();
+    day_number_in_year(year, month as u64, day as u64) as f64
+        + days_before_year as f64
+        + 13.0
+        + 31.0
+}
+
+fn modified_julian_date_to_year_month_day(modified_julian_date: f64) -> Result<f64, Error> {
+    let rounded = modified_julian_date.round();
+    // unitconvert.cpp casts the rounded date to an unsigned int, which wraps a negative date
+    if !(0.0..=f64::from(i32::MAX)).contains(&rounded) {
+        return Err(Error::InvalidCoordinate(format!(
+            "unitconvert: modified Julian date {modified_julian_date} has no YYYYMMDD date"
+        )));
+    }
+    let date = rounded as u64;
+    let mut year_start: u64 = 14 + 31;
+    let mut year: i64 = 1859;
+    while date >= year_start {
+        year_start += days_in_year(year) as u64;
+        year += 1;
+    }
+    year -= 1;
+    year_start -= days_in_year(year) as u64;
+    let mut month: u64 = 1;
+    while year_start + days_in_month(year, month) <= date {
+        year_start += days_in_month(year, month);
+        month += 1;
+    }
+    let day = date - year_start + 1;
+    Ok(year as f64 * 10000.0 + month as f64 * 100.0 + day as f64)
+}
+
+impl TimeUnit {
+    pub(super) fn named(name: &str) -> Option<Self> {
+        match name {
+            "mjd" => Some(Self::ModifiedJulianDate),
+            "decimalyear" => Some(Self::DecimalYear),
+            "gps_week" => Some(Self::GpsWeek),
+            "yyyymmdd" => Some(Self::YearMonthDay),
+            _ => None,
+        }
+    }
+
+    fn modified_julian_date_of(self, time: f64) -> f64 {
+        match self {
+            Self::ModifiedJulianDate => time,
+            Self::DecimalYear => decimal_year_to_modified_julian_date(time),
+            Self::GpsWeek => GPS_WEEK_EPOCH + time * 7.0,
+            Self::YearMonthDay => year_month_day_to_modified_julian_date(time),
+        }
+    }
+
+    fn time_at_modified_julian_date(self, modified_julian_date: f64) -> Result<f64, Error> {
+        match self {
+            Self::ModifiedJulianDate => Ok(modified_julian_date),
+            Self::DecimalYear => modified_julian_date_to_decimal_year(modified_julian_date),
+            Self::GpsWeek => Ok((modified_julian_date - GPS_WEEK_EPOCH) / 7.0),
+            Self::YearMonthDay => modified_julian_date_to_year_month_day(modified_julian_date),
+        }
+    }
+}
+
+// unitconvert.cpp's t_in and t_out
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct TimeConversion {
+    pub(super) input: Option<TimeUnit>,
+    pub(super) output: Option<TimeUnit>,
+}
+
+impl TimeConversion {
+    pub(super) fn forward(&self, time: f64) -> Result<f64, Error> {
+        // unitconvert.cpp forward_4d
+        let time = match self.input {
+            Some(unit) => unit.modified_julian_date_of(time),
+            None => time,
+        };
+        match self.output {
+            Some(unit) => unit.time_at_modified_julian_date(time),
+            None => Ok(time),
+        }
+    }
+
+    pub(super) fn inverse(&self, time: f64) -> Result<f64, Error> {
+        // unitconvert.cpp reverse_4d
+        let time = match self.output {
+            Some(unit) => unit.modified_julian_date_of(time),
+            None => time,
+        };
+        match self.input {
+            Some(unit) => unit.time_at_modified_julian_date(time),
+            None => Ok(time),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::ProjPipeline;
+
+    fn time_forward(definition: &str, time: f64) -> f64 {
+        ProjPipeline::new(definition)
+            .unwrap()
+            .forward([0.0, 0.0, 0.0, time])
+            .unwrap()[3]
+    }
+
+    fn time_inverse(definition: &str, time: f64) -> f64 {
+        ProjPipeline::new(definition)
+            .unwrap()
+            .inverse([0.0, 0.0, 0.0, time])
+            .unwrap()[3]
+    }
+
+    #[test]
+    fn time_units_convert_both_ways() {
+        // gie_self_tests.cpp unitconvert_selftest, which no gie file covers
+        let cases = [
+            ("decimalyear", "decimalyear", 2004.25, 2004.25),
+            ("gps_week", "gps_week", 1782.0, 1782.0),
+            ("mjd", "mjd", 57390.0, 57390.0),
+            ("gps_week", "decimalyear", 1877.71428, 2016.0),
+            ("yyyymmdd", "yyyymmdd", 20170131.0, 20170131.0),
+        ];
+        for (input, output, time, expected) in cases {
+            let definition = format!("+proj=unitconvert +t_in={input} +t_out={output}");
+            let converted = time_forward(&definition, time);
+            assert!(
+                (converted - expected).abs() < 1e-6,
+                "{definition}: {converted}"
+            );
+            let back = time_inverse(&definition, converted);
+            assert!((back - time).abs() < 1e-6, "{definition}: {back}");
+        }
+    }
+
+    #[test]
+    fn decimal_years_convert_to_dates_and_back() {
+        // gie_self_tests.cpp unitconvert_selftest_date
+        let to_date = "+proj=unitconvert +t_in=decimalyear +t_out=yyyymmdd";
+        for (time, expected) in [
+            (2022.0027, 20220102.0),
+            (1990.0, 19900101.0),
+            (2004.1612, 20040229.0),
+            (1899.999, 19000101.0),
+        ] {
+            let converted = time_forward(to_date, time);
+            assert!((converted - expected).abs() < 1e-6, "{time}: {converted}");
+        }
+        let to_decimal_year = "+proj=unitconvert +t_in=yyyymmdd +t_out=decimalyear";
+        for (time, expected) in [
+            (20220102.0, 2022.0027397),
+            (19900101.0, 1990.0),
+            (20040229.0, 2004.1612022),
+            (18991231.0, 1899.9972603),
+        ] {
+            let converted = time_forward(to_decimal_year, time);
+            assert!((converted - expected).abs() < 1e-6, "{time}: {converted}");
+        }
+    }
+
+    #[test]
+    fn unknown_time_unit_is_refused() {
+        assert!(ProjPipeline::new("+proj=unitconvert +t_in=fortnight").is_err());
+    }
+}

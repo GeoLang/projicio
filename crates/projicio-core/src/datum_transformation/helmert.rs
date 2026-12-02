@@ -197,6 +197,14 @@ impl Helmert {
         })
     }
 
+    pub(crate) fn with_exact_rotation(self) -> Self {
+        // helmert.cpp builds the exact rotation matrix for +exact in either convention and with rates
+        Self {
+            rotation_form: RotationForm::Exact,
+            ..self
+        }
+    }
+
     pub(crate) fn proj_removes_step(&self) -> bool {
         // singleoperation.cpp writes only these terms as a bare helmert step, which io.cpp PROJStringFormatter::toString removes when every value is zero
         let bare_step = matches!(

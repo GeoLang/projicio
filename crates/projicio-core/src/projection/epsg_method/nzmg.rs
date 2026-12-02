@@ -1,5 +1,6 @@
-// adapted from PROJ src/projections/nzmg.cpp, src/zpoly1.cpp (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/projections/nzmg.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+use super::math::{Complex, ValueAndDerivative, zpoly1, zpolyd1};
 use super::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -13,12 +14,6 @@ pub(super) const FALSE_NORTHING: f64 = 6023150.0;
 const EPSLN: f64 = 1e-10;
 const SEC5_TO_RAD: f64 = 0.484813681109536;
 const RAD_TO_SEC5: f64 = 2.0626480624709638;
-
-#[derive(Clone, Copy)]
-struct Complex {
-    r: f64,
-    i: f64,
-}
 
 const BF: [Complex; 6] = [
     Complex {
@@ -71,54 +66,6 @@ const TPHI: [f64; 9] = [
     0.00394,
     -0.0013,
 ];
-
-// zpoly1.cpp's coefficients run from C_1 to C_n, C_0 is zero
-fn zpoly1(z: Complex, c: &[Complex]) -> Complex {
-    let mut a = c[c.len() - 1];
-    for coefficient in c[..c.len() - 1].iter().rev() {
-        let t = a.r;
-        a.r = coefficient.r + z.r * t - z.i * a.i;
-        a.i = coefficient.i + z.r * a.i + z.i * t;
-    }
-    let t = a.r;
-    Complex {
-        r: z.r * t - z.i * a.i,
-        i: z.r * a.i + z.i * t,
-    }
-}
-
-struct ValueAndDerivative {
-    value: Complex,
-    derivative: Complex,
-}
-
-fn zpolyd1(z: Complex, c: &[Complex]) -> ValueAndDerivative {
-    let mut a = c[c.len() - 1];
-    let mut b = a;
-    let mut first = true;
-    for coefficient in c[..c.len() - 1].iter().rev() {
-        if first {
-            first = false;
-        } else {
-            let t = b.r;
-            b.r = a.r + z.r * t - z.i * b.i;
-            b.i = a.i + z.r * b.i + z.i * t;
-        }
-        let t = a.r;
-        a.r = coefficient.r + z.r * t - z.i * a.i;
-        a.i = coefficient.i + z.r * a.i + z.i * t;
-    }
-    let t = b.r;
-    b.r = a.r + z.r * t - z.i * b.i;
-    b.i = a.i + z.r * b.i + z.i * t;
-    let t = a.r;
-    a.r = z.r * t - z.i * a.i;
-    a.i = z.r * a.i + z.i * t;
-    ValueAndDerivative {
-        value: a,
-        derivative: b,
-    }
-}
 
 pub(super) struct NewZealandMapGrid {
     phi0: f64,

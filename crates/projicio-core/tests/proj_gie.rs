@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use gie::{
     AxisTable, Case, Check, Coordinate, Direction, Failure, Outcome, SUITES, Setup, SkipReason,
-    gie_files, parse, run,
+    gie_files, parse, register_proj_test_files, run,
 };
 use proj_data::proj_data_directory;
 use projicio_core::{Error, horizontal_shift_grid};
@@ -421,7 +421,7 @@ fn operation_proj_create_refuses_counts_as_the_expected_failure() {
 fn operator_projicio_has_not_ported_fails_naming_it() {
     let expectations = [
         ("proj-gie/more_builtins.gie", 91, "step bertin1953"),
-        ("gigs/5101.1-jhs.gie", 18, "+init=epsg:4326"),
+        ("proj-gie/more_builtins.gie", 565, "+init=nad27:3901"),
     ];
     for (file, line, name) in expectations {
         match outcome_at(file, line) {
@@ -451,8 +451,34 @@ fn listed_cases(manifest: &str) -> Vec<(String, usize)> {
 }
 
 #[test]
+fn proj_test_files_register_under_the_names_the_suites_give() {
+    let unreadable = register_proj_test_files(&data()).unwrap();
+    let registered = [
+        "tests/test_hgrid.tif",
+        "tests/test_nodata.gtx",
+        "tests/simple_model_degree_horizontal.json",
+        "BETA2007.gsb",
+        "egm96_15.gtx",
+    ];
+    for name in registered {
+        assert!(horizontal_shift_grid::is_registered(name), "{name}");
+    }
+    // geotiff-reader reads little-endian TIFF only
+    let big_endian = unreadable
+        .iter()
+        .find(|file| file.name == "tests/test_vgrid_bigendian.tif")
+        .expect("big-endian TIFF is listed as unreadable");
+    assert!(
+        big_endian.reason.contains("little-endian"),
+        "{}",
+        big_endian.reason
+    );
+}
+
+#[test]
 fn every_listed_case_still_passes() {
     let axes = axes();
+    register_proj_test_files(&data()).unwrap();
     let grids_registered = register_epsg_grid_height_grids();
     let mut files: HashMap<String, Vec<Case>> = HashMap::new();
     let mut regressions = Vec::new();
@@ -483,6 +509,7 @@ fn every_listed_case_still_passes() {
 #[test]
 fn every_known_failure_still_fails() {
     let axes = axes();
+    register_proj_test_files(&data()).unwrap();
     let grids_registered = register_epsg_grid_height_grids();
     let mut files: HashMap<String, Vec<Case>> = HashMap::new();
     let mut changed = Vec::new();

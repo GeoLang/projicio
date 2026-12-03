@@ -1,4 +1,4 @@
-// adapted from PROJ src/init.cpp (get_init, get_init_string), src/iso19111/io.cpp (PROJStringParser::createFromPROJString, IPROJStringExportable::exportToPROJString), src/iso19111/crs.cpp (GeodeticCRS::_exportToPROJString, GeodeticCRS::addDatumInfoToPROJString, GeographicCRS::_exportToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap) and src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString, createPROJ4WebMercator) (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/init.cpp (get_init, get_init_string), src/internal.cpp (pj_chomp), src/iso19111/io.cpp (PROJStringParser::createFromPROJString, IPROJStringExportable::exportToPROJString), src/iso19111/crs.cpp (GeodeticCRS::_exportToPROJString, GeodeticCRS::addDatumInfoToPROJString, GeographicCRS::_exportToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap) and src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString, createPROJ4WebMercator) (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::super::METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR;
 use super::{NotExecutable, refused, unported};
@@ -123,17 +123,88 @@ fn crs_proj_string(step: &PipelineStep, crs: &Crs) -> Result<String, NotExecutab
     Ok(format!("{definition} +no_defs +type=crs"))
 }
 
-pub(super) fn init_expansion(step: &PipelineStep, init: &str) -> Result<String, NotExecutable> {
+// PROJ 9.9.0 installs these init files beside proj.db
+const INIT_FILES: [(&str, &str); 10] = [
+    ("CH", include_str!("../../../../data/proj-init/CH")),
+    ("GL27", include_str!("../../../../data/proj-init/GL27")),
+    (
+        "ITRF2000",
+        include_str!("../../../../data/proj-init/ITRF2000"),
+    ),
+    (
+        "ITRF2008",
+        include_str!("../../../../data/proj-init/ITRF2008"),
+    ),
+    (
+        "ITRF2014",
+        include_str!("../../../../data/proj-init/ITRF2014"),
+    ),
+    (
+        "ITRF2020",
+        include_str!("../../../../data/proj-init/ITRF2020"),
+    ),
+    ("nad27", include_str!("../../../../data/proj-init/nad27")),
+    ("nad83", include_str!("../../../../data/proj-init/nad83")),
+    (
+        "other.extra",
+        include_str!("../../../../data/proj-init/other.extra"),
+    ),
+    ("world", include_str!("../../../../data/proj-init/world")),
+];
+
+fn chomped(line: &str) -> &str {
+    // internal.cpp pj_chomp drops a '#' comment, then whitespace and ';' at either end
+    let uncommented = line.split_once('#').map_or(line, |(before, _)| before);
+    uncommented.trim_matches(|character: char| character.is_ascii_whitespace() || character == ';')
+}
+
+fn init_file_section(
+    step: &PipelineStep,
+    file_name: &str,
+    section: &str,
+) -> Result<String, NotExecutable> {
     // init.cpp get_init_string
-    let Some((file, section)) = init.split_once(':') else {
+    let (_, text) = INIT_FILES
+        .iter()
+        .find(|(name, _)| *name == file_name)
+        .ok_or_else(|| refused(step, &format!("Cannot open {file_name}")))?;
+    let mut lines = text.lines().map(chomped);
+    // a section starts at a line beginning with <section>, and runs to the next '<'
+    let header = format!("<{section}>");
+    let first_line = lines
+        .find_map(|line| line.strip_prefix(header.as_str()))
+        .ok_or_else(|| refused(step, &format!("Invalid content for {file_name}")))?;
+    let mut definition = first_line.to_string();
+    loop {
+        if let Some(end) = definition.find('<') {
+            definition.truncate(end);
+            return Ok(definition);
+        }
+        let Some(line) = lines.next() else {
+            return Ok(definition);
+        };
+        definition.push(' ');
+        definition.push_str(line);
+    }
+}
+
+pub(super) fn init_expansion(step: &PipelineStep, init: &str) -> Result<String, NotExecutable> {
+    // init.cpp get_init_string splits the file name from the section at the last colon
+    let Some((file, section)) = init.rsplit_once(':') else {
         return Err(refused(step, "Missing colon in +init"));
     };
-    // init.cpp get_init expands epsg: from proj.db when there is no init file named epsg, as in a PROJ 9.9.0 install
-    if file != "epsg" {
-        return Err(unported(
-            step,
-            &format!("+init={init} reads {file}, which is not ported"),
-        ));
+    // init.cpp get_init expands epsg: and IGNF: from proj.db when there is no init file of that name, as in a PROJ 9.9.0 install
+    match file {
+        "epsg" => {}
+        "IGNF" => {
+            return Err(unported(
+                step,
+                &format!(
+                    "+init={init} reads proj.db's IGNF objects, which the registry does not hold"
+                ),
+            ));
+        }
+        _ => return init_file_section(step, file, section),
     }
     let code: u32 = section
         .parse()

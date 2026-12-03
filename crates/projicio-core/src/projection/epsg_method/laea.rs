@@ -2,7 +2,7 @@
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
-use super::math::{AuthalicLatitude, authalic_q};
+use super::math::{AuthalicLatitude, authalic_q, illegal_argument_value, outside_domain};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -38,15 +38,11 @@ struct Ellipsoidal {
     authalic: AuthalicLatitude,
 }
 
-fn outside_domain() -> Error {
-    Error::ProjectionError("laea: coordinate outside the projection domain".into())
-}
-
 impl LambertAzimuthalEqualArea {
     pub(super) fn new(shape: &EllipsoidConstants, phi0: f64) -> Result<Self, Error> {
         let t = phi0.abs();
         if t > FRAC_PI_2 + EPS10 {
-            return Err(Error::ProjectionError(
+            return Err(illegal_argument_value(
                 "laea: |lat_0| should be <= 90 degrees".into(),
             ));
         }

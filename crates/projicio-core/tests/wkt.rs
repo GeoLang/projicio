@@ -797,10 +797,6 @@ fn crs_kinds_outside_the_model_raise_naming_the_kind() {
         ),
         ("TIMECRS[\"x\",TDATUM[\"y\"]]", "TemporalCRS"),
         ("PARAMETRICCRS[\"x\",PDATUM[\"y\"]]", "ParametricCRS"),
-        (
-            "DERIVEDPROJCRS[\"x\",BASEPROJCRS[\"y\"]]",
-            "DerivedProjectedCRS",
-        ),
     ];
     for (wkt, kind) in cases {
         let err = Crs::from_wkt(wkt).unwrap_err();
@@ -809,6 +805,112 @@ fn crs_kinds_outside_the_model_raise_naming_the_kind() {
             "{wkt}: {err}"
         );
     }
+}
+
+// projinfo -o WKT2:2019 -q and -o PROJJSON -q of the CRS of PROJ's test_c_api.cpp proj_create_derived_projected_crs,
+// with a DATUM in place of the WGS 84 ensemble; projinfo reads each fixture back to itself
+const DERIVED_PROJECTED_WKT2: &str = include_str!("data/wkt/wkt2_2019/derived_projected_crs.wkt");
+const DERIVED_PROJECTED_PROJJSON: &str =
+    include_str!("data/wkt/projjson/derived_projected_crs.json");
+// the same with a third axis, an ellipsoidal height, which makes projinfo promote the base CRS to 3D
+const DERIVED_PROJECTED_3D_WKT2: &str =
+    include_str!("data/wkt/wkt2_2019/derived_projected_crs_3d.wkt");
+const DERIVED_PROJECTED_3D_PROJJSON: &str =
+    include_str!("data/wkt/projjson/derived_projected_crs_3d.json");
+// projinfo -o WKT2:2019 -q of a DERIVEDPROJCRS whose BASEPROJCRS has neither ID nor CS, written back as it was read
+const DERIVED_PROJECTED_GAUSS_KRUGER_WKT2: &str =
+    include_str!("data/wkt/wkt2_2019/derived_projected_crs_gauss_kruger.wkt");
+
+fn derived_projected(name: &str, crs: &Crs) -> projicio_core::iso19111::DerivedProjectedCrs {
+    match crs {
+        Crs::DerivedProjected(derived) => derived.clone(),
+        other => panic!("{name} read as {other:?}"),
+    }
+}
+
+#[test]
+fn derived_projected_crs_reads_and_writes_as_projinfo() {
+    let name = "derived projected CRS";
+    let from_wkt = parse_wkt(name, DERIVED_PROJECTED_WKT2);
+    let from_projjson = Crs::from_projjson(DERIVED_PROJECTED_PROJJSON).unwrap();
+    assert!(from_wkt.is_equivalent_to(&from_projjson, Criterion::Equivalent));
+    let derived = derived_projected(name, &from_wkt);
+    assert_eq!(derived.base_crs.name, "WGS 84 / UTM zone 31N");
+    assert_eq!(
+        derived.deriving_conversion.method.name,
+        "Affine parametric transformation"
+    );
+    for crs in [&from_wkt, &from_projjson] {
+        assert_eq!(
+            written(name, crs, WktDialect::Wkt2_2019, WktLayout::MultiLine),
+            projinfo_text(DERIVED_PROJECTED_WKT2)
+        );
+        assert_eq!(crs.to_projjson(), projinfo_text(DERIVED_PROJECTED_PROJJSON));
+    }
+}
+
+#[test]
+fn derived_projected_crs_is_written_in_wkt2_2019_only() {
+    let crs = parse_wkt("derived projected CRS", DERIVED_PROJECTED_WKT2);
+    for dialect in [
+        WktDialect::Wkt2_2015,
+        WktDialect::Wkt1Gdal,
+        WktDialect::Wkt1Esri,
+    ] {
+        let refused = crs.to_wkt(dialect, WktLayout::MultiLine);
+        assert!(
+            matches!(&refused, Err(Error::UnsupportedWkt(message)) if message == "DerivedProjectedCRS can only be exported to WKT2:2019"),
+            "{dialect:?}: {refused:?}"
+        );
+    }
+}
+
+#[test]
+fn derived_projected_crs_with_three_axes_promotes_its_base_crs() {
+    let name = "derived projected 3D CRS";
+    let from_wkt = parse_wkt(name, DERIVED_PROJECTED_3D_WKT2);
+    let from_projjson = Crs::from_projjson(DERIVED_PROJECTED_3D_PROJJSON).unwrap();
+    let derived = derived_projected(name, &from_wkt);
+    assert_eq!(derived.base_crs.coordinate_system.axes.len(), 3);
+    assert_eq!(derived.base_crs.base_crs.coordinate_system.axes.len(), 3);
+    assert!(from_wkt.is_equivalent_to(&from_projjson, Criterion::Equivalent));
+    assert_eq!(
+        written(name, &from_wkt, WktDialect::Wkt2_2019, WktLayout::MultiLine),
+        projinfo_text(DERIVED_PROJECTED_3D_WKT2)
+    );
+    assert_eq!(
+        from_projjson.to_projjson(),
+        projinfo_text(DERIVED_PROJECTED_3D_PROJJSON)
+    );
+}
+
+#[test]
+fn base_projected_crs_without_cs_takes_the_cs_of_the_registered_crs_of_its_name() {
+    let name = "derived from Gauss-Kruger zone 3";
+    let crs = parse_wkt(name, DERIVED_PROJECTED_GAUSS_KRUGER_WKT2);
+    // projinfo -o PROJJSON gives the base CRS the northing, easting CS EPSG:4530 of EPSG:31467
+    let base_axes: Vec<(String, String, AxisDirection)> = derived_projected(name, &crs)
+        .base_crs
+        .coordinate_system
+        .axes
+        .iter()
+        .map(|axis| (axis.name.clone(), axis.abbreviation.clone(), axis.direction))
+        .collect();
+    assert_eq!(
+        base_axes,
+        [
+            (
+                "Northing".to_string(),
+                "X".to_string(),
+                AxisDirection::North
+            ),
+            ("Easting".to_string(), "Y".to_string(), AxisDirection::East),
+        ]
+    );
+    assert_eq!(
+        written(name, &crs, WktDialect::Wkt2_2019, WktLayout::MultiLine),
+        projinfo_text(DERIVED_PROJECTED_GAUSS_KRUGER_WKT2)
+    );
 }
 
 #[test]
@@ -1713,4 +1815,43 @@ fn wkt1_with_axes_writes_what_gdal_writes() {
             .unwrap_or_else(|error| panic!("EPSG:{code}: {error}"));
         assert_eq!(wkt, expected, "EPSG:{code}");
     }
+}
+
+// projinfo -o WKT2:2019 -q and -o PROJJSON -q on ENGCRS["EPSG example I=J+90 local bin grid",EDATUM["Bin grid origin"],CS[ordinal,2],AXIS["bin grid I (I)",columnPositive,ORDER[1]],AXIS["bin grid J (J)",rowPositive,ORDER[2]]], WKT2:2015 prints the same text
+const ORDINAL_BIN_GRID_WKT2: &str = include_str!("data/wkt/wkt2_2019/ordinal_bin_grid.wkt");
+const ORDINAL_BIN_GRID_PROJJSON: &str = include_str!("data/wkt/projjson/ordinal_bin_grid.json");
+
+#[test]
+fn ordinal_coordinate_system_reads_and_writes_as_projinfo_does() {
+    let name = "ordinal bin grid";
+    let from_wkt = parse_wkt(name, ORDINAL_BIN_GRID_WKT2);
+    let from_projjson = Crs::from_projjson(ORDINAL_BIN_GRID_PROJJSON).unwrap();
+    assert!(from_wkt.is_equivalent_to(&from_projjson, Criterion::Strict));
+    let Crs::Engineering(engineering) = &from_wkt else {
+        panic!("{name} is an engineering CRS");
+    };
+    assert_eq!(engineering.coordinate_system.wkt2_type(), "ordinal");
+    let directions: Vec<AxisDirection> = engineering
+        .coordinate_system
+        .axes()
+        .iter()
+        .map(|axis| axis.direction)
+        .collect();
+    assert_eq!(
+        directions,
+        [AxisDirection::ColumnPositive, AxisDirection::RowPositive]
+    );
+    for dialect in [WktDialect::Wkt2_2019, WktDialect::Wkt2_2015] {
+        for crs in [&from_wkt, &from_projjson] {
+            assert_eq!(
+                written(name, crs, dialect, WktLayout::MultiLine),
+                projinfo_text(ORDINAL_BIN_GRID_WKT2),
+                "{dialect:?}"
+            );
+        }
+    }
+    assert_eq!(
+        from_wkt.to_projjson(),
+        projinfo_text(ORDINAL_BIN_GRID_PROJJSON)
+    );
 }

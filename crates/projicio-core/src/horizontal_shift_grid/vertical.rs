@@ -86,6 +86,10 @@ impl VerticalShiftGridSet {
         Some(&self.grids[index])
     }
 
+    pub fn covers(&self, point: LambdaPhi) -> bool {
+        self.grid_at(point).is_some()
+    }
+
     pub fn value(&self, point: LambdaPhi, multiplier: f64) -> Result<f64, Error> {
         // grids.cpp read_vgrid_value
         let outside = || outside_grid(&self.name, point);

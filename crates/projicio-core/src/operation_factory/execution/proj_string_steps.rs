@@ -131,6 +131,11 @@ enum ProjStringStep<'a> {
         matrix: [[f64; 2]; 2],
         inverted: bool,
     },
+    Affine3d {
+        offsets: [f64; 3],
+        matrix: [[f64; 3]; 3],
+        inverted: bool,
+    },
     // the PROJ string text of a step the step count never cancels, with +inv for an inverted step
     NeverCancelled(String),
 }
@@ -942,6 +947,16 @@ fn proj_string_steps<'a>(
                     steps.push(affine);
                 }
             }
+            ExecutableStep::Affine3d {
+                offsets,
+                matrix,
+                inverse,
+                ..
+            } => steps.push(ProjStringStep::Affine3d {
+                offsets: *offsets,
+                matrix: *matrix,
+                inverted: *inverse,
+            }),
             ExecutableStep::CartesianGridOffsets {
                 source,
                 target,
@@ -1077,6 +1092,22 @@ fn exact_inverse(previous: &ProjStringStep, current: &ProjStringStep) -> bool {
             previous_inverted != current_inverted
                 && super::affine_parameter_texts(previous_offsets, previous_matrix)
                     == super::affine_parameter_texts(current_offsets, current_matrix)
+        }
+        (
+            ProjStringStep::Affine3d {
+                offsets: previous_offsets,
+                matrix: previous_matrix,
+                inverted: previous_inverted,
+            },
+            ProjStringStep::Affine3d {
+                offsets: current_offsets,
+                matrix: current_matrix,
+                inverted: current_inverted,
+            },
+        ) => {
+            previous_inverted != current_inverted
+                && super::affine_3d_parameter_texts(previous_offsets, previous_matrix)
+                    == super::affine_3d_parameter_texts(current_offsets, current_matrix)
         }
         _ => false,
     }
@@ -1988,6 +2019,9 @@ fn ellipsoids_of<'a>(crs: &'a Crs, ellipsoids: &mut Vec<&'a DatumEllipsoid>) {
         Crs::Geographic(geographic) => ellipsoids.push(geographic.datum.ellipsoid()),
         Crs::Geodetic(geodetic) => ellipsoids.push(geodetic.datum.ellipsoid()),
         Crs::Projected(projected) => ellipsoids.push(projected.base_crs.datum.ellipsoid()),
+        Crs::DerivedProjected(derived) => {
+            ellipsoids.push(derived.base_crs.base_crs.datum.ellipsoid())
+        }
         Crs::Bound(bound) => {
             ellipsoids_of(&bound.source_crs, ellipsoids);
             ellipsoids_of(&bound.target_crs, ellipsoids);
@@ -2178,6 +2212,22 @@ fn written_step(
                 proj_string_number(matrix[1][1])
             ),
         ),
+        ProjStringStep::Affine3d {
+            offsets,
+            matrix,
+            inverted,
+        } => {
+            let keys = [
+                "xoff", "s11", "s12", "s13", "yoff", "s21", "s22", "s23", "zoff", "s31", "s32",
+                "s33",
+            ];
+            let parameters: Vec<String> = keys
+                .iter()
+                .zip(super::affine_3d_parameter_texts(offsets, matrix))
+                .map(|(key, value)| format!("+{key}={value}"))
+                .collect();
+            (*inverted, format!("+proj=affine {}", parameters.join(" ")))
+        }
         ProjStringStep::NeverCancelled(text) => (false, text.clone()),
     };
     Ok(if inverted { inverted_text(&text) } else { text })
@@ -2240,6 +2290,11 @@ const METHODS_WITHOUT_COORDINATE_OPERATION_OPTIMIZATIONS: [i32; 9] = [
 
 fn turns_on_coordinate_operation_optimizations(operation: &CoordinateOperation) -> bool {
     match operation {
+        CoordinateOperation::Transformation(transformation)
+            if super::affine_3d_inverse(&transformation.method).is_some() =>
+        {
+            false
+        }
         CoordinateOperation::Transformation(transformation) => {
             transformation_method_code(transformation).map_or(true, |method| {
                 !METHODS_WITHOUT_COORDINATE_OPERATION_OPTIMIZATIONS.contains(&method.code)

@@ -1,8 +1,8 @@
 // adapted from PROJ src/transformations/affine.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::{NotExecutable, number};
-use crate::Error;
 use crate::iso19111::proj_pipeline::PipelineStep;
+use crate::{Error, ProjErrorCode};
 
 #[derive(Debug, Clone, Copy)]
 struct Coefficients {
@@ -17,22 +17,31 @@ pub(super) struct Affine {
     reverse: Option<Coefficients>,
 }
 
-fn reverse_coefficients(forward: &Coefficients) -> Option<Coefficients> {
+pub(in crate::operation_factory::execution) fn inverse_matrix(
+    matrix: &[[f64; 3]; 3],
+) -> Option<[[f64; 3]; 3]> {
     // affine.cpp computeReverseParameters, whose A to I are these cofactors
-    let [[a, b, c], [d, e, f], [g, h, i]] = forward.matrix;
+    let [[a, b, c], [d, e, f], [g, h, i]] = *matrix;
     let cofactors = [
         [e * i - f * h, -(d * i - f * g), d * h - e * g],
         [-(b * i - c * h), a * i - c * g, -(a * h - b * g)],
         [b * f - c * e, -(a * f - c * d), a * e - b * d],
     ];
     let determinant = a * cofactors[0][0] + b * cofactors[0][1] + c * cofactors[0][2];
-    if determinant == 0.0 || forward.time_scale == 0.0 {
+    if determinant == 0.0 {
+        return None;
+    }
+    Some(std::array::from_fn(|row| {
+        std::array::from_fn(|column| cofactors[column][row] / determinant)
+    }))
+}
+
+fn reverse_coefficients(forward: &Coefficients) -> Option<Coefficients> {
+    if forward.time_scale == 0.0 {
         return None;
     }
     Some(Coefficients {
-        matrix: std::array::from_fn(|row| {
-            std::array::from_fn(|column| cofactors[column][row] / determinant)
-        }),
+        matrix: inverse_matrix(&forward.matrix)?,
         time_scale: 1.0 / forward.time_scale,
     })
 }
@@ -52,10 +61,10 @@ impl Affine {
 
     pub(super) fn inverse(&self, [x, y, z, t]: [f64; 4]) -> Result<[f64; 4], Error> {
         // affine.cpp reverse_4d
-        let reverse = self.reverse.ok_or_else(|| {
-            Error::ProjectionError(
-                "affine: the matrix is not invertible, so the step has no inverse".to_string(),
-            )
+        // inv.cpp sets this error code for an affine step computeReverseParameters gives no inverse
+        let reverse = self.reverse.ok_or_else(|| Error::Proj {
+            code: ProjErrorCode::OtherNoInverseOp,
+            reason: "affine: the matrix is not invertible, so the step has no inverse".to_string(),
         })?;
         let [first, second, third] = reverse.matrix;
         let [x_offset, y_offset, z_offset, t_offset] = self.offsets;

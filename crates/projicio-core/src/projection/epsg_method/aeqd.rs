@@ -3,7 +3,7 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use super::geodesic::Geodesic;
-use super::math::{MeridianDistance, aasin};
+use super::math::{MeridianDistance, aasin, outside_domain};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -72,10 +72,6 @@ pub(super) struct AzimuthalEquidistant {
     mode: Mode,
     geodesic: Geodesic,
     variant: Variant,
-}
-
-fn outside_domain() -> Error {
-    Error::ProjectionError("coordinate outside the azimuthal equidistant domain".into())
 }
 
 impl AzimuthalEquidistant {

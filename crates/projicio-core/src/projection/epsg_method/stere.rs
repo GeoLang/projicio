@@ -2,7 +2,7 @@
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
-use super::math::tsfn;
+use super::math::{outside_domain, tsfn};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -27,10 +27,6 @@ pub(crate) struct Stereographic {
     cos_x1: f64,
     akm1: f64,
     mode: Mode,
-}
-
-fn outside_domain() -> Error {
-    Error::ProjectionError("stere: coordinate outside the projection domain".into())
 }
 
 fn ssfn(phit: f64, sinphi: f64, eccen: f64) -> f64 {

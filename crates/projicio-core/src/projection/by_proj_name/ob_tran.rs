@@ -1,54 +1,14 @@
-// adapted from PROJ src/projections/ob_tran.cpp and src/projections/latlong.cpp (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/projections/ob_tran.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::f64::consts::FRAC_PI_2;
 
-use super::{ForwardAndInverse, ProjNamedProjection, ProjectionSetup, SetupError};
-use crate::operation_factory::{RotatedProjection, rotated_projection};
+use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::operation_factory::{CoordinateUnits, RotatedProjection, rotated_projection};
 use crate::projection::epsg_method::math::{aasin, aatan2, adjlon};
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
-use crate::{Coord, Error, Geographic, Projection};
+use crate::{Coord, Error};
 
 const TOL: f64 = 1e-10;
-
-struct LongitudeLatitude;
-
-impl ClassicProjection for LongitudeLatitude {
-    fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
-        Ok(Coord::new(lp.lambda, lp.phi))
-    }
-
-    fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
-        Ok(LambdaPhi {
-            lambda: xy.x,
-            phi: xy.y,
-        })
-    }
-}
-
-struct EpsgMethodLink {
-    projection: Box<dyn Projection + Send + Sync>,
-    a: f64,
-}
-
-impl ClassicProjection for EpsgMethodLink {
-    fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
-        let xy = self
-            .projection
-            .forward(Geographic::new(lp.lambda.to_degrees(), lp.phi.to_degrees()))?;
-        // rotated_projection leaves +lon_0, +x_0 and +y_0 out of the EPSG method projection, so this is its fwd in units of the semi-major axis
-        Ok(Coord::new(xy.x / self.a, xy.y / self.a))
-    }
-
-    fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
-        let geographic = self
-            .projection
-            .inverse(Coord::new(xy.x * self.a, xy.y * self.a))?;
-        Ok(LambdaPhi {
-            lambda: geographic.lon.to_radians(),
-            phi: geographic.lat.to_radians(),
-        })
-    }
-}
 
 enum Rotation {
     // ob_tran.cpp o_forward and o_inverse
@@ -175,7 +135,7 @@ fn pole_from_equator_points(setup: &ProjectionSetup) -> Result<Pole, SetupError>
 }
 
 pub(super) fn ob_tran(setup: &ProjectionSetup) -> Result<ProjNamedProjection, SetupError> {
-    let rotated = rotated_projection(setup.parameters.parameters)?;
+    let RotatedProjection { link, right } = rotated_projection(setup.parameters.parameters)?;
     let parameters = &setup.parameters;
     let Pole {
         pole_longitude,
@@ -198,36 +158,16 @@ pub(super) fn ob_tran(setup: &ProjectionSetup) -> Result<ProjNamedProjection, Se
     } else {
         Rotation::Transverse
     };
-    let rotates_longitude_latitude = matches!(rotated, RotatedProjection::LongitudeLatitude);
-    let link: Box<dyn ClassicProjection + Send + Sync> = match rotated {
-        RotatedProjection::LongitudeLatitude => Box::new(LongitudeLatitude),
-        RotatedProjection::EpsgMethod(projection) => Box::new(EpsgMethodLink {
-            projection,
-            a: setup.ellipsoid.a,
-        }),
-        RotatedProjection::ProjNamed(projection) => match projection.projection {
-            ForwardAndInverse::Classic(link) | ForwardAndInverse::Projected(link) => link,
-            // ob_tran.cpp calls the rotated projection's fwd and inv, which sch.cpp leaves unset
-            ForwardAndInverse::ThreeDimensional(_) => {
-                return Err(SetupError::Unported(
-                    "ob_tran of a projection with only fwd3d and inv3d is not ported".to_string(),
-                ));
-            }
-        },
-    };
     let projection = setup.projection(GeneralOblique {
         link,
         pole_longitude,
         rotation,
     });
-    if !rotates_longitude_latitude {
+    if right != CoordinateUnits::Radians {
         return Ok(projection);
     }
-    // fwd.cpp and inv.cpp neither scale nor offset the PJ_IO_UNITS_WHATEVER output ob_tran.cpp gives over latlong
     Ok(ProjNamedProjection {
-        a: 1.0,
-        x0: 0.0,
-        y0: 0.0,
+        right: CoordinateUnits::Whatever,
         ..projection
     })
 }

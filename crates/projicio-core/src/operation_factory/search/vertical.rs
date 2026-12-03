@@ -237,6 +237,7 @@ fn geodetic_datum_name(crs: &Crs) -> Option<String> {
     match crs {
         Crs::Geographic(_) | Crs::Geodetic(_) => geodetic_datum(crs).map(datum_name),
         Crs::Projected(projected) => Some(datum_name(&projected.base_crs.datum)),
+        Crs::DerivedProjected(derived) => Some(datum_name(&derived.base_crs.base_crs.datum)),
         Crs::Bound(bound) => geodetic_datum_name(&bound.source_crs),
         Crs::Compound(compound) => compound.components.first().and_then(geodetic_datum_name),
         Crs::Vertical(_) | Crs::Engineering(_) => None,

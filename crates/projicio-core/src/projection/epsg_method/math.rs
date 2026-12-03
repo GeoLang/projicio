@@ -3,7 +3,7 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use super::{EllipsoidConstants, LambdaPhi};
-use crate::{Coord, Error};
+use crate::{Coord, Error, ProjErrorCode};
 
 pub(super) const AUXILIARY_ORDER: usize = 6;
 
@@ -216,9 +216,11 @@ pub(crate) fn sinhpsi2tanphi(taup: f64, e: f64) -> Result<f64, Error> {
             return Ok(tau);
         }
     }
-    Err(Error::ProjectionError(
-        "latitude from isometric latitude did not converge".into(),
-    ))
+    // phi2.cpp pj_sinhpsi2tanphi sets this error code when Newton's method does not converge
+    Err(Error::Proj {
+        code: ProjErrorCode::InvalidOpIllegalArgValue,
+        reason: "latitude from isometric latitude did not converge".into(),
+    })
 }
 
 pub(crate) fn phi2(ts0: f64, e: f64) -> Result<f64, Error> {
@@ -322,16 +324,16 @@ const PJ_EPS_LAT: f64 = 1e-12;
 pub(crate) fn prepare_angular_input(lambda: f64, phi: f64) -> Result<LambdaPhi, Error> {
     // fwd.cpp's fwd_prepare runs these checks before every step that takes angular input
     if phi.is_nan() || phi.abs() - FRAC_PI_2 > PJ_EPS_LAT {
-        return Err(Error::InvalidCoordinate(format!(
-            "latitude {} out of range",
-            phi.to_degrees()
-        )));
+        return Err(Error::Proj {
+            code: ProjErrorCode::CoordTransfmInvalidCoord,
+            reason: format!("latitude {} out of range", phi.to_degrees()),
+        });
     }
     if lambda.is_nan() || lambda.abs() > 10.0 {
-        return Err(Error::InvalidCoordinate(format!(
-            "longitude {} out of range",
-            lambda.to_degrees()
-        )));
+        return Err(Error::Proj {
+            code: ProjErrorCode::CoordTransfmInvalidCoord,
+            reason: format!("longitude {} out of range", lambda.to_degrees()),
+        });
     }
     Ok(LambdaPhi {
         lambda: adjlon(lambda),
@@ -342,7 +344,17 @@ pub(crate) fn prepare_angular_input(lambda: f64, phi: f64) -> Result<LambdaPhi, 
 const ONE_TOL: f64 = 1.000_000_000_000_01;
 
 pub(crate) fn outside_domain() -> Error {
-    Error::ProjectionError("coordinate outside the projection domain".into())
+    Error::Proj {
+        code: ProjErrorCode::CoordTransfmOutsideProjectionDomain,
+        reason: "coordinate outside the projection domain".into(),
+    }
+}
+
+pub(crate) fn illegal_argument_value(reason: String) -> Error {
+    Error::Proj {
+        code: ProjErrorCode::InvalidOpIllegalArgValue,
+        reason,
+    }
 }
 
 pub(crate) fn aasin_with_tolerance(v: f64, one_tolerance: f64) -> Result<f64, Error> {

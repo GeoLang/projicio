@@ -1,6 +1,6 @@
 // adapted from PROJ src/projections/eqc.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
-use super::math::MeridianDistance;
+use super::math::{MeridianDistance, illegal_argument_value};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -18,7 +18,7 @@ impl EquidistantCylindrical {
     pub(super) fn new(shape: &EllipsoidConstants, lat_ts: f64, phi0: f64) -> Result<Self, Error> {
         let cos_phi1 = lat_ts.cos();
         if cos_phi1 <= 0.0 {
-            return Err(Error::ProjectionError(
+            return Err(illegal_argument_value(
                 "eqc: |lat_ts| should be < 90 degrees".into(),
             ));
         }

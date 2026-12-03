@@ -37,13 +37,14 @@ use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, Meridian,
 };
 use crate::iso19111::crs::{
-    BoundCrs, CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs,
-    ProjectedCrs, VerticalCrs, Wkt1CompoundForm,
+    BoundCrs, CompoundCrs, Criterion, Crs, DerivedProjectedCrs, EngineeringCrs, GeodeticCrs,
+    GeographicCrs, ProjectedCrs, VerticalCrs, Wkt1CompoundForm,
 };
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EngineeringDatum, EnsembleMember, GeodeticDatum,
     GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
 };
+use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameTable, objects_named};
 use crate::iso19111::metadata::{Identifier, is_equivalent_name};
 use crate::iso19111::method_and_parameter_codes::{
     METHOD_NADCON, METHOD_NTV2, METHOD_VERTICAL_OFFSET_AND_SLOPE,
@@ -97,6 +98,7 @@ fn write_crs(f: &mut Formatter, crs: &Crs) -> Result<(), Error> {
         Crs::Vertical(crs) => write_vertical_crs(f, crs),
         Crs::Compound(crs) => write_compound_crs(f, crs),
         Crs::Engineering(crs) => write_engineering_crs(f, crs),
+        Crs::DerivedProjected(crs) => write_derived_projected_crs(f, crs),
     }
 }
 
@@ -1163,7 +1165,12 @@ fn write_conversion(
     }
 
     if wkt2 {
-        f.start_node("CONVERSION", !conversion.identifiers.is_empty());
+        let keyword = if f.use_deriving_conversion {
+            "DERIVINGCONVERSION"
+        } else {
+            "CONVERSION"
+        };
+        f.start_node(keyword, !conversion.identifiers.is_empty());
         f.add_quoted_string(&conversion.name);
     } else {
         f.enter();
@@ -1601,6 +1608,68 @@ fn write_projected_crs(f: &mut Formatter, crs: &ProjectedCrs) -> Result<(), Erro
     if !wkt2 && !f.use_esri_dialect {
         write_extension_node(f, crs);
     }
+    write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
+    f.end_node();
+    Ok(())
+}
+
+fn write_derived_projected_crs(f: &mut Formatter, crs: &DerivedProjectedCrs) -> Result<(), Error> {
+    // DerivedProjectedCRS::_exportToWKT
+    if !f.is_wkt2() || !f.use_2019_keywords {
+        return Err(formatting_error(
+            "DerivedProjectedCRS can only be exported to WKT2:2019",
+        ));
+    }
+    f.start_node("DERIVEDPROJCRS", !crs.identifiers.is_empty());
+    f.add_quoted_string(&crs.name);
+
+    let base = &crs.base_crs;
+    f.start_node("BASEPROJCRS", !base.identifiers.is_empty());
+    f.add_quoted_string(&base.name);
+    let base_geographic = &base.base_crs;
+    // DerivedProjectedCRS::_exportToWKT writes no identifier on BASEGEOGCRS
+    f.start_node("BASEGEOGCRS", !base_geographic.identifiers.is_empty());
+    f.add_quoted_string(&base_geographic.name);
+    write_datum(f, &base_geographic.datum);
+    write_prime_meridian(f, prime_meridian_of(&base_geographic.datum));
+    f.end_node();
+    let context = ConversionContext {
+        base_crs: base_geographic,
+        projected_crs_name: &base.name,
+    };
+    write_conversion(f, &base.conversion, &context)?;
+    // WKT2 18-010r11 has no BASEPROJCRS.CS, and PROJ writes one where the base unit is ambiguous
+    let base_axes = &base.coordinate_system.axes;
+    let ambiguous_unit = base_axes
+        .first()
+        .is_some_and(|axis| !axis.unit.has_same_name(&UnitOfMeasure::metre()))
+        && base.identifiers.is_empty();
+    if ambiguous_unit {
+        let known_base_crs =
+            objects_named(NameTable::ProjectedCrs, &base.name, EPSG_NAME_SEARCH).len() == 1;
+        if !known_base_crs {
+            write_coordinate_system(f, "Cartesian", base_axes);
+        }
+    }
+    if crs.identifiers.is_empty() {
+        write_ids(f, &base.identifiers);
+    }
+    f.end_node();
+
+    f.use_deriving_conversion = true;
+    let context = ConversionContext {
+        base_crs: base_geographic,
+        projected_crs_name: &crs.name,
+    };
+    let result = write_conversion(f, &crs.deriving_conversion, &context);
+    f.use_deriving_conversion = false;
+    result?;
+
+    write_coordinate_system(
+        f,
+        crs.coordinate_system.wkt2_type(),
+        crs.coordinate_system.axes(),
+    );
     write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
     f.end_node();
     Ok(())

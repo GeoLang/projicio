@@ -1,0 +1,154 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "Transformation",
+  "name": "Site grid to plant grid",
+  "source_crs": {
+    "type": "EngineeringCRS",
+    "name": "Site grid",
+    "datum": {
+      "name": "Site datum"
+    },
+    "coordinate_system": {
+      "subtype": "Cartesian",
+      "axis": [
+        {
+          "name": "X",
+          "abbreviation": "X",
+          "direction": "east",
+          "unit": "metre"
+        },
+        {
+          "name": "Y",
+          "abbreviation": "Y",
+          "direction": "north",
+          "unit": "metre"
+        },
+        {
+          "name": "Z",
+          "abbreviation": "Z",
+          "direction": "up",
+          "unit": "metre"
+        }
+      ]
+    }
+  },
+  "target_crs": {
+    "type": "EngineeringCRS",
+    "name": "Plant grid",
+    "datum": {
+      "name": "Plant datum"
+    },
+    "coordinate_system": {
+      "subtype": "Cartesian",
+      "axis": [
+        {
+          "name": "X",
+          "abbreviation": "X",
+          "direction": "east",
+          "unit": "metre"
+        },
+        {
+          "name": "Y",
+          "abbreviation": "Y",
+          "direction": "north",
+          "unit": "metre"
+        },
+        {
+          "name": "Z",
+          "abbreviation": "Z",
+          "direction": "up",
+          "unit": "metre"
+        }
+      ]
+    }
+  },
+  "method": {
+    "name": "3D Affine parametric transformation"
+  },
+  "parameters": [
+    {
+      "name": "A0",
+      "value": 1000,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8623
+      }
+    },
+    {
+      "name": "A1",
+      "value": 0.999,
+      "unit": "unity",
+      "id": {
+        "authority": "EPSG",
+        "code": 8624
+      }
+    },
+    {
+      "name": "A2",
+      "value": -0.02,
+      "unit": "unity",
+      "id": {
+        "authority": "EPSG",
+        "code": 8625
+      }
+    },
+    {
+      "name": "A3",
+      "value": 0.001,
+      "unit": "unity"
+    },
+    {
+      "name": "B0",
+      "value": 2000,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8639
+      }
+    },
+    {
+      "name": "B1",
+      "value": 0.02,
+      "unit": "unity",
+      "id": {
+        "authority": "EPSG",
+        "code": 8640
+      }
+    },
+    {
+      "name": "B2",
+      "value": 0.999,
+      "unit": "unity",
+      "id": {
+        "authority": "EPSG",
+        "code": 8641
+      }
+    },
+    {
+      "name": "B3",
+      "value": -0.002,
+      "unit": "unity"
+    },
+    {
+      "name": "C0",
+      "value": 30,
+      "unit": "metre"
+    },
+    {
+      "name": "C1",
+      "value": 0.0005,
+      "unit": "unity"
+    },
+    {
+      "name": "C2",
+      "value": 0.0007,
+      "unit": "unity"
+    },
+    {
+      "name": "C3",
+      "value": 1.0001,
+      "unit": "unity"
+    }
+  ]
+}

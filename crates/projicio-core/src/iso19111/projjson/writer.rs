@@ -8,8 +8,8 @@ use crate::iso19111::coordinate_operation::{
 };
 use crate::iso19111::coordinate_system::{CoordinateSystemAxis, Meridian};
 use crate::iso19111::crs::{
-    BoundCrs, CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs, GeoidModel,
-    ProjectedCrs, VerticalCrs,
+    BoundCrs, CompoundCrs, Criterion, Crs, DerivedProjectedCrs, EngineeringCrs, GeodeticCrs,
+    GeographicCrs, GeoidModel, ProjectedCrs, VerticalCrs,
 };
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, EnsembleMember,
@@ -847,6 +847,30 @@ fn write_engineering_crs(f: &mut Formatter, crs: &EngineeringCrs) {
     });
 }
 
+fn write_derived_projected_crs(f: &mut Formatter, crs: &DerivedProjectedCrs) {
+    // DerivedCRS::_exportToJSON
+    f.object(
+        Some("DerivedProjectedCRS"),
+        !crs.identifiers.is_empty(),
+        |f| {
+            f.name_or_unnamed(&crs.name);
+            f.writer.add_key("base_crs");
+            write_projected_crs(f, &crs.base_crs);
+            f.writer.add_key("conversion");
+            f.omit_type_in_immediate_child = true;
+            write_conversion(f, &crs.deriving_conversion);
+            f.writer.add_key("coordinate_system");
+            f.omit_type_in_immediate_child = true;
+            write_coordinate_system(
+                f,
+                crs.coordinate_system.wkt2_type(),
+                crs.coordinate_system.axes(),
+            );
+            write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
+        },
+    );
+}
+
 fn write_crs(f: &mut Formatter, crs: &Crs) {
     match crs {
         Crs::Geographic(crs) => write_geographic_crs(f, crs),
@@ -856,6 +880,7 @@ fn write_crs(f: &mut Formatter, crs: &Crs) {
         Crs::Vertical(crs) => write_vertical_crs(f, crs),
         Crs::Compound(crs) => write_compound_crs(f, crs),
         Crs::Engineering(crs) => write_engineering_crs(f, crs),
+        Crs::DerivedProjected(crs) => write_derived_projected_crs(f, crs),
     }
 }
 

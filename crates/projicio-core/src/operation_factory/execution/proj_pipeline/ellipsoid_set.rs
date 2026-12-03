@@ -4,9 +4,10 @@ use std::f64::consts::FRAC_PI_2;
 
 use super::{
     NotExecutable, PARAMETERS_SUPPRESSING_DEFAULT_ELLIPSOID, PipelineStep, parsed_number, refused,
+    refused_with,
 };
-use crate::Ellipsoid;
 use crate::iso19111::{dmstor, proj_named_ellipsoid};
+use crate::{Ellipsoid, ProjErrorCode};
 
 // datums.cpp pj_datums, with the ellps= parameter datum_set.cpp appends for each datum
 const DATUM_ELLIPSOIDS: [(&str, &str); 10] = [
@@ -215,7 +216,11 @@ fn spherified(step: &PipelineStep, fields: EllipsoidFields) -> Result<Ellipsoid,
         "R_g" => (a * b).sqrt(),
         "R_h" => {
             if a + b == 0.0 {
-                return Err(refused(step, "R_h of an ellipsoid whose axes sum to zero"));
+                return Err(refused_with(
+                    step,
+                    ProjErrorCode::CoordTransfmOutsideProjectionDomain,
+                    "R_h of an ellipsoid whose axes sum to zero",
+                ));
             }
             (2.0 * a * b) / (a + b)
         }
@@ -256,9 +261,13 @@ pub(super) fn step_ellipsoid(step: &PipelineStep) -> Result<Ellipsoid, NotExecut
     let named = named_ellipsoid(step)?;
     let a = match step.value("a") {
         Some(text) => major_axis(step, "a", text)?,
-        None => named
-            .map(|named| named.a)
-            .ok_or_else(|| refused(step, "Major axis not given"))?,
+        None => named.map(|named| named.a).ok_or_else(|| {
+            refused_with(
+                step,
+                ProjErrorCode::InvalidOpMissingArg,
+                "Major axis not given",
+            )
+        })?,
     };
     let f = named.map_or(0.0, |named| named.f);
     let fields = EllipsoidFields {

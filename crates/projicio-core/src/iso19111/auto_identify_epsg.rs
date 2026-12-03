@@ -399,7 +399,10 @@ impl Crs {
                 identified.components[0] = crs.components[0].auto_identify_epsg()?;
                 Crs::Compound(identified)
             }
-            Crs::Geodetic(_) | Crs::Vertical(_) | Crs::Engineering(_) => self.clone(),
+            Crs::Geodetic(_)
+            | Crs::Vertical(_)
+            | Crs::Engineering(_)
+            | Crs::DerivedProjected(_) => self.clone(),
         })
     }
 }

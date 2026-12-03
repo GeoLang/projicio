@@ -3,9 +3,9 @@
 use std::f64::consts::PI;
 
 use super::geotiff::GeoTiffShiftBands;
-use crate::Error;
 use crate::projection::epsg_method::LambdaPhi;
 use crate::projection::epsg_method::math::adjlon;
+use crate::{Error, ProjErrorCode};
 
 const GRID_SHIFT_RELATIVE_TOLERANCE: f64 = 1e-5;
 
@@ -162,11 +162,14 @@ pub(super) fn cell_position_fits_int32(position: f64) -> bool {
 }
 
 pub(super) fn outside_grid(name: &str, point: LambdaPhi) -> Error {
-    Error::GridError(format!(
-        "longitude {} latitude {} is outside grid {name}",
-        point.lambda.to_degrees(),
-        point.phi.to_degrees(),
-    ))
+    Error::Proj {
+        code: ProjErrorCode::CoordTransfmOutsideGrid,
+        reason: format!(
+            "longitude {} latitude {} is outside grid {name}",
+            point.lambda.to_degrees(),
+            point.phi.to_degrees(),
+        ),
+    }
 }
 
 struct FirstInterpolation<'a> {
@@ -204,6 +207,25 @@ impl HorizontalShiftGridSet {
 
     pub fn covers(&self, point: LambdaPhi) -> bool {
         self.grid_at(point).is_some()
+    }
+
+    pub fn value(&self, point: LambdaPhi) -> Result<LambdaPhi, Error> {
+        // grids.cpp pj_hgrid_value, where ntv1, ntv2 and ctable2 longitude shifts stay positive west as stored in the file
+        let grid = self
+            .grid_at(point)
+            .ok_or_else(|| outside_grid(&self.name, point))?;
+        let offset = grid.extent.offset_from_corner(point, grid.extent.epsilon());
+        let shift = grid
+            .interpolate(offset)?
+            .ok_or_else(|| outside_grid(&self.name, point))?;
+        let lambda = match grid.nodes {
+            ShiftNodes::Radians(_) => -shift.lambda,
+            ShiftNodes::GeoTiff(_) => shift.lambda,
+        };
+        Ok(LambdaPhi {
+            lambda,
+            phi: shift.phi,
+        })
     }
 
     fn first_interpolation(&self, point: LambdaPhi) -> Result<FirstInterpolation<'_>, Error> {

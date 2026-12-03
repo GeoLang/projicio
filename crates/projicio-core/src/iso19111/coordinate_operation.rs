@@ -494,7 +494,8 @@ fn crs_qualifier(crs: &Crs) -> &'static str {
         | Crs::Bound(_)
         | Crs::Vertical(_)
         | Crs::Compound(_)
-        | Crs::Engineering(_) => "",
+        | Crs::Engineering(_)
+        | Crs::DerivedProjected(_) => "",
     }
 }
 

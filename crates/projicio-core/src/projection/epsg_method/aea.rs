@@ -2,7 +2,7 @@
 
 use std::f64::consts::FRAC_PI_2;
 
-use super::math::{AuthalicLatitude, authalic_q, msfn};
+use super::math::{AuthalicLatitude, authalic_q, illegal_argument_value, msfn, outside_domain};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -29,11 +29,7 @@ enum Form {
 }
 
 fn invalid(message: &str) -> Error {
-    Error::ProjectionError(format!("aea: {message}"))
-}
-
-fn outside_domain() -> Error {
-    Error::ProjectionError("aea: coordinate outside the projection domain".into())
+    illegal_argument_value(format!("aea: {message}"))
 }
 
 impl AlbersEqualArea {

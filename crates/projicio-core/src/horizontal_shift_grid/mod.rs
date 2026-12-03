@@ -26,15 +26,18 @@ use crate::iso19111::{Criterion, Crs};
 use crate::projection::epsg_method::LambdaPhi;
 use crate::projection::epsg_method::math::prepare_angular_input;
 use crate::registry::{OperationCode, OperationKind};
-use crate::{DatumTransformation, Ellipsoid, Error, GeodeticCoord, registry};
+use crate::{DatumTransformation, Ellipsoid, Error, GeodeticCoord, ProjErrorCode, registry};
 pub(crate) use defmodel::DeformationModel;
 use defmodel::MasterFile;
-pub(crate) use deformation::{DeformationTime, VelocityGridShift};
+pub(crate) use deformation::{
+    DeformationTime, VelocityGridShift, VelocityGrids, horizontal_and_vertical_velocity_grids,
+};
 use geotiff::{
     GenericShiftGridSet, GeoTiffRaster, generic_shift_grids, horizontal_shift_grids,
     vertical_shift_grids,
 };
 use grid::HorizontalShiftGridSet;
+pub(crate) use gridshift::GridInterpolation;
 pub use gridshift::HeightOffset;
 use gridshift::HorizontalOffsetGrids;
 pub(crate) use tinshift::TinShift;
@@ -273,7 +276,7 @@ pub(crate) const NULL_GRID: &str = "null";
 fn finite_input(point: GeodeticCoord) -> Result<LambdaPhi, Error> {
     // inv.cpp inv_prepare and gridshift.cpp grid_apply_internal turn HUGE_VAL input into an error
     if !(point.longitude.is_finite() && point.latitude.is_finite()) {
-        return Err(Error::InvalidCoordinate(format!(
+        return Err(Error::ProjectionError(format!(
             "longitude {} latitude {} is not finite",
             point.longitude.to_degrees(),
             point.latitude.to_degrees()
@@ -323,18 +326,21 @@ impl DatumTransformation for HorizontalOffsetGrids {
     }
 }
 
-enum GridListMember {
+enum GridListMember<Grids> {
     Null,
-    Grids(Arc<HorizontalShiftGridSet>),
+    Grids(Arc<Grids>),
 }
 
 struct HorizontalGridShiftList {
-    members: Vec<GridListMember>,
+    members: Vec<GridListMember<HorizontalShiftGridSet>>,
     list: String,
 }
 
 impl HorizontalGridShiftList {
-    fn member_at(&self, point: LambdaPhi) -> Result<&GridListMember, Error> {
+    fn member_at(
+        &self,
+        point: LambdaPhi,
+    ) -> Result<&GridListMember<HorizontalShiftGridSet>, Error> {
         // grids.cpp findGrid takes the first grid set holding the point
         self.members
             .iter()
@@ -342,13 +348,14 @@ impl HorizontalGridShiftList {
                 GridListMember::Null => true,
                 GridListMember::Grids(grids) => grids.covers(point),
             })
-            .ok_or_else(|| {
-                Error::GridError(format!(
+            .ok_or_else(|| Error::Proj {
+                code: ProjErrorCode::CoordTransfmOutsideGrid,
+                reason: format!(
                     "longitude {} latitude {} is outside every grid of {}",
                     point.lambda.to_degrees(),
                     point.phi.to_degrees(),
                     self.list
-                ))
+                ),
             })
     }
 }
@@ -375,37 +382,40 @@ impl DatumTransformation for HorizontalGridShiftList {
     }
 }
 
-fn horizontal_grid_shift_list(
+fn list_member_grid(entry: &GridListEntry) -> Result<Option<RegisteredGrid>, Error> {
+    // grids.cpp getListOfGridSets, pj_vgrid_init and pj_generic_grid_init leave out a missing grid marked optional, and any other missing grid fails the list
+    if entry.optional {
+        return Ok(registered_grid(entry.name));
+    }
+    required_grid(entry.name).map(Some)
+}
+
+fn grid_list<Grids>(
     list: &str,
-) -> Result<Box<dyn DatumTransformation + Send + Sync>, Error> {
-    // grids.cpp getListOfGridSets: a missing grid marked optional is left out, any other missing grid fails the list
+    open: fn(&GridFile, &str) -> Result<Arc<Grids>, String>,
+) -> Result<Vec<GridListMember<Grids>>, Error> {
     let mut members = Vec::new();
     for entry in grid_list_entries(list) {
         if entry.name == NULL_GRID {
             members.push(GridListMember::Null);
             continue;
         }
-        match registered_grid(entry.name) {
-            Some(grid) => members.push(GridListMember::Grids(
-                grid.file
-                    .horizontal_shift_grids(&grid.name)
-                    .map_err(|reason| {
-                        Error::GridError(format!(
-                            "grid {} cannot serve {list}: {reason}",
-                            grid.name
-                        ))
-                    })?,
-            )),
-            None if entry.optional => {}
-            None => {
-                return Err(Error::GridError(format!(
-                    "grid {} is not registered, register it under any of {}",
-                    entry.name,
-                    accepted_names(entry.name).join(", ")
-                )));
-            }
-        }
+        let Some(grid) = list_member_grid(&entry)? else {
+            continue;
+        };
+        members.push(GridListMember::Grids(
+            open(&grid.file, &grid.name).map_err(|reason| {
+                Error::GridError(format!("grid {} cannot serve {list}: {reason}", grid.name))
+            })?,
+        ));
     }
+    Ok(members)
+}
+
+fn horizontal_grid_shift_list(
+    list: &str,
+) -> Result<Box<dyn DatumTransformation + Send + Sync>, Error> {
+    let members = grid_list(list, GridFile::horizontal_shift_grids)?;
     if members.is_empty() {
         return Err(Error::GridError(format!(
             "none of the grids {list} is registered"
@@ -523,7 +533,10 @@ pub fn grid_transformation_from_epsg_method(
                 .generic_shift_grids(&grid.name)
                 .map_err(unusable)?;
             // substitutePROJAlternativeGridNames turns NADCON5 into a gridshift step whose height band applies
-            Box::new(HorizontalOffsetGrids::new(grids, HeightOffset::Applied).map_err(unusable)?)
+            Box::new(
+                HorizontalOffsetGrids::new(vec![grids], HeightOffset::Applied, None)
+                    .map_err(unusable)?,
+            )
         }
         GridMethod::GeocentricTranslation => {
             // singleoperation.cpp substitutes no reversed file for this method
@@ -547,6 +560,7 @@ pub fn grid_transformation_from_epsg_method(
                 source_ellipsoid,
                 target_ellipsoid,
                 interpolation_crs,
+                1.0,
             )?)
         }
     };
@@ -573,11 +587,54 @@ pub fn general_shift_grid_transformation(
         .generic_shift_grids(&grid.name)
         .map_err(unusable)?;
     let transformation: Box<dyn DatumTransformation + Send + Sync> =
-        Box::new(HorizontalOffsetGrids::new(grids, height_offset).map_err(unusable)?);
+        Box::new(HorizontalOffsetGrids::new(vec![grids], height_offset, None).map_err(unusable)?);
     if grid.file_applies_in_reverse {
         return Ok(Box::new(ReversedFile(transformation)));
     }
     Ok(transformation)
+}
+
+pub(crate) struct ProjGridShift {
+    pub(crate) transformation: Box<dyn DatumTransformation + Send + Sync>,
+    pub(crate) is_projected: bool,
+}
+
+pub(crate) fn proj_grid_shift(
+    list: &str,
+    height_offset: HeightOffset,
+    interpolation: Option<GridInterpolation>,
+) -> Result<ProjGridShift, Error> {
+    // gridshift.cpp opens +grids through grids.cpp pj_generic_grid_init, by the names filemanager.cpp looks up, never reversed
+    let mut grid_sets = Vec::new();
+    for entry in grid_list_entries(list) {
+        // grids.cpp GenericShiftGridSet::open gives "null" a grid without TYPE, which gridshift.cpp checkGridTypes refuses
+        if entry.name == NULL_GRID {
+            return Err(Error::GridError(format!(
+                "grids {list} cannot serve gridshift: Missing TYPE metadata item in grid(s)."
+            )));
+        }
+        let Some(grid) = list_member_grid(&entry)? else {
+            continue;
+        };
+        grid_sets.push(
+            grid.file
+                .generic_shift_grids(&grid.name)
+                .map_err(|reason| {
+                    Error::GridError(format!(
+                        "grid {} cannot serve gridshift: {reason}",
+                        grid.name
+                    ))
+                })?,
+        );
+    }
+    let grids =
+        HorizontalOffsetGrids::new(grid_sets, height_offset, interpolation).map_err(|reason| {
+            Error::GridError(format!("grids {list} cannot serve gridshift: {reason}"))
+        })?;
+    Ok(ProjGridShift {
+        is_projected: grids.is_projected(),
+        transformation: Box::new(grids),
+    })
 }
 
 pub(crate) struct RegisteredTinShift {
@@ -613,11 +670,7 @@ fn usable_in_its_own_direction(grid: RegisteredGrid, user: &str) -> Result<Regis
     Ok(grid)
 }
 
-pub(crate) fn velocity_grid_shift(
-    file_name: &str,
-    ellipsoid: &Ellipsoid,
-    time: DeformationTime,
-) -> Result<VelocityGridShift, Error> {
+pub(crate) fn velocity_grids(file_name: &str) -> Result<VelocityGrids, Error> {
     // singleoperation.cpp writes the velocity grid methods as a deformation step with +grids
     let grid = usable_in_its_own_direction(required_grid(file_name)?, "deformation")?;
     let grids = grid
@@ -629,13 +682,30 @@ pub(crate) fn velocity_grid_shift(
                 grid.name
             ))
         })?;
-    VelocityGridShift::new(grids, ellipsoid, time)
+    Ok(VelocityGrids::east_north_up(grids))
+}
+
+pub(crate) fn velocity_grid_shift(
+    file_name: &str,
+    ellipsoid: &Ellipsoid,
+    time: DeformationTime,
+) -> Result<VelocityGridShift, Error> {
+    VelocityGridShift::new(velocity_grids(file_name)?, ellipsoid, time)
 }
 
 pub(crate) fn geocentric_translation_grid(
     file_name: &str,
 ) -> Result<GeocentricTranslationGrids, Error> {
-    // singleoperation.cpp writes this xyzgridshift step with neither ellipsoid nor grid_ref, which leaves pj_init's GRS80 and the input CRS
+    // singleoperation.cpp writes this xyzgridshift step with no ellipsoid, grid_ref or multiplier, which leaves pj_init's GRS80, the input CRS and 1
+    proj_geocentric_translation_grid(file_name, &Ellipsoid::GRS80, InterpolationCrs::Source, 1.0)
+}
+
+pub(crate) fn proj_geocentric_translation_grid(
+    file_name: &str,
+    ellipsoid: &Ellipsoid,
+    grid_reference: InterpolationCrs,
+    multiplier: f64,
+) -> Result<GeocentricTranslationGrids, Error> {
     let grid = usable_in_its_own_direction(required_grid(file_name)?, "xyzgridshift")?;
     let grids = grid
         .file
@@ -646,12 +716,8 @@ pub(crate) fn geocentric_translation_grid(
                 grid.name
             ))
         })?;
-    GeocentricTranslationGrids::new(
-        grids,
-        &Ellipsoid::GRS80,
-        &Ellipsoid::GRS80,
-        InterpolationCrs::Source,
-    )
+    // xyzgridshift.cpp's cart step, on the step's ellipsoid, places the point in the grid
+    GeocentricTranslationGrids::new(grids, ellipsoid, ellipsoid, grid_reference, multiplier)
 }
 
 pub(crate) fn deformation_model(

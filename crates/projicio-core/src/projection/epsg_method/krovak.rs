@@ -2,6 +2,7 @@
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
+use super::math::{illegal_argument_value, outside_domain};
 use super::{ClassicProjection, LambdaPhi, Origin};
 use crate::{Coord, Error};
 
@@ -58,7 +59,7 @@ fn mod_krovak_compute_dx_dy(xr: f64, yr: f64) -> Correction {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum KrovakAxes {
+pub(crate) enum KrovakAxes {
     EastingNorthing,
     // krovak.cpp's +czech
     WestingSouthing,
@@ -112,7 +113,7 @@ impl Krovak {
         let g = ((1.0 + e * phi0.sin()) / (1.0 - e * phi0.sin())).powf(alpha * e / 2.0);
         let tan_half_phi0_plus_pi_4 = (phi0 / 2.0 + FRAC_PI_4).tan();
         if tan_half_phi0_plus_pi_4 == 0.0 {
-            return Err(Error::ProjectionError(
+            return Err(illegal_argument_value(
                 "invalid value for lat_0: lat_0 + PI/4 should be different from 0".into(),
             ));
         }
@@ -237,8 +238,7 @@ impl ClassicProjection for Krovak {
             }
             fi1 = phi;
         }
-        Err(Error::ProjectionError(
-            "Krovak inverse latitude did not converge".into(),
-        ))
+        // krovak.cpp krovak_e_inverse sets this error code when the latitude does not converge
+        Err(outside_domain())
     }
 }

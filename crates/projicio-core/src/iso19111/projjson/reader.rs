@@ -12,11 +12,11 @@ use crate::iso19111::coordinate_operation::{
 };
 use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, Meridian,
-    RangeMeaning, VerticalCs,
+    OrdinalCs, RangeMeaning, VerticalCs,
 };
 use crate::iso19111::crs::{
-    BoundCrs, CompoundCrs, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs, GeoidModel,
-    ProjectedCrs, VerticalCrs,
+    BoundCrs, CompoundCrs, Crs, DerivedProjectedCrs, EngineeringCrs, GeodeticCrs, GeographicCrs,
+    GeoidModel, ProjectedCrs, VerticalCrs,
 };
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
@@ -345,11 +345,11 @@ fn build_crs(j: &Object) -> Result<Crs, Error> {
         "VerticalCRS" => Ok(Crs::Vertical(build_vertical_crs(j)?)),
         "CompoundCRS" => Ok(Crs::Compound(build_compound_crs(j)?)),
         "EngineeringCRS" => Ok(Crs::Engineering(build_engineering_crs(j)?)),
+        "DerivedProjectedCRS" => Ok(Crs::DerivedProjected(build_derived_projected_crs(j)?)),
         "ParametricCRS"
         | "TemporalCRS"
         | "DerivedGeodeticCRS"
         | "DerivedGeographicCRS"
-        | "DerivedProjectedCRS"
         | "DerivedVerticalCRS"
         | "DerivedEngineeringCRS"
         | "DerivedParametricCRS"
@@ -627,8 +627,9 @@ fn build_coordinate_system(j: &Object) -> Result<CoordinateSystem, Error> {
         "ellipsoidal" | "Cartesian" => Err(parse_error("Expected 2 or 3 axis")),
         "vertical" if axes.len() == 1 => Ok(CoordinateSystem::Vertical(VerticalCs { axes })),
         "vertical" => Err(parse_error("Expected 1 axis")),
-        "affine" | "spherical" | "ordinal" | "parametric" | "TemporalDateTime"
-        | "TemporalCount" | "TemporalMeasure" => Err(parse_error(format!(
+        "ordinal" => Ok(CoordinateSystem::Ordinal(OrdinalCs { axes })),
+        "affine" | "spherical" | "parametric" | "TemporalDateTime" | "TemporalCount"
+        | "TemporalMeasure" => Err(parse_error(format!(
             "{subtype} coordinate systems are not supported"
         ))),
         _ => Err(parse_error("Unhandled value for subtype")),
@@ -836,6 +837,25 @@ fn build_engineering_crs(j: &Object) -> Result<EngineeringCrs, Error> {
         remarks: usage.remarks,
         domains: usage.domains,
         datum,
+        coordinate_system,
+    })
+}
+
+fn build_derived_projected_crs(j: &Object) -> Result<DerivedProjectedCrs, Error> {
+    // JSONParser::buildDerivedCRS<DerivedProjectedCRS, ProjectedCRS>
+    let Crs::Projected(base_crs) = build_crs(get_object(j, "base_crs")?)? else {
+        return Err(parse_error("base_crs not of expected type"));
+    };
+    let coordinate_system = build_coordinate_system(get_object(j, "coordinate_system")?)?;
+    let deriving_conversion = build_conversion(get_object(j, "conversion")?)?;
+    let usage = build_usage(j)?;
+    Ok(DerivedProjectedCrs {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        remarks: usage.remarks,
+        domains: usage.domains,
+        base_crs: Box::new(base_crs),
+        deriving_conversion,
         coordinate_system,
     })
 }

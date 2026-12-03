@@ -135,7 +135,7 @@ fn required_array<'a>(object: &'a Map<String, Value>, key: &str) -> Result<&'a V
 
 #[derive(Debug, Clone, Copy)]
 struct SpatialExtent {
-    // degrees
+    // degrees for a geographic definition CRS, the projected CRS's units otherwise
     minimum_x: f64,
     minimum_y: f64,
     maximum_x: f64,
@@ -163,14 +163,19 @@ impl SpatialExtent {
         })
     }
 
-    fn radians(&self) -> [f64; 4] {
-        [
+    fn normalized(&self, is_geographic: bool) -> [f64; 4] {
+        // defmodel.hpp SpatialExtent's minxNormalized and the others, radians for a geographic definition CRS
+        let bounds = [
             self.minimum_x,
             self.minimum_y,
             self.maximum_x,
             self.maximum_y,
-        ]
-        .map(f64::to_radians)
+        ];
+        if is_geographic {
+            bounds.map(f64::to_radians)
+        } else {
+            bounds
+        }
     }
 }
 
@@ -776,6 +781,25 @@ pub struct DeformationModel {
     eccentricity_squared: f64,
     // defmodel.cpp's cart step, on the step's ellipsoid
     cart: GeocentricConversion,
+    is_geographic: bool,
+}
+
+fn projected_incompatibility(master: &MasterFile) -> Option<&'static str> {
+    // defmodel_impl.hpp's Evaluator constructor raises for these with a projected definition CRS, in this order
+    if master.horizontal_unit_is_degree {
+        return Some("horizontal_offset_unit = degree");
+    }
+    if !master.is_addition {
+        return Some("horizontal_offset_method = geocentric");
+    }
+    if master
+        .components
+        .iter()
+        .any(|component| !component.bilinear)
+    {
+        return Some("interpolation_method = geocentric_bilinear");
+    }
+    None
 }
 
 impl DeformationModel {
@@ -784,12 +808,12 @@ impl DeformationModel {
         master: Arc<MasterFile>,
         ellipsoid: &Ellipsoid,
     ) -> Result<Self, Error> {
-        // defmodel_impl.hpp's Evaluator constructor, for a geographic definition CRS
-        // TODO: projected definition CRSs, whose grids geotiff.rs refuses for their projected georeferencing
-        if !is_geographic_crs(&master.definition_crs) {
+        // defmodel_impl.hpp's Evaluator constructor
+        let is_geographic = is_geographic_crs(&master.definition_crs);
+        let incompatibility = projected_incompatibility(&master).filter(|_| !is_geographic);
+        if let Some(incompatibility) = incompatibility {
             return Err(Error::GridError(format!(
-                "deformation model {file_name}: definition_crs {} is projected, and projected definition CRS grids are not read",
-                master.definition_crs
+                "deformation model {file_name}: definition_crs = projected CRS and {incompatibility} are incompatible"
             )));
         }
         let b = ellipsoid.b();
@@ -800,7 +824,12 @@ impl DeformationModel {
             b,
             eccentricity_squared: 1.0 - (b * b) / (ellipsoid.a * ellipsoid.a),
             cart: GeocentricConversion::new(ellipsoid)?,
+            is_geographic,
         })
+    }
+
+    pub fn is_geographic(&self) -> bool {
+        self.is_geographic
     }
 
     fn outside(&self, x: f64, y: f64, epoch: f64) -> Error {
@@ -819,16 +848,21 @@ impl DeformationModel {
         // defmodel_impl.hpp Evaluator::forward
         let [mut x, mut y, z] = input;
         let mut output = input;
-        let epsilon = 1e-10;
+        let is_geographic = self.is_geographic;
+        let epsilon = if is_geographic { 1e-10 } else { 1e-5 };
         let master = &*self.master;
-        let model_extent = master.extent.radians();
-        while x < model_extent[0] - epsilon {
+        let model_extent = master.extent.normalized(is_geographic);
+        while is_geographic && x < model_extent[0] - epsilon {
             x += 2.0 * PI;
         }
-        while x > model_extent[2] + epsilon {
+        while is_geographic && x > model_extent[2] + epsilon {
             x -= 2.0 * PI;
         }
-        let model_margin = 0.1_f64.to_radians();
+        let model_margin = if is_geographic {
+            0.1_f64.to_radians()
+        } else {
+            10000.0
+        };
         if !bounding_box_check(
             &mut x,
             &mut y,
@@ -851,7 +885,7 @@ impl DeformationModel {
             if component.displacement_type == DisplacementType::None {
                 continue;
             }
-            let extent = component.extent.radians();
+            let extent = component.extent.normalized(is_geographic);
             let (mut grid_x, mut grid_y) = (x, y);
             if !bounding_box_check(&mut grid_x, &mut grid_y, for_inverse, extent, epsilon, 0.0) {
                 continue;
@@ -959,6 +993,9 @@ impl DeformationModel {
         if master.horizontal_unit_is_degree {
             output[0] += delta_lambda;
             output[1] += delta_phi;
+        } else if master.is_addition && !is_geographic {
+            output[0] += delta_east;
+            output[1] += delta_north;
         } else if master.is_addition {
             // defmodel_impl.hpp DeltaEastingNorthingToLongLat
             let cos_phi = sin_cos_phi.map_or_else(|| y.cos(), |(_, cos_phi)| cos_phi);
@@ -1021,7 +1058,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::horizontal_shift_grid::{deformation_model, register_file, register_from_directory};
+    use crate::horizontal_shift_grid::{deformation_model, register_from_directory};
 
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/defmodel");
     // cct -d 12 prints twelve decimals of a degree
@@ -1152,22 +1189,6 @@ mod tests {
             model.inverse(forward, 2020.0).unwrap(),
             [45.0, -89.5, 15.0],
             1e-9,
-        );
-    }
-
-    #[test]
-    fn projected_definition_crs_is_refused() {
-        // gie runs simple_model_projected.json on a grid in EPSG:2193 metres, which geotiff.rs does not read
-        let path = Path::new(FIXTURES).join("tests/simple_model_projected.json");
-        register_file("tests/simple_model_projected.json", path).unwrap();
-        let error = deformation_model("tests/simple_model_projected.json", &Ellipsoid::GRS80)
-            .err()
-            .expect("a projected definition CRS is refused");
-        assert!(
-            error
-                .to_string()
-                .contains("projected definition CRS grids are not read"),
-            "{error}"
         );
     }
 

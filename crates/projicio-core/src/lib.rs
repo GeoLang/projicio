@@ -15,7 +15,7 @@ pub use datum_transformation::{
     geocentric_transformation_from_epsg_method, transformation_from_epsg_method,
 };
 pub use ellipsoid::Ellipsoid;
-pub use error::Error;
+pub use error::{Error, ProjErrorCode};
 pub use horizontal_shift_grid::grid_transformation_from_epsg_method;
 pub use operation_factory::CrsToCrsOptions;
 pub use projection::{Projection, from_epsg_method};

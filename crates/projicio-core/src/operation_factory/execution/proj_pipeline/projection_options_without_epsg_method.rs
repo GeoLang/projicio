@@ -10,9 +10,9 @@ use crate::iso19111::proj_pipeline::PipelineStep;
 use crate::projection::epsg_method::math::adjlon;
 use crate::projection::epsg_method::options_without_epsg_method::{
     CentralLine, ObliqueMercatorDefinition, TransverseMercatorAlgorithm, oblique_mercator,
-    stereographic, transverse_mercator,
+    oblique_mercator_classic, stereographic, transverse_mercator, transverse_mercator_classic,
 };
-use crate::projection::epsg_method::{LambdaPhi, Origin};
+use crate::projection::epsg_method::{ClassicProjection, LambdaPhi, Origin};
 use crate::{Ellipsoid, Error, Projection};
 
 // init.cpp's lam0, phi0, x0, y0 and k0, which every projection reads
@@ -128,18 +128,54 @@ fn utm_origin_and_scale(
     })
 }
 
-pub(super) fn transverse_mercator_step(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
+struct TransverseMercatorSetup {
+    ellipsoid: Ellipsoid,
+    algorithm: TransverseMercatorAlgorithm,
+    origin_and_scale: OriginAndScale,
+}
+
+fn transverse_mercator_setup(
+    step: &PipelineStep,
+) -> Result<TransverseMercatorSetup, NotExecutable> {
     let ellipsoid = step_ellipsoid(step)?;
     let algorithm = transverse_mercator_algorithm(step)?;
     let given = origin_and_scale(step)?;
-    let setup = if step.name == "utm" {
+    let origin_and_scale = if step.name == "utm" {
         utm_origin_and_scale(step, &ellipsoid, &given)?
     } else {
         given
     };
-    let projection =
-        transverse_mercator(setup.phi0, setup.k0, setup.origin(), algorithm, &ellipsoid);
+    Ok(TransverseMercatorSetup {
+        ellipsoid,
+        algorithm,
+        origin_and_scale,
+    })
+}
+
+pub(super) fn transverse_mercator_step(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
+    let setup = transverse_mercator_setup(step)?;
+    let origin_and_scale = &setup.origin_and_scale;
+    let projection = transverse_mercator(
+        origin_and_scale.phi0,
+        origin_and_scale.k0,
+        origin_and_scale.origin(),
+        setup.algorithm,
+        &setup.ellipsoid,
+    );
     projection_step(step, projection)
+}
+
+pub(super) fn transverse_mercator_link(
+    step: &PipelineStep,
+) -> Result<Box<dyn ClassicProjection + Send + Sync>, NotExecutable> {
+    let setup = transverse_mercator_setup(step)?;
+    transverse_mercator_classic(
+        setup.origin_and_scale.phi0,
+        setup.origin_and_scale.k0,
+        setup.algorithm,
+        &setup.ellipsoid,
+    )
+    .map_err(|error| refused(step, &error.to_string()))
 }
 
 pub(super) fn is_polar_stereographic(step: &PipelineStep) -> bool {
@@ -168,8 +204,10 @@ pub(super) fn is_oblique_mercator_without_epsg_method(step: &PipelineStep) -> bo
     step.has("no_rot") || !step.has("alpha")
 }
 
-pub(super) fn oblique_mercator_step(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
-    let setup = origin_and_scale(step)?;
+fn oblique_mercator_definition(
+    step: &PipelineStep,
+    setup: &OriginAndScale,
+) -> Result<ObliqueMercatorDefinition, NotExecutable> {
     let angle = |key: &str| degrees_in_radians(step, key);
     // omerc.cpp marks +no_off and its older spelling +no_uoff alike
     let no_offset = step.has("no_off") || step.has("no_uoff");
@@ -199,12 +237,25 @@ pub(super) fn oblique_mercator_step(step: &PipelineStep) -> Result<StepOperator,
             }
         }
     };
-    let definition = ObliqueMercatorDefinition {
+    Ok(ObliqueMercatorDefinition {
         phi0: setup.phi0,
         k0: setup.k0,
         central_line,
         no_rotation: step.has("no_rot"),
-    };
+    })
+}
+
+pub(super) fn oblique_mercator_step(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
+    let setup = origin_and_scale(step)?;
+    let definition = oblique_mercator_definition(step, &setup)?;
     let projection = oblique_mercator(&definition, setup.x0, setup.y0, &step_ellipsoid(step)?);
     projection_step(step, projection)
+}
+
+pub(super) fn oblique_mercator_link(
+    step: &PipelineStep,
+) -> Result<Box<dyn ClassicProjection + Send + Sync>, NotExecutable> {
+    let definition = oblique_mercator_definition(step, &origin_and_scale(step)?)?;
+    oblique_mercator_classic(&definition, &step_ellipsoid(step)?)
+        .map_err(|error| refused(step, &error.to_string()))
 }

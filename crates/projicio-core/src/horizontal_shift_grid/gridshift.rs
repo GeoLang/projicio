@@ -15,6 +15,8 @@ use crate::projection::epsg_method::math::adjlon;
 const HORIZONTAL_OFFSET: &str = "HORIZONTAL_OFFSET";
 const GEOGRAPHIC_3D_OFFSET: &str = "GEOGRAPHIC_3D_OFFSET";
 const ELLIPSOIDAL_HEIGHT_OFFSET: &str = "ELLIPSOIDAL_HEIGHT_OFFSET";
+const VERTICAL_OFFSET_VERTICAL_TO_VERTICAL: &str = "VERTICAL_OFFSET_VERTICAL_TO_VERTICAL";
+const VERTICAL_OFFSET_GEOGRAPHIC_TO_VERTICAL: &str = "VERTICAL_OFFSET_GEOGRAPHIC_TO_VERTICAL";
 
 #[derive(Clone, Copy)]
 struct HorizontalBands {
@@ -38,6 +40,13 @@ pub enum HeightOffset {
     Skipped,
 }
 
+// gridshift.cpp's +interpolation, which replaces the interpolation_method of every grid
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GridInterpolation {
+    Bilinear,
+    Biquadratic,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Shift {
     pub(super) lambda: f64,
@@ -49,8 +58,9 @@ fn offset_bands(
     grid: &GenericShiftGrid,
     grid_type: &str,
     height_offset: HeightOffset,
+    interpolation: Option<GridInterpolation>,
 ) -> Result<OffsetBands, String> {
-    // gridshift.cpp gridshiftData::grid_interpolate's GridInfo for a geographic grid searched as grid_type
+    // gridshift.cpp gridshiftData::grid_interpolate's GridInfo for a grid searched as grid_type
     let raster = &grid.raster;
     let projected = !raster.extent.is_geographic;
     let mut easting_northing = false;
@@ -115,38 +125,51 @@ fn offset_bands(
         }
         _ => None,
     };
-    if height_band.is_none()
-        && (grid_type == ELLIPSOIDAL_HEIGHT_OFFSET || grid_type == GEOGRAPHIC_3D_OFFSET)
-    {
+    if height_band.is_none() && grid_type != HORIZONTAL_OFFSET {
         return Err("gridshift: grid has not expected samples".into());
     }
-    // gridshift.cpp interpolates bilinearly in a grid that names no interpolation_method
-    let interpolation = grid
-        .metadata_item("interpolation_method", None)
-        .unwrap_or("bilinear");
-    if interpolation != "bilinear" && interpolation != "biquadratic" {
-        return Err("gridshift: Unsupported interpolation_method in grid".into());
-    }
+    let biquadratic = match interpolation {
+        Some(interpolation) => interpolation == GridInterpolation::Biquadratic,
+        // gridshift.cpp interpolates bilinearly in a grid that names no interpolation_method
+        None => match grid.metadata_item("interpolation_method", None) {
+            None | Some("bilinear") => false,
+            Some("biquadratic") => true,
+            Some(_) => return Err("gridshift: Unsupported interpolation_method in grid".into()),
+        },
+    };
     Ok(OffsetBands {
         horizontal,
         easting_northing,
         height_band: height_band.filter(|_| height_offset == HeightOffset::Applied),
-        biquadratic: interpolation == "biquadratic" && raster.width >= 3 && raster.height >= 3,
+        biquadratic: biquadratic && raster.width >= 3 && raster.height >= 3,
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct GridIndex {
+    set: usize,
+    grid: usize,
+}
+
 pub(super) struct HorizontalOffsetGrids {
-    grids: GenericShiftGridSet,
+    // gridshift.cpp m_grids, one set per file of +grids, searched in that order
+    grid_sets: Vec<GenericShiftGridSet>,
+    // the file names of grid_sets, for errors
+    name: String,
     main_grid_type: &'static str,
     // gridshift.cpp m_auxGridType, the grids of a second pass that shifts the height alone
     auxiliary_grid_type: Option<&'static str>,
     has_horizontal_offset: bool,
+    // gridshift.cpp's isVerticalOnly, true when no grid has the HORIZONTAL_OFFSET or GEOGRAPHIC_3D_OFFSET type
+    shifts_height_only: bool,
     // gridshift.cpp's apply overwrites m_mainGridType with HORIZONTAL_OFFSET through a reference
     searches_horizontal_offset_only: AtomicBool,
-    // one per grid of grids, by index
-    offset_bands: Vec<OffsetBands>,
+    // by set, then by grid index within the set
+    offset_bands: Vec<Vec<OffsetBands>>,
     // gridshift.cpp m_offsetX and m_offsetY, from a projected grid's constant_offset
     constant_offset: [f64; 2],
+    // gridshift.cpp checkGridTypes's isProjectedCoord, from the last top level grid it reads
+    is_projected: bool,
 }
 
 fn quadratic(position: f64, at_0: f64, at_1: f64, at_2: f64) -> f64 {
@@ -157,13 +180,13 @@ fn quadratic(position: f64, at_0: f64, at_1: f64, at_2: f64) -> f64 {
 }
 
 struct FoundGrid {
-    index: usize,
+    index: GridIndex,
     // gridshift.cpp's bFoundGeog3DOffset, set when the main search under GEOGRAPHIC_3D_OFFSET finds a grid without the fallback
     skips_auxiliary_pass: bool,
 }
 
 struct FirstShift {
-    index: usize,
+    index: GridIndex,
     normalized: LambdaPhi,
     shift: Shift,
     skips_auxiliary_pass: bool,
@@ -175,52 +198,70 @@ const ZERO_SHIFT: Shift = Shift {
     height: 0.0,
 };
 
+#[derive(Default)]
+struct GridTypesFound {
+    horizontal_offset: bool,
+    geographic_3d_offset: bool,
+    ellipsoidal_height_offset: bool,
+    vertical_to_vertical: bool,
+    geographic_to_vertical: bool,
+}
+
 impl HorizontalOffsetGrids {
-    pub fn new(grids: GenericShiftGridSet, height_offset: HeightOffset) -> Result<Self, String> {
-        // gridshift.cpp gridshiftData::checkGridTypes, for files holding HORIZONTAL_OFFSET or GEOGRAPHIC_3D_OFFSET grids, and ELLIPSOIDAL_HEIGHT_OFFSET grids beside them
-        let mut main_grid_type_is_geographic_3d_offset = false;
-        let mut has_horizontal_offset = false;
-        let mut has_ellipsoidal_height_offset = false;
-        let mut typed_subtrees: Vec<(&'static str, Vec<usize>)> = Vec::new();
+    pub fn new(
+        grid_sets: Vec<GenericShiftGridSet>,
+        height_offset: HeightOffset,
+        interpolation: Option<GridInterpolation>,
+    ) -> Result<Self, String> {
+        // gridshift.cpp gridshiftData::checkGridTypes, which reads the top level grids of every set
+        let mut found = GridTypesFound::default();
+        let mut top_level_count = 0;
+        let mut is_projected = false;
         let mut constant_offset_text: [Option<&str>; 2] = [None, None];
-        for subtree in grids.top_level_subtrees() {
-            let grid = &grids.grids[subtree[0]];
-            let grid_type = match grid.metadata_item("TYPE", None) {
-                Some(HORIZONTAL_OFFSET) => {
-                    has_horizontal_offset = true;
-                    HORIZONTAL_OFFSET
-                }
-                Some(GEOGRAPHIC_3D_OFFSET) => {
-                    main_grid_type_is_geographic_3d_offset = true;
-                    GEOGRAPHIC_3D_OFFSET
-                }
-                Some(ELLIPSOIDAL_HEIGHT_OFFSET) => {
-                    has_ellipsoidal_height_offset = true;
-                    ELLIPSOIDAL_HEIGHT_OFFSET
-                }
-                Some(other) => {
-                    return Err(format!(
-                        "grid {} has TYPE {other}, and projicio applies HORIZONTAL_OFFSET, GEOGRAPHIC_3D_OFFSET and ELLIPSOIDAL_HEIGHT_OFFSET grids only",
-                        grids.name
-                    ));
-                }
-                None => return Err("Missing TYPE metadata item in grid(s).".into()),
-            };
-            typed_subtrees.push((grid_type, subtree));
-        }
-        // gridshift.cpp checkGridTypes reads the constant_offset of the first HORIZONTAL_OFFSET grids that have one
-        for grid in &grids.grids {
-            if grid.metadata_item("TYPE", None) != Some(HORIZONTAL_OFFSET) {
-                continue;
+        let mut typed_subtrees_by_set: Vec<Vec<(&'static str, Vec<usize>)>> = Vec::new();
+        for grids in &grid_sets {
+            let mut typed_subtrees = Vec::new();
+            for subtree in grids.top_level_subtrees() {
+                let grid = &grids.grids[subtree[0]];
+                top_level_count += 1;
+                let grid_type = match grid.metadata_item("TYPE", None) {
+                    Some(HORIZONTAL_OFFSET) => {
+                        found.horizontal_offset = true;
+                        for (band, text) in constant_offset_text.iter_mut().enumerate() {
+                            if text.is_none() {
+                                *text = grid.metadata_item("constant_offset", Some(band));
+                            }
+                        }
+                        HORIZONTAL_OFFSET
+                    }
+                    Some(GEOGRAPHIC_3D_OFFSET) => {
+                        found.geographic_3d_offset = true;
+                        GEOGRAPHIC_3D_OFFSET
+                    }
+                    Some(ELLIPSOIDAL_HEIGHT_OFFSET) => {
+                        found.ellipsoidal_height_offset = true;
+                        ELLIPSOIDAL_HEIGHT_OFFSET
+                    }
+                    Some(VERTICAL_OFFSET_VERTICAL_TO_VERTICAL) => {
+                        found.vertical_to_vertical = true;
+                        VERTICAL_OFFSET_VERTICAL_TO_VERTICAL
+                    }
+                    Some(VERTICAL_OFFSET_GEOGRAPHIC_TO_VERTICAL) => {
+                        found.geographic_to_vertical = true;
+                        VERTICAL_OFFSET_GEOGRAPHIC_TO_VERTICAL
+                    }
+                    Some(_) => {
+                        return Err("Unhandled value for TYPE metadata item in grid(s).".into());
+                    }
+                    None => return Err("Missing TYPE metadata item in grid(s).".into()),
+                };
+                is_projected = !grid.raster.extent.is_geographic;
+                typed_subtrees.push((grid_type, subtree));
             }
-            for (band, text) in constant_offset_text.iter_mut().enumerate() {
-                if text.is_none() {
-                    *text = grid.metadata_item("constant_offset", Some(band));
-                }
-            }
+            typed_subtrees_by_set.push(typed_subtrees);
         }
         let has_constant_offset = constant_offset_text.iter().any(Option::is_some);
-        if has_constant_offset && grids.grids.len() > 1 {
+        if has_constant_offset && top_level_count > 1 {
             return Err(
                 "Shift offset found in one grid. Only one grid with shift offset is supported at a time."
                     .into(),
@@ -241,36 +282,82 @@ impl HorizontalOffsetGrids {
         } else {
             [0.0, 0.0]
         };
-        if !has_horizontal_offset && !main_grid_type_is_geographic_3d_offset {
-            return Err(format!(
-                "grid {} holds no HORIZONTAL_OFFSET or GEOGRAPHIC_3D_OFFSET grid, and gridshift.cpp's height only main grid type is not ported",
-                grids.name
-            ));
+        let height_only_types = [
+            found.ellipsoidal_height_offset,
+            found.vertical_to_vertical,
+            found.geographic_to_vertical,
+        ];
+        if height_only_types
+            .iter()
+            .filter(|has_type| **has_type)
+            .count()
+            > 1
+        {
+            return Err("Unsupported mix of grid types.".into());
         }
-        let mut bands_by_index = Vec::with_capacity(grids.grids.len());
-        for (grid_type, subtree) in typed_subtrees {
-            for index in subtree {
-                bands_by_index.push((
-                    index,
-                    offset_bands(&grids.grids[index], grid_type, height_offset)?,
-                ));
+        // gridshift.cpp checkGridTypes ends on VERTICAL_OFFSET_VERTICAL_TO_VERTICAL when +grids opened no grid at all
+        let height_only_grid_type = if found.ellipsoidal_height_offset {
+            ELLIPSOIDAL_HEIGHT_OFFSET
+        } else if found.geographic_to_vertical {
+            VERTICAL_OFFSET_GEOGRAPHIC_TO_VERTICAL
+        } else {
+            VERTICAL_OFFSET_VERTICAL_TO_VERTICAL
+        };
+        let has_height_only_grid = height_only_types.contains(&true);
+        let main_grid_type = if found.geographic_3d_offset {
+            GEOGRAPHIC_3D_OFFSET
+        } else if found.horizontal_offset {
+            HORIZONTAL_OFFSET
+        } else {
+            height_only_grid_type
+        };
+        let mut bands_by_set: Vec<Vec<OffsetBands>> = Vec::with_capacity(grid_sets.len());
+        for (grids, typed_subtrees) in grid_sets.iter().zip(typed_subtrees_by_set) {
+            let mut bands_by_index = Vec::with_capacity(grids.grids.len());
+            for (grid_type, subtree) in typed_subtrees {
+                for index in subtree {
+                    bands_by_index.push((
+                        index,
+                        offset_bands(&grids.grids[index], grid_type, height_offset, interpolation)?,
+                    ));
+                }
             }
+            bands_by_index.sort_by_key(|(index, _)| *index);
+            bands_by_set.push(bands_by_index.into_iter().map(|(_, bands)| bands).collect());
         }
-        bands_by_index.sort_by_key(|(index, _)| *index);
-        let offset_bands = bands_by_index.into_iter().map(|(_, bands)| bands).collect();
+        let name = grid_sets
+            .iter()
+            .map(|grids| grids.name.as_str())
+            .collect::<Vec<_>>()
+            .join(",");
         Ok(Self {
-            grids,
-            main_grid_type: if main_grid_type_is_geographic_3d_offset {
-                GEOGRAPHIC_3D_OFFSET
-            } else {
-                HORIZONTAL_OFFSET
-            },
-            auxiliary_grid_type: (has_horizontal_offset && has_ellipsoidal_height_offset)
-                .then_some(ELLIPSOIDAL_HEIGHT_OFFSET),
-            has_horizontal_offset,
+            name,
+            main_grid_type,
+            auxiliary_grid_type: (found.horizontal_offset && has_height_only_grid)
+                .then_some(height_only_grid_type),
+            has_horizontal_offset: found.horizontal_offset,
+            shifts_height_only: !(found.geographic_3d_offset || found.horizontal_offset),
             searches_horizontal_offset_only: AtomicBool::new(false),
-            offset_bands,
+            offset_bands: bands_by_set,
             constant_offset,
+            is_projected,
+            grid_sets,
+        })
+    }
+
+    pub(super) fn is_projected(&self) -> bool {
+        self.is_projected
+    }
+
+    fn grid(&self, index: GridIndex) -> &GenericShiftGrid {
+        &self.grid_sets[index.set].grids[index.grid]
+    }
+
+    fn grid_at(&self, grid_type: &str, point: LambdaPhi) -> Option<GridIndex> {
+        // gridshift.cpp gridshiftData::findGrid takes the first set with a grid of the type at the point
+        self.grid_sets.iter().enumerate().find_map(|(set, grids)| {
+            let grid = grids.grid_at(Some(grid_type), point)?;
+            Some(GridIndex { set, grid })
         })
     }
 
@@ -284,7 +371,7 @@ impl HorizontalOffsetGrids {
     fn grid_for(&self, point: LambdaPhi) -> Option<FoundGrid> {
         // gridshift.cpp gridshiftData::apply, which falls back to the HORIZONTAL_OFFSET grids of a file mixing them with GEOGRAPHIC_3D_OFFSET grids
         let main_is_geographic_3d_offset = self.main_grid_type == GEOGRAPHIC_3D_OFFSET;
-        if let Some(index) = self.grids.grid_at(Some(self.searched_grid_type()), point) {
+        if let Some(index) = self.grid_at(self.searched_grid_type(), point) {
             return Some(FoundGrid {
                 index,
                 skips_auxiliary_pass: main_is_geographic_3d_offset,
@@ -295,17 +382,17 @@ impl HorizontalOffsetGrids {
         }
         self.searches_horizontal_offset_only
             .store(true, Ordering::Relaxed);
-        let index = self.grids.grid_at(Some(HORIZONTAL_OFFSET), point)?;
+        let index = self.grid_at(HORIZONTAL_OFFSET, point)?;
         Some(FoundGrid {
             index,
             skips_auxiliary_pass: false,
         })
     }
 
-    fn interpolate(&self, index: usize, point: LambdaPhi) -> Result<Option<Shift>, Error> {
+    fn interpolate(&self, index: GridIndex, point: LambdaPhi) -> Result<Option<Shift>, Error> {
         // gridshift.cpp gridshiftData::grid_interpolate
-        let raster = &self.grids.grids[index].raster;
-        let bands = &self.offset_bands[index];
+        let raster = &self.grid(index).raster;
+        let bands = &self.offset_bands[index.set][index.grid];
         let extent = &raster.extent;
         let x = (point.lambda - extent.west) / extent.resolution_x;
         let y = (point.phi - extent.south) / extent.resolution_y;
@@ -329,7 +416,7 @@ impl HorizontalOffsetGrids {
         } else {
             2
         };
-        // gridshift.cpp reads no value from an ELLIPSOIDAL_HEIGHT_OFFSET grid whose height is skipped
+        // gridshift.cpp reads no value from a grid without horizontal offsets whose height is skipped
         if bands.horizontal.is_none() && bands.height_band.is_none() {
             return Ok(Some(ZERO_SHIFT));
         }
@@ -425,9 +512,9 @@ impl HorizontalOffsetGrids {
         }))
     }
 
-    fn normalized(&self, index: usize, point: LambdaPhi) -> LambdaPhi {
+    fn normalized(&self, index: GridIndex, point: LambdaPhi) -> LambdaPhi {
         // gridshift.cpp normalizeX
-        let extent = &self.grids.grids[index].raster.extent;
+        let extent = &self.grid(index).raster.extent;
         if !extent.is_geographic {
             return point;
         }
@@ -446,7 +533,7 @@ impl HorizontalOffsetGrids {
     }
 
     fn first_shift(&self, point: LambdaPhi) -> Result<FirstShift, Error> {
-        let outside = || outside_grid(&self.grids.name, point);
+        let outside = || outside_grid(&self.name, point);
         let FoundGrid {
             index,
             skips_auxiliary_pass,
@@ -485,7 +572,7 @@ impl HorizontalOffsetGrids {
             phi: point.phi + shift.phi,
         };
         if shifted.lambda.is_infinite() || shifted.phi.is_infinite() {
-            return Err(outside_grid(&self.grids.name, point));
+            return Err(outside_grid(&self.name, point));
         }
         let shifted_height = height + shift.height;
         if skips_auxiliary_pass {
@@ -509,10 +596,9 @@ impl HorizontalOffsetGrids {
         let Some(auxiliary_grid_type) = self.auxiliary_grid_type else {
             return Ok(None);
         };
-        let outside = || outside_grid(&self.grids.name, point);
+        let outside = || outside_grid(&self.name, point);
         let index = self
-            .grids
-            .grid_at(Some(auxiliary_grid_type), point)
+            .grid_at(auxiliary_grid_type, point)
             .ok_or_else(outside)?;
         let shift = self
             .interpolate(index, self.normalized(index, point))?
@@ -539,20 +625,24 @@ impl HorizontalOffsetGrids {
             mut shift,
             skips_auxiliary_pass,
         } = self.first_shift(point)?;
+        // grid_apply_internal takes the height shift at the input point off a height only grid, and leaves the longitude unnormalized
+        if self.shifts_height_only {
+            return Ok((point, height - shift.height));
+        }
         let mut guess = LambdaPhi {
             lambda: normalized.lambda - shift.lambda,
             phi: normalized.phi - shift.phi,
         };
         // gridshift.cpp follows NOAA's NCAT and takes the first estimate of a biquadratic grid
-        if !self.offset_bands[index].biquadratic {
+        if !self.offset_bands[index.set][index.grid].biquadratic {
             let mut iterations_left = MAX_ITERATIONS;
             loop {
-                let extent = &self.grids.grids[index].raster.extent;
+                let extent = &self.grid(index).raster.extent;
                 // grid_interpolate casts cell indices to int32, and cct reports estimates past that range as outside the grid
                 if !(cell_position_fits_int32((guess.lambda - extent.west) / extent.resolution_x)
                     && cell_position_fits_int32((guess.phi - extent.south) / extent.resolution_y))
                 {
-                    return Err(outside_grid(&self.grids.name, point));
+                    return Err(outside_grid(&self.name, point));
                 }
                 let difference = match self.interpolate(index, guess)? {
                     Some(next_shift) => {
@@ -569,7 +659,7 @@ impl HorizontalOffsetGrids {
                     None => {
                         // grid_interpolate returns no height shift outside the grid
                         shift.height = 0.0;
-                        let next = self.grids.grid_at(Some(self.searched_grid_type()), guess);
+                        let next = self.grid_at(self.searched_grid_type(), guess);
                         let Some(next) = next.filter(|&next| next != index) else {
                             break;
                         };
@@ -590,14 +680,14 @@ impl HorizontalOffsetGrids {
             if iterations_left == 0 {
                 return Err(Error::GridError(format!(
                     "inverse shift through grid {} did not converge at longitude {} latitude {}",
-                    self.grids.name,
+                    self.name,
                     point.lambda.to_degrees(),
                     point.phi.to_degrees()
                 )));
             }
         }
         let unshifted = LambdaPhi {
-            lambda: if self.grids.grids[index].raster.extent.is_geographic {
+            lambda: if self.grid(index).raster.extent.is_geographic {
                 adjlon(guess.lambda)
             } else {
                 guess.lambda

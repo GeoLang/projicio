@@ -1,5 +1,20 @@
 use thiserror::Error;
 
+// proj.h's PROJ_ERR_ constants without their prefix
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjErrorCode {
+    InvalidOpWrongSyntax,
+    InvalidOpMissingArg,
+    InvalidOpIllegalArgValue,
+    InvalidOpMutuallyExclusiveArgs,
+    InvalidOpFileNotFoundOrInvalid,
+    CoordTransfmInvalidCoord,
+    CoordTransfmOutsideProjectionDomain,
+    CoordTransfmOutsideGrid,
+    CoordTransfmMissingTime,
+    OtherNoInverseOp,
+}
+
 /// Errors that can occur during coordinate transformations.
 #[derive(Debug, Error)]
 pub enum Error {
@@ -25,8 +40,8 @@ pub enum Error {
     #[error("cannot write WKT: {0}")]
     UnsupportedWkt(String),
 
-    #[error("invalid coordinate: {0}")]
-    InvalidCoordinate(String),
+    #[error("{reason} ({code:?})")]
+    Proj { code: ProjErrorCode, reason: String },
 
     #[error("projection error: {0}")]
     ProjectionError(String),

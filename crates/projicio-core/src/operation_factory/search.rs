@@ -204,7 +204,11 @@ fn resolved_crs(crs: &Crs, authority: OperationAuthority) -> Result<ResolvedCrs,
         Crs::Geographic(_) => NameTable::Geographic3dCrs,
         Crs::Projected(_) => NameTable::ProjectedCrs,
         Crs::Compound(_) => NameTable::CompoundCrs,
-        Crs::Geodetic(_) | Crs::Bound(_) | Crs::Vertical(_) | Crs::Engineering(_) => {
+        Crs::Geodetic(_)
+        | Crs::Bound(_)
+        | Crs::Vertical(_)
+        | Crs::Engineering(_)
+        | Crs::DerivedProjected(_) => {
             return Ok(ResolvedCrs {
                 crs: Arc::new(crs.clone()),
                 extent,
@@ -269,6 +273,7 @@ fn extracted_geodetic_datum(crs: &Crs) -> Option<&GeodeticDatum> {
     // proj's CRS::extractGeodeticCRS
     match crs {
         Crs::Projected(projected) => Some(&projected.base_crs.datum),
+        Crs::DerivedProjected(derived) => Some(&derived.base_crs.base_crs.datum),
         Crs::Bound(bound) => extracted_geodetic_datum(&bound.source_crs),
         Crs::Compound(compound) => compound
             .components
@@ -416,6 +421,20 @@ fn base_is_equivalent(derived: &Crs, other: &Crs) -> bool {
         | Crs::Bound(_)
         | Crs::Vertical(_)
         | Crs::Compound(_)
+        | Crs::Engineering(_)
+        | Crs::DerivedProjected(_) => false,
+    }
+}
+
+fn holds_derived_projected_crs(crs: &Crs) -> bool {
+    match crs {
+        Crs::DerivedProjected(_) => true,
+        Crs::Bound(bound) => holds_derived_projected_crs(&bound.source_crs),
+        Crs::Compound(compound) => compound.components.iter().any(holds_derived_projected_crs),
+        Crs::Geographic(_)
+        | Crs::Geodetic(_)
+        | Crs::Projected(_)
+        | Crs::Vertical(_)
         | Crs::Engineering(_) => false,
     }
 }
@@ -453,7 +472,8 @@ fn geodetic_kind(crs: &Crs) -> Option<usize> {
         | Crs::Bound(_)
         | Crs::Vertical(_)
         | Crs::Compound(_)
-        | Crs::Engineering(_) => None,
+        | Crs::Engineering(_)
+        | Crs::DerivedProjected(_) => None,
     }
 }
 
@@ -731,7 +751,8 @@ fn geodetic_nature(crs: &Crs) -> GeodeticCrsType {
         | Crs::Bound(_)
         | Crs::Vertical(_)
         | Crs::Compound(_)
-        | Crs::Engineering(_) => GeodeticCrsType::Geocentric,
+        | Crs::Engineering(_)
+        | Crs::DerivedProjected(_) => GeodeticCrsType::Geocentric,
     }
 }
 
@@ -756,7 +777,8 @@ fn first_domain_extent(crs: &Crs) -> Option<&Extent> {
         | Crs::Bound(_)
         | Crs::Vertical(_)
         | Crs::Compound(_)
-        | Crs::Engineering(_) => return None,
+        | Crs::Engineering(_)
+        | Crs::DerivedProjected(_) => return None,
     };
     domains.first()?.domain_of_validity.as_ref()
 }
@@ -974,7 +996,11 @@ impl<'a> Search<'a> {
             Crs::Geographic(_) => NameTable::Geographic3dCrs,
             Crs::Projected(_) => NameTable::ProjectedCrs,
             Crs::Vertical(_) => NameTable::VerticalCrs,
-            Crs::Geodetic(_) | Crs::Bound(_) | Crs::Compound(_) | Crs::Engineering(_) => {
+            Crs::Geodetic(_)
+            | Crs::Bound(_)
+            | Crs::Compound(_)
+            | Crs::Engineering(_)
+            | Crs::DerivedProjected(_) => {
                 return Ok(None);
             }
         };
@@ -1029,6 +1055,16 @@ impl<'a> Search<'a> {
                 code: format!("{} to {}", source.name(), target.name()),
                 reason: "Too deep recursion in createOperations()".to_string(),
             });
+        }
+        // TODO: port createOperationsDerivedTo for a DerivedProjectedCRS
+        if let Some(derived) = [source, target]
+            .into_iter()
+            .find(|crs| holds_derived_projected_crs(crs))
+        {
+            return Err(Error::UnsupportedCrs(format!(
+                "{}: operations through a DerivedProjectedCRS are not ported",
+                derived.name()
+            )));
         }
         self.depth += 1;
         let operations = self.operations_at_depth(source, target);

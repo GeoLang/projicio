@@ -1,5 +1,7 @@
 #[path = "../tests/gie/mod.rs"]
 mod gie;
+#[path = "../tests/proj_data/mod.rs"]
+mod proj_data;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -7,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use gie::{
     AxisTable, Case, Failure, Outcome, SUITES, SkipReason, UnreadableTestFile, gie_files, parse,
-    register_proj_test_files, run,
+    register_proj_data_grids, register_proj_test_files, run,
 };
 
 struct Largest {
@@ -56,7 +58,7 @@ impl Tally {
                     });
                 }
             }
-            Failure::Raised(_) => {
+            Failure::Raised(_) | Failure::WrongErrorCode { .. } => {
                 self.raised += 1;
                 if self.first_raised.is_none() {
                     self.first_raised = Some(format!("{at}: {failure}"));
@@ -157,6 +159,7 @@ fn main() {
     let data = PathBuf::from(args.next().expect(usage));
     let axes = AxisTable::load(&data.join("crs_axes.tsv")).unwrap_or_else(|e| panic!("{e}"));
     let unreadable = register_proj_test_files(&data).unwrap_or_else(|e| panic!("{e}"));
+    register_proj_data_grids();
     let mut manifest = false;
     for flag in args {
         match flag.as_str() {

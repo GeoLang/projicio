@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use super::proj_string::words;
 use super::projjson::proj_to_string;
 use super::wkt::as_double;
-use crate::Error;
+use crate::{Error, ProjErrorCode};
 
 const UNITCONVERT_HORIZONTAL_KEYS: [&str; 2] = ["xy_in", "xy_out"];
 const UNITCONVERT_VERTICAL_KEYS: [&str; 2] = ["z_in", "z_out"];
@@ -50,6 +50,14 @@ fn refused(text: &str, reason: &str) -> Error {
     }
 }
 
+fn wrong_syntax(text: &str, reason: &str) -> Error {
+    // pipeline.cpp, and c_api.cpp proj_create for a string that is no PROJ string, refuse with this error code
+    Error::Proj {
+        code: ProjErrorCode::InvalidOpWrongSyntax,
+        reason: format!("{text}: {reason}"),
+    }
+}
+
 fn parameter(word: &str) -> StepParameter {
     let (key, value) = word.split_once('=').unwrap_or((word, ""));
     StepParameter {
@@ -79,7 +87,7 @@ pub(crate) fn parse_pipeline(text: &str) -> Result<Vec<PipelineStep>, Error> {
             }
         }
         if step.name.is_empty() {
-            return Err(refused(text, "it names no +proj= step"));
+            return Err(wrong_syntax(text, "it names no +proj= step"));
         }
         return Ok(vec![step]);
     }
@@ -89,14 +97,14 @@ pub(crate) fn parse_pipeline(text: &str) -> Result<Vec<PipelineStep>, Error> {
     for word in &words {
         if word == "proj=pipeline" {
             if in_pipeline {
-                return Err(refused(text, "nested pipeline not supported"));
+                return Err(wrong_syntax(text, "nested pipeline not supported"));
             }
             in_pipeline = true;
             continue;
         }
         if word == "step" {
             if !in_pipeline {
-                return Err(refused(text, "+step found outside pipeline"));
+                return Err(wrong_syntax(text, "+step found outside pipeline"));
             }
             steps.push(PipelineStep {
                 name: String::new(),
@@ -131,7 +139,7 @@ pub(crate) fn parse_pipeline(text: &str) -> Result<Vec<PipelineStep>, Error> {
         }
     }
     if steps.iter().any(|step| step.name.is_empty()) {
-        return Err(refused(text, "a step names no +proj="));
+        return Err(wrong_syntax(text, "a step names no +proj="));
     }
     Ok(steps)
 }

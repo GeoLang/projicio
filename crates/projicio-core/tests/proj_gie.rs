@@ -7,22 +7,9 @@ use std::path::{Path, PathBuf};
 
 use gie::{
     AxisTable, Case, Check, Coordinate, Direction, Failure, Outcome, SUITES, Setup, SkipReason,
-    gie_files, parse, register_proj_test_files, run,
+    gie_files, parse, register_proj_data_grids, register_proj_test_files, run,
 };
-use proj_data::proj_data_directory;
-use projicio_core::{Error, horizontal_shift_grid};
-
-const EPSG_GRID_HEIGHT_GRIDS: [&str; 2] = ["us_nga_egm08_25.tif", "fr_ign_RAF20.tif"];
-
-fn register_epsg_grid_height_grids() -> bool {
-    let Some(directory) = proj_data_directory(&EPSG_GRID_HEIGHT_GRIDS) else {
-        return false;
-    };
-    for grid_name in EPSG_GRID_HEIGHT_GRIDS {
-        horizontal_shift_grid::register_from_directory(&directory, grid_name).unwrap();
-    }
-    true
-}
+use projicio_core::{Error, ProjErrorCode, horizontal_shift_grid};
 
 fn data() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data")
@@ -262,7 +249,7 @@ fn direction_and_expected_failures_follow_gie() {
     assert_eq!(
         case_at(&cases, 78).check,
         Check::Failure {
-            errno: Some("invalid_op_missing_arg".to_string())
+            errno: Some(ProjErrorCode::InvalidOpMissingArg)
         }
     );
     // gie counts an error code only after the word errno
@@ -414,19 +401,67 @@ fn operation_proj_create_refuses_counts_as_the_expected_failure() {
     }
 }
 
+const UNPORTED_DEFORMATION_GRID_LIST: &str = "\
+<gie>
+operation +proj=deformation +grids=tests/a.tif,tests/b.tif +dt=1
+accept 3565285.0 855949.0 5201383.0
+expect 3565285.0 855949.0 5201383.0
+</gie>
+";
+
+const EXPECTED_ERROR_CODES: &str = "\
+<gie>
+operation +proj=adams_hemi +R=6370997
+accept 100 -76
+expect failure errno coord_transfm_outside_projection_domain
+expect failure errno coord_transfm_invalid_coord
+accept 10 95
+expect failure errno coord_transfm_invalid_coord
+operation +proj=helmert +rx=1
+expect failure errno invalid_op_missing_arg
+expect failure errno invalid_op_illegal_arg_value
+expect failure
+</gie>
+";
+
 #[test]
-fn operator_projicio_has_not_ported_fails_naming_it() {
-    let expectations = [
-        ("proj-gie/more_builtins.gie", 44, "step molodensky"),
-        ("proj-gie/more_builtins.gie", 565, "+init=nad27:3901"),
-    ];
-    for (file, line, name) in expectations {
-        match outcome_at(file, line) {
-            Outcome::Failed(Failure::Raised(Error::OperationNotExecutable { reason, .. })) => {
-                assert!(reason.contains(name), "{file} line {line}: {reason}");
+fn expected_failure_passes_only_with_the_error_code_proj_sets() {
+    let cases = parse(EXPECTED_ERROR_CODES).unwrap();
+    let axes = axes();
+    let outcome = |line| run(case_at(&cases, line), &axes);
+    // adams.cpp refuses a longitude more than 90 degrees from the central meridian, and fwd.cpp a latitude past the pole
+    for line in [4, 7, 9, 11] {
+        let passed = outcome(line);
+        assert!(matches!(passed, Outcome::Passed), "line {line}: {passed:?}");
+    }
+    for (line, code) in [
+        (5, ProjErrorCode::CoordTransfmInvalidCoord),
+        (10, ProjErrorCode::InvalidOpIllegalArgValue),
+    ] {
+        match outcome(line) {
+            Outcome::Failed(Failure::WrongErrorCode { expected, .. }) => {
+                assert_eq!(expected, code, "line {line}")
             }
-            other => panic!("{file} line {line}: {other:?}"),
+            other => panic!("line {line}: {other:?}"),
         }
+    }
+}
+
+#[test]
+fn unknown_error_code_name_does_not_parse() {
+    let text =
+        "<gie>\noperation +proj=merc\nexpect failure errno coord_transfm_somewhere\n</gie>\n";
+    assert!(parse(text).is_err());
+}
+
+#[test]
+fn option_projicio_has_not_ported_fails_naming_it() {
+    let cases = parse(UNPORTED_DEFORMATION_GRID_LIST).unwrap();
+    match run(&cases[0], &axes()) {
+        Outcome::Failed(Failure::Raised(Error::OperationNotExecutable { reason, .. })) => {
+            assert!(reason.contains("a list of grids is not ported"), "{reason}");
+        }
+        other => panic!("{other:?}"),
     }
 }
 
@@ -456,19 +491,21 @@ fn proj_test_files_register_under_the_names_the_suites_give() {
         "tests/simple_model_degree_horizontal.json",
         "BETA2007.gsb",
         "egm96_15.gtx",
+        "tests/test_vgrid_bigendian.tif",
+        "tests/test_vgrid_bigendian_bigtiff.tif",
     ];
     for name in registered {
         assert!(horizontal_shift_grid::is_registered(name), "{name}");
     }
-    // geotiff-reader reads little-endian TIFF only
-    let big_endian = unreadable
+    // grids.cpp opens no grid with 8-bit samples, and geotiff-reader refuses them too
+    let byte_samples = unreadable
         .iter()
-        .find(|file| file.name == "tests/test_vgrid_bigendian.tif")
-        .expect("big-endian TIFF is listed as unreadable");
+        .find(|file| file.name == "tests/test_vgrid_unsupported_byte.tif")
+        .expect("8-bit TIFF is listed as unreadable");
     assert!(
-        big_endian.reason.contains("little-endian"),
+        byte_samples.reason.contains("u8"),
         "{}",
-        big_endian.reason
+        byte_samples.reason
     );
 }
 
@@ -476,7 +513,7 @@ fn proj_test_files_register_under_the_names_the_suites_give() {
 fn every_listed_case_still_passes() {
     let axes = axes();
     register_proj_test_files(&data()).unwrap();
-    let grids_registered = register_epsg_grid_height_grids();
+    let grids_registered = register_proj_data_grids();
     let mut files: HashMap<String, Vec<Case>> = HashMap::new();
     let mut regressions = Vec::new();
     for (file, line) in listed_cases("gie_passing.txt") {
@@ -507,7 +544,7 @@ fn every_listed_case_still_passes() {
 fn every_known_failure_still_fails() {
     let axes = axes();
     register_proj_test_files(&data()).unwrap();
-    let grids_registered = register_epsg_grid_height_grids();
+    let grids_registered = register_proj_data_grids();
     let mut files: HashMap<String, Vec<Case>> = HashMap::new();
     let mut changed = Vec::new();
     for (file, line) in listed_cases("gie_known_failures.txt") {
@@ -536,6 +573,40 @@ fn crs_pairs_run_in_projicio_axis_order() {
     let axes = axes();
     // line 16 is ETRS89 to ETRS89 / UTM zone 32N, line 59 KKJ to YKJ with northing first
     for line in [16, 59] {
+        let outcome = run(case_at(&cases, line), &axes);
+        assert!(
+            matches!(outcome, Outcome::Passed),
+            "line {line}: {outcome:?}"
+        );
+    }
+}
+
+#[test]
+fn operations_given_by_urn_run_as_proj_db_defines_them() {
+    let cases = cases_of("proj-gie/nkg.gie");
+    assert_eq!(
+        case_at(&cases, 10).setup,
+        Setup::OperationUrn {
+            urn: "urn:ogc:def:coordinateOperation:NKG::ITRF2000_TO_NKG_ETRF00".to_string()
+        }
+    );
+    let axes = axes();
+    // line 10 is ITRF2000 to NKG_ETRF00, 40 ITRF2014 to Denmark, 224 ITRF2014 to Norway through the NKG_ETRF14 grid
+    let lines = [10, 40, 224];
+    if !register_proj_data_grids() {
+        for line in lines {
+            let outcome = run(case_at(&cases, line), &axes);
+            assert!(
+                matches!(
+                    outcome,
+                    Outcome::Skipped(SkipReason::RequiredGridNotRegistered)
+                ),
+                "line {line}: {outcome:?}"
+            );
+        }
+        return;
+    }
+    for line in lines {
         let outcome = run(case_at(&cases, line), &axes);
         assert!(
             matches!(outcome, Outcome::Passed),

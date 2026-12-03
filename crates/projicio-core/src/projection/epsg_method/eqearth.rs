@@ -1,6 +1,6 @@
 // adapted from PROJ src/projections/eqearth.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
-use super::math::{AuthalicLatitude, authalic_q};
+use super::math::{AuthalicLatitude, authalic_q, outside_domain};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -81,9 +81,8 @@ impl ClassicProjection for EqualEarth {
             }
         }
         if !converged {
-            return Err(Error::ProjectionError(
-                "eqearth: inverse did not converge".into(),
-            ));
+            // eqearth.cpp eqearth_e_inverse sets this error code when the inverse does not converge
+            return Err(outside_domain());
         }
         let m = m();
         let y2 = yc * yc;

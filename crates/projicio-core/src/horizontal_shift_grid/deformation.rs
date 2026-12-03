@@ -1,11 +1,13 @@
 // adapted from PROJ src/transformations/deformation.cpp and src/grids.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::geotiff::GenericShiftGridSet;
-use super::grid::outside_grid;
+use super::grid::{HorizontalShiftGridSet, outside_grid};
+use super::vertical::VerticalShiftGridSet;
 use super::xyzgridshift::bilinear_three_bands;
+use super::{GridFile, GridListMember, grid_list};
 use crate::datum_transformation::GeocentricConversion;
 use crate::projection::epsg_method::LambdaPhi;
-use crate::{Ellipsoid, Error, GeocentricCoord};
+use crate::{Ellipsoid, Error, GeocentricCoord, ProjErrorCode};
 
 // deformation.cpp's TOL and MAX_ITERATIONS
 const REVERSE_TOLERANCE: f64 = 1e-8;
@@ -25,10 +27,11 @@ impl DeformationTime {
             // deformation.cpp sets PROJ_ERR_COORD_TRANSFM_MISSING_TIME for a coordinate without a time
             DeformationTime::SinceEpoch(reference_epoch) => epoch
                 .map(|epoch| epoch - reference_epoch)
-                .ok_or_else(|| {
-                    Error::InvalidCoordinate(format!(
+                .ok_or_else(|| Error::Proj {
+                    code: ProjErrorCode::CoordTransfmMissingTime,
+                    reason: format!(
                         "the deformation step counts years from {reference_epoch} and needs a coordinate epoch"
-                    ))
+                    ),
                 }),
         }
     }
@@ -57,27 +60,135 @@ fn velocity_bands(grids: &GenericShiftGridSet, index: usize) -> Result<[usize; 3
     Ok(bands)
 }
 
+enum VelocityGridFiles {
+    // deformation.cpp's +grids, one GeoTIFF with east, north and up velocities
+    EastNorthUp {
+        grids: GenericShiftGridSet,
+        // one per grid of grids, by index, failing only when a point falls in that grid
+        velocity_bands: Vec<Result<[usize; 3], String>>,
+    },
+    // deformation.cpp's +xy_grids and +z_grids, east and north velocities in horizontal shift grids and up velocities in vertical shift grids
+    EastNorthAndUp {
+        horizontal: Vec<GridListMember<HorizontalShiftGridSet>>,
+        vertical: Vec<GridListMember<VerticalShiftGridSet>>,
+        horizontal_list: String,
+        vertical_list: String,
+    },
+}
+
+pub struct VelocityGrids(VelocityGridFiles);
+
+fn east_north_velocity(
+    members: &[GridListMember<HorizontalShiftGridSet>],
+    list: &str,
+    location: LambdaPhi,
+) -> Result<LambdaPhi, Error> {
+    // grids.cpp pj_hgrid_value uses the first grid set that covers the point, and the null grid's shifts are 0
+    let member = members
+        .iter()
+        .find(|member| match member {
+            GridListMember::Null => true,
+            GridListMember::Grids(grids) => grids.covers(location),
+        })
+        .ok_or_else(|| outside_grid(list, location))?;
+    match member {
+        GridListMember::Null => Ok(LambdaPhi {
+            lambda: 0.0,
+            phi: 0.0,
+        }),
+        GridListMember::Grids(grids) => grids.value(location),
+    }
+}
+
+fn up_velocity(
+    members: &[GridListMember<VerticalShiftGridSet>],
+    list: &str,
+    location: LambdaPhi,
+) -> Result<f64, Error> {
+    // grids.cpp read_vgrid_value uses the first grid set that covers the point, and the null grid's value is 0
+    let member = members
+        .iter()
+        .find(|member| match member {
+            GridListMember::Null => true,
+            GridListMember::Grids(grids) => grids.covers(location),
+        })
+        .ok_or_else(|| outside_grid(list, location))?;
+    match member {
+        GridListMember::Null => Ok(0.0),
+        GridListMember::Grids(grids) => grids.value(location, 1.0),
+    }
+}
+
+impl VelocityGrids {
+    pub(super) fn east_north_up(grids: GenericShiftGridSet) -> Self {
+        let velocity_bands = (0..grids.grids.len())
+            .map(|index| velocity_bands(&grids, index))
+            .collect();
+        Self(VelocityGridFiles::EastNorthUp {
+            grids,
+            velocity_bands,
+        })
+    }
+
+    fn millimetres_per_year(&self, location: LambdaPhi) -> Result<[f64; 3], Error> {
+        match &self.0 {
+            VelocityGridFiles::EastNorthUp {
+                grids,
+                velocity_bands,
+            } => {
+                let index = grids
+                    .grid_at(None, location)
+                    .ok_or_else(|| outside_grid(&grids.name, location))?;
+                let bands = velocity_bands[index]
+                    .clone()
+                    .map_err(|reason| Error::GridError(format!("grid {}: {reason}", grids.name)))?;
+                bilinear_three_bands(grids, index, location, bands)
+            }
+            VelocityGridFiles::EastNorthAndUp {
+                horizontal,
+                vertical,
+                horizontal_list,
+                vertical_list,
+            } => {
+                // deformation.cpp takes the east velocity from pj_hgrid_value's longitude shift and the north velocity from its latitude shift
+                let east_north = east_north_velocity(horizontal, horizontal_list, location)?;
+                let up = up_velocity(vertical, vertical_list, location)?;
+                Ok([east_north.lambda, east_north.phi, up])
+            }
+        }
+    }
+}
+
+pub(crate) fn horizontal_and_vertical_velocity_grids(
+    horizontal_list: &str,
+    vertical_list: &str,
+) -> Result<VelocityGrids, Error> {
+    // deformation.cpp opens +xy_grids with pj_hgrid_init and +z_grids with pj_vgrid_init
+    let horizontal = grid_list(horizontal_list, GridFile::horizontal_shift_grids)?;
+    let vertical = grid_list(vertical_list, GridFile::vertical_shift_grids)?;
+    Ok(VelocityGrids(VelocityGridFiles::EastNorthAndUp {
+        horizontal,
+        vertical,
+        horizontal_list: horizontal_list.to_string(),
+        vertical_list: vertical_list.to_string(),
+    }))
+}
+
 pub struct VelocityGridShift {
-    grids: GenericShiftGridSet,
-    // one per grid of grids, by index, failing only when a point falls in that grid
-    velocity_bands: Vec<Result<[usize; 3], String>>,
+    grids: VelocityGrids,
     // deformation.cpp's own cart step, on the step's ellipsoid
     cart: GeocentricConversion,
     time: DeformationTime,
 }
 
 impl VelocityGridShift {
-    pub(super) fn new(
-        grids: GenericShiftGridSet,
+    pub(crate) fn new(
+        grids: VelocityGrids,
         ellipsoid: &Ellipsoid,
         time: DeformationTime,
     ) -> Result<Self, Error> {
-        let velocity_bands = (0..grids.grids.len())
-            .map(|index| velocity_bands(&grids, index))
-            .collect();
         Ok(Self {
             grids,
-            velocity_bands,
             cart: GeocentricConversion::new(ellipsoid)?,
             time,
         })
@@ -90,14 +201,9 @@ impl VelocityGridShift {
             lambda: geodetic.longitude,
             phi: geodetic.latitude,
         };
-        let index = self
+        let [east, north, up] = self
             .grids
-            .grid_at(None, location)
-            .ok_or_else(|| outside_grid(&self.grids.name, location))?;
-        let bands = self.velocity_bands[index]
-            .clone()
-            .map_err(|reason| Error::GridError(format!("grid {}: {reason}", self.grids.name)))?;
-        let [east, north, up] = bilinear_three_bands(&self.grids, index, location, bands)?
+            .millimetres_per_year(location)?
             .map(|millimetres_per_year| millimetres_per_year / 1000.0);
         let (sin_phi, cos_phi) = geodetic.latitude.sin_cos();
         let (sin_lambda, cos_lambda) = geodetic.longitude.sin_cos();

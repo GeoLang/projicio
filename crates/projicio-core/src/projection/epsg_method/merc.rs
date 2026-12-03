@@ -2,7 +2,7 @@
 
 use std::f64::consts::FRAC_PI_2;
 
-use super::math::{msfn, sinhpsi2tanphi};
+use super::math::{illegal_argument_value, msfn, sinhpsi2tanphi};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -27,7 +27,7 @@ impl Mercator {
     ) -> Result<Self, Error> {
         let phits = lat_ts.abs();
         if phits >= FRAC_PI_2 {
-            return Err(Error::ProjectionError(
+            return Err(illegal_argument_value(
                 "merc: |lat_ts| should be < 90 degrees".into(),
             ));
         }

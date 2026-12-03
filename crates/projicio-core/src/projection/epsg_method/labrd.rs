@@ -2,6 +2,7 @@
 
 use std::f64::consts::FRAC_PI_4;
 
+use super::math::illegal_argument_value;
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -30,7 +31,7 @@ impl Laborde {
         k0: f64,
     ) -> Result<Self, Error> {
         if phi0 == 0.0 {
-            return Err(Error::ProjectionError(
+            return Err(illegal_argument_value(
                 "invalid value for lat_0: lat_0 should be different from 0".into(),
             ));
         }

@@ -30,7 +30,7 @@ mod sterea;
 pub(crate) mod tmerc;
 mod tmerczoned;
 
-use math::{adjlon, prepare_angular_input};
+use math::{adjlon, illegal_argument_value, outside_domain, prepare_angular_input};
 use tmerc::TransverseMercatorAlgorithm;
 
 const LATITUDE_OF_NATURAL_ORIGIN: u32 = 8801;
@@ -86,12 +86,12 @@ pub(crate) struct EllipsoidConstants {
 impl EllipsoidConstants {
     fn new(a: f64, f: f64) -> Result<Self, Error> {
         if a.is_nan() || a <= 0.0 {
-            return Err(Error::ProjectionError(format!(
+            return Err(illegal_argument_value(format!(
                 "invalid semi-major axis {a}"
             )));
         }
         if !(0.0..1.0).contains(&f) {
-            return Err(Error::ProjectionError(format!("invalid flattening {f}")));
+            return Err(illegal_argument_value(format!("invalid flattening {f}")));
         }
         let es = 2.0 * f - f * f;
         let e = es.sqrt();
@@ -140,26 +140,21 @@ impl Projection for EpsgMethodProjection {
             phi: prepared.phi,
         })?;
         if !(xy.x.is_finite() && xy.y.is_finite()) {
-            return Err(Error::ProjectionError(
-                "coordinate outside the projection domain".into(),
-            ));
+            return Err(outside_domain());
         }
         Ok(Coord::new(xy.x * self.a + self.x0, xy.y * self.a + self.y0))
     }
 
     fn inverse(&self, coord: Coord) -> Result<Geographic, Error> {
+        // inv.cpp inv_prepare sets this error code for a HUGE_VAL coordinate
         if !(coord.x.is_finite() && coord.y.is_finite()) {
-            return Err(Error::InvalidCoordinate(format!(
-                "projected coordinate {coord:?} is not finite"
-            )));
+            return Err(outside_domain());
         }
         let ra = 1.0 / self.a;
         let xy = Coord::new((coord.x - self.x0) * ra, (coord.y - self.y0) * ra);
         let lp = self.classic.inverse(xy)?;
         if !(lp.lambda.is_finite() && lp.phi.is_finite()) {
-            return Err(Error::ProjectionError(
-                "coordinate outside the projection domain".into(),
-            ));
+            return Err(outside_domain());
         }
         let lambda = adjlon(lp.lambda + self.lam0);
         Ok(Geographic::new(lambda.to_degrees(), lp.phi.to_degrees()))
@@ -193,7 +188,10 @@ impl Parameters<'_> {
     fn scale_factor(&self, parameter_code: u32) -> Result<f64, Error> {
         let value = self.get(parameter_code)?;
         if value.is_nan() || value <= 0.0 {
-            return Err(self.unsupported_value(parameter_code, value));
+            return Err(illegal_argument_value(format!(
+                "EPSG method {}: invalid value {value} for parameter {parameter_code}",
+                self.method_code
+            )));
         }
         Ok(value)
     }
@@ -351,11 +349,6 @@ fn new_zealand_map_grid(
     ellipsoid: &Ellipsoid,
 ) -> Result<Box<dyn Projection + Send + Sync>, Error> {
     require_semi_major_axis(parameters, ellipsoid, nzmg::SEMI_MAJOR_AXIS)?;
-    let origin = Origin {
-        lam0: nzmg::LONGITUDE_OF_ORIGIN_DEGREES.to_radians(),
-        x0: nzmg::FALSE_EASTING,
-        y0: nzmg::FALSE_NORTHING,
-    };
     // nzmg.cpp ignores the conversion's own origin, so any other origin is refused rather than dropped
     let given = [
         (
@@ -363,9 +356,13 @@ fn new_zealand_map_grid(
             nzmg::LATITUDE_OF_ORIGIN_DEGREES.to_radians(),
             1e-12,
         ),
-        (LONGITUDE_OF_NATURAL_ORIGIN, origin.lam0, 1e-12),
-        (FALSE_EASTING, origin.x0, 1e-6),
-        (FALSE_NORTHING, origin.y0, 1e-6),
+        (
+            LONGITUDE_OF_NATURAL_ORIGIN,
+            nzmg::LONGITUDE_OF_ORIGIN_DEGREES.to_radians(),
+            1e-12,
+        ),
+        (FALSE_EASTING, nzmg::FALSE_EASTING, 1e-6),
+        (FALSE_NORTHING, nzmg::FALSE_NORTHING, 1e-6),
     ];
     for (code, fixed, tolerance) in given {
         let value = parameters.get(code)?;
@@ -373,12 +370,7 @@ fn new_zealand_map_grid(
             return Err(parameters.unsupported_value(code, value));
         }
     }
-    Ok(boxed(
-        ellipsoid,
-        nzmg::SEMI_MAJOR_AXIS,
-        origin,
-        nzmg::NewZealandMapGrid::new(),
-    ))
+    Ok(options_without_epsg_method::new_zealand_map_grid(ellipsoid))
 }
 
 pub fn from_epsg_method(

@@ -1,4 +1,4 @@
-// adapted from PROJ src/conversions/unitconvert.cpp (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/conversions/unitconvert.cpp and src/param.cpp (pj_parse_t_final) (MIT), see LICENSES/PROJ-MIT.txt
 
 use crate::Error;
 
@@ -42,6 +42,28 @@ fn day_number_in_year(year: i64, month: u64, day: u64) -> u64 {
         + day
 }
 
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+pub(super) fn decimal_year_now() -> Result<f64, String> {
+    // param.cpp pj_parse_t_final counts the day of the year in local time, one day off from the UTC day below for the hours around midnight
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| format!("+t_final=now: the clock is before 1970: {error}"))?
+        .as_secs();
+    let mut day_in_year = (seconds / 86_400) as i64;
+    let mut year = 1970;
+    while day_in_year >= days_in_year(year) {
+        day_in_year -= days_in_year(year);
+        year += 1;
+    }
+    Ok(year as f64 + day_in_year as f64 / days_in_year(year) as f64)
+}
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+pub(super) fn decimal_year_now() -> Result<f64, String> {
+    // std's SystemTime::now panics on wasm32-unknown-unknown
+    Err("+t_final=now reads the clock, which wasm32-unknown-unknown does not have".to_string())
+}
+
 fn decimal_year_to_modified_julian_date(decimal_year: f64) -> f64 {
     // unitconvert.cpp answers 0 outside these years, NaN included
     if !(-10000.0..=10000.0).contains(&decimal_year) {
@@ -60,7 +82,7 @@ fn decimal_year_to_modified_julian_date(decimal_year: f64) -> f64 {
 fn modified_julian_date_to_decimal_year(modified_julian_date: f64) -> Result<f64, Error> {
     // unitconvert.cpp counts years up to the date, a count that never ends for an infinite date
     if modified_julian_date == f64::INFINITY {
-        return Err(Error::InvalidCoordinate(
+        return Err(Error::ProjectionError(
             "unitconvert: an infinite time has no decimal year".to_string(),
         ));
     }
@@ -91,7 +113,7 @@ fn modified_julian_date_to_year_month_day(modified_julian_date: f64) -> Result<f
     let rounded = modified_julian_date.round();
     // unitconvert.cpp casts the rounded date to an unsigned int, which wraps a negative date
     if !(0.0..=f64::from(i32::MAX)).contains(&rounded) {
-        return Err(Error::InvalidCoordinate(format!(
+        return Err(Error::ProjectionError(format!(
             "unitconvert: modified Julian date {modified_julian_date} has no YYYYMMDD date"
         )));
     }

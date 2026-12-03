@@ -2,9 +2,10 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use projicio_core::iso19111::authority_factory::create_coordinate_operation_from_urn;
 use projicio_core::operation_factory::{CoordinateUnits, ProjPipeline};
 use projicio_core::{
-    Coord3d, Ellipsoid, Error, GeocentricConversion, GeodeticCoord, Transform,
+    Coord3d, Ellipsoid, Error, GeocentricConversion, GeodeticCoord, ProjErrorCode, Transform,
     horizontal_shift_grid,
 };
 
@@ -38,7 +39,7 @@ const DEFAULT_TOLERANCE: f64 = 0.0005;
 pub enum Setup {
     CrsPair { source: u32, target: u32 },
     ProjString { operation: String },
-    OperationUrn,
+    OperationUrn { urn: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,7 +57,7 @@ pub struct Coordinate {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Check {
     Coordinate(Coordinate),
-    Failure { errno: Option<String> },
+    Failure { errno: Option<ProjErrorCode> },
     Roundtrip { trips: u32, tolerance: f64 },
 }
 
@@ -80,10 +81,18 @@ pub enum Outcome {
 
 #[derive(Debug)]
 pub enum Failure {
-    Outside { error: f64 },
-    TimeOutside { years: f64 },
+    Outside {
+        error: f64,
+    },
+    TimeOutside {
+        years: f64,
+    },
     Raised(Error),
     DidNotFail,
+    WrongErrorCode {
+        expected: ProjErrorCode,
+        error: Error,
+    },
 }
 
 impl fmt::Display for Failure {
@@ -93,23 +102,22 @@ impl fmt::Display for Failure {
             Failure::TimeOutside { years } => write!(f, "time off by {years:.3e} years"),
             Failure::Raised(error) => write!(f, "raised {error}"),
             Failure::DidNotFail => write!(f, "returned a coordinate where failure is expected"),
+            Failure::WrongErrorCode { expected, error } => {
+                write!(f, "raised {error} where {expected:?} is expected")
+            }
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SkipReason {
-    OperationUrn,
     RequiredGridNotRegistered,
-    ErrorCode,
 }
 
 impl SkipReason {
     pub fn label(self) -> &'static str {
         match self {
-            SkipReason::OperationUrn => "operation given by URN",
             SkipReason::RequiredGridNotRegistered => "require_grid not registered",
-            SkipReason::ErrorCode => "PROJ error code expected",
         }
     }
 }
@@ -178,6 +186,25 @@ pub fn register_proj_test_files(data: &Path) -> Result<Vec<UnreadableTestFile>, 
         }
     }
     Ok(unreadable)
+}
+
+// epsg_grid.gie names the first two with require_grid, and the operations nkg.gie names by URN read the others
+const PROJ_DATA_GRIDS: [&str; 5] = [
+    "us_nga_egm08_25.tif",
+    "fr_ign_RAF20.tif",
+    "eur_nkg_nkgrf03vel_realigned.tif",
+    "eur_nkg_nkgrf17vel.tif",
+    "no_kv_NKGETRF14_EPSG7922_2000.tif",
+];
+
+pub fn register_proj_data_grids() -> bool {
+    let Some(directory) = crate::proj_data::proj_data_directory(&PROJ_DATA_GRIDS) else {
+        return false;
+    };
+    for grid_name in PROJ_DATA_GRIDS {
+        horizontal_shift_grid::register_from_directory(&directory, grid_name).unwrap();
+    }
+    true
 }
 
 fn chomp(line: &str) -> &str {
@@ -459,23 +486,73 @@ fn epsg_code(spec: &str) -> Option<u32> {
 
 fn operation_setup(operation: &str) -> Setup {
     if operation.starts_with("urn:") {
-        return Setup::OperationUrn;
+        return Setup::OperationUrn {
+            urn: operation.to_string(),
+        };
     }
     Setup::ProjString {
         operation: operation.to_string(),
     }
 }
 
-fn expectation(args: &str) -> Option<Check> {
+// gie.cpp's names of the error codes projicio raises
+const ERROR_CODE_NAMES: [(&str, ProjErrorCode); 10] = [
+    (
+        "invalid_op_wrong_syntax",
+        ProjErrorCode::InvalidOpWrongSyntax,
+    ),
+    ("invalid_op_missing_arg", ProjErrorCode::InvalidOpMissingArg),
+    (
+        "invalid_op_illegal_arg_value",
+        ProjErrorCode::InvalidOpIllegalArgValue,
+    ),
+    (
+        "invalid_op_mutually_exclusive_args",
+        ProjErrorCode::InvalidOpMutuallyExclusiveArgs,
+    ),
+    (
+        "invalid_op_file_not_found_or_invalid",
+        ProjErrorCode::InvalidOpFileNotFoundOrInvalid,
+    ),
+    (
+        "coord_transfm_invalid_coord",
+        ProjErrorCode::CoordTransfmInvalidCoord,
+    ),
+    (
+        "coord_transfm_outside_projection_domain",
+        ProjErrorCode::CoordTransfmOutsideProjectionDomain,
+    ),
+    (
+        "coord_transfm_outside_grid",
+        ProjErrorCode::CoordTransfmOutsideGrid,
+    ),
+    (
+        "coord_transfm_missing_time",
+        ProjErrorCode::CoordTransfmMissingTime,
+    ),
+    ("no_inverse_op", ProjErrorCode::OtherNoInverseOp),
+];
+
+fn error_code(name: &str) -> Result<ProjErrorCode, String> {
+    ERROR_CODE_NAMES
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, code)| *code)
+        .ok_or_else(|| format!("errno {name} is no error code projicio raises"))
+}
+
+fn expectation(args: &str) -> Result<Check, String> {
     if args.starts_with("failure") {
         let mut words = args.split_whitespace().skip(1);
         let errno = match words.next() {
-            Some(word) if word.starts_with("errno") => words.next().map(str::to_string),
+            Some(word) if word.starts_with("errno") => words.next().map(error_code).transpose()?,
             _ => None,
         };
-        return Some(Check::Failure { errno });
+        return Ok(Check::Failure { errno });
     }
-    parse_coordinate(args).map(Check::Coordinate)
+    parse_coordinate(args)
+        .map(Check::Coordinate)
+        .ok_or_else(|| format!("expect {args} is not a coordinate"))
 }
 
 fn roundtrip(args: &str, tolerance: f64) -> Result<Check, String> {
@@ -544,8 +621,7 @@ pub fn parse(text: &str) -> Result<Vec<Case>, String> {
             }
             "expect" | "roundtrip" => {
                 let check = if tag == "expect" {
-                    expectation(&args)
-                        .ok_or_else(|| format!("line {line}: expect {args} is not a coordinate"))?
+                    expectation(&args).map_err(|e| format!("line {line}: {e}"))?
                 } else {
                     roundtrip(&args, settings.tolerance).map_err(|e| format!("line {line}: {e}"))?
                 };
@@ -887,16 +963,25 @@ fn compare_proj_string_output(
     }
 }
 
+fn expected_failure(errno: Option<ProjErrorCode>, error: Error) -> Outcome {
+    // gie passes any failure without an errno, and with one only a failure that sets that error code
+    match (errno, &error) {
+        (None, _) => Outcome::Passed,
+        (Some(expected), Error::Proj { code, .. }) if *code == expected => Outcome::Passed,
+        (Some(expected), _) => Outcome::Failed(Failure::WrongErrorCode { expected, error }),
+    }
+}
+
 fn run_proj_string(case: &Case, operation: &str) -> Outcome {
     let pipeline = match ProjPipeline::new(operation) {
         Ok(pipeline) => pipeline,
         Err(error) => {
             // gie counts an operation proj_create refuses as the expected failure, and an operator projicio has not ported is no such refusal
             let refused_by_proj = !matches!(error, Error::OperationNotExecutable { .. });
-            if refused_by_proj && matches!(case.check, Check::Failure { .. }) {
-                return Outcome::Passed;
-            }
-            return Outcome::Failed(Failure::Raised(error));
+            return match case.check {
+                Check::Failure { errno } if refused_by_proj => expected_failure(errno, error),
+                _ => Outcome::Failed(Failure::Raised(error)),
+            };
         }
     };
     let run = ProjStringRun {
@@ -916,15 +1001,25 @@ fn run_proj_string(case: &Case, operation: &str) -> Outcome {
             }
             Err(error) => Outcome::Failed(Failure::Raised(error)),
         },
-        Check::Failure { .. } => match run.there(start) {
+        Check::Failure { errno } => match run.there(start) {
             Ok(_) => Outcome::Failed(Failure::DidNotFail),
-            Err(_) => Outcome::Passed,
+            Err(error) => expected_failure(*errno, error),
         },
         Check::Roundtrip { trips, tolerance } => match run.roundtrip_distance(start, *trips) {
             Ok(distance) => within(distance, *tolerance),
             Err(error) => Outcome::Failed(Failure::Raised(error)),
         },
     }
+}
+
+fn operation_grids_registered(urn: &str) -> bool {
+    // PROJ runs nkg.gie as a network test, which reaches the grids its operations name, and run_proj_string raises for a URN projicio cannot build
+    create_coordinate_operation_from_urn(urn).map_or(true, |operation| {
+        operation
+            .grids_needed()
+            .iter()
+            .all(|grid| horizontal_shift_grid::is_available(grid.file_name))
+    })
 }
 
 pub fn run(case: &Case, axes: &AxisTable) -> Outcome {
@@ -935,13 +1030,13 @@ pub fn run(case: &Case, axes: &AxisTable) -> Outcome {
     {
         return Outcome::Skipped(SkipReason::RequiredGridNotRegistered);
     }
-    if matches!(case.check, Check::Failure { errno: Some(_) }) {
-        return Outcome::Skipped(SkipReason::ErrorCode);
-    }
     let (source, target) = match &case.setup {
         Setup::CrsPair { source, target } => (axes.crs_side(*source), axes.crs_side(*target)),
         Setup::ProjString { operation } => return run_proj_string(case, operation),
-        Setup::OperationUrn => return Outcome::Skipped(SkipReason::OperationUrn),
+        Setup::OperationUrn { urn } if !operation_grids_registered(urn) => {
+            return Outcome::Skipped(SkipReason::RequiredGridNotRegistered);
+        }
+        Setup::OperationUrn { urn } => return run_proj_string(case, urn),
     };
     let (source, target) = match case.direction {
         Direction::Forward => (source, target),
@@ -956,10 +1051,10 @@ pub fn run(case: &Case, axes: &AxisTable) -> Outcome {
             Transform::new(&from.spec(), &to.spec())
         }
     };
-    let forward = match transform_between(&source, &target) {
-        Ok(transform) => transform,
-        Err(_) if matches!(case.check, Check::Failure { .. }) => return Outcome::Passed,
-        Err(error) => return Outcome::Failed(Failure::Raised(error)),
+    let forward = match (transform_between(&source, &target), &case.check) {
+        (Ok(transform), _) => transform,
+        (Err(error), Check::Failure { errno }) => return expected_failure(*errno, error),
+        (Err(error), _) => return Outcome::Failed(Failure::Raised(error)),
     };
     let start = source.in_projicio_order(&case.accept);
     match &case.check {
@@ -968,9 +1063,9 @@ pub fn run(case: &Case, axes: &AxisTable) -> Outcome {
             Ok(output) => compare(&target, output, accepted_time, expected, case.tolerance),
             Err(error) => Outcome::Failed(Failure::Raised(error)),
         },
-        Check::Failure { .. } => match forward.convert(start) {
+        Check::Failure { errno } => match forward.convert(start) {
             Ok(_) => Outcome::Failed(Failure::DidNotFail),
-            Err(_) => Outcome::Passed,
+            Err(error) => expected_failure(*errno, error),
         },
         Check::Roundtrip { trips, tolerance } => {
             let distance = transform_between(&target, &source)

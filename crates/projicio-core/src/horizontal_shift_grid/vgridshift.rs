@@ -1,19 +1,25 @@
 // adapted from PROJ src/transformations/vgridshift.cpp and src/iso19111/operation/singleoperation.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
-use std::sync::Arc;
-
+use super::grid::outside_grid;
 use super::vertical::VerticalShiftGridSet;
-use super::{GridFile, finite_input, required_grid};
+use super::{
+    GridFile, GridListMember, NULL_GRID, finite_input, grid_list_entries, list_member_grid,
+    registered_grid, required_grid,
+};
 use crate::iso19111::method_and_parameter_codes::{
     METHOD_VERTCON, PARAMETER_GEOID_CORRECTION_FILE, PARAMETER_GEOID_MODEL_DIFFERENCE_FILE,
     PARAMETER_VERTICAL_OFFSET_FILE, is_geographic_3d_to_gravity_related_height,
     regular_vertical_grid_offset_sign,
 };
+use crate::projection::epsg_method::LambdaPhi;
 use crate::projection::epsg_method::math::prepare_angular_input;
 use crate::{Error, GeodeticCoord};
 
 pub struct VerticalGridShift {
-    grids: Arc<VerticalShiftGridSet>,
+    // grids.cpp pj_vgrid_init's list, searched in order
+    grids: Vec<GridListMember<VerticalShiftGridSet>>,
+    // the grid names, for errors
+    list: String,
     multiplier: f64,
     epsg_forward_is_proj_inverse: bool,
 }
@@ -21,16 +27,39 @@ pub struct VerticalGridShift {
 fn reject_huge_height(height: f64) -> Result<(), Error> {
     // fwd.cpp fwd_prepare and inv.cpp inv_prepare turn a HUGE_VAL height into an error
     if height == f64::INFINITY {
-        return Err(Error::InvalidCoordinate("height is infinite".into()));
+        return Err(Error::ProjectionError("height is infinite".into()));
     }
     Ok(())
 }
 
 impl VerticalGridShift {
+    fn value(&self, point: LambdaPhi) -> Result<f64, Error> {
+        // vgridshift.cpp leaves the height unchanged when +grids opened no grid
+        if self.grids.is_empty() {
+            return Ok(0.0);
+        }
+        // grids.cpp read_vgrid_value refuses NaN coordinates before it searches the list
+        if point.lambda.is_nan() || point.phi.is_nan() {
+            return Err(outside_grid(&self.list, point));
+        }
+        let member = self
+            .grids
+            .iter()
+            .find(|member| match member {
+                GridListMember::Null => true,
+                GridListMember::Grids(grids) => grids.covers(point),
+            })
+            .ok_or_else(|| outside_grid(&self.list, point))?;
+        match member {
+            GridListMember::Null => Ok(0.0),
+            GridListMember::Grids(grids) => grids.value(point, self.multiplier),
+        }
+    }
+
     fn proj_forward(&self, longitude: f64, latitude: f64, height: f64) -> Result<f64, Error> {
         // vgridshift.cpp pj_vgridshift_forward_3d, after fwd.cpp fwd_prepare checks and wraps the input
         let point = prepare_angular_input(longitude, latitude)?;
-        Ok(height + self.grids.value(point, self.multiplier)?)
+        Ok(height + self.value(point)?)
     }
 
     fn proj_inverse(&self, longitude: f64, latitude: f64, height: f64) -> Result<f64, Error> {
@@ -40,7 +69,7 @@ impl VerticalGridShift {
             latitude,
             height,
         })?;
-        Ok(height - self.grids.value(point, self.multiplier)?)
+        Ok(height - self.value(point)?)
     }
 
     pub fn forward(&self, longitude: f64, latitude: f64, height: f64) -> Result<f64, Error> {
@@ -60,24 +89,41 @@ impl VerticalGridShift {
     }
 }
 
+const VERTCON_GTX_NAMES: [&str; 3] = ["vertconw.gtx", "vertconc.gtx", "vertcone.gtx"];
+
 pub(crate) fn proj_vertical_grid_shift(
-    file_name: &str,
+    list: &str,
     multiplier: f64,
 ) -> Result<VerticalGridShift, Error> {
-    // vgridshift.cpp for a vgridshift step written in a PROJ string, which opens the file it names
-    let grid = required_grid(file_name)?;
-    let grids = grid
-        .file
-        .vertical_shift_grids(&grid.name)
-        .map_err(|reason| {
-            Error::GridError(format!(
-                "grid {} cannot serve vgridshift: {reason}",
-                grid.name
-            ))
-        })?;
+    // vgridshift.cpp for a vgridshift step written in a PROJ string, which opens +grids through grids.cpp pj_vgrid_init
+    let mut grids = Vec::new();
+    for entry in grid_list_entries(list) {
+        if entry.name == NULL_GRID {
+            grids.push(GridListMember::Null);
+            continue;
+        }
+        let Some(grid) = list_member_grid(&entry)? else {
+            continue;
+        };
+        let grid_set = grid
+            .file
+            .vertical_shift_grids(&grid.name)
+            .map_err(|reason| {
+                Error::GridError(format!(
+                    "grid {} cannot serve vgridshift: {reason}",
+                    grid.name
+                ))
+            })?;
+        grids.push(GridListMember::Grids(grid_set));
+    }
+    // vgridshift.cpp deal_with_vertcon_gtx_hack: vertcon .gtx files store millimetres, and the .tif files that replace them metres
+    let opens_vertcon_tif = multiplier == 0.001
+        && VERTCON_GTX_NAMES.contains(&list)
+        && registered_grid(list).is_some_and(|grid| grid.name.contains(".tif"));
     Ok(VerticalGridShift {
         grids,
-        multiplier,
+        list: list.to_string(),
+        multiplier: if opens_vertcon_tif { 1.0 } else { multiplier },
         epsg_forward_is_proj_inverse: false,
     })
 }
@@ -202,7 +248,8 @@ pub fn vertical_grid_transformation_from_epsg_method(
         }
     };
     Ok(VerticalGridShift {
-        grids,
+        grids: vec![GridListMember::Grids(grids)],
+        list: grid.name,
         multiplier,
         epsg_forward_is_proj_inverse,
     })

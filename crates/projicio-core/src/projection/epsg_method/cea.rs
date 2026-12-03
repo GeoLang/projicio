@@ -2,7 +2,7 @@
 
 use std::f64::consts::FRAC_PI_2;
 
-use super::math::{AuthalicLatitude, authalic_q};
+use super::math::{AuthalicLatitude, authalic_q, illegal_argument_value, outside_domain};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -25,7 +25,7 @@ impl CylindricalEqualArea {
     pub(super) fn new(shape: &EllipsoidConstants, lat_ts: f64) -> Result<Self, Error> {
         let mut k0 = lat_ts.cos();
         if k0 < 0.0 {
-            return Err(Error::ProjectionError(
+            return Err(illegal_argument_value(
                 "cea: |lat_ts| should be <= 90 degrees".into(),
             ));
         }
@@ -69,9 +69,7 @@ impl ClassicProjection for CylindricalEqualArea {
                 let y = xy.y * self.k0;
                 let t = y.abs();
                 if t - EPS > 1.0 {
-                    return Err(Error::ProjectionError(
-                        "cea: coordinate outside the projection domain".into(),
-                    ));
+                    return Err(outside_domain());
                 }
                 let phi = if t >= 1.0 {
                     if y < 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 }

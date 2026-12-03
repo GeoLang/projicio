@@ -2,7 +2,7 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use super::math::adjlon;
+use super::math::{adjlon, outside_domain};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -34,10 +34,6 @@ struct Ellipsoidal {
     nu0: f64,
     y_shift: f64,
     y_scale: f64,
-}
-
-fn outside_domain() -> Error {
-    Error::ProjectionError("ortho: coordinate outside the projection domain".into())
 }
 
 impl Orthographic {

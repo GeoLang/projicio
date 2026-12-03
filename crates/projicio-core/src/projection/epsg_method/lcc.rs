@@ -2,7 +2,7 @@
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
-use super::math::{self, msfn, tsfn};
+use super::math::{self, illegal_argument_value, msfn, tsfn};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -18,7 +18,7 @@ pub(super) struct LambertConformalConic {
 }
 
 fn invalid(message: &str) -> Error {
-    Error::ProjectionError(format!("lcc: {message}"))
+    illegal_argument_value(format!("lcc: {message}"))
 }
 
 impl LambertConformalConic {
@@ -96,9 +96,7 @@ impl ClassicProjection for LambertConformalConic {
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let rho = if (lp.phi.abs() - FRAC_PI_2).abs() < EPS10 {
             if lp.phi * self.n <= 0.0 {
-                return Err(Error::ProjectionError(
-                    "lcc: pole outside the projection domain".into(),
-                ));
+                return Err(math::outside_domain());
             }
             0.0
         } else if self.es != 0.0 {

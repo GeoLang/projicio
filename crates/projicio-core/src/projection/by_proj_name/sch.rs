@@ -54,7 +54,9 @@ impl ThreeDimensionalProjection for SphericalCrossTrackHeight {
 
 fn required_radians(setup: &ProjectionSetup, key: &str) -> Result<f64, SetupError> {
     if !setup.parameters.has(key) {
-        return Err(SetupError::Refused(format!("Missing parameter {key}.")));
+        return Err(SetupError::MissingArgument(format!(
+            "Missing parameter {key}."
+        )));
     }
     setup.parameters.radians(key)
 }

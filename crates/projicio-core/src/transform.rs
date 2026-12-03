@@ -8,10 +8,12 @@ use crate::iso19111::authority_factory::{
 };
 use crate::iso19111::common::UnitOfMeasure;
 use crate::iso19111::coordinate_system::{
-    AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs,
+    AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs,
 };
 use crate::iso19111::metadata::Identifier;
-use crate::iso19111::{BoundCrs, CompoundCrs, Crs, GeographicCrs, ProjectedCrs};
+use crate::iso19111::{
+    BoundCrs, CompoundCrs, Crs, DerivedProjectedCrs, GeographicCrs, ProjectedCrs,
+};
 use crate::operation_factory::{
     CandidateOperations, CrsToCrsOptions, operations_with_known_grids_available,
 };
@@ -144,6 +146,10 @@ pub(crate) fn axis_order_must_be_switched(crs: &Crs) -> bool {
     match crs {
         Crs::Geographic(geographic) => axes_list_north_first(&geographic.coordinate_system.axes),
         Crs::Projected(projected) => axes_list_north_first(&projected.coordinate_system.axes),
+        Crs::DerivedProjected(derived) => {
+            let axes = derived.coordinate_system.axes();
+            axes.len() >= 2 && axes_list_north_first(axes)
+        }
         Crs::Compound(compound) => compound
             .components
             .first()
@@ -230,6 +236,19 @@ fn axis_order_reversed(crs: &Crs) -> Result<Crs, Error> {
                 coordinate_system: CartesianCs { axes },
                 coordinate_system_is_implicit: false,
                 wkt1_compound_form: None,
+            }))
+        }
+        Crs::DerivedProjected(derived) => {
+            let mut axes = derived.coordinate_system.axes().to_vec();
+            axes.swap(0, 1);
+            Ok(Crs::DerivedProjected(DerivedProjectedCrs {
+                name: axis_order_reversed_name(&derived.name),
+                identifiers: Vec::new(),
+                remarks: axis_order_reversed_remarks(&derived.identifiers, &derived.remarks),
+                domains: derived.domains.clone(),
+                base_crs: derived.base_crs.clone(),
+                deriving_conversion: derived.deriving_conversion.clone(),
+                coordinate_system: CoordinateSystem::Cartesian(CartesianCs { axes }),
             }))
         }
         _ => Err(Error::UnsupportedCrs(format!(

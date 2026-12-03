@@ -130,7 +130,9 @@ pub(super) fn gn_sinu(setup: &ProjectionSetup) -> Result<ProjNamedProjection, Se
     let parameters = &setup.parameters;
     for key in ["n", "m"] {
         if !parameters.has(key) {
-            return Err(SetupError::Refused(format!("Missing parameter {key}.")));
+            return Err(SetupError::MissingArgument(format!(
+                "Missing parameter {key}."
+            )));
         }
     }
     let n = parameters.number("n")?;

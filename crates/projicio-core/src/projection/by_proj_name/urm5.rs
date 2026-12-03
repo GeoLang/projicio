@@ -33,7 +33,9 @@ impl ClassicProjection for UrmaevV {
 pub(super) fn urm5(setup: &ProjectionSetup) -> Result<ProjNamedProjection, SetupError> {
     let parameters = &setup.parameters;
     if !parameters.has("n") {
-        return Err(SetupError::Refused("Missing parameter n.".to_string()));
+        return Err(SetupError::MissingArgument(
+            "Missing parameter n.".to_string(),
+        ));
     }
     let n = parameters.number("n")?;
     if n <= 0.0 || n > 1.0 {

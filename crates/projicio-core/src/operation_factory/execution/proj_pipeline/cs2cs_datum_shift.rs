@@ -2,12 +2,12 @@
 
 use super::{
     CoordinateUnits, METHOD_NTV2, NotExecutable, PARAMETER_LATITUDE_AND_LONGITUDE_DIFFERENCE_FILE,
-    PipelineStep, StepParameter, coordinate_error, geocentric_helmert, grid_not_executable,
-    has_huge_value, parsed_number, refused, step_ellipsoid, unported,
+    PipelineStep, StepParameter, geocentric_helmert, grid_not_executable, has_huge_value,
+    parsed_number, refused, step_ellipsoid, unported,
 };
 use crate::datum_transformation::geographic_helmert;
 use crate::horizontal_shift_grid::{
-    VerticalGridShift, grid_transformation_from_epsg_method, is_grid_list, proj_vertical_grid_shift,
+    VerticalGridShift, grid_transformation_from_epsg_method, proj_vertical_grid_shift,
 };
 use crate::projection::epsg_method::math::prepare_angular_input;
 use crate::{
@@ -147,9 +147,6 @@ impl Cs2csDatumShift {
         const METHOD_GEOCENTRIC_TRANSLATIONS: u32 = 1031;
         let non_empty = |key: &str| step.value(key).filter(|value| !value.is_empty());
         let vertical = match non_empty("geoidgrids") {
-            Some(grids) if is_grid_list(grids) => {
-                return Err(unported(step, "a list of +geoidgrids is not ported"));
-            }
             // vgridshift.cpp multiplies by -1 without +multiplier, which create.cpp does not give
             Some(grids) => {
                 Some(proj_vertical_grid_shift(grids, -1.0).map_err(grid_not_executable)?)
@@ -257,8 +254,9 @@ impl Cs2csDatumShift {
         if self.is_empty() {
             return Ok(point);
         }
+        // fwd.cpp fwd_prepare fails a HUGE_VAL coordinate without an error code
         if has_huge_value(&point) {
-            return Err(coordinate_error("HUGE_VAL coordinate"));
+            return Err(Error::ProjectionError("HUGE_VAL coordinate".to_string()));
         }
         let point = self.time_for_helmert(point);
         match (input, &self.helmert) {

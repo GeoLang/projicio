@@ -2,19 +2,15 @@
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
-use super::math::{aasin, adjlon, phi2, tsfn};
+use super::math::{aasin, adjlon, illegal_argument_value, outside_domain, phi2, tsfn};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
 const TOL: f64 = 1e-7;
 const EPS: f64 = 1e-10;
 
-fn outside_domain() -> Error {
-    Error::ProjectionError("coordinate outside the projection domain".into())
-}
-
 fn illegal_value(reason: &str) -> Error {
-    Error::ProjectionError(format!("omerc: {reason}"))
+    illegal_argument_value(format!("omerc: {reason}"))
 }
 
 struct CentreConstants {

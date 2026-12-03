@@ -41,11 +41,11 @@ use crate::iso19111::authority_factory::create_coordinate_reference_system;
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, Meridian,
-    RangeMeaning, VerticalCs,
+    OrdinalCs, RangeMeaning, VerticalCs,
 };
 use crate::iso19111::crs::{
-    BoundCrs, CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs, GeoidModel,
-    ProjectedCrs, VerticalCrs, Wkt1CompoundForm,
+    BoundCrs, CompoundCrs, Criterion, Crs, DerivedProjectedCrs, EngineeringCrs, GeodeticCrs,
+    GeographicCrs, GeoidModel, ProjectedCrs, VerticalCrs, Wkt1CompoundForm,
 };
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
@@ -495,7 +495,9 @@ impl Parser {
             ));
         }
         if is_keyword(name, &["DERIVEDPROJCRS"]) {
-            return Err(unsupported("DerivedProjectedCRS"));
+            return Ok(Some(Crs::DerivedProjected(
+                self.build_derived_projected_crs(node)?,
+            )));
         }
         if is_keyword(name, &["ENGCRS", "ENGINEERINGCRS"]) {
             if node.look_for_child(&["BASEENGCRS"]).is_some() {
@@ -1899,12 +1901,14 @@ impl Parser {
         if cs_type.eq_ignore_ascii_case("vertical") && axis_count == 1 {
             return Ok(CoordinateSystem::Vertical(VerticalCs { axes }));
         }
+        if cs_type.eq_ignore_ascii_case("ordinal") {
+            return Ok(CoordinateSystem::Ordinal(OrdinalCs { axes }));
+        }
         if is_keyword(
             &cs_type,
             &[
                 "affine",
                 "spherical",
-                "ordinal",
                 "parametric",
                 "temporal",
                 "TemporalDateTime",
@@ -2029,7 +2033,9 @@ impl Parser {
                     wkt1_compound_form: None,
                 }))
             }
-            CoordinateSystem::Vertical(_) => Err(parse_error("unhandled CS type: vertical")),
+            other @ (CoordinateSystem::Vertical(_) | CoordinateSystem::Ordinal(_)) => Err(
+                parse_error(format!("unhandled CS type: {}", other.wkt2_type())),
+            ),
             CoordinateSystem::Cartesian(cartesian) => {
                 if is_keyword(node_name, &["GEOGCRS", "GEOGRAPHICCRS", "BASEGEOGCRS"]) {
                     return Err(parse_error("ellipsoidal CS expected, but found Cartesian"));
@@ -2466,6 +2472,89 @@ impl Parser {
         }))
     }
 
+    fn build_base_projected_cs(
+        &mut self,
+        node: &WktNode,
+        conversion_node: &WktNode,
+        identifier: Option<&Identifier>,
+        projected_name: &str,
+    ) -> Result<CoordinateSystem, Error> {
+        // the BASEPROJCRS branch of buildProjectedCRS: WKT2 18-010r11 gives a BASEPROJCRS no CS
+        if let Some(registered) = identifier.and_then(registered_projected_crs) {
+            return Ok(CoordinateSystem::Cartesian(registered.coordinate_system));
+        }
+        let named = objects_named(NameTable::ProjectedCrs, projected_name, EPSG_NAME_SEARCH);
+        if let [row] = named.as_slice() {
+            let identifier = Identifier::new(row.code_space, row.code);
+            if let Some(registered) = registered_projected_crs(&identifier) {
+                return Ok(CoordinateSystem::Cartesian(registered.coordinate_system));
+            }
+        }
+        let conversion = self.build_conversion(
+            conversion_node,
+            &UnitOfMeasure::metre(),
+            &UnitOfMeasure::degree(),
+        )?;
+        let mut linear_units = conversion
+            .parameter_values
+            .iter()
+            .filter_map(|parameter_value| match &parameter_value.value {
+                ParameterValue::Measure(measure) if measure.unit.unit_type == UnitType::Linear => {
+                    Some(&measure.unit)
+                }
+                _ => None,
+            });
+        if let Some(first) = linear_units.next() {
+            if linear_units.all(|unit| unit.has_same_name(first)) {
+                return Ok(CoordinateSystem::Cartesian(easting_northing(first)));
+            }
+        }
+        self.build_cs(None, node, &UnitOfMeasure::none())
+    }
+
+    fn build_derived_projected_crs(
+        &mut self,
+        node: &WktNode,
+    ) -> Result<DerivedProjectedCrs, Error> {
+        // WKTParser::Private::buildDerivedProjectedCRS
+        let base_node = node
+            .look_for_child(&["BASEPROJCRS"])
+            .ok_or_else(|| not_enough_children("BASEPROJCRS"))?;
+        let mut base_crs = self.build_projected_crs(base_node)?;
+        let conversion_node = node
+            .look_for_child(&["DERIVINGCONVERSION"])
+            .ok_or_else(|| not_enough_children("DERIVINGCONVERSION"))?;
+        let linear_unit = self.build_unit_in_sub_node(node, UnitType::Unknown)?;
+        let angular_unit = base_crs.base_crs.coordinate_system.axes[0].unit.clone();
+        let deriving_conversion =
+            self.build_conversion(conversion_node, &linear_unit, &angular_unit)?;
+        let cs_node = node.look_for_child(&["CS"]);
+        if cs_node.is_none() {
+            return Err(parse_error("missing CS node"));
+        }
+        let coordinate_system = self.build_cs(cs_node, node, &UnitOfMeasure::none())?;
+        if coordinate_system.axes().len() == 3 && base_crs.coordinate_system.axes.len() == 2 {
+            // proj 9.9.0's CRS::promoteTo3D gives the ellipsoidal height the unit of the first axis
+            let height_unit = base_crs.coordinate_system.axes[0].unit.clone();
+            let name = base_crs.name.clone();
+            base_crs = promoted_projected_crs(
+                base_crs,
+                name,
+                axis("Ellipsoidal height", "h", AxisDirection::Up, &height_unit),
+            )?;
+        }
+        let properties = self.build_properties(node, true)?;
+        Ok(DerivedProjectedCrs {
+            name: properties.name,
+            identifiers: properties.identifiers,
+            remarks: properties.remarks,
+            domains: properties.domains,
+            base_crs: Box::new(base_crs),
+            deriving_conversion,
+            coordinate_system,
+        })
+    }
+
     fn build_projected_crs(&mut self, node: &WktNode) -> Result<ProjectedCrs, Error> {
         let conversion_node = node.look_for_child(&["CONVERSION"]);
         let projection_node = node.look_for_child(&["PROJECTION"]);
@@ -2488,10 +2577,21 @@ impl Parser {
             .first()
             .map(|first| strip_quotes(&first.value).to_string())
             .unwrap_or_default();
-        let coordinate_system = self.build_cs(cs_node, node, &UnitOfMeasure::none())?;
+        let coordinate_system = match (cs_node, conversion_node) {
+            (None, Some(conversion_node)) if is_keyword(&node.value, &["BASEPROJCRS"]) => self
+                .build_base_projected_cs(
+                    node,
+                    conversion_node,
+                    properties.identifiers.first(),
+                    &projected_name,
+                )?,
+            _ => self.build_cs(cs_node, node, &UnitOfMeasure::none())?,
+        };
         let mut cartesian = match coordinate_system {
             CoordinateSystem::Cartesian(cartesian) => Some(cartesian),
-            CoordinateSystem::Ellipsoidal(_) | CoordinateSystem::Vertical(_) => None,
+            CoordinateSystem::Ellipsoidal(_)
+            | CoordinateSystem::Vertical(_)
+            | CoordinateSystem::Ordinal(_) => None,
         };
 
         let etrf2000_pl_cs92 = if self.esri_style {
@@ -3406,6 +3506,7 @@ fn geodetic_source_of(crs: &Crs) -> Result<Crs, Error> {
         Crs::Geographic(geographic) => Ok(Crs::Geographic(geographic.clone())),
         Crs::Geodetic(geodetic) => Ok(Crs::Geodetic(geodetic.clone())),
         Crs::Projected(projected) => Ok(Crs::Geographic((*projected.base_crs).clone())),
+        Crs::DerivedProjected(derived) => Ok(Crs::Geographic((*derived.base_crs.base_crs).clone())),
         Crs::Compound(compound) => compound
             .components
             .iter()

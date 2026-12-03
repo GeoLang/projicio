@@ -2,6 +2,7 @@
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
+use super::math::outside_domain;
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -81,9 +82,8 @@ impl Gauss {
             }
             slp_phi = phi;
         }
-        Err(Error::ProjectionError(
-            "oblique stereographic inverse did not converge".into(),
-        ))
+        // gauss.cpp pj_inv_gauss sets this error code when the latitude does not converge
+        Err(outside_domain())
     }
 }
 
@@ -118,9 +118,7 @@ impl ClassicProjection for ObliqueStereographic {
         let cosl = lp.lambda.cos();
         let denom = 1.0 + self.sinc0 * sinc + self.cosc0 * cosc * cosl;
         if denom == 0.0 {
-            return Err(Error::ProjectionError(
-                "coordinate outside the projection domain".into(),
-            ));
+            return Err(outside_domain());
         }
         let k = self.k0 * self.r2 / denom;
         Ok(Coord::new(

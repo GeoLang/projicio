@@ -28,6 +28,7 @@ use crate::horizontal_shift_grid::{
 use crate::iso19111::common::{Measure, UnitOfMeasure};
 use crate::iso19111::coordinate_operation::{PARAMETER_TIN_OFFSET_FILE, inverse_method};
 use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystem, CoordinateSystemAxis};
+use crate::iso19111::metadata::is_equivalent_name;
 use crate::iso19111::method_and_parameter_codes::{
     CTABLE2, GENERAL_SHIFT_GTIFF, HEIGHT_TO_GEOGRAPHIC_3D, HORIZONTAL_SHIFT_GTIFF,
     LATITUDE_LONGITUDE_ELLIPSOIDAL_HEIGHT_DIFFERENCE_FILE, METHOD_AXIS_ORDER_REVERSAL_2D,
@@ -53,7 +54,10 @@ use crate::iso19111::{
     VerticalHorizontalCrs, mapping_for_method, method_epsg_code, projection_by_name,
 };
 use crate::projection::epsg_method::math::adjlon;
-use crate::{Coord, Ellipsoid, Error, GeocentricCoord, Geographic, Projection, from_epsg_method};
+use crate::{
+    Coord, Ellipsoid, Error, GeocentricCoord, Geographic, ProjErrorCode, Projection,
+    from_epsg_method,
+};
 use vertical::{GridPosition, VerticalStep};
 
 // these EPSG methods run in horizontal_shift_grid on a registered grid
@@ -74,6 +78,8 @@ pub(crate) enum NotExecutableKind {
     NoProjImplementation,
     MissingGrid,
     Unported,
+    // proj_create refuses the definition with this error code
+    Refused(ProjErrorCode),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +100,16 @@ impl NotExecutable {
         Self {
             kind: NotExecutableKind::NoProjImplementation,
             reason,
+        }
+    }
+
+    fn from_projection_error(error: Error) -> Self {
+        match error {
+            Error::Proj { code, reason } => Self {
+                kind: NotExecutableKind::Refused(code),
+                reason,
+            },
+            other => Self::unported(other.to_string()),
         }
     }
 
@@ -211,7 +227,11 @@ fn geographic_axes(crs: &Crs) -> Result<GeographicAxes, NotExecutable> {
         Crs::Bound(bound) => return geographic_axes(&bound.source_crs),
         // singleoperation.cpp extractGeographicCRSIfGeographicCRSOrEquivalent, where the vertical value passes untouched
         Crs::Compound(compound) => return geographic_axes(&compound.components[0]),
-        Crs::Geodetic(_) | Crs::Projected(_) | Crs::Vertical(_) | Crs::Engineering(_) => {
+        Crs::Geodetic(_)
+        | Crs::Projected(_)
+        | Crs::Vertical(_)
+        | Crs::Engineering(_)
+        | Crs::DerivedProjected(_) => {
             return Err(NotExecutable::unported(format!(
                 "{} is not a geographic CRS",
                 crs.name()
@@ -296,6 +316,10 @@ fn crs_coordinates(crs: &Crs) -> Result<CrsCoordinates, NotExecutable> {
         Crs::Compound(compound) => crs_coordinates(&compound.components[0]),
         Crs::Vertical(_) | Crs::Engineering(_) => Err(NotExecutable::unported(format!(
             "{} is not a geodetic or projected CRS",
+            crs.name()
+        ))),
+        Crs::DerivedProjected(_) => Err(NotExecutable::unported(format!(
+            "{} is a DerivedProjectedCRS, which operations do not run through",
             crs.name()
         ))),
     }
@@ -421,6 +445,13 @@ enum ExecutableStep {
         run_matrix: [[f64; 2]; 2],
         // singleoperation.cpp converts a seismic bin grid's map grid to metres easting then northing ahead of the affine step
         forward_source_axes: PlanarAxes,
+        inverse: bool,
+    },
+    // proj's affine step on all three coordinates, as singleoperation.cpp writes the 3D Affine parametric transformation
+    Affine3d {
+        offsets: [f64; 3],
+        matrix: [[f64; 3]; 3],
+        run_matrix: [[f64; 3]; 3],
         inverse: bool,
     },
     CartesianGridOffsets {
@@ -615,6 +646,28 @@ impl ExecutableStep {
                     native[2],
                 ]))
             }
+            ExecutableStep::Affine3d {
+                offsets,
+                run_matrix: matrix,
+                inverse,
+                ..
+            } => {
+                // affine.cpp forward_4d adds the offsets after the matrix, and reverse_4d takes them off before the inverted matrix
+                let (point, after): ([f64; 3], [f64; 3]) = if *inverse {
+                    (
+                        std::array::from_fn(|row| native[row] - offsets[row]),
+                        [0.0; 3],
+                    )
+                } else {
+                    (native, *offsets)
+                };
+                Ok(std::array::from_fn(|row| {
+                    after[row]
+                        + matrix[row][0] * point[0]
+                        + matrix[row][1] * point[1]
+                        + matrix[row][2] * point[2]
+                }))
+            }
             ExecutableStep::CartesianGridOffsets {
                 source,
                 target,
@@ -696,6 +749,19 @@ fn affine_parameter_texts(offsets: &[f64; 2], matrix: &[[f64; 2]; 2]) -> [String
     .map(crate::iso19111::proj_string_number)
 }
 
+fn affine_3d_parameter_texts(offsets: &[f64; 3], matrix: &[[f64; 3]; 3]) -> [String; 12] {
+    // singleoperation.cpp writes xoff, s11, s12 and s13, then the same for y and z
+    std::array::from_fn(|index| {
+        let (row, column) = (index / 4, index % 4);
+        let value = if column == 0 {
+            offsets[row]
+        } else {
+            matrix[row][column - 1]
+        };
+        crate::iso19111::proj_string_number(value)
+    })
+}
+
 fn adjacent_steps_cancel(previous: &ExecutableStep, current: &ExecutableStep) -> bool {
     match (previous, current) {
         // io.cpp PROJStringFormatter::toString removes a step beside its inverse when every parameter prints alike
@@ -719,6 +785,24 @@ fn adjacent_steps_cancel(previous: &ExecutableStep, current: &ExecutableStep) ->
                 && previous_forward_source_axes == current_forward_source_axes
                 && affine_parameter_texts(previous_offsets, previous_matrix)
                     == affine_parameter_texts(current_offsets, current_matrix)
+        }
+        (
+            ExecutableStep::Affine3d {
+                offsets: previous_offsets,
+                matrix: previous_matrix,
+                inverse: previous_inverse,
+                ..
+            },
+            ExecutableStep::Affine3d {
+                offsets: current_offsets,
+                matrix: current_matrix,
+                inverse: current_inverse,
+                ..
+            },
+        ) => {
+            previous_inverse != current_inverse
+                && affine_3d_parameter_texts(previous_offsets, previous_matrix)
+                    == affine_3d_parameter_texts(current_offsets, current_matrix)
         }
         (
             ExecutableStep::GeodeticToNative(previous_axes),
@@ -983,6 +1067,10 @@ fn compile_step(
             source_crs,
             target_crs,
         } => {
+            if let Some(inverse) = affine_3d_inverse(&conversion.method) {
+                return affine_3d_conversion(conversion, source_crs, target_crs, inverse)
+                    .map(|step| vec![step]);
+            }
             let method = method_code(&conversion.method)?;
             compile_conversion(method, conversion, source_crs, target_crs).map(|step| vec![step])
         }
@@ -1221,6 +1309,92 @@ fn affine(
     })
 }
 
+// proj_constants.h PROJ_WKT2_NAME_METHOD_3D_AFFINE_PARAMETRIC_TRANSFORMATION, a method with no EPSG code
+const METHOD_3D_AFFINE_PARAMETRIC: &str = "3D Affine parametric transformation";
+
+fn affine_3d_inverse(method: &OperationMethod) -> Option<bool> {
+    // singleoperation.cpp exportToPROJStringGeneric matches the method by its exact name
+    match method.name.strip_prefix(INVERSE_OF) {
+        Some(forward_name) => (forward_name == METHOD_3D_AFFINE_PARAMETRIC).then_some(true),
+        None => (method.name == METHOD_3D_AFFINE_PARAMETRIC).then_some(false),
+    }
+}
+
+fn parameter_measure_named<'a>(
+    parameter_values: &'a [OperationParameterValue],
+    name: &str,
+) -> Result<&'a Measure, NotExecutable> {
+    // singleoperation.cpp parameterValue finds a parameter without an EPSG code by its name
+    parameter_values
+        .iter()
+        .filter(|parameter_value| is_equivalent_name(&parameter_value.parameter.name, name))
+        .find_map(|parameter_value| match &parameter_value.value {
+            ParameterValue::Measure(measure) => Some(measure),
+            ParameterValue::Integer(_) | ParameterValue::Filename(_) => None,
+        })
+        .ok_or_else(|| NotExecutable::unported(format!("parameter {name} is missing")))
+}
+
+fn affine_3d(
+    parameter_values: &[OperationParameterValue],
+    inverse: bool,
+) -> Result<ExecutableStep, NotExecutable> {
+    let coded = |code: i32| -> Result<f64, NotExecutable> {
+        Ok(parameter_measure(parameter_values, code)?.value)
+    };
+    let named = |name: &str| -> Result<f64, NotExecutable> {
+        Ok(parameter_measure_named(parameter_values, name)?.value)
+    };
+    let offsets = [coded(PARAMETER_A0)?, coded(PARAMETER_B0)?, named("C0")?];
+    let matrix = [
+        [coded(PARAMETER_A1)?, coded(PARAMETER_A2)?, named("A3")?],
+        [coded(PARAMETER_B1)?, coded(PARAMETER_B2)?, named("B3")?],
+        [named("C1")?, named("C2")?, named("C3")?],
+    ];
+    let run_matrix = if inverse {
+        proj_pipeline::affine::inverse_matrix(&matrix).ok_or_else(|| {
+            NotExecutable::unported("the affine matrix is not invertible".to_string())
+        })?
+    } else {
+        matrix
+    };
+    Ok(ExecutableStep::Affine3d {
+        offsets,
+        matrix,
+        run_matrix,
+        inverse,
+    })
+}
+
+fn proj_writes_crs_steps_around_conversion(crs: &Crs) -> bool {
+    // conversion.cpp Conversion::_exportToPROJString adds unit, axis and ellipsoid terms for a horizontal CRS with a geodetic datum
+    match crs {
+        Crs::Compound(compound) => proj_writes_crs_steps_around_conversion(&compound.components[0]),
+        Crs::Bound(bound) => proj_writes_crs_steps_around_conversion(&bound.source_crs),
+        Crs::Vertical(_) | Crs::Engineering(_) => false,
+        _ => true,
+    }
+}
+
+fn affine_3d_conversion(
+    conversion: &Conversion,
+    source: &Crs,
+    target: &Crs,
+    inverse: bool,
+) -> Result<ExecutableStep, NotExecutable> {
+    if let Some(crs) = [source, target]
+        .into_iter()
+        .find(|crs| proj_writes_crs_steps_around_conversion(crs))
+    {
+        return Err(NotExecutable::unported(format!(
+            "the steps PROJ writes around the 3D affine conversion {} for {} are not ported",
+            conversion.name,
+            crs.name()
+        )));
+    }
+    affine_3d(&conversion.parameter_values, inverse)
+}
+
 const METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR: u32 = 1024;
 
 fn conversion_projection(
@@ -1255,7 +1429,7 @@ fn conversion_projection(
             ellipsoid,
         ),
     };
-    projection.map_err(|error| NotExecutable::unported(error.to_string()))
+    projection.map_err(NotExecutable::from_projection_error)
 }
 
 fn projected_component(crs: &Crs) -> Option<&ProjectedCrs> {
@@ -1316,6 +1490,9 @@ fn compile_transformation(
     }
     if let Some(inverse) = general_shift_direction(&transformation.method) {
         return general_shift_grid(inverse, transformation).map(|step| vec![step]);
+    }
+    if let Some(inverse) = affine_3d_inverse(&transformation.method) {
+        return affine_3d(parameter_values, inverse).map(|step| vec![step]);
     }
     let grids = file_names(parameter_values);
     let method = match transformation_method_code(transformation) {
@@ -2391,6 +2568,12 @@ impl GeographicToCrs {
                     crs.name()
                 )));
             }
+            Crs::DerivedProjected(_) => {
+                return Err(NotExecutable::unported(format!(
+                    "{} is a DerivedProjectedCRS, which operations do not run through",
+                    crs.name()
+                )));
+            }
         };
         Ok(GeographicToCrs {
             kind,
@@ -2664,6 +2847,69 @@ mod tests {
             &operation.inverse().unwrap(),
             [4700.0, 247.0],
             [890_972.634_629_129, 10_298_199.291_737_4],
+        );
+    }
+
+    #[test]
+    fn seismic_bin_grid_to_an_ordinal_bin_grid_reads_and_writes_as_proj() {
+        // i_equals_j_plus_90.json with EPSG:32760's ordinal bin grid axes, as projinfo 9.9.0 -o PROJJSON writes it
+        let path = format!(
+            "{}/tests/data/seismic_bin_grid/i_equals_j_plus_90_ordinal.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let text = std::fs::read_to_string(path).unwrap();
+        let operation = CoordinateOperation::from_projjson(&text).unwrap();
+        let json = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        assert_eq!(json(&operation.to_projjson().unwrap()), json(&text));
+        // projinfo 9.9.0 @i_equals_j_plus_90_ordinal.json -o PROJ --single-line -q
+        assert_eq!(
+            proj_string_text(&operation).unwrap(),
+            "+proj=affine +xoff=62692.7547606425 +s11=0.0375937198266086 +s12=-0.0136829950122287 +yoff=-451347.522624406 +s21=0.0273659900244574 +s22=0.0751874396532172"
+        );
+        assert_converts(
+            &CandidateOperation::new(operation),
+            [456_781.0, 5_836_723.0],
+            [1.0, 1.0],
+        );
+    }
+
+    fn assert_converts_3d(operation: &CandidateOperation, point: [f64; 3], expected: [f64; 3]) {
+        let converted = operation.convert(point).unwrap();
+        assert!(
+            converted
+                .iter()
+                .zip(expected)
+                .all(|(got, want)| (got - want).abs() < 1e-6),
+            "{point:?}: {converted:?} is not {expected:?}"
+        );
+    }
+
+    #[test]
+    fn affine_3d_parametric_transformation_runs_as_proj() {
+        // a 3D Affine parametric transformation between two engineering CRSs, as projinfo 9.9.0 -o PROJJSON writes it
+        let path = format!(
+            "{}/tests/data/affine_3d/engineering_to_engineering.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let operation =
+            CoordinateOperation::from_projjson(&std::fs::read_to_string(path).unwrap()).unwrap();
+        // projinfo 9.9.0 @engineering_to_engineering.json -o PROJ --single-line -q
+        assert_eq!(
+            proj_string_text(&operation).unwrap(),
+            "+proj=affine +xoff=1000 +s11=0.999 +s12=-0.02 +s13=0.001 +yoff=2000 +s21=0.02 +s22=0.999 +s23=-0.002 +zoff=30 +s31=0.0005 +s32=0.0007 +s33=1.0001"
+        );
+        let operation = CandidateOperation::new(operation);
+        // cct 9.9.0 -d 9 on that string, and with -I for the inverse
+        assert_converts_3d(&operation, [100.0, 200.0, 10.0], [1095.91, 2201.78, 40.191]);
+        assert_converts_3d(
+            &operation,
+            [-5000.0, 3000.0, -40.0],
+            [-4055.04, 4897.08, -10.404],
+        );
+        assert_converts_3d(
+            &operation.inverse().unwrap(),
+            [1095.91, 2201.78, 40.19],
+            [100.000_000_960, 199.999_997_979, 9.999_000_101],
         );
     }
 }

@@ -1,12 +1,20 @@
 // adapted from PROJ src/iso19111/c_api.cpp (proj_create, pj_obj_create), src/iso19111/io.cpp (PROJStringParser::createFromPROJString), src/create.cpp (pj_create_internal, cs2cs_emulation_setup), src/init.cpp (pj_init_ctx_with_allow_init_epsg, append_default_ellipsoid_to_paralist), src/pipeline.cpp, src/internal.cpp (pj_left, pj_right), src/fwd.cpp (pj_fwd4d, fwd_prepare, fwd_finalize), src/inv.cpp (pj_inv4d, inv_prepare, inv_finalize), src/conversions/axisswap.cpp, src/conversions/unitconvert.cpp, src/conversions/set.cpp, src/conversions/noop.cpp, src/conversions/cart.cpp, src/conversions/geocent.cpp, src/conversions/geoc.cpp, src/projections/latlong.cpp, src/projections/krovak.cpp, src/transformations/helmert.cpp, src/transformations/affine.cpp (geogoffset), src/transformations/gridshift.cpp, src/transformations/hgridshift.cpp, src/transformations/vgridshift.cpp, src/transformations/deformation.cpp, src/transformations/xyzgridshift.cpp, src/transformations/defmodel.cpp and src/transformations/tinshift.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 mod cs2cs_datum_shift;
+mod molodensky;
+mod ob_tran_link;
 mod planar_helmert;
+mod topocentric;
+mod vertical_offset;
 
 use cs2cs_datum_shift::{
     Cs2csDatumShift, towgs84_values, with_datum_parameters, without_datum_parameters,
 };
+use molodensky::Molodensky;
+pub(crate) use ob_tran_link::{RotatedProjection, rotated_projection};
 use planar_helmert::PlanarHelmert;
+use topocentric::Topocentric;
+use vertical_offset::VerticalOffset;
 
 use std::f64::consts::PI;
 use std::sync::Arc;
@@ -20,21 +28,24 @@ use crate::datum_transformation::{
     transformation_from_epsg_method,
 };
 use crate::horizontal_shift_grid::{
-    DeformationModel, DeformationTime, GeocentricTranslationGrids, HeightOffset, TinShift,
-    VelocityGridShift, VerticalGridShift, general_shift_grid_transformation,
-    geocentric_translation_grid, grid_transformation_from_epsg_method, is_grid_list,
-    proj_vertical_grid_shift, velocity_grid_shift,
+    DeformationModel, DeformationTime, GeocentricTranslationGrids, GridInterpolation, HeightOffset,
+    InterpolationCrs, TinShift, VelocityGridShift, VerticalGridShift,
+    grid_transformation_from_epsg_method, horizontal_and_vertical_velocity_grids, is_grid_list,
+    proj_geocentric_translation_grid, proj_grid_shift, proj_vertical_grid_shift, velocity_grids,
 };
+use crate::iso19111::authority_factory::create_coordinate_operation_from_urn;
 use crate::iso19111::proj_name_has_epsg_method;
 use crate::iso19111::proj_pipeline::{PipelineStep, StepParameter, parse_pipeline, written};
 use crate::iso19111::{Crs, proj_named_ellipsoid, words};
 use crate::projection::by_proj_name::{
-    ProjNamedProjection, ProjectionParameters, SetupError, proj_named_projection,
+    ProjNamedProjection, ProjectionParameters, SetupError, latitude_of_origin_and_scale,
+    proj_named_projection,
 };
+use crate::projection::epsg_method::Origin;
 use crate::projection::epsg_method::math::{adjlon, prepare_angular_input};
 use crate::{
     Coord, Coord3d, DatumTransformation, Ellipsoid, Error, GeocentricCoord, GeodeticCoord,
-    Geographic, Projection, from_epsg_method,
+    Geographic, ProjErrorCode, Projection, from_epsg_method,
 };
 
 mod ellipsoid_set;
@@ -77,16 +88,18 @@ pub enum CoordinateUnits {
 
 use CoordinateUnits::{Cartesian, Degrees, Projected, Radians, Whatever};
 
-mod affine;
+pub(super) mod affine;
 mod projection_options_without_epsg_method;
 mod time_units;
 
-use crate::projection::epsg_method::options_without_epsg_method::czech_krovak;
+use crate::projection::epsg_method::options_without_epsg_method::{
+    KrovakAxes, czech_krovak, new_zealand_map_grid,
+};
 use projection_options_without_epsg_method::{
     chooses_transverse_mercator_algorithm, is_oblique_mercator_without_epsg_method,
     is_polar_stereographic, oblique_mercator_step, stereographic_step, transverse_mercator_step,
 };
-use time_units::{TimeConversion, TimeUnit};
+use time_units::{TimeConversion, TimeUnit, decimal_year_now};
 
 // axisswap.cpp's axis and sign of each output coordinate, for the first axes.len() coordinates
 struct AxisSwap {
@@ -143,6 +156,16 @@ enum StepOperation {
         tin: Arc<TinShift>,
         reversed: bool,
     },
+    // hgridshift.cpp and vgridshift.cpp with +t_epoch and +t_final
+    TimeRestricted {
+        operation: Box<StepOperation>,
+        epoch: f64,
+        final_epoch: f64,
+    },
+    GeocentricLatitude(GeocentricLatitude),
+    Molodensky(Molodensky),
+    VerticalOffset(VerticalOffset),
+    Topocentric(Topocentric),
 }
 
 impl StepOperation {
@@ -178,26 +201,50 @@ struct CommonParameters {
     axis_swap: Option<AxisSwap>,
     // init.cpp's +over, which leaves longitudes outside -180 to 180 degrees as they are
     over: bool,
-    // init.cpp's +geoc on an ellipsoid, as 1 - es of the step's ellipsoid
-    geocentric_latitude_one_es: Option<f64>,
-}
-
-fn coordinate_error(reason: &str) -> Error {
-    Error::InvalidCoordinate(reason.to_string())
+    // init.cpp's +geoc on an ellipsoid
+    geocentric_latitude: Option<GeocentricLatitude>,
 }
 
 fn has_huge_value(point: &[f64; 4]) -> bool {
     point[..3].contains(&f64::INFINITY)
 }
 
+fn has_nan(point: &[f64; 4]) -> bool {
+    point.iter().any(|value| value.is_nan())
+}
+
 // geoc.cpp leaves a latitude beyond this unchanged, the last centimetre before a pole
 const GEOCENTRIC_LATITUDE_LIMIT: f64 = PI / 2.0 - 1e-9;
 
+// geoc.cpp pj_geocentric_latitude, with the squared eccentricity of the step's ellipsoid
+#[derive(Clone, Copy)]
+struct GeocentricLatitude {
+    es: f64,
+}
+
+impl GeocentricLatitude {
+    fn converted(&self, latitude: f64, factor: f64) -> f64 {
+        // geoc.cpp leaves every latitude on a sphere unchanged
+        if latitude.abs() > GEOCENTRIC_LATITUDE_LIMIT || self.es == 0.0 {
+            return latitude;
+        }
+        (factor * latitude.tan()).atan()
+    }
+
+    fn geocentric_latitude_of(&self, geographic_latitude: f64) -> f64 {
+        self.converted(geographic_latitude, 1.0 - self.es)
+    }
+
+    fn geographic_latitude_of(&self, geocentric_latitude: f64) -> f64 {
+        self.converted(geocentric_latitude, 1.0 / (1.0 - self.es))
+    }
+}
+
 impl CommonParameters {
     fn forward_prepared(&self, point: [f64; 4], input: CoordinateUnits) -> Result<[f64; 4], Error> {
-        // fwd.cpp fwd_prepare
+        // fwd.cpp fwd_prepare fails a HUGE_VAL coordinate without an error code
         if has_huge_value(&point) {
-            return Err(coordinate_error("HUGE_VAL coordinate"));
+            return Err(Error::ProjectionError("HUGE_VAL coordinate".to_string()));
         }
         if input != Radians {
             return Ok(point);
@@ -226,22 +273,16 @@ impl CommonParameters {
     }
 
     fn geographic_latitude(&self, geocentric_latitude: f64) -> f64 {
-        // geoc.cpp pj_geocentric_latitude in its inverse direction
-        match self.geocentric_latitude_one_es {
-            Some(one_es) if geocentric_latitude.abs() <= GEOCENTRIC_LATITUDE_LIMIT => {
-                ((1.0 / one_es) * geocentric_latitude.tan()).atan()
-            }
-            _ => geocentric_latitude,
+        match self.geocentric_latitude {
+            Some(conversion) => conversion.geographic_latitude_of(geocentric_latitude),
+            None => geocentric_latitude,
         }
     }
 
     fn geocentric_latitude(&self, geographic_latitude: f64) -> f64 {
-        // geoc.cpp pj_geocentric_latitude in its forward direction
-        match self.geocentric_latitude_one_es {
-            Some(one_es) if geographic_latitude.abs() <= GEOCENTRIC_LATITUDE_LIMIT => {
-                (one_es * geographic_latitude.tan()).atan()
-            }
-            _ => geographic_latitude,
+        match self.geocentric_latitude {
+            Some(conversion) => conversion.geocentric_latitude_of(geographic_latitude),
+            None => geographic_latitude,
         }
     }
 
@@ -282,7 +323,10 @@ impl CommonParameters {
     fn inverse_prepared(&self, point: [f64; 4], input: CoordinateUnits) -> Result<[f64; 4], Error> {
         // inv.cpp inv_prepare, the projection taking off the false easting and northing itself
         if has_huge_value(&point) {
-            return Err(coordinate_error("HUGE_VAL coordinate"));
+            return Err(Error::Proj {
+                code: ProjErrorCode::CoordTransfmOutsideProjectionDomain,
+                reason: "HUGE_VAL coordinate".to_string(),
+            });
         }
         let point = match &self.axis_swap {
             Some(axis_swap) => axis_swap.inverse(point),
@@ -382,8 +426,16 @@ fn unported(step: &PipelineStep, reason: &str) -> NotExecutable {
     NotExecutable::unported(format!("PROJ string step {}: {reason}", step.name))
 }
 
+fn refused_with(step: &PipelineStep, code: ProjErrorCode, reason: &str) -> NotExecutable {
+    NotExecutable {
+        kind: NotExecutableKind::Refused(code),
+        reason: format!("PROJ string step {}: {reason}", step.name),
+    }
+}
+
 fn refused(step: &PipelineStep, reason: &str) -> NotExecutable {
-    NotExecutable::without_proj(format!("PROJ string step {}: {reason}", step.name))
+    // PROJ's setup functions refuse nearly every parameter with this error code
+    refused_with(step, ProjErrorCode::InvalidOpIllegalArgValue, reason)
 }
 
 fn parsed_number(step: &PipelineStep, key: &str, text: &str) -> Result<f64, NotExecutable> {
@@ -471,6 +523,9 @@ fn prime_meridian_radians(step: &PipelineStep) -> Result<f64, NotExecutable> {
 fn setup_failure(step: &PipelineStep, error: SetupError) -> NotExecutable {
     match error {
         SetupError::Refused(reason) => refused(step, &reason),
+        SetupError::MissingArgument(reason) => {
+            refused_with(step, ProjErrorCode::InvalidOpMissingArg, &reason)
+        }
         SetupError::Unported(reason) => unported(step, &reason),
     }
 }
@@ -506,9 +561,10 @@ fn common_parameters(
     if geocentric && projection_step {
         return Err(unported(step, "+geoc on a projection is not ported"));
     }
-    let geocentric_latitude_one_es = if geocentric {
-        let es = step_ellipsoid(step)?.e2();
-        (es != 0.0).then_some(1.0 - es)
+    let geocentric_latitude = if geocentric {
+        Some(GeocentricLatitude {
+            es: step_ellipsoid(step)?.e2(),
+        })
     } else {
         None
     };
@@ -545,7 +601,7 @@ fn common_parameters(
             .map(|axis| axes_of_axis(step, axis))
             .transpose()?,
         over,
-        geocentric_latitude_one_es,
+        geocentric_latitude,
     })
 }
 
@@ -604,8 +660,9 @@ fn axis_swap(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
         (Some(order), None) => axes_of_order(step, order)?,
         (None, Some(axis)) => axes_of_axis(step, axis)?,
         _ => {
-            return Err(refused(
+            return Err(refused_with(
                 step,
+                ProjErrorCode::InvalidOpMutuallyExclusiveArgs,
                 "must provide EITHER 'order' OR 'axis' parameter.",
             ));
         }
@@ -769,51 +826,83 @@ impl Projection for KrovakFromProjString {
     }
 }
 
-fn krovak(step: &PipelineStep, method_code: u32) -> Result<StepOperator, NotExecutable> {
-    // krovak.cpp krovak_setup: Bessel always, defaults for lat_0, lon_0 and k, a pseudo standard parallel of 78.5 degrees whatever the string gives
+// krovak.cpp krovak_setup's latitude of origin, longitude of origin and scale factor for a string without lat_0, lon_0, k or k_0
+const KROVAK_DEFAULT_LATITUDE_OF_ORIGIN: f64 = 0.863937979737193;
+const KROVAK_DEFAULT_LONGITUDE_OF_ORIGIN: f64 = 0.7417649320975901 - 0.308341501185665;
+const KROVAK_DEFAULT_SCALE_FACTOR: f64 = 0.9999;
+
+struct KrovakSetup {
+    latitude_of_origin: f64,
+    scale_factor: f64,
+    origin: Origin,
+}
+
+fn krovak_setup(step: &PipelineStep) -> Result<KrovakSetup, NotExecutable> {
     let degrees = |key: &str, default: f64| -> Result<f64, NotExecutable> {
         Ok(number(step, key)?.map_or(default, f64::to_radians))
     };
-    let scale = match number(step, "k_0")? {
+    let scale_factor = match number(step, "k_0")? {
         Some(scale) => scale,
-        None => number(step, "k")?.unwrap_or(0.9999),
+        None => number(step, "k")?.unwrap_or(KROVAK_DEFAULT_SCALE_FACTOR),
     };
+    Ok(KrovakSetup {
+        latitude_of_origin: degrees("lat_0", KROVAK_DEFAULT_LATITUDE_OF_ORIGIN)?,
+        scale_factor,
+        origin: Origin {
+            lam0: degrees("lon_0", KROVAK_DEFAULT_LONGITUDE_OF_ORIGIN)?,
+            x0: number(step, "x_0")?.unwrap_or(0.0),
+            y0: number(step, "y_0")?.unwrap_or(0.0),
+        },
+    })
+}
+
+fn krovak_axes(step: &PipelineStep) -> KrovakAxes {
+    if step.has("czech") {
+        KrovakAxes::WestingSouthing
+    } else {
+        KrovakAxes::EastingNorthing
+    }
+}
+
+fn krovak(step: &PipelineStep, method_code: u32) -> Result<StepOperator, NotExecutable> {
+    // krovak.cpp krovak_setup: Bessel always, and a pseudo standard parallel of 78.5 degrees whatever the string gives
+    let setup = krovak_setup(step)?;
+    let colatitude_of_cone_axis = number(step, "alpha")?.map_or(
+        KROVAK_COLATITUDE_OF_CONE_AXIS_DEGREES.to_radians(),
+        f64::to_radians,
+    );
     let parameters = [
         (
             PARAMETER_LATITUDE_OF_PROJECTION_CENTRE,
-            degrees("lat_0", 0.863937979737193)?,
+            setup.latitude_of_origin,
         ),
-        (
-            PARAMETER_LONGITUDE_OF_ORIGIN,
-            degrees("lon_0", 0.7417649320975901 - 0.308341501185665)?,
-        ),
-        (
-            PARAMETER_COLATITUDE_OF_CONE_AXIS,
-            degrees("alpha", KROVAK_COLATITUDE_OF_CONE_AXIS_DEGREES.to_radians())?,
-        ),
+        (PARAMETER_LONGITUDE_OF_ORIGIN, setup.origin.lam0),
+        (PARAMETER_COLATITUDE_OF_CONE_AXIS, colatitude_of_cone_axis),
         (
             PARAMETER_LATITUDE_OF_PSEUDO_STANDARD_PARALLEL,
             78.5_f64.to_radians(),
         ),
-        (PARAMETER_SCALE_FACTOR_ON_PSEUDO_STANDARD_PARALLEL, scale),
-        (PARAMETER_FALSE_EASTING, number(step, "x_0")?.unwrap_or(0.0)),
         (
-            PARAMETER_FALSE_NORTHING,
-            number(step, "y_0")?.unwrap_or(0.0),
+            PARAMETER_SCALE_FACTOR_ON_PSEUDO_STANDARD_PARALLEL,
+            setup.scale_factor,
         ),
+        (PARAMETER_FALSE_EASTING, setup.origin.x0),
+        (PARAMETER_FALSE_NORTHING, setup.origin.y0),
     ];
     let bessel = proj_named_ellipsoid("bessel")
         .ok_or_else(|| unported(step, "ellps.cpp has no bessel ellipsoid"))?;
-    let projection = if step.has("czech") {
-        czech_krovak(method_code, &parameters, &bessel)
-    } else {
-        from_epsg_method(method_code, &parameters, &bessel)
+    let projection = match krovak_axes(step) {
+        KrovakAxes::WestingSouthing => czech_krovak(method_code, &parameters, &bessel),
+        KrovakAxes::EastingNorthing => from_epsg_method(method_code, &parameters, &bessel),
     }
-    .map_err(|error| unported(step, &error.to_string()))?;
+    .map_err(|error| match error {
+        Error::Proj { code, reason } => refused_with(step, code, &reason),
+        other => unported(step, &other.to_string()),
+    })?;
     let projection = KrovakFromProjString {
         projection,
-        x0: number(step, "x_0")?.unwrap_or(0.0),
-        y0: number(step, "y_0")?.unwrap_or(0.0),
+        x0: setup.origin.x0,
+        y0: setup.origin.y0,
         bessel_over_string_semi_major_axis: bessel.a / step_ellipsoid(step)?.a,
     };
     Ok(StepOperator {
@@ -836,100 +925,32 @@ const PARAMETERS_OUTSIDE_THE_CONVERSION: [&str; 9] = [
     "t_0",
 ];
 
-pub(crate) enum RotatedProjection {
-    LongitudeLatitude,
-    EpsgMethod(Box<dyn Projection + Send + Sync>),
-    ProjNamed(ProjNamedProjection),
-}
-
-// PROJ's setups of these set their own lam0, x0, y0 or a, which ob_tran.cpp skips by calling their fwd and inv alone
-const ROTATED_PROJECTIONS_SETTING_THEIR_ORIGIN: [&str; 5] =
-    ["utm", "omerc", "krovak", "mod_krovak", "nzmg"];
-// fwd.cpp and inv.cpp apply these around a projection, where the EPSG method projections apply them inside
-const ORIGIN_PARAMETERS: [&str; 3] = ["lon_0", "x_0", "y_0"];
-
-pub(crate) fn rotated_projection(
-    parameters: &[StepParameter],
-) -> Result<RotatedProjection, SetupError> {
-    if !parameters.iter().any(|parameter| parameter.key == "o_proj") {
-        return Err(SetupError::Refused("Missing parameter: o_proj".to_string()));
-    }
-    // ob_tran.cpp ob_tran_target_params gives the rotated projection every parameter of the step, its first +o_proj= as +proj=
-    let position = parameters
-        .iter()
-        .position(|parameter| parameter.key == "o_proj" && !parameter.value.is_empty())
-        .ok_or_else(|| SetupError::Refused("Projection to be rotated is unknown".to_string()))?;
-    let name = parameters[position].value.clone();
-    if name == "ob_tran" {
-        return Err(SetupError::Refused(
-            "Failed to find projection to be rotated".to_string(),
-        ));
-    }
-    if ROTATED_PROJECTIONS_SETTING_THEIR_ORIGIN.contains(&name.as_str()) {
-        return Err(SetupError::Unported(format!(
-            "ob_tran of {name} is not ported"
-        )));
-    }
-    let has_epsg_method = proj_name_has_epsg_method(&name);
-    let rotated = PipelineStep {
-        parameters: parameters
-            .iter()
-            .enumerate()
-            .filter(|(index, parameter)| {
-                *index != position
-                    && !(has_epsg_method && ORIGIN_PARAMETERS.contains(&parameter.key.as_str()))
-            })
-            .map(|(_, parameter)| parameter.clone())
-            .collect(),
-        name,
-        inverted: false,
-    };
-    let operator = step_operator(&rotated).map_err(|error| match error.kind {
-        NotExecutableKind::NoProjImplementation => SetupError::Refused(error.reason),
-        NotExecutableKind::Unported | NotExecutableKind::MissingGrid => {
-            SetupError::Unported(error.reason)
-        }
-    })?;
-    match operator.operation {
-        StepOperation::LongitudeLatitude => Ok(RotatedProjection::LongitudeLatitude),
-        StepOperation::Projection(projection) => Ok(RotatedProjection::EpsgMethod(projection)),
-        StepOperation::ProjNamedProjection(projection) => {
-            Ok(RotatedProjection::ProjNamed(projection))
-        }
-        _ => Err(SetupError::Unported(format!(
-            "ob_tran of {} is not ported",
-            rotated.name
-        ))),
-    }
-}
+// the setups of these never read the phi0 init.cpp sets from +lat_0, which io.cpp's PROJ string reader refuses for their EPSG methods
+const PROJECTIONS_IGNORING_LATITUDE_OF_ORIGIN: [&str; 5] =
+    ["merc", "webmerc", "cea", "eqearth", "tmerczoned"];
 
 fn projection(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
     let ellipsoid = step_ellipsoid(step)?;
     if !proj_name_has_epsg_method(&step.name) {
         let projection = proj_named_projection(&step.name, &step.parameters, &ellipsoid)
             .map_err(|error| setup_failure(step, error))?;
-        // ob_tran.cpp gives its step PJ_IO_UNITS_WHATEVER output where the projection it rotates outputs radians, as latlong does
-        let rotates_longitude_latitude = step.name == "ob_tran"
-            && matches!(
-                rotated_projection(&step.parameters).map_err(|error| setup_failure(step, error))?,
-                RotatedProjection::LongitudeLatitude
-            );
         return Ok(StepOperator {
-            operation: StepOperation::ProjNamedProjection(projection),
             left: Radians,
-            right: if rotates_longitude_latitude {
-                Whatever
-            } else {
-                Projected
-            },
+            right: projection.right,
+            operation: StepOperation::ProjNamedProjection(projection),
         });
     }
+    latitude_of_origin_and_scale(&ProjectionParameters::new(&step.parameters))
+        .map_err(|error| setup_failure(step, error))?;
     // io.cpp's PROJ string reader maps the projection and its parameters to an EPSG conversion, which from_epsg_method runs on the ellipsoid ell_set.cpp gives, spherification included
     let mut definition = format!("+proj={}", step.name);
+    let ignores_latitude_of_origin =
+        PROJECTIONS_IGNORING_LATITUDE_OF_ORIGIN.contains(&step.name.as_str());
     let kept = step.parameters.iter().filter(|parameter| {
         let key = parameter.key.as_str();
         !PARAMETERS_OUTSIDE_THE_CONVERSION.contains(&key)
             && !SPHERIFICATION_PARAMETERS.contains(&key)
+            && !(ignores_latitude_of_origin && key == "lat_0")
     });
     for parameter in kept {
         append_parameter(&mut definition, parameter);
@@ -952,7 +973,9 @@ fn projection(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
         }
     };
     let method = method_code(&projected.conversion.method)?;
-    let projection = conversion_projection(&projected.conversion, &method, &ellipsoid)?;
+    // the PROJ setups of these methods refuse the definitions from_epsg_method refuses
+    let projection = conversion_projection(&projected.conversion, &method, &ellipsoid)
+        .map_err(|error| refused(step, &error.reason))?;
     Ok(StepOperator {
         operation: StepOperation::Projection(projection),
         left: Radians,
@@ -992,7 +1015,11 @@ fn helmert_convention(
             ));
         }
         None if required => {
-            return Err(refused(step, "helmert: missing 'convention' argument"));
+            return Err(refused_with(
+                step,
+                ProjErrorCode::InvalidOpMissingArg,
+                "helmert: missing 'convention' argument",
+            ));
         }
         _ => HelmertConvention::CoordinateFrame,
     };
@@ -1181,17 +1208,18 @@ fn molodensky_badekas(step: &PipelineStep) -> Result<StepOperator, NotExecutable
     })
 }
 
-fn unported_keys(step: &PipelineStep, keys: &[&str]) -> Result<(), NotExecutable> {
-    match keys.iter().find(|key| step.has(key)) {
-        Some(key) => Err(unported(step, &format!("+{key} is not ported"))),
-        None => Ok(()),
-    }
+fn grids_parameter(step: &PipelineStep) -> Result<&str, NotExecutable> {
+    step.value("grids").ok_or_else(|| {
+        refused_with(
+            step,
+            ProjErrorCode::InvalidOpMissingArg,
+            "+grids parameter missing.",
+        )
+    })
 }
 
 fn single_grid(step: &PipelineStep) -> Result<&str, NotExecutable> {
-    let grids = step
-        .value("grids")
-        .ok_or_else(|| refused(step, "+grids parameter missing."))?;
+    let grids = grids_parameter(step)?;
     if is_grid_list(grids) {
         return Err(unported(step, "a list of grids is not ported"));
     }
@@ -1199,23 +1227,84 @@ fn single_grid(step: &PipelineStep) -> Result<&str, NotExecutable> {
 }
 
 fn grid_shift(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
-    unported_keys(step, &["interpolation", "no_z_transform", "coord_type"])?;
-    let transformation =
-        general_shift_grid_transformation(single_grid(step)?, HeightOffset::Applied)
-            .map_err(grid_not_executable)?;
-    // TODO: gridshift.cpp gives a geographic grid radians and a projected grid projected units, which general_shift_grid_transformation does not report
+    let grids = grids_parameter(step)?;
+    let interpolation = match step.value("interpolation") {
+        None => None,
+        Some("bilinear") => Some(GridInterpolation::Bilinear),
+        Some("biquadratic") => Some(GridInterpolation::Biquadratic),
+        Some(_) => return Err(refused(step, "Unsupported value for +interpolation.")),
+    };
+    let height_offset = if step.has("no_z_transform") {
+        HeightOffset::Skipped
+    } else {
+        HeightOffset::Applied
+    };
+    let grid_shift =
+        proj_grid_shift(grids, height_offset, interpolation).map_err(grid_not_executable)?;
+    // gridshift.cpp checks +coord_type against the grids it opened
+    match step.value("coord_type") {
+        None | Some("projected") if grid_shift.is_projected => {}
+        None | Some("geographic") if !grid_shift.is_projected => {}
+        Some("projected") => {
+            return Err(refused(
+                step,
+                "+coord_type=projected specified, but the grid is known to not be projected",
+            ));
+        }
+        Some("geographic") => {
+            return Err(refused(
+                step,
+                "+coord_type=geographic specified, but the grid is known to be projected",
+            ));
+        }
+        _ => {
+            return Err(refused(
+                step,
+                "Unsupported value for +coord_type: valid values are 'geographic' or 'projected'",
+            ));
+        }
+    }
+    // gridshift.cpp sets radians or projected units from gKnownGrids, which io.cpp createFromPROJString fills before proj_create builds the step again
+    let units = if grid_shift.is_projected {
+        Projected
+    } else {
+        Radians
+    };
     Ok(StepOperator {
-        operation: StepOperation::GridShift(transformation),
-        left: Whatever,
-        right: Whatever,
+        operation: StepOperation::GridShift(grid_shift.transformation),
+        left: units,
+        right: units,
+    })
+}
+
+fn final_epoch(step: &PipelineStep) -> Result<f64, NotExecutable> {
+    // param.cpp pj_parse_t_final gives 0 without +t_final, and the current decimal year for +t_final=now
+    match step.value("t_final") {
+        None => Ok(0.0),
+        Some("now") => decimal_year_now().map_err(|error| refused(step, &error)),
+        Some(text) => parsed_number(step, "t_final", text),
+    }
+}
+
+fn restricted_in_time(
+    step: &PipelineStep,
+    operation: StepOperation,
+) -> Result<StepOperation, NotExecutable> {
+    // hgridshift.cpp and vgridshift.cpp shift every point unless +t_epoch and +t_final are both set and not 0
+    let epoch = number(step, "t_epoch")?.unwrap_or(0.0);
+    let final_epoch = final_epoch(step)?;
+    if epoch == 0.0 || final_epoch == 0.0 {
+        return Ok(operation);
+    }
+    Ok(StepOperation::TimeRestricted {
+        operation: Box::new(operation),
+        epoch,
+        final_epoch,
     })
 }
 
 fn horizontal_grid_shift(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
-    unported_keys(step, &["t_epoch", "t_final"])?;
-    let grids = step
-        .value("grids")
-        .ok_or_else(|| refused(step, "+grids parameter missing."))?;
+    let grids = grids_parameter(step)?;
     // horizontal_shift_grid serves hgridshift.cpp's NTv1, NTv2, CTable2 and GeoTIFF grids and grid lists through the NTv2 method
     let transformation = grid_transformation_from_epsg_method(
         METHOD_NTV2,
@@ -1226,7 +1315,7 @@ fn horizontal_grid_shift(step: &PipelineStep) -> Result<StepOperator, NotExecuta
     )
     .map_err(grid_not_executable)?;
     Ok(StepOperator {
-        operation: StepOperation::GridShift(transformation),
+        operation: restricted_in_time(step, StepOperation::GridShift(transformation))?,
         left: Radians,
         right: Radians,
     })
@@ -1234,23 +1323,41 @@ fn horizontal_grid_shift(step: &PipelineStep) -> Result<StepOperator, NotExecuta
 
 fn vertical_grid_shift(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
     // vgridshift.cpp multiplies by -1 unless +multiplier says otherwise
-    unported_keys(step, &["t_epoch", "t_final"])?;
     let multiplier = number(step, "multiplier")?.unwrap_or(-1.0);
-    let shift =
-        proj_vertical_grid_shift(single_grid(step)?, multiplier).map_err(grid_not_executable)?;
+    let shift = proj_vertical_grid_shift(grids_parameter(step)?, multiplier)
+        .map_err(grid_not_executable)?;
     Ok(StepOperator {
-        operation: StepOperation::VerticalGridShift(shift),
+        operation: restricted_in_time(step, StepOperation::VerticalGridShift(shift))?,
         left: Radians,
         right: Radians,
     })
 }
 
 fn deformation(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
-    // deformation.cpp takes +dt or +t_epoch, not both, and its cart step inherits the step's ellipsoid
-    unported_keys(step, &["xy_grids", "z_grids"])?;
+    // deformation.cpp opens its grids before it reads +dt or +t_epoch, which exclude each other, and its cart step inherits the step's ellipsoid
+    let ellipsoid = step_ellipsoid(step)?;
+    let grids = match (
+        step.has("grids"),
+        step.value("xy_grids"),
+        step.value("z_grids"),
+    ) {
+        (true, _, _) => velocity_grids(single_grid(step)?),
+        (false, Some(horizontal), Some(vertical)) => {
+            horizontal_and_vertical_velocity_grids(horizontal, vertical)
+        }
+        _ => {
+            return Err(refused_with(
+                step,
+                ProjErrorCode::InvalidOpMissingArg,
+                "Either +grids or (+xy_grids and +z_grids) should be specified.",
+            ));
+        }
+    }
+    .map_err(grid_not_executable)?;
     if step.has("t_obs") {
-        return Err(refused(
+        return Err(refused_with(
             step,
+            ProjErrorCode::InvalidOpMissingArg,
             "+t_obs parameter is deprecated. Use +dt instead.",
         ));
     }
@@ -1258,12 +1365,21 @@ fn deformation(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
         (Some(years), None) => DeformationTime::Elapsed(years),
         (None, Some(epoch)) => DeformationTime::SinceEpoch(epoch),
         (Some(_), Some(_)) => {
-            return Err(refused(step, "+dt or +t_epoch are mutually exclusive."));
+            return Err(refused_with(
+                step,
+                ProjErrorCode::InvalidOpMutuallyExclusiveArgs,
+                "+dt or +t_epoch are mutually exclusive.",
+            ));
         }
-        (None, None) => return Err(refused(step, "either +dt or +t_epoch needs to be set.")),
+        (None, None) => {
+            return Err(refused_with(
+                step,
+                ProjErrorCode::InvalidOpMissingArg,
+                "either +dt or +t_epoch needs to be set.",
+            ));
+        }
     };
-    let shift = velocity_grid_shift(single_grid(step)?, &step_ellipsoid(step)?, time)
-        .map_err(grid_not_executable)?;
+    let shift = VelocityGridShift::new(grids, &ellipsoid, time).map_err(grid_not_executable)?;
     Ok(StepOperator {
         operation: StepOperation::Deformation(shift),
         left: Cartesian,
@@ -1272,15 +1388,20 @@ fn deformation(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
 }
 
 fn geocentric_translation(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
-    // xyzgridshift.cpp without +grid_ref or +multiplier reads the grid on GRS80 at the input point
-    unported_keys(step, &["grid_ref", "multiplier"])?;
-    if step_ellipsoid(step)? != Ellipsoid::GRS80 {
-        return Err(unported(
-            step,
-            "an ellipsoid other than GRS80 is not ported",
-        ));
-    }
-    let grids = geocentric_translation_grid(single_grid(step)?).map_err(grid_not_executable)?;
+    let grid_reference = match step.value("grid_ref") {
+        None | Some("input_crs") => InterpolationCrs::Source,
+        Some("output_crs") => InterpolationCrs::Target,
+        Some(_) => return Err(refused(step, "unusupported value for grid_ref")),
+    };
+    let file_name = single_grid(step)?;
+    let multiplier = number(step, "multiplier")?.unwrap_or(1.0);
+    let grids = proj_geocentric_translation_grid(
+        file_name,
+        &step_ellipsoid(step)?,
+        grid_reference,
+        multiplier,
+    )
+    .map_err(grid_not_executable)?;
     Ok(StepOperator {
         operation: StepOperation::GeocentricTranslationGrid(grids),
         left: Cartesian,
@@ -1290,22 +1411,36 @@ fn geocentric_translation(step: &PipelineStep) -> Result<StepOperator, NotExecut
 
 fn deformation_model(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
     // defmodel.cpp reads its master file from +model, on the step's ellipsoid
-    let file_name = step
-        .value("model")
-        .ok_or_else(|| refused(step, "+model= should be specified."))?;
+    let file_name = step.value("model").ok_or_else(|| {
+        refused_with(
+            step,
+            ProjErrorCode::InvalidOpMissingArg,
+            "+model= should be specified.",
+        )
+    })?;
     let model = crate::horizontal_shift_grid::deformation_model(file_name, &step_ellipsoid(step)?)
         .map_err(grid_not_executable)?;
+    // defmodel.cpp runs in radians on a geographic definition CRS and in projected units otherwise
+    let units = if model.is_geographic() {
+        Radians
+    } else {
+        Projected
+    };
     Ok(StepOperator {
         operation: StepOperation::DeformationModel(Box::new(model)),
-        left: Radians,
-        right: Radians,
+        left: units,
+        right: units,
     })
 }
 
 fn tin_shift(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
-    let file_name = step
-        .value("file")
-        .ok_or_else(|| refused(step, "+file= should be specified."))?;
+    let file_name = step.value("file").ok_or_else(|| {
+        refused_with(
+            step,
+            ProjErrorCode::InvalidOpMissingArg,
+            "+file= should be specified.",
+        )
+    })?;
     let registered =
         crate::horizontal_shift_grid::tin_shift(file_name).map_err(grid_not_executable)?;
     Ok(StepOperator {
@@ -1366,13 +1501,40 @@ fn step_operator(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
             right: Radians,
         },
         "cart" | "geocent" => cart(step)?,
+        "geoc" => StepOperator {
+            operation: StepOperation::GeocentricLatitude(GeocentricLatitude {
+                es: step_ellipsoid(step)?.e2(),
+            }),
+            left: Radians,
+            right: Radians,
+        },
+        "topocentric" => StepOperator {
+            operation: StepOperation::Topocentric(topocentric::topocentric(step)?),
+            left: Cartesian,
+            right: Cartesian,
+        },
         "helmert" => helmert(step)?,
         "molobadekas" => molodensky_badekas(step)?,
+        "molodensky" => StepOperator {
+            operation: StepOperation::Molodensky(molodensky::molodensky(step)?),
+            left: Radians,
+            right: Radians,
+        },
+        "vertoffset" => StepOperator {
+            operation: StepOperation::VerticalOffset(vertical_offset::vertical_offset(step)?),
+            left: Radians,
+            right: Radians,
+        },
         "krovak" => krovak(step, METHOD_KROVAK_NORTH_ORIENTATED)?,
         "mod_krovak" => krovak(step, METHOD_KROVAK_MODIFIED_NORTH_ORIENTATED)?,
-        "tmerc" | "utm" if chooses_transverse_mercator_algorithm(step) => {
-            transverse_mercator_step(step)?
-        }
+        "nzmg" => StepOperator {
+            operation: StepOperation::Projection(new_zealand_map_grid(&step_ellipsoid(step)?)),
+            left: Radians,
+            right: Projected,
+        },
+        // tmerc.cpp's utm setup refuses a sphere and a zone that is not all digits, which the EPSG conversion io.cpp reads does not
+        "utm" => transverse_mercator_step(step)?,
+        "tmerc" if chooses_transverse_mercator_algorithm(step) => transverse_mercator_step(step)?,
         "stere" if !is_polar_stereographic(step) => stereographic_step(step)?,
         "omerc" if is_oblique_mercator_without_epsg_method(step) => oblique_mercator_step(step)?,
         "gridshift" => grid_shift(step)?,
@@ -1441,11 +1603,14 @@ fn with_resolved_units(mut steps: Vec<CompiledStep>) -> Result<Vec<CompiledStep>
     for (index, pair) in steps.windows(2).enumerate() {
         let (output, input) = (pair[0].output_units(), pair[1].input_units());
         if output != Whatever && input != Whatever && output != input {
-            return Err(NotExecutable::without_proj(format!(
-                "Pipeline: Mismatched units between step {} and {}",
-                index + 1,
-                index + 2
-            )));
+            return Err(NotExecutable {
+                kind: NotExecutableKind::Refused(ProjErrorCode::InvalidOpWrongSyntax),
+                reason: format!(
+                    "Pipeline: Mismatched units between step {} and {}",
+                    index + 1,
+                    index + 2
+                ),
+            });
         }
     }
     Ok(steps)
@@ -1506,9 +1671,10 @@ fn global_parameters(text: &str, words: &[String]) -> Result<GlobalParameters, N
             continue;
         }
         if word.starts_with("proj=") || word.starts_with("o_proj=") {
-            return Err(NotExecutable::without_proj(
-                "Pipeline: proj= operator before first step not allowed".to_string(),
-            ));
+            return Err(NotExecutable {
+                kind: NotExecutableKind::Refused(ProjErrorCode::InvalidOpWrongSyntax),
+                reason: "Pipeline: proj= operator before first step not allowed".to_string(),
+            });
         }
         let (key, value) = word.split_once('=').unwrap_or((word.as_str(), ""));
         parameters.push(StepParameter {
@@ -1595,22 +1761,41 @@ fn expanded_init_step(step: PipelineStep) -> Result<PipelineStep, NotExecutable>
 
 impl ProjPipeline {
     pub fn new(text: &str) -> Result<Self, Error> {
-        // projicio's own unported operators raise OperationNotExecutable, and definitions PROJ refuses raise Factory
+        // c_api.cpp proj_create builds the operation an OGC URN names, and pj_obj_create runs the PROJ string exportToPROJString writes for it
+        let is_urn = text
+            .trim_start()
+            .get(..4)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("urn:"));
+        if is_urn {
+            let operation = create_coordinate_operation_from_urn(text)?;
+            return Self::new(&super::proj_string_text(&operation)?);
+        }
+        // projicio's own unported operators raise OperationNotExecutable, and definitions PROJ refuses raise its error code
         let not_executable = |error: NotExecutable| match error.kind {
+            NotExecutableKind::Refused(code) => Error::Proj {
+                code,
+                reason: format!("{text}: {}", error.reason),
+            },
+            // grids.cpp sets this error code for a grid it cannot open or read
+            NotExecutableKind::MissingGrid => Error::Proj {
+                code: ProjErrorCode::InvalidOpFileNotFoundOrInvalid,
+                reason: format!("{text}: {}", error.reason),
+            },
             NotExecutableKind::NoProjImplementation => Error::Factory {
                 kind: "PROJ string operation",
                 code: text.to_string(),
                 reason: error.reason,
             },
-            NotExecutableKind::MissingGrid | NotExecutableKind::Unported => error.into_error(text),
+            NotExecutableKind::Unported => error.into_error(text),
         };
         let words = init_steps_named_as_proj_steps(words(text)?).map_err(not_executable)?;
         let globals = global_parameters(text, &words).map_err(not_executable)?;
         let parsed = parse_pipeline(&globals.text_without_them)?;
         if parsed.is_empty() {
-            return Err(not_executable(NotExecutable::without_proj(
-                "a pipeline needs a +step".to_string(),
-            )));
+            return Err(Error::Proj {
+                code: ProjErrorCode::InvalidOpWrongSyntax,
+                reason: format!("{text}: a pipeline needs a +step"),
+            });
         }
         // c_api.cpp pj_obj_create runs the PROJ string io.cpp PROJStringFormatter::toString writes
         let executed_text = written(parsed);
@@ -1662,6 +1847,10 @@ impl ProjPipeline {
     }
 
     pub fn forward(&self, point: [f64; 4]) -> Result<[f64; 4], Error> {
+        // trans.cpp proj_trans answers NaN in every coordinate of a point with a NaN, without running the operation
+        if has_nan(&point) {
+            return Ok([f64::NAN; 4]);
+        }
         // pipeline.cpp pipeline_forward_4d, with its four stacks of the push and pop steps
         let mut stacks: [Vec<f64>; 4] = Default::default();
         let mut point = point;
@@ -1676,6 +1865,9 @@ impl ProjPipeline {
     }
 
     pub fn inverse(&self, point: [f64; 4]) -> Result<[f64; 4], Error> {
+        if has_nan(&point) {
+            return Ok([f64::NAN; 4]);
+        }
         // pipeline.cpp pipeline_reverse_4d
         let mut stacks: [Vec<f64>; 4] = Default::default();
         let mut point = point;
@@ -1869,7 +2061,10 @@ impl StepOperation {
             StepOperation::DeformationModel(model) => {
                 // defmodel.cpp refuses a point without a time
                 if t == f64::INFINITY {
-                    return Err(coordinate_error("defmodel needs a coordinate time"));
+                    return Err(Error::Proj {
+                        code: ProjErrorCode::CoordTransfmMissingTime,
+                        reason: "defmodel needs a coordinate time".to_string(),
+                    });
                 }
                 let [x, y, z] = if forward {
                     model.forward([x, y, z], t)?
@@ -1887,6 +2082,30 @@ impl StepOperation {
                 };
                 Ok([x, y, z, t])
             }
+            StepOperation::TimeRestricted {
+                operation,
+                epoch,
+                final_epoch,
+            } => {
+                // hgridshift.cpp and vgridshift.cpp shift only points before t_epoch, and none when t_final is not after t_epoch
+                if t < *epoch && final_epoch > epoch {
+                    operation.apply(point, forward, stacks)
+                } else {
+                    Ok(point)
+                }
+            }
+            StepOperation::GeocentricLatitude(conversion) if forward => {
+                Ok([x, conversion.geocentric_latitude_of(y), z, t])
+            }
+            StepOperation::GeocentricLatitude(conversion) => {
+                Ok([x, conversion.geographic_latitude_of(y), z, t])
+            }
+            StepOperation::Molodensky(molodensky) if forward => molodensky.forward(point),
+            StepOperation::Molodensky(molodensky) => molodensky.inverse(point),
+            StepOperation::VerticalOffset(offset) if forward => Ok(offset.forward(point)),
+            StepOperation::VerticalOffset(offset) => Ok(offset.inverse(point)),
+            StepOperation::Topocentric(topocentric) if forward => Ok(topocentric.forward(point)),
+            StepOperation::Topocentric(topocentric) => Ok(topocentric.inverse(point)),
         }
     }
 }

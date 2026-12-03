@@ -1092,6 +1092,49 @@ pub fn create_coordinate_operation(code: OperationCode<'_>) -> Result<Coordinate
     Ok(create_operation_with_known_inverse(code)?.operation)
 }
 
+pub fn create_coordinate_operation_from_urn(text: &str) -> Result<CoordinateOperation, Error> {
+    // io.cpp createFromUserInput and createFromURNPart for the URN of one coordinate operation
+    let urn = text.trim_start_matches([' ', '\t', '\r', '\n']);
+    let invalid = |reason: String| Error::Factory {
+        kind: "coordinate operation",
+        code: urn.to_string(),
+        reason,
+    };
+    if urn.starts_with("urn:ogc:def:coordinateOperation,") {
+        return Err(invalid(
+            "the combined URN of a concatenated operation is not ported".to_string(),
+        ));
+    }
+    let tokens: Vec<&str> = urn.split(':').collect();
+    // createFromURNPart tries the authority without its version first, and proj.db has no versioned authority
+    let (object_type, authority, code) = match tokens.as_slice() {
+        [first, _, _, object_type, authority, _, code] if first.eq_ignore_ascii_case("urn") => {
+            (*object_type, *authority, *code)
+        }
+        ["urn", _, object_type, authority, _, code] if *object_type != "def" => {
+            (*object_type, *authority, *code)
+        }
+        ["urn", _, "def", object_type, authority, code] => (*object_type, *authority, *code),
+        _ => return Err(invalid("it is not an OGC URN".to_string())),
+    };
+    if object_type != "coordinateOperation" {
+        return Err(invalid(format!(
+            "a {object_type} URN names no coordinate operation"
+        )));
+    }
+    let not_found = || Error::NoSuchAuthorityCode {
+        kind: "coordinate operation",
+        code: format!("{authority}:{code}"),
+    };
+    let operation_code = match authority {
+        "EPSG" => OperationCode::Epsg(code.parse().map_err(|_| not_found())?),
+        "PROJ" => OperationCode::Proj(code),
+        "NKG" => OperationCode::Nkg(code),
+        _ => return Err(not_found()),
+    };
+    create_coordinate_operation(operation_code)
+}
+
 const METHOD_NADCON5_3D: i32 = 1075;
 
 fn file_parameter(parameter_values: &[OperationParameterValue], code: i32) -> Option<&str> {
@@ -1699,7 +1742,8 @@ fn conversion_matches_projected(conversion: &Conversion, crs: &Crs) -> bool {
         | Crs::Bound(_)
         | Crs::Vertical(_)
         | Crs::Compound(_)
-        | Crs::Engineering(_) => false,
+        | Crs::Engineering(_)
+        | Crs::DerivedProjected(_) => false,
     }
 }
 

@@ -90,6 +90,8 @@ pub(crate) struct GeocentricTranslationGrids {
     // xyzgridshift.cpp's own cart step, on the ellipsoid of the interpolation CRS
     grid_frame: GeocentricConversion,
     interpolation_crs: InterpolationCrs,
+    // xyzgridshift.cpp's +multiplier of the translations
+    multiplier: f64,
 }
 
 impl GeocentricTranslationGrids {
@@ -98,6 +100,7 @@ impl GeocentricTranslationGrids {
         source_ellipsoid: &Ellipsoid,
         target_ellipsoid: &Ellipsoid,
         interpolation_crs: InterpolationCrs,
+        multiplier: f64,
     ) -> Result<Self, Error> {
         let translation_bands = (0..grids.grids.len())
             .map(|index| translation_bands(&grids, index))
@@ -114,6 +117,7 @@ impl GeocentricTranslationGrids {
             target: GeocentricConversion::new(target_ellipsoid)?,
             grid_frame: GeocentricConversion::new(grid_ellipsoid)?,
             interpolation_crs,
+            multiplier,
         })
     }
 
@@ -128,7 +132,9 @@ impl GeocentricTranslationGrids {
             .grids
             .grid_at(None, location)
             .ok_or_else(|| outside_grid(&self.grids.name, location))?;
-        bilinear_three_bands(&self.grids, index, location, self.translation_bands[index])
+        let translation =
+            bilinear_three_bands(&self.grids, index, location, self.translation_bands[index])?;
+        Ok(translation.map(|component| component * self.multiplier))
     }
 
     fn direct_adjustment(

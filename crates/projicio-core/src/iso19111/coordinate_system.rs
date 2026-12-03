@@ -294,10 +294,16 @@ impl VerticalCs {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct OrdinalCs {
+    pub axes: Vec<CoordinateSystemAxis>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum CoordinateSystem {
     Ellipsoidal(EllipsoidalCs),
     Cartesian(CartesianCs),
     Vertical(VerticalCs),
+    Ordinal(OrdinalCs),
 }
 
 impl CoordinateSystem {
@@ -306,6 +312,7 @@ impl CoordinateSystem {
             Self::Ellipsoidal(cs) => &cs.axes,
             Self::Cartesian(cs) => &cs.axes,
             Self::Vertical(cs) => &cs.axes,
+            Self::Ordinal(cs) => &cs.axes,
         }
     }
 
@@ -314,6 +321,7 @@ impl CoordinateSystem {
             Self::Ellipsoidal(_) => "ellipsoidal",
             Self::Cartesian(_) => "Cartesian",
             Self::Vertical(_) => "vertical",
+            Self::Ordinal(_) => "ordinal",
         }
     }
 

@@ -33,7 +33,7 @@ use crate::iso19111::operation::{OperationParameterValue, ParameterValue, Transf
 use crate::iso19111::{
     Criterion, Crs, PointMotionOperation, VerticalCrs, rounded_epoch_in_decimal_year,
 };
-use crate::{Ellipsoid, Error, GeocentricCoord};
+use crate::{Ellipsoid, Error, GeocentricCoord, ProjErrorCode};
 
 pub(super) enum GeocentricShift {
     Helmert(Box<Helmert>),
@@ -113,10 +113,9 @@ pub(super) struct DeformationModelStep {
 impl DeformationModelStep {
     pub(super) fn run(&self, native: [f64; 3], epoch: Option<f64>) -> Result<[f64; 3], Error> {
         // defmodel.cpp sets PROJ_ERR_COORD_TRANSFM_MISSING_TIME for a coordinate without a time
-        let epoch = epoch.ok_or_else(|| {
-            Error::InvalidCoordinate(
-                "the New Zealand Deformation Model needs a coordinate epoch".to_string(),
-            )
+        let epoch = epoch.ok_or_else(|| Error::Proj {
+            code: ProjErrorCode::CoordTransfmMissingTime,
+            reason: "the New Zealand Deformation Model needs a coordinate epoch".to_string(),
         })?;
         let point = self.source.decode(native);
         let input = [point.longitude, point.latitude, point.height];
@@ -469,6 +468,12 @@ fn new_zealand_deformation_model(
     )?;
     // pj_init gives GRS80 to singleoperation.cpp's defmodel step, which names no ellipsoid
     let model = deformation_model(file_name, &Ellipsoid::GRS80).map_err(grid_not_executable)?;
+    // pipeline.cpp raises for the radian unitconvert step singleoperation.cpp writes before a defmodel step in projected units
+    if !model.is_geographic() {
+        return Err(NotExecutable::without_proj(format!(
+            "Pipeline: Mismatched units between the unitconvert step and the defmodel step of {file_name}"
+        )));
+    }
     Ok(ExecutableStep::DeformationModel(DeformationModelStep {
         source: geographic_axes(source)?,
         target: geographic_axes(target)?,

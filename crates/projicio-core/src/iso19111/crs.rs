@@ -159,6 +159,46 @@ impl ProjectedCrs {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct DerivedProjectedCrs {
+    pub name: String,
+    pub identifiers: Vec<Identifier>,
+    pub remarks: String,
+    pub domains: Vec<ObjectDomain>,
+    pub base_crs: Box<ProjectedCrs>,
+    pub deriving_conversion: Conversion,
+    pub coordinate_system: CoordinateSystem,
+}
+
+impl DerivedProjectedCrs {
+    pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
+        // DerivedCRS::_isEquivalentTo, whose SingleCRS::baseIsEquivalentTo compares the datum of the base geographic CRS
+        let datum = &self.base_crs.base_crs.datum;
+        let other_datum = &other.base_crs.base_crs.datum;
+        let base_equivalent = if criterion == Criterion::Strict {
+            self.name.eq_ignore_ascii_case(&other.name)
+                && datum.is_strictly_equivalent_to(other_datum)
+                && self
+                    .coordinate_system
+                    .is_strictly_equivalent_to(&other.coordinate_system)
+                && self
+                    .deriving_conversion
+                    .is_strictly_equivalent_to(&other.deriving_conversion)
+        } else {
+            datum.is_equivalent_to(other_datum)
+                && self
+                    .coordinate_system
+                    .is_equivalent_to(&other.coordinate_system)
+                && self.deriving_conversion.is_equivalent_to(
+                    &other.deriving_conversion,
+                    datum.ellipsoid(),
+                    other_datum.ellipsoid(),
+                )
+        };
+        base_equivalent && self.base_crs.is_equivalent_to(&other.base_crs, criterion)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct BoundCrs {
     pub name: String,
     pub identifiers: Vec<Identifier>,
@@ -253,6 +293,7 @@ impl CompoundCrs {
             Crs::Geographic(crs) => crs.coordinate_system.axes.len(),
             Crs::Projected(crs) => crs.coordinate_system.axes.len(),
             Crs::Engineering(crs) => crs.coordinate_system.axes().len(),
+            Crs::DerivedProjected(crs) => crs.coordinate_system.axes().len(),
             _ => 0,
         };
         let first = without_bound(first);
@@ -261,7 +302,7 @@ impl CompoundCrs {
         let second_is_vertical_or_one_axis_engineering = second_is_vertical
             || (matches!(second, Crs::Engineering(_)) && axis_count(second) == 1);
         let spatial = match first {
-            Crs::Geographic(_) | Crs::Projected(_) => {
+            Crs::Geographic(_) | Crs::Projected(_) | Crs::DerivedProjected(_) => {
                 axis_count(first) == 2 && second_is_vertical_or_one_axis_engineering
             }
             Crs::Engineering(_) => axis_count(first) <= 2 && second_is_vertical,
@@ -356,6 +397,7 @@ pub enum Crs {
     Vertical(VerticalCrs),
     Compound(CompoundCrs),
     Engineering(EngineeringCrs),
+    DerivedProjected(DerivedProjectedCrs),
 }
 
 impl Crs {
@@ -368,6 +410,7 @@ impl Crs {
             Self::Vertical(crs) => &crs.name,
             Self::Compound(crs) => &crs.name,
             Self::Engineering(crs) => &crs.name,
+            Self::DerivedProjected(crs) => &crs.name,
         }
     }
 
@@ -380,6 +423,7 @@ impl Crs {
             Self::Vertical(crs) => &crs.identifiers,
             Self::Compound(crs) => &crs.identifiers,
             Self::Engineering(crs) => &crs.identifiers,
+            Self::DerivedProjected(crs) => &crs.identifiers,
         }
     }
 
@@ -412,15 +456,20 @@ impl Crs {
             (Self::Engineering(crs), Self::Engineering(other_crs)) => {
                 crs.is_equivalent_to(other_crs)
             }
+            (Self::DerivedProjected(crs), Self::DerivedProjected(other_crs)) => {
+                crs.is_equivalent_to(other_crs, criterion)
+            }
             _ => false,
         }
     }
 
     pub fn extract_geographic_crs(&self) -> Option<&GeographicCrs> {
+        // proj's CRS::extractGeographicCRS through extractGeodeticCRSRaw
         match self {
             Self::Geographic(crs) => Some(crs),
             Self::Geodetic(_) | Self::Vertical(_) | Self::Engineering(_) => None,
             Self::Projected(crs) => Some(&*crs.base_crs),
+            Self::DerivedProjected(crs) => Some(&*crs.base_crs.base_crs),
             Self::Bound(crs) => crs.source_crs.extract_geographic_crs(),
             Self::Compound(crs) => crs.components.iter().find_map(Crs::extract_geographic_crs),
         }
@@ -432,9 +481,11 @@ impl Crs {
             Self::Vertical(crs) => Some(crs),
             Self::Bound(crs) => crs.source_crs.extract_vertical_crs(),
             Self::Compound(crs) => crs.components.iter().find_map(Crs::extract_vertical_crs),
-            Self::Geographic(_) | Self::Geodetic(_) | Self::Projected(_) | Self::Engineering(_) => {
-                None
-            }
+            Self::Geographic(_)
+            | Self::Geodetic(_)
+            | Self::Projected(_)
+            | Self::Engineering(_)
+            | Self::DerivedProjected(_) => None,
         }
     }
 }

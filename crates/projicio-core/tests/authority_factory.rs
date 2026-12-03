@@ -1,9 +1,10 @@
 use projicio_core::Error;
 use projicio_core::iso19111::authority_factory::{
-    create_coordinate_operation, create_coordinate_reference_system,
-    create_coordinate_reference_system_of, create_coordinate_system, create_datum_ensemble,
-    create_ellipsoid, create_engineering_datum, create_geodetic_datum, create_prime_meridian,
-    create_unit_of_measure, create_vertical_datum, create_vertical_datum_ensemble,
+    create_coordinate_operation, create_coordinate_operation_from_urn,
+    create_coordinate_reference_system, create_coordinate_reference_system_of,
+    create_coordinate_system, create_datum_ensemble, create_ellipsoid, create_engineering_datum,
+    create_geodetic_datum, create_prime_meridian, create_unit_of_measure, create_vertical_datum,
+    create_vertical_datum_ensemble,
 };
 use projicio_core::iso19111::common::UnitType;
 use projicio_core::iso19111::coordinate_system::{AxisDirection, CoordinateSystem};
@@ -843,4 +844,47 @@ fn compound_crs_chains_to_a_step_on_its_vertical_component() {
         "Inverse of 'ETRS89-NOR [EUREF89] to ETRS89-NOR [EUREF89] + SVD2006 height (1)'"
     );
     assert!(matches!(first_step.source_crs(), Crs::Compound(_)));
+}
+
+#[test]
+fn urn_names_the_operation_its_authority_code_names() {
+    // projinfo -o PROJ -q reads each of these as EPSG:1671, and the NKG one as NKG:ITRF2014_TO_NO
+    let urns = [
+        (
+            "urn:ogc:def:coordinateOperation:EPSG::1671",
+            OperationCode::Epsg(1671),
+        ),
+        (
+            "URN:ogc:def:coordinateOperation:EPSG:9.5:1671",
+            OperationCode::Epsg(1671),
+        ),
+        (
+            "urn:x-ogc:def:coordinateOperation:EPSG:1671",
+            OperationCode::Epsg(1671),
+        ),
+        (
+            "urn:opengis:coordinateOperation:EPSG:0:1671",
+            OperationCode::Epsg(1671),
+        ),
+        (
+            "urn:ogc:def:coordinateOperation:NKG::ITRF2014_TO_NO",
+            OperationCode::Nkg("ITRF2014_TO_NO"),
+        ),
+    ];
+    for (urn, code) in urns {
+        assert_eq!(
+            create_coordinate_operation_from_urn(urn).unwrap(),
+            create_coordinate_operation(code).unwrap(),
+            "{urn}"
+        );
+    }
+    // projinfo: coordinate operation not found
+    assert!(matches!(
+        create_coordinate_operation_from_urn("urn:ogc:def:coordinateOperation:XYZ::1"),
+        Err(Error::NoSuchAuthorityCode { .. })
+    ));
+    assert!(matches!(
+        create_coordinate_operation_from_urn("urn:ogc:def:crs:EPSG::4326"),
+        Err(Error::Factory { .. })
+    ));
 }

@@ -1,6 +1,6 @@
 // adapted from PROJ src/projections/poly.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
-use super::math::{MeridianDistance, msfn};
+use super::math::{MeridianDistance, msfn, outside_domain};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -23,10 +23,6 @@ enum Form {
         meridian: MeridianDistance,
     },
     Spherical,
-}
-
-fn outside_domain() -> Error {
-    Error::ProjectionError("poly: coordinate outside the projection domain".into())
 }
 
 impl Polyconic {

@@ -227,6 +227,23 @@ fn unsupported_crs_types_raise() {
 }
 
 #[test]
+fn derived_projected_crs_needs_a_projected_base_crs() {
+    let mut derived = json_value(include_str!("data/wkt/projjson/derived_projected_crs.json"));
+    assert!(matches!(
+        Crs::from_projjson(&derived.to_string()),
+        Ok(Crs::DerivedProjected(_))
+    ));
+    let geographic_base = derived["base_crs"]["base_crs"].clone();
+    derived["base_crs"] = geographic_base;
+    let err = Crs::from_projjson(&derived.to_string()).unwrap_err();
+    assert!(matches!(err, Error::InvalidProjJson(_)), "{err}");
+    assert!(
+        err.to_string().contains("base_crs not of expected type"),
+        "{err}"
+    );
+}
+
+#[test]
 fn vertical_crs_in_feet_is_not_the_one_in_metres() {
     let metres = fixture("EPSG:5703");
     let feet = fixture("EPSG:6360");

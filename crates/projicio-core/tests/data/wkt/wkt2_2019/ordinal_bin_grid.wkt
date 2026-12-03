@@ -1,0 +1,7 @@
+ENGCRS["EPSG example I=J+90 local bin grid",
+    EDATUM["Bin grid origin"],
+    CS[ordinal,2],
+        AXIS["bin grid I (I)",columnPositive,
+            ORDER[1]],
+        AXIS["bin grid J (J)",rowPositive,
+            ORDER[2]]]

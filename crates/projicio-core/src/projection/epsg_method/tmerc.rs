@@ -4,7 +4,7 @@ use std::f64::consts::FRAC_PI_2;
 
 use super::math::{
     AUXILIARY_ORDER, AuxiliaryLatitude, MeridianDistance, auxiliary_coefficients,
-    auxiliary_convert, auxiliary_convert_with_sine, rectifying_radius,
+    auxiliary_convert, auxiliary_convert_with_sine, outside_domain, rectifying_radius,
 };
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
@@ -239,10 +239,6 @@ impl EvendenSnyder {
             / cosphi;
         Ok(LambdaPhi { lambda, phi })
     }
-}
-
-fn outside_domain() -> Error {
-    Error::ProjectionError("coordinate outside the transverse Mercator domain".into())
 }
 
 struct ComplexClenshaw {

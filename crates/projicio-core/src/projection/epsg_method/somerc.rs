@@ -2,7 +2,7 @@
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
-use super::math::aasin;
+use super::math::{aasin, outside_domain};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -90,8 +90,7 @@ impl ClassicProjection for SwissObliqueMercator {
                 });
             }
         }
-        Err(Error::ProjectionError(
-            "Swiss oblique Mercator inverse did not converge".into(),
-        ))
+        // somerc.cpp somerc_e_inverse sets this error code when the latitude does not converge
+        Err(outside_domain())
     }
 }

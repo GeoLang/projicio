@@ -331,16 +331,25 @@ accepted time, since `Coord3d` has no time, and must be within 1e-4 years of the
 Any other `operation` runs through `operation_factory::ProjPipeline`, forward or inverse as
 `direction` says, with angles in radians where the operation takes or gives them, as gie converts
 them. A step `+init=epsg:<code>` takes the parameters of the registry CRS's PROJ.4 string after
-its own, as PROJ 9.8.1 expands it with `use_proj4_init_rules true`. An operator projicio has not
-ported raises `OperationNotExecutable` naming it, and the case fails. `gie_report` and the manifest tests first register the grids, deformation models and
+its own, as PROJ 9.9.0 expands it with `use_proj4_init_rules true`. A step
+`+init=<file>:<section>` takes the section of PROJ 9.9.0's init file of that name, such as
+`nad27`, bundled in `crates/projicio-core/data/proj-init`. An operator projicio has not
+ported raises `OperationNotExecutable` naming it, and the case fails. An `operation` given by
+an OGC URN, such as `urn:ogc:def:coordinateOperation:NKG::ITRF2014_TO_NO`, builds that registry
+operation and runs the PROJ string `proj_string_text` writes for it, as `ProjPipeline::new` does
+for any URN, following PROJ's `proj_create`. `gie_report` and the manifest tests first register the grids, deformation models and
 triangulations from PROJ's `data/tests` that the suites name, kept in `tests/data/proj-gie/tests`,
 under the names the suites give them, `tests/<file>` and the bare names of PROJ's test data
 directory such as `egm96_15.gtx`. A file projicio cannot read stays unregistered, its cases
-fail, and `gie_report` lists it with the reason. These cases are skipped with a reason:
+fail, and `gie_report` lists it with the reason. They also register five grids of the system
+proj-data, `/usr/share/proj` or `PROJICIO_PROJ_DATA_DIR`: the two `epsg_grid.gie` requires and the
+three the NKG operations of `nkg.gie` read. `expect failure errno <name>` passes only when
+projicio raises `Error::Proj` with the `ProjErrorCode` of that name in `gie.cpp`'s table,
+and a name projicio has no code for fails the parse. These cases are skipped with a reason:
 
-- an `operation` given by URN, a registry operation rather than a PROJ string
+- an `operation` given by URN whose registry operation reads a grid that is not registered,
+  since PROJ runs `nkg.gie` only as a network test
 - a `require_grid` that is not registered with `horizontal_shift_grid`
-- `expect failure errno`, since projicio errors have no PROJ error code
 
 ```bash
 cargo run --release -p projicio-core --example gie_report -- crates/projicio-core/tests/data
@@ -620,8 +629,10 @@ a COMPD_CS in WKT1 GDAL. Its horizontal CRS writes as the registry CRS `identify
 vertical CRS reads, and a Geographic3D to GravityRelatedHeight method in it becomes
 GravityRelatedHeight to Geographic3D as PROJ makes it. A BOUNDCRS's `EPSG code for
 Interpolation CRS` parameter becomes its interpolation CRS and writes back as that
-parameter. A vertical datum with a PROJ4_GRIDS extension, derived, temporal and parametric
-CRSs raise. EPSG identifiers give a WKT1 geographic CRS its EPSG axes, ESRI
+parameter. A DerivedProjectedCRS reads from WKT2 and PROJJSON and writes to WKT2:2019 and
+PROJJSON, and operations to or from it raise. An engineering CRS reads and writes an ordinal
+coordinate system, whose axes have no unit. A vertical datum with a PROJ4_GRIDS extension,
+other derived CRSs, temporal and parametric CRSs raise. EPSG identifiers give a WKT1 geographic CRS its EPSG axes, ESRI
 names map to and from EPSG names, and a WKT1 datum name takes the name of the first datum
 of any authority in proj.db that PROJ's name search finds.
 
@@ -846,9 +857,13 @@ Geocentric translations by grid with NEU velocities (1142) run between geocentri
 without one. The New Zealand Deformation Model (1079) runs `defmodel` inverted at the
 coordinate epoch and raises without one, so without an epoch `convert` falls back as
 `proj_trans` does. A deformation model master file registers under its name like a grid, and
-`register_from_directory` also registers its component grids from the same directory. A model
-whose `definition_crs` is a projected CRS raises, as the GeoTIFF reader refuses grids in
-projected coordinates.
+`register_from_directory` also registers its component grids from the same directory. A
+`+proj=defmodel` step on a model whose `definition_crs` is a projected CRS runs in that CRS's
+units and adds the offsets to the easting and northing. The New Zealand Deformation Model
+method raises on such a model, as PROJ's pipeline.cpp raises for its radian unitconvert step
+beside a defmodel step in projected units. A PROJ string deformation step also reads `+xy_grids` and
+`+z_grids`, the horizontal velocities from a CTable2, NTv1, NTv2 or GeoTIFF horizontal shift
+grid and the vertical ones from a GTX or GeoTIFF vertical grid.
 
 Point motion operations (1141 NTv2_Vel, 1139 Gravsoft) run between two coordinate epochs:
 `CandidateOperations::between_epochs(source, source_epoch, target, target_epoch)` searches as

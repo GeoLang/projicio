@@ -6,6 +6,7 @@ use super::epsg_method::math::outside_domain;
 use super::epsg_method::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::iso19111::dmstor;
 use crate::iso19111::proj_pipeline::StepParameter;
+use crate::operation_factory::CoordinateUnits;
 use crate::{Coord, Coord3d, Ellipsoid, Error, GeodeticCoord};
 
 mod adams;
@@ -110,8 +111,10 @@ mod wink1;
 mod wink2;
 
 pub(crate) enum SetupError {
-    // PROJ refuses the definition, as PROJ_ERR_INVALID_OP_ILLEGAL_ARG_VALUE or PROJ_ERR_INVALID_OP_MISSING_ARG
+    // PROJ refuses the definition with PROJ_ERR_INVALID_OP_ILLEGAL_ARG_VALUE
     Refused(String),
+    // PROJ refuses the definition with PROJ_ERR_INVALID_OP_MISSING_ARG
+    MissingArgument(String),
     // PROJ runs the definition and projicio does not
     Unported(String),
 }
@@ -214,6 +217,7 @@ impl ProjectionSetup<'_> {
             y0: self.y0,
             over: self.over,
             from_greenwich: None,
+            right: CoordinateUnits::Projected,
         }
     }
 }
@@ -242,9 +246,23 @@ pub(crate) struct ProjNamedProjection {
     pub(crate) over: bool,
     // s2.cpp sets P->from_greenwich, which fwd.cpp and inv.cpp then use in place of init.cpp's +pm
     pub(crate) from_greenwich: Option<f64>,
+    // ob_tran.cpp sets P->right to PJ_IO_UNITS_WHATEVER where the projection it rotates outputs radians
+    pub(crate) right: CoordinateUnits,
 }
 
 impl ProjNamedProjection {
+    pub(crate) fn into_classic_projection(
+        self,
+    ) -> Option<Box<dyn ClassicProjection + Send + Sync>> {
+        // ob_tran.cpp calls the fwd and inv of the projection it rotates, which sch.cpp leaves unset
+        match self.projection {
+            ForwardAndInverse::Classic(projection) | ForwardAndInverse::Projected(projection) => {
+                Some(projection)
+            }
+            ForwardAndInverse::ThreeDimensional(_) => None,
+        }
+    }
+
     fn semi_major_axis_scale(&self) -> f64 {
         // fwd_finalize and inv_prepare scale PJ_IO_UNITS_CLASSIC coordinates by the semi-major axis and leave PJ_IO_UNITS_PROJECTED ones
         match self.projection {
@@ -272,6 +290,10 @@ impl ProjNamedProjection {
         if xyz.x == f64::INFINITY {
             return Err(outside_domain());
         }
+        // fwd_finalize neither scales nor offsets PJ_IO_UNITS_WHATEVER output
+        if self.right == CoordinateUnits::Whatever {
+            return Ok(xyz);
+        }
         let scale = self.semi_major_axis_scale();
         Ok(Coord3d {
             x: xyz.x * scale + self.x0,
@@ -281,9 +303,13 @@ impl ProjNamedProjection {
     }
 
     pub(crate) fn inverse(&self, xyz: Coord3d) -> Result<GeodeticCoord, Error> {
-        // inv_prepare takes the false origin off and multiplies by ra, the inverse of the semi-major axis
-        let ra = 1.0 / self.semi_major_axis_scale();
-        let xy = Coord::new((xyz.x - self.x0) * ra, (xyz.y - self.y0) * ra);
+        // inv_prepare takes the false origin off and multiplies by ra, the inverse of the semi-major axis, except for PJ_IO_UNITS_WHATEVER input
+        let xy = if self.right == CoordinateUnits::Whatever {
+            Coord::new(xyz.x, xyz.y)
+        } else {
+            let ra = 1.0 / self.semi_major_axis_scale();
+            Coord::new((xyz.x - self.x0) * ra, (xyz.y - self.y0) * ra)
+        };
         let lpz = match &self.projection {
             ForwardAndInverse::Classic(projection) | ForwardAndInverse::Projected(projection) => {
                 let lp = projection.inverse(xy)?;
@@ -450,17 +476,15 @@ const PROJ_NAMED_PROJECTIONS: [(&str, Constructor); 138] = [
     ("wintri", aitoff::wintri),
 ];
 
-pub(crate) fn proj_named_projection(
-    name: &str,
-    parameters: &[StepParameter],
-    ellipsoid: &Ellipsoid,
-) -> Result<ProjNamedProjection, SetupError> {
-    let (_, constructor) = PROJ_NAMED_PROJECTIONS
-        .iter()
-        .find(|(proj_name, _)| *proj_name == name)
-        .ok_or_else(|| SetupError::Unported(format!("projection {name} is not ported")))?;
-    let parameters = ProjectionParameters::new(parameters);
-    // init.cpp reads these for every projection before its setup function
+pub(crate) struct LatitudeOfOriginAndScale {
+    phi0: f64,
+    k0: f64,
+}
+
+pub(crate) fn latitude_of_origin_and_scale(
+    parameters: &ProjectionParameters,
+) -> Result<LatitudeOfOriginAndScale, SetupError> {
+    // init.cpp reads and checks these for every projection before its setup function
     let phi0 = parameters.radians("lat_0")?;
     if phi0.abs() > FRAC_PI_2 {
         return Err(SetupError::Refused(
@@ -479,6 +503,20 @@ pub(crate) fn proj_named_projection(
             "Invalid value for k/k_0: it should be > 0".to_string(),
         ));
     }
+    Ok(LatitudeOfOriginAndScale { phi0, k0 })
+}
+
+pub(crate) fn proj_named_projection(
+    name: &str,
+    parameters: &[StepParameter],
+    ellipsoid: &Ellipsoid,
+) -> Result<ProjNamedProjection, SetupError> {
+    let (_, constructor) = PROJ_NAMED_PROJECTIONS
+        .iter()
+        .find(|(proj_name, _)| *proj_name == name)
+        .ok_or_else(|| SetupError::Unported(format!("projection {name} is not ported")))?;
+    let parameters = ProjectionParameters::new(parameters);
+    let LatitudeOfOriginAndScale { phi0, k0 } = latitude_of_origin_and_scale(&parameters)?;
     let ellipsoid = EllipsoidConstants::from_ellipsoid(ellipsoid)
         .map_err(|error| SetupError::Refused(error.to_string()))?;
     let setup = ProjectionSetup {

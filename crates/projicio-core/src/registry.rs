@@ -968,8 +968,8 @@ mod tests {
         );
         assert_eq!(provenance_count("byte_len"), REGISTRY_BYTES.len());
         assert_eq!(provenance_field("magic"), "EPSGMETA");
-        assert_eq!(provenance_field("epsg_version"), "v12.029");
-        assert_eq!(provenance_field("proj_version"), "9.8.1");
+        assert_eq!(provenance_field("epsg_version"), "v13.102");
+        assert_eq!(provenance_field("proj_version"), "9.9.0");
     }
 
     #[test]

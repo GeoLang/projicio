@@ -11,35 +11,35 @@
   "source_database": {
     "kind": "PROJ proj.db",
     "file_name": "proj.db",
-    "epsg_version": "v12.029",
-    "proj_version": "9.8.1",
-    "normalized_content_sha256": "sha256:c066cae7946fe94a7e4e565f8b43537e2e00a491e8fa033e394f17c312d4dda2"
+    "epsg_version": "v13.102",
+    "proj_version": "9.9.0",
+    "normalized_content_sha256": "sha256:04fa89954e6c837db4af2844b99804cce79d1ae526c41059262a97efe4b2f2ff"
   },
   "output": {
     "file_name": "epsg.bin",
-    "byte_len": 1727818,
-    "sha256": "sha256:67c9762c6f4f9f55c32b05553cef3a4f40bf5ffde9d1b4fb644fc237d8d551bd"
+    "byte_len": 1832000,
+    "sha256": "sha256:188406658600abbf5e8c7d91ea4a8160adf98304a12a97a0b654464261a3b0c4"
   },
   "counts": {
-    "crs": 7724,
-    "extents": 3428,
-    "datum_aliases": 1882,
-    "strings": 10635,
+    "crs": 8004,
+    "extents": 3469,
+    "datum_aliases": 1972,
+    "strings": 11191,
     "units_of_measure": 42,
     "ellipsoids": 53,
     "prime_meridians": 14,
-    "datums": 672,
-    "vertical_datums": 264,
-    "engineering_datums": 14,
+    "datums": 700,
+    "vertical_datums": 274,
+    "engineering_datums": 15,
     "coordinate_systems": 94,
-    "crs_definitions": 7724,
+    "crs_definitions": 8004,
     "proj_compound_crs": 4,
     "nkg_extents": 2,
     "nkg_geodetic_crs": 2,
-    "conversions": 2506,
-    "coordinate_operations": 2138,
-    "non_geodetic_operations": 846,
-    "grid_alternatives": 394,
-    "supersessions": 348
+    "conversions": 2552,
+    "coordinate_operations": 2306,
+    "non_geodetic_operations": 891,
+    "grid_alternatives": 398,
+    "supersessions": 391
   }
 }

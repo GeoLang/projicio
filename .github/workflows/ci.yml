@@ -125,7 +125,7 @@ jobs:
             -DEXE_SQLITE3="$(command -v sqlite3)" \
             -DPROJ_DB="${GITHUB_WORKSPACE}/proj-db/proj.db" \
             -DPROJ_VERSION="${PROJ_VERSION}" \
-            -DPROJ_DB_SQL_EXPECTED_MD5="$(sed -n 's/^set(PROJ_DB_SQL_EXPECTED_MD5 "\(.*\)")$/\1/p' CMakeLists.txt)" \
+            -DPROJ_DB_SQL_EXPECTED_MD5="$(head -n 1 sql/proj.db.sql.expected.md5)" \
             -DDATA_BINARY_DIR="${GITHUB_WORKSPACE}/proj-db" \
             -P generate_proj_db.cmake
       - name: Committed registry regenerates byte for byte

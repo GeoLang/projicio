@@ -743,6 +743,32 @@ fn set_values(step: &PipelineStep) -> Result<StepOperation, NotExecutable> {
 // io.cpp writes this cone axis colatitude for krovak, whose value krovak.cpp hardcodes
 const KROVAK_COLATITUDE_OF_CONE_AXIS_DEGREES: f64 = 30.288139752777777;
 
+struct KrovakFromProjString {
+    projection: Box<dyn Projection + Send + Sync>,
+    x0: f64,
+    y0: f64,
+    bessel_over_string_semi_major_axis: f64,
+}
+
+impl Projection for KrovakFromProjString {
+    fn forward(&self, geo: Geographic) -> Result<Coord, Error> {
+        self.projection.forward(geo)
+    }
+
+    fn inverse(&self, coord: Coord) -> Result<Geographic, Error> {
+        // ell_set.cpp sets ra from the string's ellipsoid before krovak_setup replaces a with Bessel's, so inv.cpp divides by the string's a
+        let ratio = self.bessel_over_string_semi_major_axis;
+        self.projection.inverse(Coord::new(
+            self.x0 + (coord.x - self.x0) * ratio,
+            self.y0 + (coord.y - self.y0) * ratio,
+        ))
+    }
+
+    fn ellipsoid(&self) -> &Ellipsoid {
+        self.projection.ellipsoid()
+    }
+}
+
 fn krovak(step: &PipelineStep, method_code: u32) -> Result<StepOperator, NotExecutable> {
     // krovak.cpp krovak_setup: Bessel always, defaults for lat_0, lon_0 and k, a pseudo standard parallel of 78.5 degrees whatever the string gives
     let degrees = |key: &str, default: f64| -> Result<f64, NotExecutable> {
@@ -784,8 +810,14 @@ fn krovak(step: &PipelineStep, method_code: u32) -> Result<StepOperator, NotExec
         from_epsg_method(method_code, &parameters, &bessel)
     }
     .map_err(|error| unported(step, &error.to_string()))?;
+    let projection = KrovakFromProjString {
+        projection,
+        x0: number(step, "x_0")?.unwrap_or(0.0),
+        y0: number(step, "y_0")?.unwrap_or(0.0),
+        bessel_over_string_semi_major_axis: bessel.a / step_ellipsoid(step)?.a,
+    };
     Ok(StepOperator {
-        operation: StepOperation::Projection(projection),
+        operation: StepOperation::Projection(Box::new(projection)),
         left: Radians,
         right: Projected,
     })

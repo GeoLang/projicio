@@ -869,6 +869,9 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-12-03: krovak and mod_krovak in a PROJ string with an ellipsoid other than Bessel
+  divide the inverse's input by that ellipsoid's semi-major axis, as PROJ does, where they
+  divided by Bessel's. builtins.gie 3333 to 3339 pass.
 - 2026-12-01: the key that removes duplicate candidates writes the axis swaps and unit
   conversions of adjacent unchanged steps as io.cpp `PROJStringFormatter::toString` leaves
   them, where it kept the first source and last target of the run with their height units. A

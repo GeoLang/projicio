@@ -14,7 +14,7 @@ struct Cli {
 
 #[derive(clap::Subcommand)]
 enum Commands {
-    /// Transform a coordinate between two CRSs, with PROJ 9.8.1's choice of operation.
+    /// Transform a coordinate between two CRSs, with PROJ 9.9.0's choice of operation.
     /// Each CRS is an EPSG code, WKT, PROJJSON, or a legacy PROJ string starting with +.
     /// A CRS whose first axis points north takes and prints longitude then latitude, or
     /// easting then northing. Other CRSs keep their own axis order. A vertical CRS takes and

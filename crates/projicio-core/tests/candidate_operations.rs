@@ -1281,14 +1281,16 @@ fn velocity_grid_operation_without_its_grid_names_the_grid() {
 }
 
 #[test]
-fn time_dependent_operations_need_an_epoch() {
-    let without_epoch = CandidateOperations::new(&crs(9000), &crs(9069));
-    let offers_time_dependent = without_epoch.is_ok_and(|operations| {
+fn time_dependent_operation_without_an_epoch_runs_at_its_reference_epoch_as_cs2cs() {
+    // echo "50 10 0" | cs2cs -d 9 EPSG:9000 EPSG:9069 with PROJ 9.9.0, which runs ITRF2014 to ETRF2014 (2)
+    let operations = CandidateOperations::new(&crs(9000), &crs(9069)).unwrap();
+    assert!(
         operations
             .operations()
             .any(|operation| operation.name().contains("ITRF2014 to ETRF2014"))
-    });
-    assert!(!offers_time_dependent);
+    );
+    let converted = operations.convert([50.0, 10.0, 0.0]).unwrap();
+    assert_close_to(converted, [49.999_997_039, 9.999_994_294]);
 }
 
 #[test]
@@ -1454,8 +1456,8 @@ fn vertical_to_geographic_3d_from_epsg_lists_the_operations_projinfo_lists() {
 }
 
 #[test]
-fn vertical_to_geographic_3d_from_any_authority_lists_the_proj_geoid_operation_as_projinfo() {
-    // projinfo -s EPSG:5703 -t EPSG:4979 --spatial-test intersects --summary, whose 15th row is PROJ:EPSG_6364_TO_EPSG_5703
+fn vertical_to_geographic_3d_from_any_authority_lists_as_projinfo() {
+    // projinfo -s EPSG:5703 -t EPSG:4979 --spatial-test intersects --summary
     assert_lists_projinfo_rows(
         5703,
         4979,

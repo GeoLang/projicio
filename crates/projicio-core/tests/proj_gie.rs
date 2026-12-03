@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use gie::{
     AxisTable, Case, Check, Coordinate, Direction, Failure, Outcome, SUITES, Setup, SkipReason,
-    gie_files, parse, register_proj_data_grids, register_proj_test_files, run,
+    gie_files, parse, register_proj_data_grids, register_proj_test_files, run_file,
 };
 use projicio_core::{Error, ProjErrorCode, horizontal_shift_grid};
 
@@ -24,11 +24,21 @@ fn cases_of(file: &str) -> Vec<Case> {
     parse(&text).unwrap_or_else(|e| panic!("{file}: {e}"))
 }
 
-fn case_at(cases: &[Case], line: usize) -> &Case {
+fn case_index(cases: &[Case], line: usize) -> usize {
     cases
         .iter()
-        .find(|case| case.line == line)
+        .position(|case| case.line == line)
         .unwrap_or_else(|| panic!("no expect or roundtrip at line {line}"))
+}
+
+fn case_at(cases: &[Case], line: usize) -> &Case {
+    &cases[case_index(cases, line)]
+}
+
+fn outcome_of(cases: &[Case], line: usize) -> Outcome {
+    run_file(&cases[..=case_index(cases, line)], &axes())
+        .pop()
+        .expect("run_file gives one outcome per case")
 }
 
 fn coordinate(values: &[f64]) -> Coordinate {
@@ -99,9 +109,8 @@ fn crs_pair_reads_coordinates_in_crs_axis_order_and_tolerance_in_millimetres() {
 #[test]
 fn expect_before_its_accept_reuses_the_previous_accept() {
     let cases = cases_of("proj-gie/epsg_no_grid.gie");
-    let case = case_at(&cases, 29);
-    assert_eq!(case.accept, coordinate(&[55.0, 12.0, 10.0]));
-    let outcome = run(case, &axes());
+    assert_eq!(case_at(&cases, 29).accept, coordinate(&[55.0, 12.0, 10.0]));
+    let outcome = outcome_of(&cases, 29);
     assert!(matches!(outcome, Outcome::Passed), "{outcome:?}");
 }
 
@@ -126,8 +135,7 @@ expect -33.8623 151.2077 0 2026
 #[test]
 fn height_is_compared_when_the_expected_coordinate_has_one() {
     let cases = parse(HEIGHT_AND_TIME).unwrap();
-    let axes = axes();
-    let outcome = |line| run(case_at(&cases, line), &axes);
+    let outcome = |line| outcome_of(&cases, line);
 
     let three_values = outcome(5);
     assert!(matches!(three_values, Outcome::Passed), "{three_values:?}");
@@ -145,8 +153,7 @@ fn height_is_compared_when_the_expected_coordinate_has_one() {
 #[test]
 fn accepted_time_is_the_epoch_and_is_compared_with_the_expected_time() {
     let cases = parse(HEIGHT_AND_TIME).unwrap();
-    let axes = axes();
-    let outcome = |line| run(case_at(&cases, line), &axes);
+    let outcome = |line| outcome_of(&cases, line);
 
     let at_2026 = outcome(12);
     assert!(matches!(at_2026, Outcome::Passed), "{at_2026:?}");
@@ -180,7 +187,7 @@ fn require_grid_applies_until_the_next_crs_pair() {
     assert_eq!(case_at(&cases, 84).required_grids, ["fr_ign_RAF20.tif"]);
     let unregistered = parse(UNREGISTERED_GRID).unwrap();
     assert!(matches!(
-        run(case_at(&unregistered, 6), &axes()),
+        outcome_of(&unregistered, 6),
         Outcome::Skipped(SkipReason::RequiredGridNotRegistered)
     ));
 }
@@ -204,7 +211,7 @@ fn strict_continuation_lines_join_into_one_init_pipeline() {
         case.check,
         Check::Coordinate(coordinate(&[150.0, 80.0, 1214.137]))
     );
-    let outcome = run(case, &axes());
+    let outcome = outcome_of(&cases, 24);
     assert!(matches!(outcome, Outcome::Passed), "{outcome:?}");
 
     assert_eq!(
@@ -287,9 +294,8 @@ fn roundtrip_takes_a_count_and_an_optional_tolerance() {
 #[test]
 fn tolerance_unit_glued_to_the_number_reads_as_metres() {
     let cases = cases_of("proj-gie/more_builtins.gie");
-    let case = case_at(&cases, 701);
-    assert_eq!(case.tolerance, 1.0);
-    let outcome = run(case, &axes());
+    assert_eq!(case_at(&cases, 701).tolerance, 1.0);
+    let outcome = outcome_of(&cases, 701);
     assert!(matches!(outcome, Outcome::Passed), "{outcome:?}");
 }
 
@@ -320,8 +326,7 @@ expect 20 10
 #[test]
 fn runner_converts_and_compares_in_each_crs_axis_order() {
     let cases = parse(WEB_MERCATOR).unwrap();
-    let axes = axes();
-    let outcome = |line| run(case_at(&cases, line), &axes);
+    let outcome = |line| outcome_of(&cases, line);
 
     let forward = outcome(5);
     assert!(matches!(forward, Outcome::Passed), "{forward:?}");
@@ -341,8 +346,7 @@ fn runner_converts_and_compares_in_each_crs_axis_order() {
 }
 
 fn outcome_at(file: &str, line: usize) -> Outcome {
-    let cases = cases_of(file);
-    run(case_at(&cases, line), &axes())
+    outcome_of(&cases_of(file), line)
 }
 
 #[test]
@@ -427,8 +431,7 @@ expect failure
 #[test]
 fn expected_failure_passes_only_with_the_error_code_proj_sets() {
     let cases = parse(EXPECTED_ERROR_CODES).unwrap();
-    let axes = axes();
-    let outcome = |line| run(case_at(&cases, line), &axes);
+    let outcome = |line| outcome_of(&cases, line);
     // adams.cpp refuses a longitude more than 90 degrees from the central meridian, and fwd.cpp a latitude past the pole
     for line in [4, 7, 9, 11] {
         let passed = outcome(line);
@@ -457,7 +460,7 @@ fn unknown_error_code_name_does_not_parse() {
 #[test]
 fn option_projicio_has_not_ported_fails_naming_it() {
     let cases = parse(UNPORTED_DEFORMATION_GRID_LIST).unwrap();
-    match run(&cases[0], &axes()) {
+    match outcome_of(&cases, cases[0].line) {
         Outcome::Failed(Failure::Raised(Error::OperationNotExecutable { reason, .. })) => {
             assert!(reason.contains("a list of grids is not ported"), "{reason}");
         }
@@ -510,21 +513,45 @@ fn proj_test_files_register_under_the_names_the_suites_give() {
 }
 
 #[test]
+fn cases_after_one_operation_run_on_one_pipeline() {
+    register_proj_test_files(&data()).unwrap();
+    let cases = cases_of("proj-gie/gridshift.gie");
+    // gridshift.cpp switches to the HORIZONTAL_OFFSET grids on the PJ at line 188's point, so the roundtrip at 189 applies no height shift either way
+    let after_line_188 = outcome_of(&cases, 189);
+    assert!(
+        matches!(after_line_188, Outcome::Passed),
+        "{after_line_188:?}"
+    );
+    let alone = run_file(std::slice::from_ref(case_at(&cases, 189)), &axes()).remove(0);
+    assert!(matches!(alone, Outcome::Failed(_)), "{alone:?}");
+}
+
+type FileOutcomes = (Vec<Case>, Vec<Outcome>);
+
+fn file_outcomes(file: &str, axes: &AxisTable) -> FileOutcomes {
+    let cases = cases_of(file);
+    let outcomes = run_file(&cases, axes);
+    (cases, outcomes)
+}
+
+#[test]
 fn every_listed_case_still_passes() {
     let axes = axes();
     register_proj_test_files(&data()).unwrap();
     let grids_registered = register_proj_data_grids();
-    let mut files: HashMap<String, Vec<Case>> = HashMap::new();
+    let mut files: HashMap<String, FileOutcomes> = HashMap::new();
     let mut regressions = Vec::new();
     for (file, line) in listed_cases("gie_passing.txt") {
-        let cases = files.entry(file.clone()).or_insert_with(|| cases_of(&file));
-        let case = case_at(cases, line);
-        match run(case, &axes) {
+        let (cases, outcomes) = files
+            .entry(file.clone())
+            .or_insert_with(|| file_outcomes(&file, &axes));
+        let index = case_index(cases, line);
+        match &outcomes[index] {
             Outcome::Passed => {}
             Outcome::Skipped(SkipReason::RequiredGridNotRegistered) if !grids_registered => {}
             Outcome::Failed(failure) => regressions.push(format!(
                 "{file} line {line}: {failure}, tolerance {:.3e}",
-                case.tolerance
+                cases[index].tolerance
             )),
             Outcome::Skipped(reason) => regressions.push(format!(
                 "{file} line {line}: skipped for {}",
@@ -545,11 +572,13 @@ fn every_known_failure_still_fails() {
     let axes = axes();
     register_proj_test_files(&data()).unwrap();
     let grids_registered = register_proj_data_grids();
-    let mut files: HashMap<String, Vec<Case>> = HashMap::new();
+    let mut files: HashMap<String, FileOutcomes> = HashMap::new();
     let mut changed = Vec::new();
     for (file, line) in listed_cases("gie_known_failures.txt") {
-        let cases = files.entry(file.clone()).or_insert_with(|| cases_of(&file));
-        match run(case_at(cases, line), &axes) {
+        let (cases, outcomes) = files
+            .entry(file.clone())
+            .or_insert_with(|| file_outcomes(&file, &axes));
+        match &outcomes[case_index(cases, line)] {
             Outcome::Failed(_) => {}
             Outcome::Skipped(SkipReason::RequiredGridNotRegistered) if !grids_registered => {}
             Outcome::Passed => changed.push(format!("{file} line {line}: passes")),
@@ -570,10 +599,9 @@ fn every_known_failure_still_fails() {
 #[test]
 fn crs_pairs_run_in_projicio_axis_order() {
     let cases = cases_of("proj-gie/epsg_no_grid.gie");
-    let axes = axes();
     // line 16 is ETRS89 to ETRS89 / UTM zone 32N, line 59 KKJ to YKJ with northing first
     for line in [16, 59] {
-        let outcome = run(case_at(&cases, line), &axes);
+        let outcome = outcome_of(&cases, line);
         assert!(
             matches!(outcome, Outcome::Passed),
             "line {line}: {outcome:?}"
@@ -590,12 +618,11 @@ fn operations_given_by_urn_run_as_proj_db_defines_them() {
             urn: "urn:ogc:def:coordinateOperation:NKG::ITRF2000_TO_NKG_ETRF00".to_string()
         }
     );
-    let axes = axes();
     // line 10 is ITRF2000 to NKG_ETRF00, 40 ITRF2014 to Denmark, 224 ITRF2014 to Norway through the NKG_ETRF14 grid
     let lines = [10, 40, 224];
     if !register_proj_data_grids() {
         for line in lines {
-            let outcome = run(case_at(&cases, line), &axes);
+            let outcome = outcome_of(&cases, line);
             assert!(
                 matches!(
                     outcome,
@@ -607,7 +634,7 @@ fn operations_given_by_urn_run_as_proj_db_defines_them() {
         return;
     }
     for line in lines {
-        let outcome = run(case_at(&cases, line), &axes);
+        let outcome = outcome_of(&cases, line);
         assert!(
             matches!(outcome, Outcome::Passed),
             "line {line}: {outcome:?}"

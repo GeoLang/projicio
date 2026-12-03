@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use gie::{
     AxisTable, Case, Failure, Outcome, SUITES, SkipReason, UnreadableTestFile, gie_files, parse,
-    register_proj_data_grids, register_proj_test_files, run,
+    register_proj_data_grids, register_proj_test_files, run_file,
 };
 
 struct Largest {
@@ -123,8 +123,7 @@ fn print_report(data: &Path, axes: &AxisTable, unreadable: &[UnreadableTestFile]
         let mut total = Tally::default();
         for (file, cases) in &suite {
             let mut tally = Tally::default();
-            for case in cases {
-                let outcome = run(case, axes);
+            for (case, outcome) in cases.iter().zip(run_file(cases, axes)) {
                 tally.add(&format!("line {}", case.line), case, &outcome);
                 total.add(&format!("{file} line {}", case.line), case, &outcome);
             }
@@ -144,8 +143,8 @@ fn print_report(data: &Path, axes: &AxisTable, unreadable: &[UnreadableTestFile]
 fn print_manifest(data: &Path, axes: &AxisTable) {
     for (_, directory) in SUITES {
         for (file, cases) in read_suite(data, directory) {
-            for case in &cases {
-                if matches!(run(case, axes), Outcome::Passed) {
+            for (case, outcome) in cases.iter().zip(run_file(&cases, axes)) {
+                if matches!(outcome, Outcome::Passed) {
                     println!("{file} {}", case.line);
                 }
             }

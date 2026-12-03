@@ -107,6 +107,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: tools/gen-epsg-registry
@@ -130,6 +132,12 @@ jobs:
             -P generate_proj_db.cmake
       - name: Committed registry regenerates byte for byte
         run: cargo run --manifest-path tools/gen-epsg-registry/Cargo.toml -- --check --proj-db proj-db/proj.db
+      - name: Committed name tables and WKT mappings regenerate byte for byte
+        run: |
+          python3 -I tools/gen-wkt-tables/generate.py "proj-${PROJ_VERSION}" proj-db/proj.db
+          python3 -I tools/gen-crs-and-vertical-datum-names/generate.py proj-db/proj.db
+          rustfmt --edition 2024 crates/projicio-core/src/iso19111/wkt/mappings.rs
+          git diff --exit-code -- crates/projicio-core/data crates/projicio-core/src/iso19111/wkt/mappings.rs
 
   wasm:
     runs-on: ubuntu-latest

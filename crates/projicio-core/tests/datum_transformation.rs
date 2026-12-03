@@ -539,7 +539,8 @@ fn geographic_2d_offsets_greek_to_ggrs87() {
 }
 
 #[test]
-fn time_dependent_method_without_epoch_raises() {
+fn time_dependent_method_without_epoch_runs_at_its_reference_epoch() {
+    // helmert.cpp takes t_epoch as the time of a point without one
     let parameters = rotation_rates_only([0.085, 0.531, -0.77], 1989.0);
     let point = GeodeticCoord {
         longitude: 2.35_f64.to_radians(),
@@ -548,9 +549,12 @@ fn time_dependent_method_without_epoch_raises() {
     };
     let transformation =
         transformation_from_epsg_method(1053, &parameters, &GRS80, &GRS80).unwrap();
-    let error = transformation.forward(point, None).unwrap_err().to_string();
-    assert!(error.contains("1053") && error.contains("epoch"), "{error}");
-    assert!(transformation.forward(point, Some(2025.5)).is_ok());
+    let without_epoch = transformation.forward(point, None).unwrap();
+    let at_reference_epoch = transformation.forward(point, Some(1989.0)).unwrap();
+    let at_2025 = transformation.forward(point, Some(2025.5)).unwrap();
+    assert_eq!(without_epoch.longitude, at_reference_epoch.longitude);
+    assert_eq!(without_epoch.latitude, at_reference_epoch.latitude);
+    assert_ne!(without_epoch.longitude, at_2025.longitude);
 }
 
 #[test]

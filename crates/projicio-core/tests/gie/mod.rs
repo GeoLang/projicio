@@ -64,6 +64,7 @@ pub enum Check {
 #[derive(Debug)]
 pub struct Case {
     pub line: usize,
+    pub block: usize,
     pub setup: Setup,
     pub direction: Direction,
     pub tolerance: f64,
@@ -587,6 +588,7 @@ impl Default for Settings {
 pub fn parse(text: &str) -> Result<Vec<Case>, String> {
     let mut cases = Vec::new();
     let mut setup = None;
+    let mut block = 0;
     let mut crs_source = None;
     let mut crs_target = None;
     let mut settings = Settings::default();
@@ -598,6 +600,7 @@ pub fn parse(text: &str) -> Result<Vec<Case>, String> {
         match tag {
             "operation" => {
                 setup = Some(operation_setup(&args));
+                block += 1;
                 settings = Settings::default();
             }
             "crs_src" | "crs_dst" => {
@@ -610,6 +613,7 @@ pub fn parse(text: &str) -> Result<Vec<Case>, String> {
                 }
                 if let (Some(source), Some(target)) = (crs_source, crs_target) {
                     setup = Some(Setup::CrsPair { source, target });
+                    block += 1;
                     settings = Settings::default();
                     crs_source = None;
                     crs_target = None;
@@ -630,6 +634,7 @@ pub fn parse(text: &str) -> Result<Vec<Case>, String> {
                     .ok_or_else(|| format!("line {line}: {tag} before any operation"))?;
                 cases.push(Case {
                     line,
+                    block,
                     setup,
                     direction: settings.direction,
                     tolerance: settings.tolerance,
@@ -972,20 +977,31 @@ fn expected_failure(errno: Option<ProjErrorCode>, error: Error) -> Outcome {
     }
 }
 
-fn run_proj_string(case: &Case, operation: &str) -> Outcome {
-    let pipeline = match ProjPipeline::new(operation) {
-        Ok(pipeline) => pipeline,
-        Err(error) => {
-            // gie counts an operation proj_create refuses as the expected failure, and an operator projicio has not ported is no such refusal
-            let refused_by_proj = !matches!(error, Error::OperationNotExecutable { .. });
-            return match case.check {
-                Check::Failure { errno } if refused_by_proj => expected_failure(errno, error),
-                _ => Outcome::Failed(Failure::Raised(error)),
-            };
-        }
+type BlockPipeline = Option<(usize, ProjPipeline)>;
+
+fn run_proj_string(case: &Case, operation: &str, block_pipeline: &mut BlockPipeline) -> Outcome {
+    if block_pipeline
+        .as_ref()
+        .is_some_and(|(block, _)| *block != case.block)
+    {
+        *block_pipeline = None;
+    }
+    let pipeline = match block_pipeline {
+        Some((_, pipeline)) => pipeline,
+        None => match ProjPipeline::new(operation) {
+            Ok(pipeline) => &block_pipeline.insert((case.block, pipeline)).1,
+            Err(error) => {
+                // gie counts an operation proj_create refuses as the expected failure, and an operator projicio has not ported is no such refusal
+                let refused_by_proj = !matches!(error, Error::OperationNotExecutable { .. });
+                return match case.check {
+                    Check::Failure { errno } if refused_by_proj => expected_failure(errno, error),
+                    _ => Outcome::Failed(Failure::Raised(error)),
+                };
+            }
+        },
     };
     let run = ProjStringRun {
-        pipeline: &pipeline,
+        pipeline,
         forward: case.direction == Direction::Forward,
     };
     let components = angular_components(operation, case.direction);
@@ -1022,7 +1038,16 @@ fn operation_grids_registered(urn: &str) -> bool {
     })
 }
 
-pub fn run(case: &Case, axes: &AxisTable) -> Outcome {
+pub fn run_file(cases: &[Case], axes: &AxisTable) -> Vec<Outcome> {
+    // gie.cpp runs every case after an operation command on the one PJ it creates, and gridshift.cpp keeps its HORIZONTAL_OFFSET fallback on that PJ
+    let mut block_pipeline = None;
+    cases
+        .iter()
+        .map(|case| run_in_block(case, axes, &mut block_pipeline))
+        .collect()
+}
+
+fn run_in_block(case: &Case, axes: &AxisTable, block_pipeline: &mut BlockPipeline) -> Outcome {
     if case
         .required_grids
         .iter()
@@ -1032,11 +1057,13 @@ pub fn run(case: &Case, axes: &AxisTable) -> Outcome {
     }
     let (source, target) = match &case.setup {
         Setup::CrsPair { source, target } => (axes.crs_side(*source), axes.crs_side(*target)),
-        Setup::ProjString { operation } => return run_proj_string(case, operation),
+        Setup::ProjString { operation } => {
+            return run_proj_string(case, operation, block_pipeline);
+        }
         Setup::OperationUrn { urn } if !operation_grids_registered(urn) => {
             return Outcome::Skipped(SkipReason::RequiredGridNotRegistered);
         }
-        Setup::OperationUrn { urn } => return run_proj_string(case, urn),
+        Setup::OperationUrn { urn } => return run_proj_string(case, urn, block_pipeline),
     };
     let (source, target) = match case.direction {
         Direction::Forward => (source, target),

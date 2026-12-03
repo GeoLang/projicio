@@ -33,8 +33,7 @@ Transform execution runs in pure Rust.
   source epoch
 - **Velocity grids and deformation models**: PROJ's GeoTIFF velocity grids and the New
   Zealand Deformation Model's JSON master files, for every velocity grid, point motion and
-  deformation model method PROJ 9.8.1 writes a pipeline for, except models defined in a
-  projected CRS
+  deformation model method PROJ 9.9.0 writes a pipeline for
 - **Projections, datum shifts and grids by EPSG method**: 38 projection methods, Helmert
   and other datum transformations, and NTv2, NTv1, CTable2, GTX and PROJ GeoTIFF horizontal,
   geoid and vertical offset grids and PROJ's JSON triangulations (TIN) you register at runtime
@@ -128,6 +127,6 @@ license, kept in [LICENSES/gl-matrix-MIT.txt](LICENSES/gl-matrix-MIT.txt).
 
 ## License
 
-MPL-2.0, see [LICENSE](LICENSE). projicio-core is `MPL-2.0 AND Apache-2.0`, since it includes the Apache-2.0 Patterson and polyhedral ports named under Credits.
+MPL-2.0, see [LICENSE](LICENSE). projicio-core is `MPL-2.0 AND Apache-2.0 AND BSD-3-Clause AND MIT`, since it includes the Apache-2.0, BSD-3-Clause and MIT code named under Credits.
 
 Copyright (C) 2026 Grok Image Compression Inc.

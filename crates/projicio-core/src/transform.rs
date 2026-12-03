@@ -452,6 +452,20 @@ mod tests {
     }
 
     #[test]
+    fn time_dependent_helmert_without_an_epoch_runs_at_its_central_epoch_as_cs2cs() {
+        // echo "-25 135 100" | cs2cs -d 6 EPSG:4979 EPSG:4938 with PROJ 9.9.0, which runs the inverse of GDA94 to WGS 84 (G1762) (1) at its t_epoch of 2020
+        let t = Transform::new("EPSG:4979", "EPSG:4938").unwrap();
+        let Coord3d { x, y, z } = t.convert(Coord3d::new(135.0, -25.0, 100.0)).unwrap();
+        for (got, expected) in [
+            (x, -4_089_978.713_721),
+            (y, 4_089_979.879_754),
+            (z, -2_679_118.143_295),
+        ] {
+            assert!((got - expected).abs() < 1e-5, "{x} {y} {z}");
+        }
+    }
+
+    #[test]
     fn deprecated_geographic_crs_takes_the_operation_of_its_datum_as_cs2cs_does() {
         // echo "45.4215 -75.6972" | cs2cs -d 12 EPSG:4326 EPSG:4140 with only proj.db in PROJ_DATA, which runs the inverse of EPSG:1946 from NAD83(CSRS)
         let t = Transform::new("EPSG:4326", "EPSG:4140").unwrap();

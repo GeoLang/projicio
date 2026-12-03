@@ -5,7 +5,7 @@ How projicio resolves CRSs, what it embeds, how datum shifts and grids work, how
 ## CRS Coverage
 
 `Transform::new(from, to)` reads each side into the ISO 19111 model and builds the
-candidate operations using the port of PROJ 9.8.1's `proj_create_crs_to_crs`, see
+candidate operations using the port of PROJ 9.9.0's `proj_create_crs_to_crs`, see
 [choosing an operation](#choosing-an-operation-between-two-crss). A side is one of:
 
 - an EPSG code, `"EPSG:27700"` or `"27700"`, built from the embedded registry, which holds
@@ -30,7 +30,7 @@ CRSs takes longitude and latitude in degrees. EPSG:5773 to EPSG:4979 takes latit
 and EPSG:4979 to EPSG:5773 returns latitude first.
 
 `convert` answers where `cs2cs` answers, ballpark answers included, and
-`Transform::at_epoch(from, to, epoch)` makes time-dependent operations candidates, and
+`Transform::at_epoch(from, to, epoch)` runs time-dependent operations at that epoch, and
 `Transform::between_epochs(from, source_epoch, to, target_epoch)` runs between two coordinate
 epochs as `cs2cs "EPSG:a@epoch" "EPSG:b@epoch"` does.
 `Transform::with_options(from, to, options)` takes the `CrsToCrsOptions` described under
@@ -173,10 +173,11 @@ tarball and add `--check` to the generator command.
 
 The WKT method and parameter tables (`src/iso19111/wkt/mappings.rs`) and the ESRI name
 table (`data/esri_names.tsv`, 1.4 MB, embedded) come from a
-PROJ 9.8.1 source checkout and its proj.db:
+PROJ 9.9.0 source checkout and its proj.db:
 
 ```bash
-uv run tools/gen-wkt-tables/generate.py <PROJ 9.8.1 source> /usr/share/proj/proj.db
+uv run tools/gen-wkt-tables/generate.py <PROJ 9.9.0 source> <PROJ 9.9.0 proj.db>
+rustfmt --edition 2024 crates/projicio-core/src/iso19111/wkt/mappings.rs
 ```
 
 The CRS and vertical datum name table (`data/crs_and_vertical_datum_names.tsv`, 1.8 MB,
@@ -188,7 +189,9 @@ is an alias, comes from PROJ 9.9.0's proj.db alone, the one `epsg.bin` is built 
 uv run tools/gen-crs-and-vertical-datum-names/generate.py <PROJ 9.9.0 proj.db>
 ```
 
-The blob and the ESRI table are embedded in every build, the wasm bindings included.
+The blob and the ESRI table are embedded in every build, the wasm bindings included. CI's
+`registry` job runs all three generators on the release tarball and fails when a committed
+file differs.
 
 Contains data from the EPSG Dataset, © IOGP, at the version recorded in the provenance
 file, obtained through PROJ's proj.db. Terms of use are at
@@ -288,7 +291,7 @@ file.
 
 ## Accuracy
 
-Projections are ported from PROJ 9.8.1. The test suite checks them against IOGP Guidance
+Projections are ported from PROJ 9.9.0. The test suite checks them against IOGP Guidance
 Note 7-2 worked examples, NOAA NGS datasheets and IGN's published Lambert-93 constants.
 
 The parity suite compares transforms against C PROJ's `cs2cs`. CI runs it weekly against
@@ -397,7 +400,7 @@ conversion method code and its parameters as `(EPSG parameter code, value)` pair
 radians, metres and unity. It returns easting and northing in metres before any axis
 swap or unit change, with longitudes relative to the base CRS's prime meridian.
 
-The math is ported from PROJ 9.8's `src/projections` and follows the method mapping in
+The math is ported from PROJ 9.9's `src/projections` and follows the method mapping in
 PROJ's `conversion.cpp`. It covers 38 of the 43 methods that current EPSG projected CRSs
 use: Transverse Mercator (exact Poder/Engsager, also 3D, South Orientated and the
 zoned grid system), Lambert Conic Conformal (1SP, 1SP variant B, 2SP, 2SP Belgium,
@@ -412,7 +415,7 @@ Colombia Urban.
 The other five have no PROJ implementation and return an error: Tunisia Mining Grid
 (9816), Lambert Conic Near-Conformal (9817), Lambert Conic Conformal West Orientated
 (9826), Bonne South Orientated (9828) and Polar Stereographic variant C (9830). The
-`epsg_method` tests compare every implemented method against PROJ 9.8.1's `cs2cs` to
+`epsg_method` tests compare every implemented method against PROJ 9.9.0's `cs2cs` to
 1 mm forward and 1e-9 degrees inverse. Orthographic (9840), which no current EPSG CRS uses,
 also runs, and PROJ's gie cases for `+proj=ortho` check it instead.
 
@@ -421,7 +424,7 @@ also runs, and PROJ's gie cases for `+proj=ortho` check it instead.
 A projection step of a PROJ string operation whose `+proj=` name maps to no EPSG method runs
 PROJ's own setup, forward and inverse from `projection/by_proj_name`, one file for each file
 of PROJ's `src/projections`. `PROJ_NAMED_PROJECTIONS` holds the 133 projection names of PROJ
-9.8.1's `pj_list.h` that map to no EPSG method. Whether a name has an EPSG method is
+9.9.0's `pj_list.h` that map to no EPSG method. Whether a name has an EPSG method is
 `proj_name_has_epsg_method`, decided from the name alone.
 
 Every PROJ string step reads its ellipsoid as `ell_set.cpp` does, after `init.cpp`'s default
@@ -464,7 +467,7 @@ raise `OperationNotExecutable` for them.
 
 PROJ's shared helpers are in `projection/epsg_method/math.rs`: `MeridianDistance` for
 `pj_enfn`, `pj_mlfn` and `pj_inv_mlfn`, `msfn`, `tsfn`, `phi2`, `authalic_q` and
-`AuthalicLatitude` for `pj_qsfn`, `pj_authset` and `pj_authlat` (9.8.1's
+`AuthalicLatitude` for `pj_qsfn`, `pj_authset` and `pj_authlat` (9.9.0's
 `pj_authalic_lat_q`, `pj_authalic_lat` and `pj_authalic_lat_inverse`), `aasin`, `aacos`,
 `asqrt`, `aatan2`, `zpoly1`, `zpolyd1`, `adjlon` and `generic_inverse_2d`.
 
@@ -478,8 +481,8 @@ transformation method code and its `(EPSG parameter code, value)` pairs in SI un
 metres, radians, unity for scale differences, metres, radians and unity per second for
 rates, and seconds for the reference epoch (EPSG's year is 31556925.445 s). `forward` and
 `inverse` take a `GeodeticCoord` (longitude and latitude in radians, ellipsoidal height in
-metres) and a coordinate epoch in decimal years. A time-dependent method raises without
-an epoch, the others ignore it. Between geographic 2D CRSs PROJ keeps the input height
+metres) and a coordinate epoch in decimal years. A time-dependent method without an epoch
+runs at its reference epoch, as helmert.cpp does, and the others ignore it. Between geographic 2D CRSs PROJ keeps the input height
 and uses the computed one only for 3D CRSs, so a caller transforming 2D coordinates keeps
 its own height.
 
@@ -495,7 +498,7 @@ translations (1031, 9603, 1035), position vector (1033, 9606, 1037), coordinate 
 forms (1053 to 1058), Molodensky-Badekas (1061, 1062, 1063, 1034, 1039, 9636), longitude
 rotation (9601) and geographic 2D offsets (9619). These are all the non-grid methods of
 current EPSG operations between geodetic CRSs except the time-specific Helmert methods
-1065 and 1066, which PROJ 9.8.1 cannot run either and which return an error. A longitude
+1065 and 1066, which PROJ 9.9.0 cannot run either and which return an error. A longitude
 rotation uses PROJ's value of a named prime meridian when the offset is within 1e-10
 radians of it, as `cs2cs` does. The `datum_transformation` tests compare one operation per
 method against `cct` running the pipeline `projinfo` prints, to 1 mm and 1e-9 degrees in
@@ -539,11 +542,11 @@ registered raises naming every accepted name, and a point outside every grid rai
 the grid.
 
 Reading, subgrid selection, bilinear interpolation and the iterative inverse are ported
-from PROJ 9.8.1's `grids.cpp`, NADCON5 from `gridshift.cpp` and the IGN grids from
+from PROJ 9.9.0's `grids.cpp`, NADCON5 from `gridshift.cpp` and the IGN grids from
 `xyzgridshift.cpp`. The `horizontal_shift_grid` tests compare small NTv2, NTv1, CTable2 and
 GeoTIFF grids against `cct` in both directions, and check GeoTIFF grids the test writes
 from known values. `horizontal_shift_grid_proj_data` compares EPSG:15958, 1241 and 1312 on
-copies of their grids in NTv2, CTable2 and NTv1 form from PROJ 9.8.1's `data/tests`, and
+copies of their grids in NTv2, CTable2 and NTv1 form from PROJ's `data/tests`, and
 `horizontal_shift_grid_proj_data_geotiff` compares EPSG:1313, 15958, 1241, 1312, 8555
 (NADCON5) and 9327 (IGN) on proj-data's GeoTIFF grids. It reads them from the directory
 `PROJICIO_PROJ_DATA_DIR` names and fails on a missing one, or without the variable reads
@@ -599,7 +602,7 @@ take radians and height-up metres and run PROJ's `vgridshift` in the direction
 `isGeographic3DToGravityRelatedHeight` takes by code or name (forward runs PROJ's inverse), VERTCON (9658,
 millimetres in a GTX), and the vertical offset grids of `isRegularVerticalGridMethod`, NRCan
 ones with the sign reversed. Geographic3D to Depth (txt, 1116, and gtx, 1121) raise, as PROJ
-9.8.1 writes no pipeline for them.
+9.9.0 writes no pipeline for them.
 `register_from_directory(directory, file_name)` registers the first accepted name
 the directory holds, unless one is registered already. `tests/vertical_shift_grid.rs`
 compares EGM96, VERTCON, an NRCan grid and a GTX file the test writes with `cct`.
@@ -615,7 +618,7 @@ that falls back to the HORIZONTAL_OFFSET grids gets the second pass.
 ## WKT in the ISO 19111 model
 
 `iso19111::Crs::from_wkt` reads WKT1 GDAL, WKT1 ESRI, WKT2 2015 and WKT2 2019, and
-`Crs::to_wkt(dialect, layout)` writes them as projinfo 9.8.1 does. projinfo prints WKT1
+`Crs::to_wkt(dialect, layout)` writes them as projinfo 9.9.0 does. projinfo prints WKT1
 ESRI on one line, which is `WktLayout::SingleLine`. A WKT1 TOWGS84 reads as a BoundCRS to
 WGS 84. An ESRI projected 3D CRS writes as `PROJCS[...],VERTCS[...]` and reads back as a
 projected 3D CRS. Vertical CRSs (frames, dynamic frames, ensembles and WKT2 2019 geoid
@@ -794,7 +797,7 @@ back unchanged.
 
 `operation_factory::CandidateOperations::new(source, target)` takes two `iso19111::Crs` and
 `from_epsg(source_code, target_code)` two EPSG codes. It lists the candidate operations
-PROJ 9.8.1's `proj_create_crs_to_crs` builds with no options, ported from
+PROJ 9.9.0's `proj_create_crs_to_crs` builds with no options, ported from
 `coordinateoperationfactory.cpp`: registry operations in both directions, PROJ's own
 operations between EPSG CRSs, concatenated operations, pivots through other CRSs, the
 geographic offset PROJ falls back on, ordered as `filterAndSort` orders them. Vertical,
@@ -833,15 +836,16 @@ raises with the best operation's error when that operation fails at the point, a
 included, with no retry and no fallback. The fallback on an operation that needs no grid still
 runs when no area of use holds the point.
 
-Time-dependent operations are candidates only with `at_epoch(source, target, epoch)`, the
-epoch in decimal years, or with `between_epochs`. `at_epoch` takes the default options. Without an epoch they are left
-out, where PROJ keeps them and runs them at
-their reference epoch. With one, the candidates are the ones `cs2cs` builds for the two CRSs,
+Time-dependent operations are candidates with or without an epoch, as in PROJ.
+`at_epoch(source, target, epoch)` takes the epoch in decimal years and the default options.
+Without an epoch a time-dependent Helmert runs at its reference epoch, and the operations
+that need a coordinate time raise at each point, so `convert` tries the next candidate as
+`proj_trans` does. With an epoch, the candidates are the ones `cs2cs` builds for the two CRSs,
 since an epoch in its fourth input column changes the coordinate and not the search. The epoch
 reaches every step of the operation `convert` runs, as `proj_trans` passes the coordinate's
 time to each pipeline step: the time-dependent Helmert methods (1053 to 1058) evaluate their
 rates at it, and the other steps ignore it. The time-specific Helmert methods (1065, 1066)
-raise at any epoch, as PROJ 9.8.1 writes no pipeline for them. PROJ sorts an operation it
+raise at any epoch, as PROJ 9.9.0 writes no pipeline for them. PROJ sorts an operation it
 cannot write as a PROJ string after every one it can, so another candidate, often the ballpark
 one, converts the point.
 

@@ -592,6 +592,15 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-03: `Transform::new` keeps time-dependent operations as candidates when no epoch is
+  given, as `proj_create_crs_to_crs` does, and a time-dependent Helmert without an epoch runs
+  at its reference epoch, as helmert.cpp does, where it raised. EPSG:4979 to EPSG:4938 runs
+  the inverse of GDA94 to WGS 84 (G1762) (1) at 2020, as cs2cs 9.9.0 does, where it ran a 3 m
+  candidate 1.8 m away.
+- 2026-12-03: projicio-core's license is `MPL-2.0 AND Apache-2.0 AND BSD-3-Clause AND MIT`,
+  since the polyhedral port includes DGGAL (BSD-3-Clause) and gl-matrix (MIT) code.
+- 2026-12-03: the gie runner runs every case after an `operation` on one `ProjPipeline`, as gie
+  runs them on one PJ, so gridshift.gie line 189 passes.
 - 2026-12-03: `data/crs_and_vertical_datum_names.tsv` is regenerated from PROJ 9.9.0's
   proj.db, so identify finds the CRSs EPSG v13.102 added or renamed by their name, as
   `ETRS89-SWE [SWEREF 99]` for EPSG:4619, and no longer by the aliases v13.102 dropped. It

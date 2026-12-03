@@ -198,7 +198,7 @@ pub(crate) fn vertical_method_and_grid_file<'a>(
         .find(|(code, _)| *code == method_code);
     if let Some((_, method_name)) = without_proj_string {
         return Err(Error::ProjectionError(format!(
-            "EPSG method {method_code} {method_name:?} is not implemented, PROJ 9.8.1 has no PROJ string for it"
+            "EPSG method {method_code} {method_name:?} is not implemented, PROJ 9.9.0 has no PROJ string for it"
         )));
     }
     Err(Error::ProjectionError(format!(

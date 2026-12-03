@@ -186,7 +186,6 @@ pub fn crs_to_crs_operations(
     options: CrsToCrsOptions,
     grid_availability: GridAvailabilityUse,
 ) -> Result<Vec<CandidateOperation>, Error> {
-    // the proj_create_operations list CandidateOperations starts from, without the operations that need an epoch when none is given
     let context = OperationContext {
         allow_ballpark: options.allow_ballpark,
         coordinate_epochs,
@@ -194,7 +193,6 @@ pub fn crs_to_crs_operations(
     };
     Ok(create_operations(source, target, &context)?
         .into_iter()
-        .filter(|operation| epoch.is_some() || !operation.requires_coordinate_epoch())
         .map(|operation| match epoch {
             Some(epoch) => operation.at_epoch(epoch),
             None => operation,

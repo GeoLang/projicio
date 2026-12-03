@@ -1,9 +1,9 @@
 // adapted from PROJ src/transformations/helmert.cpp, src/iso19111/operation/singleoperation.cpp and src/iso19111/io.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::GeocentricCoord;
+use crate::Error;
 use crate::iso19111::common::UnitOfMeasure;
 use crate::projection::epsg_method::Parameters;
-use crate::{Error, ProjErrorCode};
 
 const X_AXIS_TRANSLATION: u32 = 8605;
 const Y_AXIS_TRANSLATION: u32 = 8606;
@@ -282,19 +282,13 @@ impl Helmert {
         translation_only.then_some(self.reference.translation)
     }
 
-    fn parameters_at(&self, epoch: Option<f64>) -> Result<HelmertParameters, Error> {
+    fn parameters_at(&self, epoch: Option<f64>) -> HelmertParameters {
         let Some(rates) = &self.rates else {
-            return Ok(self.reference);
+            return self.reference;
         };
-        let epoch = epoch.ok_or_else(|| Error::Proj {
-            code: ProjErrorCode::CoordTransfmMissingTime,
-            reason: format!(
-                "EPSG method {} is time-dependent and needs a coordinate epoch",
-                self.method_code
-            ),
-        })?;
-        let elapsed_years = epoch - rates.reference_epoch;
-        Ok(HelmertParameters {
+        // helmert.cpp takes the transformation's central epoch for a point without a time
+        let elapsed_years = epoch.map_or(0.0, |epoch| epoch - rates.reference_epoch);
+        HelmertParameters {
             translation: std::array::from_fn(|axis| {
                 self.reference.translation[axis] + rates.per_year.translation[axis] * elapsed_years
             }),
@@ -303,7 +297,7 @@ impl Helmert {
             }),
             scale_difference: self.reference.scale_difference
                 + rates.per_year.scale_difference * elapsed_years,
-        })
+        }
     }
 
     fn rotation_matrix(&self, rotation: [f64; 3]) -> [[f64; 3]; 3] {
@@ -342,7 +336,7 @@ impl Helmert {
         point: GeocentricCoord,
         epoch: Option<f64>,
     ) -> Result<GeocentricCoord, Error> {
-        let parameters = self.parameters_at(epoch)?;
+        let parameters = self.parameters_at(epoch);
         let matrix = self.rotation_matrix(parameters.rotation);
         let scale = 1.0 + parameters.scale_difference;
         let [translation_x, translation_y, translation_z] = parameters.translation;
@@ -361,7 +355,7 @@ impl Helmert {
         point: GeocentricCoord,
         epoch: Option<f64>,
     ) -> Result<GeocentricCoord, Error> {
-        let parameters = self.parameters_at(epoch)?;
+        let parameters = self.parameters_at(epoch);
         let matrix = self.rotation_matrix(parameters.rotation);
         let scale = 1.0 + parameters.scale_difference;
         let [translation_x, translation_y, translation_z] = parameters.translation;

@@ -10,12 +10,12 @@ const C3: f64 = 1.0 / 24.0;
 const C4: f64 = 1.0 / 3.0;
 const C5: f64 = 1.0 / 15.0;
 
-pub(super) enum CassiniSoldner {
+pub(crate) enum CassiniSoldner {
     Ellipsoidal(Ellipsoidal),
     Spherical { phi0: f64 },
 }
 
-pub(super) struct Ellipsoidal {
+pub(crate) struct Ellipsoidal {
     es: f64,
     meridian: MeridianDistance,
     m0: f64,
@@ -23,7 +23,7 @@ pub(super) struct Ellipsoidal {
 }
 
 impl CassiniSoldner {
-    pub(super) fn new(shape: &EllipsoidConstants, phi0: f64) -> Self {
+    pub(crate) fn new(shape: &EllipsoidConstants, phi0: f64) -> Self {
         Self::build(shape, phi0, false)
     }
 

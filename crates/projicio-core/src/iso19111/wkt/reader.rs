@@ -308,10 +308,21 @@ fn promoted_projected_crs(
     crs: ProjectedCrs,
     name: String,
     vertical_axis: CoordinateSystemAxis,
-) -> ProjectedCrs {
+) -> Result<ProjectedCrs, Error> {
     // CRS::promoteTo3D of a ProjectedCRS, whose base CRS takes an ellipsoidal height in metres
     if crs.coordinate_system.axes.len() != 2 {
-        return crs;
+        return Ok(crs);
+    }
+    let first_unit = &crs.coordinate_system.axes[0].unit;
+    let mixed_units = crs.coordinate_system.axes[1..]
+        .iter()
+        .chain([&vertical_axis])
+        .any(|axis| !axis.unit.has_same_name(first_unit));
+    if mixed_units {
+        // proj 9.9.0's CartesianCS::create refuses axes whose unit names differ
+        return Err(parse_error(
+            "All axis of a CartesianCS must have the same unit",
+        ));
     }
     let remarks = promoted_remarks(&crs.identifiers, &crs.remarks);
     let domains = promoted_domains(&crs.domains);
@@ -324,7 +335,7 @@ fn promoted_projected_crs(
     );
     let mut axes = crs.coordinate_system.axes;
     axes.push(vertical_axis);
-    ProjectedCrs {
+    Ok(ProjectedCrs {
         name,
         identifiers: Vec::new(),
         remarks,
@@ -339,7 +350,7 @@ fn promoted_projected_crs(
         coordinate_system: CartesianCs { axes },
         coordinate_system_is_implicit: false,
         wkt1_compound_form: None,
-    }
+    })
 }
 
 impl Crs {
@@ -1638,6 +1649,16 @@ impl Parser {
             direction = Some(AxisDirection::Unspecified);
         }
 
+        // proj 9.9.0's buildAxis sets the abbreviations E and N that WKT1 easting and northing axes lack
+        if abbreviation.is_empty() {
+            abbreviation = match axis_name.as_str() {
+                "Easting" => "E",
+                "Northing" => "N",
+                _ => "",
+            }
+            .to_string();
+        }
+
         let direction = direction
             .ok_or_else(|| parse_error(format!("unhandled axis direction: {direction_text}")))?;
         let mut unit = self.build_unit_in_sub_node(node, UnitType::Unknown)?;
@@ -2438,7 +2459,7 @@ impl Parser {
         }
 
         Ok(identified(Conversion {
-            name: "unnamed".to_string(),
+            name: "unknown".to_string(),
             identifiers: Vec::new(),
             method,
             parameter_values,
@@ -2833,7 +2854,7 @@ fn promoted_with_wkt1_compound_form(
         })),
         Crs::Projected(projected) => Ok(Crs::Projected(ProjectedCrs {
             wkt1_compound_form: Some(wkt1_compound_form),
-            ..promoted_projected_crs(projected, name, vertical_axis)
+            ..promoted_projected_crs(projected, name, vertical_axis)?
         })),
         Crs::Bound(_) => Err(unsupported("BoundCRS promoted to 3D")),
         _ => Err(unsupported("CompoundCRS promoted to 3D")),
@@ -2860,12 +2881,12 @@ fn create_compound_crs_lax(properties: Properties, components: Vec<Crs>) -> Resu
                     "The 'vertical' geographic CRS is not equivalent to the geographic CRS of the horizontal part".to_string(),
                 ));
             }
-            let height = axis(
-                "Ellipsoidal height",
-                "h",
-                AxisDirection::Up,
-                &UnitOfMeasure::metre(),
-            );
+            // proj 9.9.0's CRS::promoteTo3D gives a projected CRS an ellipsoidal height in the unit of its first axis
+            let height_unit = match horizontal {
+                Crs::Projected(projected) => projected.coordinate_system.axes[0].unit.clone(),
+                _ => UnitOfMeasure::metre(),
+            };
+            let height = axis("Ellipsoidal height", "h", AxisDirection::Up, &height_unit);
             return promoted_with_wkt1_compound_form(
                 horizontal.clone(),
                 horizontal.name().to_string(),
@@ -3010,7 +3031,7 @@ fn pseudo_mercator(properties: Properties, coordinate_system: CartesianCs) -> Pr
         deprecated: properties.deprecated,
         base_crs: Box::new(wgs84_geographic_crs()),
         conversion: Conversion {
-            name: "unnamed".to_string(),
+            name: "unknown".to_string(),
             ..conversion
         },
         coordinate_system,
@@ -3147,12 +3168,12 @@ fn polar_stereographic(projected_node: &WktNode, units: &DefaultUnits) -> Option
     let false_easting = parameter("false_easting");
     let false_northing = parameter("false_northing");
     let has_latitude = !latitude_of_origin.unit.name.is_empty();
-    let unnamed = |conversion: Conversion| Conversion {
-        name: "unnamed".to_string(),
+    let named_unknown = |conversion: Conversion| Conversion {
+        name: "unknown".to_string(),
         ..conversion
     };
     if has_latitude && scale_factor.si_value() == 1.0 {
-        return Some(unnamed(conversion_from_method_code(
+        return Some(named_unknown(conversion_from_method_code(
             METHOD_POLAR_STEREOGRAPHIC_VARIANT_B,
             vec![
                 latitude_of_origin,
@@ -3164,7 +3185,7 @@ fn polar_stereographic(projected_node: &WktNode, units: &DefaultUnits) -> Option
     }
     let latitude_degrees = latitude_of_origin.convert_to_unit(&UnitOfMeasure::degree());
     if has_latitude && (latitude_degrees.abs() - 90.0).abs() < 1e-10 {
-        return Some(unnamed(conversion_from_method_code(
+        return Some(named_unknown(conversion_from_method_code(
             METHOD_POLAR_STEREOGRAPHIC_VARIANT_A,
             vec![
                 latitude_of_origin,
@@ -3346,10 +3367,9 @@ fn build_projection_from_esri(
         });
     }
     let name = if esri_name == "Gauss_Kruger" {
-        // PROJ 9.8.1 spells it this way
-        "unnnamed (Gauss Kruger)"
+        "unknown (Gauss Kruger)"
     } else {
-        "unnamed"
+        "unknown"
     };
     Ok(identified(Conversion {
         name: name.to_string(),

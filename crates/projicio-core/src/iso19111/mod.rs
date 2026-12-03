@@ -40,7 +40,7 @@ pub(crate) use identify::{
 pub(crate) use proj_string::words;
 pub(crate) use proj_string::{dmstor, proj_name_has_epsg_method};
 pub(crate) use wkt::{
-    ProjectionByName, mapping_for_method, method_epsg_code, parameter_si_value,
+    ProjectionByName, as_double, mapping_for_method, method_epsg_code, parameter_si_value,
     parameter_value_in_unit, projection_by_name, projection_step_text, web_mercator_extension,
 };
 pub use wkt::{WktDialect, WktLayout};

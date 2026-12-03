@@ -835,7 +835,7 @@ fn record_object_type(record: &ObjectNameRecord) -> ObjectType {
         ObjectNameTable::VerticalCrs => ObjectType::VerticalCrs,
         ObjectNameTable::CompoundCrs => ObjectType::CompoundCrs,
         ObjectNameTable::VerticalDatum => {
-            // createVerticalDatum builds a DynamicVerticalReferenceFrame for a datum with a frame reference epoch, and proj.db 9.8.1 has frame reference epochs on EPSG vertical datums only
+            // createVerticalDatum builds a DynamicVerticalReferenceFrame for a datum with a frame reference epoch, and proj.db 9.9.0 has frame reference epochs on EPSG vertical datums only
             let dynamic = record.auth_name == EPSG
                 && record
                     .code
@@ -890,7 +890,7 @@ fn record_name_rows(tables: &[ObjectNameTable]) -> NameRows {
 }
 
 fn is_dynamic_geodetic_datum(row: &DatumSearchRow) -> bool {
-    // createGeodeticDatum builds a DynamicGeodeticReferenceFrame for a datum with a frame reference epoch, and proj.db 9.8.1 has frame reference epochs on EPSG and NKG datums only
+    // createGeodeticDatum builds a DynamicGeodeticReferenceFrame for a datum with a frame reference epoch, and proj.db 9.9.0 has frame reference epochs on EPSG and NKG datums only
     match row.code_space {
         "EPSG" => {
             let code = row.code.parse().expect("EPSG datum codes are numbers");

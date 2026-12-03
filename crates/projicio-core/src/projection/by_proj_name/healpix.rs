@@ -2,9 +2,10 @@
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
+use super::sphere_latitude::SphereLatitude;
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
-use crate::projection::epsg_method::math::{AuthalicLatitude, authalic_q, outside_domain};
-use crate::projection::epsg_method::{ClassicProjection, EllipsoidConstants, LambdaPhi};
+use crate::projection::epsg_method::math::outside_domain;
+use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
 const EPS: f64 = 1e-15;
@@ -280,33 +281,6 @@ fn rhealpix_image(squares: PolarSquares) -> [[f64; 2]; 12] {
     ]
 }
 
-// healpix.cpp auth_lat
-enum SphereLatitude {
-    Geographic,
-    Authalic {
-        shape: EllipsoidConstants,
-        authalic: AuthalicLatitude,
-    },
-}
-
-impl SphereLatitude {
-    fn sphere_latitude(&self, phi: f64) -> f64 {
-        match self {
-            SphereLatitude::Geographic => phi,
-            SphereLatitude::Authalic { shape, authalic } => {
-                authalic.authalic(phi, phi.sin(), phi.cos(), shape)
-            }
-        }
-    }
-
-    fn geographic_latitude(&self, beta: f64) -> f64 {
-        match self {
-            SphereLatitude::Geographic => beta,
-            SphereLatitude::Authalic { shape, authalic } => authalic.geographic(beta, shape),
-        }
-    }
-}
-
 struct Healpix {
     rot_xy: f64,
     latitude: SphereLatitude,
@@ -367,22 +341,10 @@ struct AuthalicSetup {
 }
 
 fn authalic_setup(setup: &ProjectionSetup) -> AuthalicSetup {
-    let shape = setup.ellipsoid;
-    if shape.es == 0.0 {
-        return AuthalicSetup {
-            latitude: SphereLatitude::Geographic,
-            a: shape.a,
-        };
-    }
-    let qp = authalic_q(1.0, &shape);
+    let latitude = SphereLatitude::new(&setup.ellipsoid);
     // healpix.cpp sets P->a to the authalic radius
-    AuthalicSetup {
-        latitude: SphereLatitude::Authalic {
-            shape,
-            authalic: AuthalicLatitude::new(&shape, qp),
-        },
-        a: shape.a * (0.5 * qp).sqrt(),
-    }
+    let a = setup.ellipsoid.a * latitude.authalic_radius_over_semi_major_axis();
+    AuthalicSetup { latitude, a }
 }
 
 pub(super) fn healpix(setup: &ProjectionSetup) -> Result<ProjNamedProjection, SetupError> {

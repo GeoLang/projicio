@@ -1,5 +1,5 @@
 Candidate operations found: 8
-unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (41), 1 m, Spain - mainland, Balearic Islands, Ceuta and Melila - onshore., at least one grid missing
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (41), 1 m, Spain - mainland, Balearic Islands and Ceuta - onshore., at least one grid missing
 unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (13), 9 m, Portugal; Spain - mainland.
 unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (1), 10 m, Austria; Belgium; Denmark; Finland; Faroe islands; France; Germany (west); Gibraltar; Greece; Italy; Luxembourg; Netherlands; Norway; Portugal; Spain; Sweden; Switzerland.
 unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (28), 1.5 m, Spain - onshore mainland except northwest (north of 41°30'N and west of 4°30'W).

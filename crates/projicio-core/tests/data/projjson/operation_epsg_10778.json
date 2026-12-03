@@ -1,7 +1,7 @@
 {
   "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
   "type": "ConcatenatedOperation",
-  "name": "KKJ to EUREF-FIN (3)",
+  "name": "KKJ to ETRS89-FIN [EUREF-FIN] (3)",
   "source_crs": {
     "type": "GeographicCRS",
     "name": "KKJ",
@@ -38,7 +38,7 @@
   },
   "target_crs": {
     "type": "GeographicCRS",
-    "name": "EUREF-FIN",
+    "name": "ETRS89-FIN [EUREF-FIN]",
     "datum": {
       "type": "GeodeticReferenceFrame",
       "name": "EUREF-FIN",
@@ -137,7 +137,7 @@
     },
     {
       "type": "Transformation",
-      "name": "KKJ / Finland Uniform Coordinate System to EUREF-FIN / TM35FIN(E,N) (1)",
+      "name": "YKJ to ETRS89-FIN [EUREF-FIN] / TM35FIN(E,N) (1)",
       "source_crs": {
         "type": "ProjectedCRS",
         "name": "KKJ / Finland Uniform Coordinate System",
@@ -256,10 +256,10 @@
       },
       "target_crs": {
         "type": "ProjectedCRS",
-        "name": "EUREF-FIN / TM35FIN(E,N)",
+        "name": "ETRS89-FIN [EUREF-FIN] / TM35FIN(E,N)",
         "base_crs": {
           "type": "GeographicCRS",
-          "name": "EUREF-FIN",
+          "name": "ETRS89-FIN [EUREF-FIN]",
           "datum": {
             "type": "GeodeticReferenceFrame",
             "name": "EUREF-FIN",
@@ -394,7 +394,7 @@
         "authority": "EPSG",
         "code": 10703
       },
-      "remarks": "This YKJ to ETRS-TM35FIN TINshift transformation is the recommended method for KKJ to EUREF-FIN coordinate change, to be used in preference to transformation KKJ to EUREF-FIN (2) (code 10098). See concatenated operation 10778."
+      "remarks": "This YKJ to ETRS89-FIN [EUREF-FIN] / TM35FIN(E,N) TINshift transformation is the recommended method for KKJ to ETRS89-FIN [EUREF-FIN] coordinate change, to be used in preference to transformation KKJ to ETRS89-FIN [EUREF-FIN] (2) (code 10098). See concatenated operation 10778."
     },
     {
       "type": "Conversion",
@@ -472,5 +472,5 @@
     "authority": "EPSG",
     "code": 10778
   },
-  "remarks": "Recommended transformation between KKJ and EUREF-FIN. Use this in preference to transformation KKJ to EUREF-FIN (2) (code 10098)."
+  "remarks": "Recommended transformation between KKJ and ETRS89-FIN [EUREF-FIN]. Use this in preference to transformation KKJ to ETRS89-FIN [EUREF-FIN] (2) (code 10098)."
 }

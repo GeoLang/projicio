@@ -25,7 +25,8 @@ pub(crate) use methods::{
     ProjectionByName, mapping_for_method, method_epsg_code, parameter_si_value,
     parameter_value_in_unit, projection_by_name, projection_step_text,
 };
-pub(super) use node::{WktNode, as_double, strip_quotes};
+pub(crate) use node::as_double;
+pub(super) use node::{WktNode, strip_quotes};
 pub(super) use other_method::{conversion_from_method_code, conversion_from_method_name};
 pub(super) use reader::{
     UtmZone, axis, bound_crs_from_nadgrids, bound_crs_from_towgs84, easting_northing,

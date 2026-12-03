@@ -1,13 +1,13 @@
 {
   "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
   "type": "ProjectedCRS",
-  "name": "ETRF2000-PL / CS92",
+  "name": "ETRS89 / PL-1992",
   "base_crs": {
     "type": "GeographicCRS",
-    "name": "ETRF2000-PL",
+    "name": "ETRS89",
     "datum": {
       "type": "GeodeticReferenceFrame",
-      "name": "ETRF2000 Poland",
+      "name": "European Terrestrial Reference System 1989",
       "ellipsoid": {
         "name": "GRS 1980",
         "semi_major_axis": 6378137,
@@ -18,22 +18,18 @@
       "subtype": "ellipsoidal",
       "axis": [
         {
-          "name": "Geodetic latitude",
-          "abbreviation": "Lat",
+          "name": "Latitude",
+          "abbreviation": "lat",
           "direction": "north",
           "unit": "degree"
         },
         {
-          "name": "Geodetic longitude",
-          "abbreviation": "Lon",
+          "name": "Longitude",
+          "abbreviation": "lon",
           "direction": "east",
           "unit": "degree"
         }
       ]
-    },
-    "id": {
-      "authority": "EPSG",
-      "code": 9702
     }
   },
   "conversion": {

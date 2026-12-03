@@ -1,5 +1,5 @@
 Candidate operations found: 4
-unknown id, ITRF2014 to ETRF2020 (1) + Conversion from ETRF2020 (geocentric) to ETRF2020 (geog2D) + Inverse of ETRS89 to ETRF2020, 0.1 m, Europe - onshore and offshore - ETRF extent - approximately 16°W to 33°E and 33°N to 84°N., time-dependent operation
 unknown id, ITRF2014 to ETRF2014 (2) + Conversion from ETRF2014 (geocentric) to ETRF2014 (geog2D) + Inverse of ETRS89 to ETRF2014, 0.1 m, Europe - onshore and offshore - ETRF extent - approximately 16°W to 33°E and 33°N to 84°N., time-dependent operation
 unknown id, ITRF2014 to ETRF2014 (1) + Conversion from ETRF2014 (geocentric) to ETRF2014 (geog2D) + Inverse of ETRS89 to ETRF2014, 0.1 m, Europe - onshore and offshore - ETRF extent - approximately 16°W to 33°E and 33°N to 84°N., time-dependent operation
-unknown id, ITRF2014 to ETRF2000 (1) + Conversion from ETRF2000 (geocentric) to ETRF2000 (geog2D) + Inverse of ETRS89 to ETRF2000, 0.1 m, Europe - onshore and offshore - ETRF extent - approximately 16°W to 33°E and 33°N to 84°N., time-dependent operation
+unknown id, ITRF2014 to ETRF2020 (1) + Conversion from ETRF2020 (geocentric) to ETRF2020 (geog2D) + Inverse of ETRS89 to ETRF2020, 0.101 m, Europe - onshore and offshore - ETRF extent - approximately 16°W to 33°E and 33°N to 84°N., time-dependent operation
+unknown id, ITRF2014 to ETRF2000 (1) + Conversion from ETRF2000 (geocentric) to ETRF2000 (geog2D) + Inverse of ETRS89 to ETRF2000, 0.11 m, Europe - onshore and offshore - ETRF extent - approximately 16°W to 33°E and 33°N to 84°N., time-dependent operation

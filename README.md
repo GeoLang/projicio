@@ -117,10 +117,17 @@ grid mapping reader and writer are ported from [GDAL](https://github.com/OSGeo/g
 `gt_citation.cpp` and bundled libgeotiff, used under its MIT license, kept in
 [LICENSES/GDAL-MIT.txt](LICENSES/GDAL-MIT.txt). The Patterson projection is ported from PROJ's
 `patterson.cpp`, copyright 2014 Bojan Savric, used under the Apache License 2.0, kept in
-[LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt).
+[LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt). The tsea, isea, ivea and dsea
+projections are ported from PROJ's `polyhedral.cpp`, `snyder.h` and `sphere.h`, derived from
+[A5](https://github.com/felixpalmer/a5), copyright A5 contributors, used under the Apache
+License 2.0. `snyder.h` is also derived from DGGAL, copyright 2014-2025 Ecere Corporation, used
+under the BSD 3-Clause License, kept in
+[LICENSES/DGGAL-BSD-3-Clause.txt](LICENSES/DGGAL-BSD-3-Clause.txt), and PROJ's `vec3.h` from
+gl-matrix, copyright 2015-2021 Brandon Jones and Colin MacKenzie IV, used under its MIT
+license, kept in [LICENSES/gl-matrix-MIT.txt](LICENSES/gl-matrix-MIT.txt).
 
 ## License
 
-MPL-2.0, see [LICENSE](LICENSE). projicio-core is `MPL-2.0 AND Apache-2.0`, since it includes the Apache-2.0 Patterson port named under Credits.
+MPL-2.0, see [LICENSE](LICENSE). projicio-core is `MPL-2.0 AND Apache-2.0`, since it includes the Apache-2.0 Patterson and polyhedral ports named under Credits.
 
 Copyright (C) 2026 Grok Image Compression Inc.

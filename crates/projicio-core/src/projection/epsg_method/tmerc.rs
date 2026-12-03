@@ -32,7 +32,7 @@ pub(crate) enum TransverseMercatorAlgorithm {
     Auto,
 }
 
-pub(super) enum TransverseMercator {
+pub(crate) enum TransverseMercator {
     PoderEngsager(PoderEngsager),
     EvendenSnyder(EvendenSnyder),
     Auto {
@@ -42,7 +42,7 @@ pub(super) enum TransverseMercator {
     Spherical(Spherical),
 }
 
-pub(super) struct PoderEngsager {
+pub(crate) struct PoderEngsager {
     qn: f64,
     zb: f64,
     cgb: [f64; AUXILIARY_ORDER],
@@ -51,14 +51,14 @@ pub(super) struct PoderEngsager {
     gtu: [f64; AUXILIARY_ORDER],
 }
 
-pub(super) struct Spherical {
+pub(crate) struct Spherical {
     esp: f64,
     ml0: f64,
     phi0: f64,
 }
 
 impl TransverseMercator {
-    pub(super) fn new(
+    pub(crate) fn new(
         shape: &EllipsoidConstants,
         phi0: f64,
         k0: f64,
@@ -128,7 +128,7 @@ impl ClassicProjection for TransverseMercator {
     }
 }
 
-pub(super) struct EvendenSnyder {
+pub(crate) struct EvendenSnyder {
     es: f64,
     k0: f64,
     esp: f64,

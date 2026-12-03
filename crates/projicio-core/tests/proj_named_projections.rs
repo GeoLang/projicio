@@ -171,3 +171,58 @@ fn sch_maps_the_height_through_fwd3d_and_inv3d_as_cct() {
     );
     assert!((geodetic[2] + 0.000522775).abs() < 1e-8, "{geodetic:?}");
 }
+
+#[test]
+fn polyhedral_nets_duals_and_orientations_unfold_as_cct() {
+    // echo "-100 30 0 0" | cct -d 9 with each definition, from PROJ 9.9.0
+    let cases = [
+        (
+            "+proj=tsea +R=1 +net=triangle",
+            [-0.250781585, -1.734950611],
+        ),
+        ("+proj=tsea +R=1 +dual", [-2.435091294, 0.184831502]),
+        ("+proj=dsea +R=1 +net=crescent", [-1.290750850, 0.657456934]),
+        ("+proj=dsea +R=1 +net=flower", [-1.047881401, 1.163831679]),
+        ("+proj=dsea +R=1 +dual", [-2.053462087, 0.275218015]),
+        ("+proj=isea +R=1 +dual", [-1.672697257, 0.105015406]),
+        ("+proj=isea +R=1 +orient=pole", [-1.655577235, 0.542606142]),
+        ("+proj=ivea +R=1 +orient=pole", [-1.658053445, 0.542838546]),
+    ];
+    for (text, expected) in cases {
+        assert_forward(text, [-100.0, 30.0], expected);
+        assert_inverse(text, expected, [-100.0, 30.0]);
+    }
+    assert!(ProjPipeline::new("+proj=dsea +R=1 +net=triangle").is_err());
+    assert!(ProjPipeline::new("+proj=isea +R=1 +orient=north").is_err());
+}
+
+#[test]
+fn isea_on_an_ellipsoid_orients_by_the_authalic_latitude_as_cct() {
+    // echo "-100 30 0 0" | cct -d 9 +proj=isea +ellps=WGS84, and the same with +orient_lat=40 +orient_lon=10 +azi=15
+    let cases = [
+        (
+            "+proj=isea +ellps=WGS84",
+            [-13080112.467640322, 1738769.804815037],
+        ),
+        (
+            "+proj=isea +ellps=WGS84 +orient_lat=40 +orient_lon=10 +azi=15",
+            [-11728253.041837348, 777634.227424454],
+        ),
+    ];
+    let point = [(-100_f64).to_radians(), 30_f64.to_radians(), 0.0, 0.0];
+    for (text, expected) in cases {
+        let isea = pipeline(text);
+        let projected = isea.forward(point).unwrap();
+        assert!(
+            (projected[0] - expected[0]).abs() < 1e-6,
+            "{text}: {projected:?}"
+        );
+        assert!(
+            (projected[1] - expected[1]).abs() < 1e-6,
+            "{text}: {projected:?}"
+        );
+        let back = isea.inverse(projected).unwrap();
+        assert!((back[0] - point[0]).abs() < 1e-12, "{text}: {back:?}");
+        assert!((back[1] - point[1]).abs() < 1e-12, "{text}: {back:?}");
+    }
+}

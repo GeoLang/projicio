@@ -128,7 +128,7 @@ pub(super) fn init_expansion(step: &PipelineStep, init: &str) -> Result<String, 
     let Some((file, section)) = init.split_once(':') else {
         return Err(refused(step, "Missing colon in +init"));
     };
-    // init.cpp get_init expands epsg: from proj.db when there is no init file named epsg, as in a PROJ 9.8.1 install
+    // init.cpp get_init expands epsg: from proj.db when there is no init file named epsg, as in a PROJ 9.9.0 install
     if file != "epsg" {
         return Err(unported(
             step,

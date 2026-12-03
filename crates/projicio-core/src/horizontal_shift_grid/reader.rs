@@ -266,7 +266,7 @@ fn read_ctable2(bytes: &[u8]) -> Result<HorizontalShiftGrid, String> {
         return Err(format!("grid is {width} by {height} nodes"));
     }
     let (width, height) = (width as usize, height as usize);
-    // CTable2Grid::open in PROJ 9.8.1 steps north by the longitude resolution
+    // CTable2Grid::open in PROJ 9.9.0 steps north by the longitude resolution
     let extent = Extent {
         west,
         south,

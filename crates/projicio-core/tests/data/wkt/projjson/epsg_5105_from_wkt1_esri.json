@@ -7,7 +7,7 @@
     "name": "ETRS89-NOR [EUREF89]",
     "datum": {
       "type": "GeodeticReferenceFrame",
-      "name": "ETRS89-NOR [EUREF89]",
+      "name": "EUREF89",
       "anchor_epoch": 1995,
       "ellipsoid": {
         "name": "GRS 1980",
@@ -39,7 +39,7 @@
     "remarks": "Horizontal component of the national realization of ETRS89 in Norway."
   },
   "conversion": {
-    "name": "unnamed",
+    "name": "unknown",
     "method": {
       "name": "Transverse Mercator",
       "id": {

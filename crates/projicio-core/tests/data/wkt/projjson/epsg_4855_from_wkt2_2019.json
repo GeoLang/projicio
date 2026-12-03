@@ -7,7 +7,7 @@
     "name": "ETRS89-NOR [EUREF89]",
     "datum": {
       "type": "GeodeticReferenceFrame",
-      "name": "ETRS89-NOR [EUREF89]",
+      "name": "EUREF89",
       "anchor_epoch": 1995,
       "ellipsoid": {
         "name": "GRS 1980",
@@ -118,7 +118,7 @@
     "south_latitude": 58.32,
     "west_longitude": 4.39,
     "north_latitude": 62.64,
-    "east_longitude": 6.01
+    "east_longitude": 6
   },
   "id": {
     "authority": "EPSG",

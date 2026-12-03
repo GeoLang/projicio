@@ -1,4 +1,4 @@
-Candidate operations found: 27
+Candidate operations found: 24
 unknown id, NKG_ETRF14 to ETRF2014 + Conversion from ETRF2014 (geocentric) to ETRF2014 (geog2D) + Inverse of ETRS89 to ETRF2014, 0.11 m, unknown domain of validity, at least one grid missing, time-dependent operation
 unknown id, NKG_ETRF14 to ETRF93@2000.0 (Gridshift) + ETRF93@2000.0 to ETRF93@1995.0 using nkgrf17vel + Conversion from ETRS89 (geocentric) to ETRS89 (geog2D), 0.01 m, Norway - onshore., at least one grid missing
 unknown id, NKG_ETRF14 to ETRF93@2000.0 (Gridshift) + ETRF93@2000.0 to ETRF93@1995.0 using nkgrf03vel_realigned + Conversion from ETRS89 (geocentric) to ETRS89 (geog2D), 0.01 m, Norway - onshore., at least one grid missing
@@ -6,7 +6,6 @@ unknown id, NKG_ETRF14 to ETRF93@2000.0 (Helmert) + ETRF93@2000.0 to ETRF93@1995
 unknown id, NKG_ETRF14 to ETRF93@2000.0 (Helmert) + ETRF93@2000.0 to ETRF93@1995.0 using nkgrf03vel_realigned + Conversion from ETRS89 (geocentric) to ETRS89 (geog2D), 0.015 m, Norway - onshore., at least one grid missing
 unknown id, NKG_ETRF14 to ETRF93@2000.0 (Gridshift) + Conversion from ETRF93 (geocentric) to ETRF93 (geog2D) + Inverse of ETRS89 to ETRF93, 0.105 m, Norway - onshore., at least one grid missing
 unknown id, NKG_ETRF14 to ETRF93@2000.0 (Helmert) + Conversion from ETRF93 (geocentric) to ETRF93 (geog2D) + Inverse of ETRS89 to ETRF93, 0.11 m, Norway - onshore.
-unknown id, NKG_ETRF14 to ETRF97@2000.0 + ETRF97@2000.0 to ETRF97@1999.5 using nkgrf17vel + Conversion from SWEREF99 (geocentric) to SWEREF99 (geog2D) + SWEREF99 to ETRS89 (1), 0.01 m, Sweden - onshore and offshore., at least one grid missing
 unknown id, NKG_ETRF14 to ETRF97@2000.0 + Conversion from ETRF97 (geocentric) to ETRF97 (geog2D) + Inverse of ETRS89 to ETRF97, 0.105 m, Sweden - onshore and offshore.
 unknown id, NKG_ETRF14 to ETRF96@2000.0 (Finland) + ETRF96@2000.0 to ETRF96@1997.0 using nkgrf17vel + Conversion from ETRS89 (geocentric) to ETRS89 (geog2D), 0.01 m, Finland - onshore and offshore., at least one grid missing
 unknown id, NKG_ETRF14 to ETRF96@2000.0 (Finland) + ETRF96@2000.0 to ETRF96@1997.0 using nkgrf03vel_realigned + Conversion from ETRS89 (geocentric) to ETRS89 (geog2D), 0.01 m, Finland - onshore and offshore., at least one grid missing
@@ -14,9 +13,7 @@ unknown id, NKG_ETRF14 to ETRF96@2000.0 (Finland) + Conversion from ETRF96 (geoc
 unknown id, NKG_ETRF14 to ETRF92@2000.0 + ETRF92@2000.0 to ETRF92@1994.704 using nkgrf17vel + Conversion from ETRS89 (geocentric) to ETRS89 (geog2D), 0.01 m, Denmark - onshore and offshore., at least one grid missing
 unknown id, NKG_ETRF14 to ETRF92@2000.0 + ETRF92@2000.0 to ETRF92@1994.704 using nkgrf03vel_realigned + Conversion from ETRS89 (geocentric) to ETRS89 (geog2D), 0.01 m, Denmark - onshore and offshore., at least one grid missing
 unknown id, NKG_ETRF14 to ETRF92@2000.0 + Conversion from ETRF92 (geocentric) to ETRF92 (geog2D) + Inverse of ETRS89 to ETRF92, 0.105 m, Denmark - onshore and offshore.
-unknown id, NKG_ETRF14 to ETRF89@2000.0 + ETRF89@2000.0 to ETRF89@1992.75 (LKS-92) using nkgrf17vel + Conversion from LKS-92 (geocentric) to LKS-92 (geog2D) + LKS-92 to ETRS89 (1), 0.015 m, Latvia - onshore and offshore., at least one grid missing
 unknown id, NKG_ETRF14 to ETRF89@2000.0 + Conversion from ETRF89 (geocentric) to ETRF89 (geog2D) + Inverse of ETRS89 to ETRF89, 0.11 m, Latvia - onshore and offshore.
-unknown id, NKG_ETRF14 to ETRF2000@2000.0 + ETRF2000@2000.0 to ETRF2000@2003.75 (LKS94) using nkgrf17vel + Conversion from LKS94 (geocentric) to LKS94 (geog2D) + LKS94 to ETRS89 (1), 0.02 m, Lithuania - onshore and offshore., at least one grid missing
 unknown id, NKG_ETRF14 to ETRF2000@2000.0 + Conversion from ETRF2000 (geocentric) to ETRF2000 (geog2D) + Inverse of ETRS89 to ETRF2000, 0.115 m, Lithuania - onshore and offshore.
 unknown id, NKG_ETRF14 to ETRF96@2000.0 (Estonia) + ETRF96@2000.0 to ETRF96@1997.56 using nkgrf17vel + Conversion from ETRS89 (geocentric) to ETRS89 (geog2D), 0.01 m, Estonia - onshore and offshore., at least one grid missing
 unknown id, NKG_ETRF14 to ETRF96@2000.0 (Estonia) + ETRF96@2000.0 to ETRF96@1997.56 using nkgrf03vel_realigned + Conversion from ETRS89 (geocentric) to ETRS89 (geog2D), 0.01 m, Estonia - onshore and offshore., at least one grid missing

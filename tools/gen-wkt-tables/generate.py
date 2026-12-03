@@ -1,5 +1,5 @@
 # writes the wkt module's method mapping tables from PROJ's sources and its esri name table from proj.db
-# usage: uv run tools/gen-wkt-tables/generate.py <PROJ 9.8.1 source checkout> <proj.db>
+# usage: uv run tools/gen-wkt-tables/generate.py <PROJ 9.9.0 source checkout> <proj.db>
 import re
 import sqlite3
 import sys

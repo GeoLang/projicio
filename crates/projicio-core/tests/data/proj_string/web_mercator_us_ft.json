@@ -37,7 +37,7 @@
     }
   },
   "conversion": {
-    "name": "unnamed",
+    "name": "unknown",
     "method": {
       "name": "Popular Visualisation Pseudo Mercator",
       "id": {

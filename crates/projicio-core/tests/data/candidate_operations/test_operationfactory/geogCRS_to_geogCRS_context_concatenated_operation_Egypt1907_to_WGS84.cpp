@@ -13,3 +13,4 @@ TEST(operation,
     ASSERT_EQ(list[1]->coordinateOperationAccuracies().size(), 1U);
     EXPECT_EQ(list[1]->coordinateOperationAccuracies()[0]->value(), "6.0");
 }
+

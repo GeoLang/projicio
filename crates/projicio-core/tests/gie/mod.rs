@@ -141,7 +141,7 @@ pub struct UnreadableTestFile {
     pub reason: String,
 }
 
-// PROJ 9.8.1's data/CMakeLists.txt copies these from data/tests beside proj.db, two of them renamed, and +datum=NAD27 and +datum=potsdam name them
+// PROJ 9.9.0's data/CMakeLists.txt copies these from data/tests beside proj.db, two of them renamed, and +datum=NAD27 and +datum=potsdam name them
 const TOP_LEVEL_TEST_FILES: [(&str, &str); 7] = [
     ("alaska", "alaska"),
     ("BETA2007.gsb", "BETA2007.gsb"),

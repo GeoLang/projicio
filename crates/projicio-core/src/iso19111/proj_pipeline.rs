@@ -571,17 +571,15 @@ fn parameter_map(step: &PipelineStep) -> BTreeMap<&str, &str> {
         .collect()
 }
 
-fn forward_helmert_pair(previous: &PipelineStep, step: &PipelineStep) -> bool {
+fn helmert_pair_of_equal_length(previous: &PipelineStep, step: &PipelineStep) -> bool {
     previous.name == "helmert"
         && step.name == "helmert"
-        && !previous.inverted
-        && !step.inverted
         && previous.parameters.len() == step.parameters.len()
 }
 
 fn summed_helmert_translations(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
     let (previous, step) = (&steps[current - 1], &steps[current]);
-    if !forward_helmert_pair(previous, step) || step.parameters.len() != 3 {
+    if !helmert_pair_of_equal_length(previous, step) || step.parameters.len() != 3 {
         return PairRewrite::Unchanged;
     }
     // io.cpp reads every value into a std::map, where the last of two parameters of one key wins
@@ -600,10 +598,15 @@ fn summed_helmert_translations(steps: &mut Vec<PipelineStep>, current: usize) ->
     let (Some(left), Some(right)) = (translation(&left), translation(&right)) else {
         return PairRewrite::Unchanged;
     };
-    let sum = [left[0] + right[0], left[1] + right[1], left[2] + right[2]];
+    // inverted translation-only helmerts move by the negated translation
+    let sign = |inverted: bool| if inverted { -1.0 } else { 1.0 };
+    let (left_sign, right_sign) = (sign(previous.inverted), sign(step.inverted));
+    let sum: [f64; 3] =
+        std::array::from_fn(|axis| left_sign * left[axis] + right_sign * right[axis]);
     if sum == [0.0; 3] {
         return removed_previous_and_current(steps, current);
     }
+    steps[current - 1].inverted = false;
     steps[current - 1].parameters = ["x", "y", "z"]
         .iter()
         .zip(sum)
@@ -617,7 +620,7 @@ fn summed_helmert_translations(steps: &mut Vec<PipelineStep>, current: usize) ->
 
 fn helmert_and_its_negation(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
     let (previous, step) = (&steps[current - 1], &steps[current]);
-    if !forward_helmert_pair(previous, step) {
+    if !helmert_pair_of_equal_length(previous, step) || previous.inverted != step.inverted {
         return PairRewrite::Unchanged;
     }
     let (left, right) = (parameter_map(previous), parameter_map(step));
@@ -1058,7 +1061,7 @@ mod tests {
 
     #[test]
     fn adjacent_steps_merge_or_drop_as_projinfo_writes_them() {
-        // projinfo -o PROJ -q --single-line "<input>" for each input
+        // PROJ 9.9.0 projinfo -o PROJ -q --single-line "<input>" for each input
         let cases = [
             (
                 "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=unitconvert +z_in=ft +z_out=m +step +proj=cart +ellps=GRS80 +step +inv +proj=cart +ellps=WGS84 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
@@ -1074,6 +1077,18 @@ mod tests {
             ),
             (
                 "+proj=pipeline +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=25 +y=-141 +z=-78.5 +rx=0 +ry=-0.35 +rz=-0.736 +s=0 +convention=coordinate_frame +step +inv +proj=helmert +x=25 +y=-141 +z=-78.5 +rx=0 +ry=0.35 +rz=0.736 +s=0 +convention=position_vector +step +inv +proj=cart +ellps=GRS80",
+                "+proj=noop",
+            ),
+            (
+                "+proj=pipeline +step +proj=cart +ellps=GRS80 +step +inv +proj=helmert +x=1 +y=2 +z=3 +step +proj=helmert +x=1.5 +y=-2 +z=0.25 +step +inv +proj=cart +ellps=GRS80",
+                "+proj=pipeline +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=0.5 +y=-4 +z=-2.75 +step +inv +proj=cart +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=cart +ellps=GRS80 +step +inv +proj=helmert +x=1 +y=2 +z=3 +step +inv +proj=helmert +x=1.5 +y=-2 +z=0.25 +step +inv +proj=cart +ellps=GRS80",
+                "+proj=pipeline +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=-2.5 +y=0 +z=-3.25 +step +inv +proj=cart +ellps=GRS80",
+            ),
+            (
+                "+proj=pipeline +step +proj=cart +ellps=GRS80 +step +inv +proj=helmert +x=25 +y=-141 +z=-78.5 +rx=1 +ry=-0.35 +rz=-0.736 +s=2 +convention=coordinate_frame +step +inv +proj=helmert +x=-25 +y=141 +z=78.5 +rx=-1 +ry=0.35 +rz=0.736 +s=-2 +convention=coordinate_frame +step +inv +proj=cart +ellps=GRS80",
                 "+proj=noop",
             ),
             (

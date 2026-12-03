@@ -18,9 +18,10 @@ use super::{
     METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN, METHOD_GEOGRAPHIC_2D_OFFSETS,
     METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS, METHOD_GEOGRAPHIC_3D_OFFSETS,
     METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_LONGITUDE_ROTATION,
-    METHOD_NADCON, METHOD_NADCON5_2D, METHOD_NTV1, METHOD_NTV2, METHOD_SIMILARITY,
-    METHOD_VERTICAL_OFFSET, MethodCode, NotExecutable, NotExecutableKind, PlanarAxes,
-    VerticalGridFile, compile_step, degree_geographic_axis_swap, flattened_steps,
+    METHOD_NADCON, METHOD_NADCON5_2D, METHOD_NTV1, METHOD_NTV2,
+    METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_MINUS_90, METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_PLUS_90,
+    METHOD_SIMILARITY, METHOD_VERTICAL_OFFSET, MethodCode, NotExecutable, NotExecutableKind,
+    PlanarAxes, VerticalGridFile, compile_step, degree_geographic_axis_swap, flattened_steps,
     general_shift_direction, general_shift_file, geographic_axes, grid_files, method_code,
     method_code_with_proj_names, planar_axes, proj_based_with_run_order_steps,
     proj_cart_pair_cancels, proj_step_back, projected_component, si_parameters,
@@ -920,17 +921,27 @@ fn proj_string_steps<'a>(
             ExecutableStep::GeocentricShifts(_)
             | ExecutableStep::DeformationModel(_)
             | ExecutableStep::SetEpoch(_) => return None,
-            // singleoperation.cpp exportToPROJStringGeneric writes the affine step without unit conversions or axis swaps
+            // singleoperation.cpp exportToPROJStringGeneric writes unit conversions and axis swaps around the affine step only for a seismic bin grid's map grid
             ExecutableStep::Affine {
                 offsets,
                 matrix,
+                forward_source_axes,
                 inverse,
                 ..
-            } => steps.push(ProjStringStep::Affine {
-                offsets: *offsets,
-                matrix: *matrix,
-                inverted: *inverse,
-            }),
+            } => {
+                let affine = ProjStringStep::Affine {
+                    offsets: *offsets,
+                    matrix: *matrix,
+                    inverted: *inverse,
+                };
+                if *inverse {
+                    steps.push(affine);
+                    steps.extend(planar_steps(forward_source_axes, false));
+                } else {
+                    steps.extend(inverse_planar_steps(forward_source_axes, false));
+                    steps.push(affine);
+                }
+            }
             ExecutableStep::CartesianGridOffsets {
                 source,
                 target,
@@ -1816,10 +1827,16 @@ fn pipeline_step(step: &PipelineStep) -> ProjStringStep<'_> {
     }
 }
 
+#[derive(Default)]
+struct PipelineStepCount {
+    step_count: usize,
+    has_xyz_gridshift: bool,
+}
+
 fn proj_string_step_count(
     operations: &[&CoordinateOperation],
     compiled: &[Result<Vec<ExecutableStep>, NotExecutable>],
-) -> usize {
+) -> PipelineStepCount {
     // FilterResults::sort counts the steps of the PROJ string whether or not its grids are installed, and projbasedoperation.cpp writes a database PROJ string as it is
     let pipelines: Vec<Option<Vec<PipelineStep>>> = operations
         .iter()
@@ -1864,7 +1881,7 @@ fn proj_string_step_count(
             _ => operation_steps(operation, compiled),
         };
         let Some(operation_steps) = operation_steps else {
-            return 0;
+            return PipelineStepCount::default();
         };
         steps.extend(operation_steps);
     }
@@ -1873,15 +1890,22 @@ fn proj_string_step_count(
         matches!(step, ProjStringStep::NeverCancelled(text) if text.contains("+proj=xyzgridshift"))
     });
     if with_xyzgridshift {
-        return 0;
+        return PipelineStepCount {
+            step_count: 0,
+            has_xyz_gridshift: true,
+        };
     }
-    // toString writes +proj=noop when every step cancels, which counts as one
-    optimized(steps).len().max(1)
+    PipelineStepCount {
+        // toString writes +proj=noop when every step cancels, which counts as one
+        step_count: optimized(steps).len().max(1),
+        has_xyz_gridshift: false,
+    }
 }
 
 pub(crate) struct ProjStringExport {
     pub(crate) exportable: bool,
     pub(crate) step_count: usize,
+    pub(crate) has_xyz_gridshift: bool,
 }
 
 pub(crate) fn proj_string_export(candidate: &CandidateOperation) -> ProjStringExport {
@@ -1895,14 +1919,15 @@ pub(crate) fn proj_string_export(candidate: &CandidateOperation) -> ProjStringEx
     let exportable = compiled.iter().all(
         |step| !matches!(step, Err(error) if error.kind == NotExecutableKind::NoProjImplementation),
     );
-    let step_count = if exportable {
+    let count = if exportable {
         proj_string_step_count(&operations, &compiled)
     } else {
-        0
+        PipelineStepCount::default()
     };
     ProjStringExport {
         exportable,
-        step_count,
+        step_count: count.step_count,
+        has_xyz_gridshift: count.has_xyz_gridshift,
     }
 }
 
@@ -2201,9 +2226,11 @@ fn written_operation_steps(
 }
 
 // singleoperation.cpp SingleOperation::exportToPROJStringGeneric writes these methods before it turns on the coordinate operation optimizations
-const METHODS_WITHOUT_COORDINATE_OPERATION_OPTIMIZATIONS: [i32; 7] = [
+const METHODS_WITHOUT_COORDINATE_OPERATION_OPTIMIZATIONS: [i32; 9] = [
     METHOD_AFFINE_PARAMETRIC,
     METHOD_SIMILARITY,
+    METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_PLUS_90,
+    METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_MINUS_90,
     METHOD_AXIS_ORDER_REVERSAL_2D,
     METHOD_AXIS_ORDER_REVERSAL_3D,
     METHOD_GEOGRAPHIC_GEOCENTRIC,
@@ -2458,12 +2485,12 @@ mod tests {
         let counts = step_counts(3902, 3903);
         assert_step_count(
             &counts,
-            "N60 height to N2000 height (1) using KKJ / Finland Uniform Coordinate System to EUREF-FIN / TM35FIN(E,N) (1) + Inverse of TM35FIN + TM35FIN",
+            "N60 height to N2000 height (1) using YKJ to ETRS89-FIN [EUREF-FIN] / TM35FIN(E,N) (1) + Inverse of TM35FIN + TM35FIN",
             5,
         );
         assert_step_count(
             &counts,
-            "N60 height to N2000 height (1) using Inverse of Finland Uniform Coordinate System + KKJ to EUREF-FIN (2) + TM35FIN",
+            "N60 height to N2000 height (1) using Inverse of Finland Uniform Coordinate System + KKJ to ETRS89-FIN [EUREF-FIN] (2) + TM35FIN",
             17,
         );
     }

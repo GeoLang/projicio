@@ -32,7 +32,8 @@ use crate::iso19111::authority_factory::{
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure};
 use crate::iso19111::coordinate_system::{AxisOrder, EllipsoidalCs};
-use crate::iso19111::datum::{GeodeticDatum, VerticalDatum};
+use crate::iso19111::datum::{DatumEnsemble, GeodeticDatum, VerticalDatum};
+use crate::iso19111::metadata::Extent;
 use crate::iso19111::{
     BoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs, GeographicCrs, NameRow,
     NameSearch, NameTable, PointMotionOperation, ProjectedCrs, objects_named,
@@ -381,6 +382,8 @@ struct Search<'a> {
     source_extent: Option<AreaOfUse>,
     target_extent: Option<AreaOfUse>,
     in_datum_pivot: bool,
+    // proj's inCreateOperationsWithIntermediate
+    in_with_intermediate: bool,
     // proj's anti-recursion flags of the same names in its Context
     in_geographic_to_vertical_with_intermediate_vertical: bool,
     in_vertical_to_vertical_with_intermediate_vertical: bool,
@@ -701,8 +704,8 @@ fn geodetic_crs_codes_with_datum(
     }
 }
 
-fn geographic_crs_code(code: CrsCode<'_>) -> bool {
-    let geodetic_type = match code {
+fn geodetic_crs_type(code: CrsCode<'_>) -> Option<GeodeticCrsType> {
+    match code {
         CrsCode::Epsg(code) => {
             match registry::crs_definition(code).map(|definition| definition.kind) {
                 Some(CrsDefinitionKind::Geodetic { geodetic_type, .. }) => Some(geodetic_type),
@@ -713,11 +716,71 @@ fn geographic_crs_code(code: CrsCode<'_>) -> bool {
             registry::nkg_geodetic_crs(code).map(|definition| definition.geodetic_type)
         }
         CrsCode::Proj(_) => None,
+    }
+}
+
+fn geodetic_nature(crs: &Crs) -> GeodeticCrsType {
+    // proj's getNatureOf in createOperationsEnsembleCRSToOtherGeodCRS, which counts every CRS that is not geographic as geocentric
+    match crs {
+        Crs::Geographic(geographic) if geographic.coordinate_system.axes.len() == 2 => {
+            GeodeticCrsType::Geographic2D
+        }
+        Crs::Geographic(_) => GeodeticCrsType::Geographic3D,
+        Crs::Geodetic(_)
+        | Crs::Projected(_)
+        | Crs::Bound(_)
+        | Crs::Vertical(_)
+        | Crs::Compound(_)
+        | Crs::Engineering(_) => GeodeticCrsType::Geocentric,
+    }
+}
+
+fn same_coordinate_system(crs: &Crs, other: &Crs) -> bool {
+    match (crs, other) {
+        (Crs::Geographic(geographic), Crs::Geographic(other)) => geographic
+            .coordinate_system
+            .is_equivalent_to(&other.coordinate_system),
+        (Crs::Geodetic(geodetic), Crs::Geodetic(other)) => geodetic
+            .coordinate_system
+            .is_equivalent_to(&other.coordinate_system),
+        _ => false,
+    }
+}
+
+fn first_domain_extent(crs: &Crs) -> Option<&Extent> {
+    // proj's domains()[0]->domainOfValidity() of a geodetic CRS
+    let domains = match crs {
+        Crs::Geographic(geographic) => &geographic.domains,
+        Crs::Geodetic(geodetic) => &geodetic.domains,
+        Crs::Projected(_)
+        | Crs::Bound(_)
+        | Crs::Vertical(_)
+        | Crs::Compound(_)
+        | Crs::Engineering(_) => return None,
     };
-    matches!(
-        geodetic_type,
-        Some(GeodeticCrsType::Geographic2D | GeodeticCrsType::Geographic3D)
-    )
+    domains.first()?.domain_of_validity.as_ref()
+}
+
+fn concatenated_or_raise(steps: Vec<CandidateOperation>) -> Result<CandidateOperation, Error> {
+    // proj's createOperationsEnsembleCRSToOtherGeodCRS lets createComputeMetadata raise InvalidOperationEmptyIntersection
+    let name = steps
+        .iter()
+        .map(CandidateOperation::name)
+        .collect::<Vec<_>>()
+        .join(" + ");
+    concatenate(steps, true)?.ok_or_else(|| Error::Factory {
+        kind: "coordinate operation",
+        code: name,
+        reason: "empty intersection of area of validity of concatenated operations".to_string(),
+    })
+}
+
+#[derive(Clone, Copy)]
+struct EnsembleEnds<'c> {
+    ensemble_crs: &'c Crs,
+    ensemble: &'c Arc<DatumEnsemble>,
+    other_crs: &'c Crs,
+    other_datum: &'c GeodeticDatum,
 }
 
 fn operations_between_any(
@@ -774,6 +837,7 @@ impl<'a> Search<'a> {
             source_extent,
             target_extent,
             in_datum_pivot: false,
+            in_with_intermediate: false,
             in_geographic_to_vertical_with_intermediate_vertical: false,
             in_vertical_to_vertical_with_intermediate_vertical: false,
             in_geographic_to_vertical_with_alternative_geographic: false,
@@ -1192,6 +1256,7 @@ impl<'a> Search<'a> {
         let intermediate_allowed =
             self.context.intermediate_crs_use == IntermediateCrsUse::IfNoDirectTransformation;
         if !same_geodetic_datum
+            && !self.in_with_intermediate
             && (found.is_empty() || !found_instantiable)
             && !direct_non_empty_before_filtering
             && intermediate_allowed
@@ -1206,7 +1271,9 @@ impl<'a> Search<'a> {
             && found
                 .iter()
                 .all(|operation| operation.operation.remarks().contains("Replaced by"));
+        let mut tried_through_intermediate = false;
         if !self.in_datum_pivot
+            && !self.in_with_intermediate
             && !same_geodetic_datum
             && intermediate_allowed
             && (!direct_non_empty_before_filtering || only_replaced_operations)
@@ -1230,6 +1297,7 @@ impl<'a> Search<'a> {
                     } else {
                         HashSet::new()
                     };
+                    tried_through_intermediate = true;
                     let with_intermediate =
                         self.find_ops_with_intermediate(source, target, true)?;
                     if too_small_areas && !found.is_empty() {
@@ -1246,8 +1314,221 @@ impl<'a> Search<'a> {
             }
         }
 
+        // proj leaves out ETRS89 to WGS 84, where both datums are ensembles, and its tuned results between GDA94 or GDA2020 and WGS 84
+        let ensemble_at_source = match geodetic {
+            Some((GeodeticDatum::Ensemble(ensemble), frame @ GeodeticDatum::ReferenceFrame(_))) => {
+                Some((true, ensemble, frame))
+            }
+            Some((frame @ GeodeticDatum::ReferenceFrame(_), GeodeticDatum::Ensemble(ensemble))) => {
+                Some((false, ensemble, frame))
+            }
+            _ => None,
+        };
+        let gda = |crs: &Crs| matches!(crs.name(), "GDA94" | "GDA2020");
+        let gda_and_wgs84 = (gda(source) && target.name() == "WGS 84")
+            || (source.name() == "WGS 84" && gda(target));
+        if let Some((at_source, ensemble, frame)) = ensemble_at_source {
+            let ensemble_datum = GeodeticDatum::Ensemble(ensemble.clone());
+            let through_members = !tried_through_intermediate
+                && !self.in_with_intermediate
+                && !self.in_datum_pivot
+                && !same_geodetic_datum
+                && !is_datum_in_ensemble(frame, &ensemble_datum)
+                && !gda_and_wgs84;
+            if through_members {
+                let (ensemble_crs, other_crs) = if at_source {
+                    (source, target)
+                } else {
+                    (target, source)
+                };
+                let ends = EnsembleEnds {
+                    ensemble_crs,
+                    ensemble,
+                    other_crs,
+                    other_datum: frame,
+                };
+                let member_operations = if at_source {
+                    self.ensemble_crs_to_other_geodetic_crs(ends)?
+                } else {
+                    // proj searches the symmetrical case with the target epoch at the source end
+                    let swapped = self.coordinate_epochs.map(|epochs| CoordinateEpochs {
+                        source: epochs.target,
+                        target: epochs.source,
+                    });
+                    let coordinate_epochs = std::mem::replace(&mut self.coordinate_epochs, swapped);
+                    let operations = self.ensemble_crs_to_other_geodetic_crs(ends);
+                    self.coordinate_epochs = coordinate_epochs;
+                    inverses(operations?)?
+                };
+                found.extend(member_operations);
+                filter_and_check_perfect = !found.is_empty();
+            }
+        }
+
         Ok(filter_and_check_perfect
             && has_perfect_accuracy_result(found, self.context, &self.extents()))
+    }
+
+    fn ensemble_crs_to_other_geodetic_crs(
+        &mut self,
+        ends: EnsembleEnds,
+    ) -> Result<Vec<CandidateOperation>, Error> {
+        // proj's createOperationsEnsembleCRSToOtherGeodCRS, whose anti-recursion guard sets these two flags and clears them on return
+        self.in_with_intermediate = true;
+        self.in_datum_pivot = true;
+        let operations = self.through_ensemble_members(ends);
+        self.in_with_intermediate = false;
+        self.in_datum_pivot = false;
+        operations
+    }
+
+    fn through_ensemble_members(
+        &mut self,
+        ends: EnsembleEnds,
+    ) -> Result<Vec<CandidateOperation>, Error> {
+        let Some(other_extent) = first_domain_extent(ends.other_crs) else {
+            return Ok(Vec::new());
+        };
+        let other_area = AreaOfUse::from_extent(other_extent);
+        let three_dimensional =
+            axis_count(ends.ensemble_crs) == 3 && axis_count(ends.other_crs) == 3;
+        let intermediate_types: &[GeodeticCrsType] = if three_dimensional {
+            &[GeodeticCrsType::Geographic3D, GeodeticCrsType::Geocentric]
+        } else {
+            &[GeodeticCrsType::Geographic2D]
+        };
+        let mut found = Vec::new();
+        for intermediate_type in intermediate_types {
+            for member in &ends.ensemble.members {
+                let Some(member_extent) = member
+                    .domains
+                    .first()
+                    .and_then(|domain| domain.domain_of_validity.as_ref())
+                else {
+                    continue;
+                };
+                // proj's Extent::intersects compares bounding boxes only where both extents have one
+                let member_area = AreaOfUse::from_extent(member_extent);
+                let intersects = |area: &AreaOfUse| {
+                    member_area
+                        .as_ref()
+                        .is_none_or(|member_area| member_area.intersects(area))
+                };
+                let within_other = other_area.as_ref().is_none_or(intersects);
+                let within_area_of_interest = self
+                    .context
+                    .area_of_interest
+                    .as_ref()
+                    .is_none_or(intersects);
+                if !within_other || !within_area_of_interest {
+                    continue;
+                }
+                let member_datum = GeodeticDatum::ReferenceFrame(Arc::new(member.clone()));
+                for member_crs in self.geodetic_crss_of_type(&member_datum, *intermediate_type)? {
+                    found.extend(self.through_ensemble_member(ends, &member_crs)?);
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    fn through_ensemble_member(
+        &mut self,
+        ends: EnsembleEnds,
+        member_crs: &Crs,
+    ) -> Result<Vec<CandidateOperation>, Error> {
+        // the loop body of proj's createOperationsEnsembleCRSToOtherGeodCRS for one CRS of an ensemble member
+        let mut operations = Vec::new();
+        let mut last_conversions = Vec::new();
+        if geodetic_nature(member_crs) == GeodeticCrsType::Geocentric
+            && geodetic_nature(ends.other_crs) == GeodeticCrsType::Geographic3D
+        {
+            let other_geocentric = self
+                .geodetic_crss_of_type(ends.other_datum, GeodeticCrsType::Geocentric)?
+                .into_iter()
+                .next();
+            if let Some(other_geocentric) = other_geocentric {
+                operations = self.operations(member_crs, &other_geocentric)?;
+                last_conversions =
+                    self.operations_at_target_epoch(&other_geocentric, ends.other_crs)?;
+            }
+        }
+        if operations.is_empty() {
+            last_conversions.clear();
+            operations = self.operations(member_crs, ends.other_crs)?;
+        }
+        let operations: Vec<CandidateOperation> = operations
+            .into_iter()
+            .filter(|operation| !operation.has_ballpark_transformation)
+            .collect();
+        let last_conversion = last_conversions.into_iter().next();
+
+        let mut found = Vec::new();
+        if same_coordinate_system(member_crs, ends.ensemble_crs) {
+            for operation in operations {
+                let interpolates_in_member = operation
+                    .interpolation_crs()
+                    .is_some_and(|interpolation| crs_equivalent(interpolation, member_crs));
+                let operation = if interpolates_in_member {
+                    operation.with_interpolation_crs(ends.ensemble_crs)
+                } else {
+                    operation
+                };
+                let chained = match &last_conversion {
+                    Some(last_conversion) => {
+                        let step_target = operation.target_crs().clone();
+                        concatenated_or_raise(vec![
+                            operation.with_crs(ends.ensemble_crs, &step_target),
+                            last_conversion.clone(),
+                        ])?
+                    }
+                    None => operation.with_crs(ends.ensemble_crs, ends.other_crs),
+                };
+                found.push(chained);
+            }
+            return Ok(found);
+        }
+
+        let mut first_conversions = Vec::new();
+        let mut firsts = Vec::new();
+        if geodetic_nature(member_crs) == GeodeticCrsType::Geocentric
+            && geodetic_nature(ends.ensemble_crs) == GeodeticCrsType::Geographic3D
+        {
+            let ensemble_datum = GeodeticDatum::Ensemble(ends.ensemble.clone());
+            let ensemble_geocentric = self
+                .geodetic_crss_of_type(&ensemble_datum, GeodeticCrsType::Geocentric)?
+                .into_iter()
+                .next();
+            if let Some(ensemble_geocentric) = ensemble_geocentric {
+                first_conversions =
+                    self.operations_at_source_epoch(ends.ensemble_crs, &ensemble_geocentric)?;
+                // proj clears inCreateOperationsWithDatumPivotAntiRecursion for this one search
+                self.in_datum_pivot = false;
+                let searched = self.operations_at_source_epoch(&ensemble_geocentric, member_crs);
+                self.in_datum_pivot = true;
+                firsts = searched?;
+            }
+        }
+        if firsts.is_empty() {
+            first_conversions.clear();
+            firsts = self.operations_at_source_epoch(ends.ensemble_crs, member_crs)?;
+        }
+        let Some(first) = firsts
+            .into_iter()
+            .next()
+            .filter(|first| !first.has_ballpark_transformation)
+        else {
+            return Ok(found);
+        };
+        let first_conversion = first_conversions.into_iter().next();
+        for operation in operations {
+            let mut steps: Vec<CandidateOperation> = first_conversion.iter().cloned().collect();
+            steps.push(first.clone());
+            steps.push(operation);
+            steps.extend(last_conversion.iter().cloned());
+            found.push(concatenated_or_raise(steps)?);
+        }
+        Ok(found)
     }
 
     fn point_motion_operations_for(
@@ -1573,16 +1854,35 @@ impl<'a> Search<'a> {
         Ok(geodetic_crs_codes_with_datum(found.code_space, found.code))
     }
 
+    fn geodetic_crs(&mut self, code: CrsCode<'static>) -> Result<Crs, Error> {
+        match code {
+            CrsCode::Epsg(code) => self.registry_crs(code),
+            code => create_coordinate_reference_system_of(code),
+        }
+    }
+
     fn candidates_for_datum(&mut self, datum: &GeodeticDatum) -> Result<Vec<Crs>, Error> {
         // proj's findCandidateGeodCRSForDatum
         let codes = self.geodetic_crs_codes_of_datum(datum)?;
         codes
             .into_iter()
-            .map(|code| match code {
-                CrsCode::Epsg(code) => self.registry_crs(code),
-                code => create_coordinate_reference_system_of(code),
-            })
+            .map(|code| self.geodetic_crs(code))
             .collect()
+    }
+
+    fn geodetic_crss_of_type(
+        &mut self,
+        datum: &GeodeticDatum,
+        geodetic_type: GeodeticCrsType,
+    ) -> Result<Vec<Crs>, Error> {
+        // proj's createGeodeticCRSFromDatum with a geodetic CRS type
+        let mut crss = Vec::new();
+        for code in self.geodetic_crs_codes_of_datum(datum)? {
+            if geodetic_crs_type(code) == Some(geodetic_type) {
+                crss.push(self.geodetic_crs(code)?);
+            }
+        }
+        Ok(crss)
     }
 
     fn find_ops_with_intermediate(
@@ -1691,8 +1991,11 @@ impl<'a> Search<'a> {
             if with_intermediate.is_empty() {
                 continue;
             }
-            // the step to the candidate CRS is searched without epochs in findsOpsInRegistryWithIntermediate
-            for first in self.operations_at_epochs(source, &candidate, None)? {
+            // the step to the candidate CRS is searched without epochs and under the AntiRecursionGuard of findsOpsInRegistryWithIntermediate
+            self.in_with_intermediate = true;
+            let firsts = self.operations_at_epochs(source, &candidate, None);
+            self.in_with_intermediate = false;
+            for first in firsts? {
                 for second in &with_intermediate {
                     let concatenated = concatenate(vec![first.clone(), second.clone()], true)?;
                     found.extend(concatenated);
@@ -1795,7 +2098,10 @@ impl<'a> Search<'a> {
             for pair in pairs.drain(..) {
                 let codes = (pair.first.operation.code, pair.second.operation.code);
                 let acceptable = (!geographic_intermediate
-                    || geographic_crs_code(pair.intermediate_code))
+                    || matches!(
+                        geodetic_crs_type(pair.intermediate_code),
+                        Some(GeodeticCrsType::Geographic2D | GeodeticCrsType::Geographic3D)
+                    ))
                     && issued_by_any(allowed, codes.0)
                     && issued_by_any(allowed, codes.1)
                     && seen.insert(codes)

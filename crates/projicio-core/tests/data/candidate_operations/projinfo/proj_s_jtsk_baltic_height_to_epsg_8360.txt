@@ -1,8 +1,5 @@
-Candidate operations found: 7
-unknown id, Inverse of Baltic 1957 height + Inverse of ETRS89 to S-JTSK / Krovak + ETRS89 to ETRS89 + Baltic 1957 height (2), 0.08 m, Czechia., at least one grid missing
+Candidate operations found: 4
 unknown id, Inverse of Krovak (Greenwich) + S-JTSK to ETRS89 (1), 1 m, Czechia.
 unknown id, Inverse of Krovak (Greenwich) + Inverse of S-JTSK [JTSK03] to S-JTSK (1) + S-JTSK [JTSK03] to ETRS89 (1), 0.051 m, Slovakia., at least one grid missing
 unknown id, Inverse of Krovak (Greenwich) + Inverse of S-JTSK [JTSK03] to S-JTSK (1) + Inverse of ETRS89 to S-JTSK [JTSK03] (1), 0.051 m, Slovakia., at least one grid missing
-unknown id, Inverse of Baltic 1957 height + Inverse of ETRS89 to S-JTSK / Krovak + ETRS89 to ETRS89 + Baltic 1957 height (1), 0.08 m, unknown domain of validity, at least one grid missing
-unknown id, Inverse of Krovak (Greenwich) + S-JTSK to ETRS89 (3), 0.5 m, Slovakia.
 unknown id, Inverse of Krovak (Greenwich) + S-JTSK to ETRS89 (4), 1 m, Slovakia.

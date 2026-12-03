@@ -1015,7 +1015,7 @@ impl DeformationModel {
 
 #[cfg(test)]
 mod tests {
-    // the models are PROJ 9.8.1's data/tests/simple_model_*.json, and the cases its test/gie/defmodel.gie and test/unit/test_defmodel.cpp
+    // the models are PROJ 9.9.0's data/tests/simple_model_*.json, and the cases its test/gie/defmodel.gie and test/unit/test_defmodel.cpp
     use std::path::Path;
 
     use serde_json::json;
@@ -1058,7 +1058,7 @@ mod tests {
 
     #[test]
     fn degree_offsets_run_as_cct() {
-        // printf '2 49 30 2020\n' | PROJ_DATA=/usr/share/proj:<PROJ 9.8.1>/data cct -d 12 +proj=defmodel +model=tests/simple_model_degree_horizontal.json, and the same with simple_model_degree_3d.json
+        // printf '2 49 30 2020\n' | PROJ_DATA=/usr/share/proj:<PROJ 9.9.0>/data cct -d 12 +proj=defmodel +model=tests/simple_model_degree_horizontal.json, and the same with simple_model_degree_3d.json
         assert_runs_as_cct(
             "tests/simple_model_degree_horizontal.json",
             [2.0, 49.0, 30.0],
@@ -1075,7 +1075,7 @@ mod tests {
 
     #[test]
     fn metre_offsets_add_and_add_geocentrically_as_cct() {
-        // printf '2 49 30 2020\n10 20 30 2020\n' | PROJ_DATA=/usr/share/proj:<PROJ 9.8.1>/data cct -d 12 +proj=defmodel +model=tests/simple_model_metre_3d.json, and the same with simple_model_metre_3d_geocentric.json
+        // printf '2 49 30 2020\n10 20 30 2020\n' | PROJ_DATA=/usr/share/proj:<PROJ 9.9.0>/data cct -d 12 +proj=defmodel +model=tests/simple_model_metre_3d.json, and the same with simple_model_metre_3d_geocentric.json
         let cases = [
             (
                 "tests/simple_model_metre_3d.json",
@@ -1104,7 +1104,7 @@ mod tests {
 
     #[test]
     fn vertical_offsets_wrap_the_longitude_into_the_model_extent_as_cct() {
-        // printf '2 49 30 2020\n362 49 30 2020\n' | PROJ_DATA=/usr/share/proj:<PROJ 9.8.1>/data cct -d 12 +proj=defmodel +model=tests/simple_model_metre_vertical.json
+        // printf '2 49 30 2020\n362 49 30 2020\n' | PROJ_DATA=/usr/share/proj:<PROJ 9.9.0>/data cct -d 12 +proj=defmodel +model=tests/simple_model_metre_vertical.json
         assert_runs_as_cct(
             "tests/simple_model_metre_vertical.json",
             [2.0, 49.0, 30.0],
@@ -1115,7 +1115,7 @@ mod tests {
             .forward(radians([362.0, 49.0, 30.0]), 2020.0)
             .unwrap();
         assert_degrees_close(wrapped, [2.0, 49.0, 33.0], DEGREE_TOLERANCE);
-        // printf '165.9 -37.3 10 2020\n' | PROJ_DATA=/usr/share/proj:<PROJ 9.8.1>/data cct -d 12 +proj=defmodel +model=tests/simple_model_wrap_east.json, and the same with simple_model_wrap_west.json
+        // printf '165.9 -37.3 10 2020\n' | PROJ_DATA=/usr/share/proj:<PROJ 9.9.0>/data cct -d 12 +proj=defmodel +model=tests/simple_model_wrap_east.json, and the same with simple_model_wrap_west.json
         for file_name in [
             "tests/simple_model_wrap_east.json",
             "tests/simple_model_wrap_west.json",
@@ -1129,7 +1129,7 @@ mod tests {
 
     #[test]
     fn geocentric_bilinear_interpolation_runs_as_cct_at_the_pole() {
-        // printf '20 -90 15 2020\n120 -90 15 2020\n235 -89.5 15 2020\n45 -89.5 15 2020\n' | PROJ_DATA=/usr/share/proj:<PROJ 9.8.1>/data cct -d 10 +proj=defmodel +model=tests/simple_model_polar.json
+        // printf '20 -90 15 2020\n120 -90 15 2020\n235 -89.5 15 2020\n45 -89.5 15 2020\n' | PROJ_DATA=/usr/share/proj:<PROJ 9.9.0>/data cct -d 10 +proj=defmodel +model=tests/simple_model_polar.json
         let model = model("tests/simple_model_polar.json");
         let cases = [
             ([20.0, -90.0, 15.0], [27.4743245365, -89.9999747721, 18.0]),

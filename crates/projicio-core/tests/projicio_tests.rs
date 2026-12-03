@@ -140,7 +140,7 @@ fn test_transform_invalid_epsg_format() {
 
 #[test]
 fn transform_between_epochs_runs_the_time_dependent_helmert_at_the_source_epoch_as_cs2cs() {
-    // printf '50 10 0\n' | PROJ_NETWORK=OFF cs2cs -d 12 "EPSG:9000@2020" "EPSG:8999@2025" prints 49.999999994913 10.000000022223 0.004079741426
+    // printf '50 10 0\n' | PROJ_NETWORK=OFF cs2cs -d 12 --s_epoch 2020 --t_epoch 2025 EPSG:9000 EPSG:8999 prints 49.999999994913 10.000000022223 0.004079741426
     let t = Transform::between_epochs("EPSG:9000", 2020.0, "EPSG:8999", 2025.0).unwrap();
     let Coord3d { x: lon, y: lat, z } = t.convert(Coord3d::new(10.0, 50.0, 0.0)).unwrap();
     assert!((lon - 10.000000022223).abs() < 1e-11, "longitude {lon}");

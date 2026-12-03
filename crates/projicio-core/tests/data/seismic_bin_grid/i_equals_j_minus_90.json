@@ -1,0 +1,296 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "Transformation",
+  "name": "EPSG example of georeferencing I=J-90 local bin grid",
+  "source_crs": {
+    "type": "ProjectedCRS",
+    "name": "NAD27 / BLM 16N (ftUS)",
+    "base_crs": {
+      "type": "GeographicCRS",
+      "name": "NAD27",
+      "datum": {
+        "type": "GeodeticReferenceFrame",
+        "name": "North American Datum 1927",
+        "ellipsoid": {
+          "name": "Clarke 1866",
+          "semi_major_axis": 6378206.4,
+          "inverse_flattening": 294.978698213
+        }
+      },
+      "coordinate_system": {
+        "subtype": "ellipsoidal",
+        "axis": [
+          {
+            "name": "Geodetic latitude",
+            "abbreviation": "Lat",
+            "direction": "north",
+            "unit": "degree"
+          },
+          {
+            "name": "Geodetic longitude",
+            "abbreviation": "Lon",
+            "direction": "east",
+            "unit": "degree"
+          }
+        ]
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 4267
+      }
+    },
+    "conversion": {
+      "name": "BLM zone 16N (US survey foot)",
+      "method": {
+        "name": "Transverse Mercator",
+        "id": {
+          "authority": "EPSG",
+          "code": 9807
+        }
+      },
+      "parameters": [
+        {
+          "name": "Latitude of natural origin",
+          "value": 0,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8801
+          }
+        },
+        {
+          "name": "Longitude of natural origin",
+          "value": -87,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8802
+          }
+        },
+        {
+          "name": "Scale factor at natural origin",
+          "value": 0.9996,
+          "unit": "unity",
+          "id": {
+            "authority": "EPSG",
+            "code": 8805
+          }
+        },
+        {
+          "name": "False easting",
+          "value": 1640416.67,
+          "unit": {
+            "type": "LinearUnit",
+            "name": "US survey foot",
+            "conversion_factor": 0.304800609601219
+          },
+          "id": {
+            "authority": "EPSG",
+            "code": 8806
+          }
+        },
+        {
+          "name": "False northing",
+          "value": 0,
+          "unit": {
+            "type": "LinearUnit",
+            "name": "US survey foot",
+            "conversion_factor": 0.304800609601219
+          },
+          "id": {
+            "authority": "EPSG",
+            "code": 8807
+          }
+        }
+      ]
+    },
+    "coordinate_system": {
+      "subtype": "Cartesian",
+      "axis": [
+        {
+          "name": "Easting",
+          "abbreviation": "E",
+          "direction": "east",
+          "unit": {
+            "type": "LinearUnit",
+            "name": "US survey foot",
+            "conversion_factor": 0.304800609601219
+          }
+        },
+        {
+          "name": "Northing",
+          "abbreviation": "N",
+          "direction": "north",
+          "unit": {
+            "type": "LinearUnit",
+            "name": "US survey foot",
+            "conversion_factor": 0.304800609601219
+          }
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 32066
+    }
+  },
+  "target_crs": {
+    "type": "EngineeringCRS",
+    "name": "EPSG example I=J-90 local bin grid",
+    "datum": {
+      "name": "Bin grid origin"
+    },
+    "coordinate_system": {
+      "subtype": "Cartesian",
+      "axis": [
+        {
+          "name": "Bin grid I",
+          "abbreviation": "I",
+          "direction": "east",
+          "unit": "metre"
+        },
+        {
+          "name": "Bin grid J",
+          "abbreviation": "J",
+          "direction": "north",
+          "unit": "metre"
+        }
+      ]
+    }
+  },
+  "method": {
+    "name": "P6 I=J-90 seismic bin grid coordinate operation",
+    "id": {
+      "authority": "EPSG",
+      "code": 1049
+    }
+  },
+  "parameters": [
+    {
+      "name": "Bin grid origin I",
+      "value": 5000,
+      "unit": {
+        "type": "ScaleUnit",
+        "name": "bin",
+        "conversion_factor": 1
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8733
+      }
+    },
+    {
+      "name": "Bin grid origin J",
+      "value": 0,
+      "unit": {
+        "type": "ScaleUnit",
+        "name": "bin",
+        "conversion_factor": 1
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8734
+      }
+    },
+    {
+      "name": "Bin grid origin Easting",
+      "value": 871200,
+      "unit": {
+        "type": "LinearUnit",
+        "name": "US survey foot",
+        "conversion_factor": 0.304800609601219
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8735
+      }
+    },
+    {
+      "name": "Bin grid origin Northing",
+      "value": 10280160,
+      "unit": {
+        "type": "LinearUnit",
+        "name": "US survey foot",
+        "conversion_factor": 0.304800609601219
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8736
+      }
+    },
+    {
+      "name": "Scale factor of bin grid",
+      "value": 1,
+      "unit": "unity",
+      "id": {
+        "authority": "EPSG",
+        "code": 8737
+      }
+    },
+    {
+      "name": "Bin width on I-axis",
+      "value": 82.5,
+      "unit": {
+        "type": "LinearUnit",
+        "name": "US survey foot",
+        "conversion_factor": 0.304800609601219
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8738
+      }
+    },
+    {
+      "name": "Bin width on J-axis",
+      "value": 41.25,
+      "unit": {
+        "type": "LinearUnit",
+        "name": "US survey foot",
+        "conversion_factor": 0.304800609601219
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8739
+      }
+    },
+    {
+      "name": "Map grid bearing of bin grid J-axis",
+      "value": 340,
+      "unit": "degree",
+      "id": {
+        "authority": "EPSG",
+        "code": 8740
+      }
+    },
+    {
+      "name": "Bin node increment on I-axis",
+      "value": 1,
+      "unit": {
+        "type": "ScaleUnit",
+        "name": "bin",
+        "conversion_factor": 1
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8741
+      }
+    },
+    {
+      "name": "Bin node increment on J-axis",
+      "value": 1,
+      "unit": {
+        "type": "ScaleUnit",
+        "name": "bin",
+        "conversion_factor": 1
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8742
+      }
+    }
+  ],
+  "id": {
+    "authority": "EPSG",
+    "code": 6919
+  }
+}

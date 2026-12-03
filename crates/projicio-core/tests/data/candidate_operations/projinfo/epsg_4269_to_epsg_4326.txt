@@ -1,5 +1,5 @@
 Candidate operations found: 53
-EPSG:1188, NAD83 to WGS 84 (1), 4.0 m, North America - onshore and offshore: Canada - Alberta; British Columbia; Manitoba; New Brunswick; Newfoundland and Labrador; Northwest Territories; Nova Scotia; Nunavut; Ontario; Prince Edward Island; Quebec; Saskatchewan; Yukon. United States (USA) - Alabama; Alaska (mainland); Arizona; Arkansas; California; Colorado; Connecticut; Delaware; Florida; Georgia; Idaho; Illinois; Indiana; Iowa; Kansas; Kentucky; Louisiana; Maine; Maryland; Massachusetts; Michigan; Minnesota; Mississippi; Missouri; Montana; Nebraska; Nevada; New Hampshire; New Jersey; New Mexico; New York; North Carolina; North Dakota; Ohio; Oklahoma; Oregon; Pennsylvania; Rhode Island; South Carolina; South Dakota; Tennessee; Texas; Utah; Vermont; Virginia; Washington; West Virginia; Wisconsin; Wyoming.
+EPSG:1188, NAD83 to WGS 84 (1), 4.0 m, North America - onshore and offshore: Canada; United States (USA) - Alaska (mainland) and conterminous (contiguous) lower 48 states (CONUS).
 DERIVED_FROM(EPSG):1696, NAD83 to WGS 84 (6), 1.5 m, Canada - Quebec., at least one grid missing
 EPSG:1252, NAD83 to WGS 84 (3), 4.0 m, United States (USA) - Hawaii - main islands onshore and offshore.
 DERIVED_FROM(EPSG):1702, NAD83 to WGS 84 (8), 1.5 m, Canada - Alberta., at least one grid missing
@@ -29,9 +29,9 @@ DERIVED_FROM(EPSG):1724, NAD83 to WGS 84 (28), 2.0 m, United States (USA) - Nebr
 DERIVED_FROM(EPSG):1746, NAD83 to WGS 84 (50), 2.0 m, United States (USA) - Utah., at least one grid missing
 DERIVED_FROM(EPSG):1736, NAD83 to WGS 84 (40), 2.0 m, United States (USA) - Virginia., at least one grid missing
 DERIVED_FROM(EPSG):1748, NAD83 to WGS 84 (52), 2.0 m, United States (USA) - Illinois., at least one grid missing
+DERIVED_FROM(EPSG):1713, NAD83 to WGS 84 (17), 2.0 m, United States (USA) - Georgia., at least one grid missing
 DERIVED_FROM(EPSG):1732, NAD83 to WGS 84 (36), 2.0 m, United States (USA) - South Dakota., at least one grid missing
 DERIVED_FROM(EPSG):1719, NAD83 to WGS 84 (23), 2.0 m, United States (USA) - Louisiana., at least one grid missing
-DERIVED_FROM(EPSG):1713, NAD83 to WGS 84 (17), 2.0 m, United States (USA) - Georgia., at least one grid missing
 DERIVED_FROM(EPSG):1741, NAD83 to WGS 84 (45), 2.0 m, United States (USA) - Hawaii - main islands onshore., at least one grid missing
 DERIVED_FROM(EPSG):1743, NAD83 to WGS 84 (47), 2.0 m, United States (USA) - Kansas., at least one grid missing
 DERIVED_FROM(EPSG):1718, NAD83 to WGS 84 (22), 2.0 m, United States (USA) - Kentucky., at least one grid missing
@@ -48,7 +48,7 @@ DERIVED_FROM(EPSG):15839, NAD83 to WGS 84 (57), 2.0 m, United States (USA) - Pen
 DERIVED_FROM(EPSG):1725, NAD83 to WGS 84 (29), 2.0 m, United States (USA) - Connecticut; Massachusetts; New Hampshire; Rhode Island; Vermont., at least one grid missing
 DERIVED_FROM(EPSG):1733, NAD83 to WGS 84 (37), 2.0 m, United States (USA) - Tennessee - counties of Anderson; Bedford; Benton; Bledsoe; Blount; Bradley; Campbell; Cannon; Carroll; Carter; Cheatham; Chester; Claiborne; Clay; Cocke; Coffee; Crockett; Cumberland; Davidson; De Kalb; Decatur; Dickson; Dyer; Fayette; Fentress; Franklin; Gibson; Giles; Grainger; Greene; Grundy; Hamblen; Hamilton; Hancock; Hardeman; Hardin; Hawkins; Haywood; Henderson; Henry; Hickman; Houston; Humphreys; Jackson; Jefferson; Johnson; Knox; Lake; Lauderdale; Lawrence; Lewis; Lincoln; Loudon; Macon; Madison; Marion; Marshall; Maury; McMinn; McNairy; Meigs; Monroe; Montgomery; Moore; Morgan; Obion; Overton; Perry; Pickett; Polk; Putnam; Rhea; Roane; Robertson; Rutherford; Scott; Sequatchie; Sevier; Shelby; Smith; Stewart; Sullivan; Sumner; Tipton; Trousdale; Unicoi; Union; Van Buren; Warren; Washington; Wayne; Weakley; White; Williamson; Wilson., at least one grid missing
 DERIVED_FROM(EPSG):1742, NAD83 to WGS 84 (46), 2.0 m, United States (USA) - Indiana., at least one grid missing
-DERIVED_FROM(EPSG):1720, NAD83 to WGS 84 (24), 2.0 m, United States (USA) - Delaware and Maryland., at least one grid missing
+DERIVED_FROM(EPSG):1720, NAD83 to WGS 84 (24), 2.0 m, United States (USA) - Delaware, District of Columbia (DC) and Maryland., at least one grid missing
 DERIVED_FROM(EPSG):1749, NAD83 to WGS 84 (53), 2.0 m, United States (USA) - New Jersey - counties of Atlantic; Bergen; Burlington; Camden; Cape May; Cumberland; Essex; Gloucester; Hudson; Hunterdon; Mercer; Middlesex; Monmouth; Morris; Ocean; Passaic; Salem; Somerset; Sussex; Union; Warren., at least one grid missing
 DERIVED_FROM(EPSG):1731, NAD83 to WGS 84 (35), 2.0 m, Puerto Rico and US Virgin Islands - onshore., at least one grid missing
 unknown id, Ballpark geographic offset from NAD83 to WGS 84, unknown accuracy, World, has ballpark transformation

@@ -398,7 +398,7 @@ fn test_a_datum_known_only_by_its_ellipsoid_has_only_a_ballpark_answer() {
 
 #[test]
 fn test_wgs84_projections_match_cs2cs() {
-    // these WGS 84 pairs need no datum shift, the expected values are cs2cs 9.8.1's
+    // these WGS 84 pairs need no datum shift, the expected values are cs2cs 9.9.0's
     let t = Transform::new("EPSG:4326", "EPSG:3857").unwrap();
     let Coord3d { x, y, .. } = t.convert(Coord3d::new(-74.006, 40.7128, 0.0)).unwrap();
     assert!((x - -8_238_310.235_647_004).abs() < 1e-6, "x {x}");

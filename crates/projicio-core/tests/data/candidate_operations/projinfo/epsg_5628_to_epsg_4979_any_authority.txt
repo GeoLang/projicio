@@ -1,4 +1,4 @@
 Candidate operations found: 3
-unknown id, Inverse of SWEREF99 to RH2000 height + SWEREF99 to WGS 84 (1), unknown accuracy, Sweden - onshore.
-unknown id, SWEREF99 to WGS 84 (1) + Transformation from RH2000 height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction), unknown accuracy, Sweden - onshore and offshore., has ballpark transformation
-unknown id, Ballpark geographic offset from SWEREF99 to WGS 84 + Transformation from RH2000 height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction), unknown accuracy, World, has ballpark transformation
+unknown id, Inverse of SWEREF99 to RH2000 height + ETRS89-SWE [SWEREF 99] to WGS 84 (1), unknown accuracy, Sweden - onshore.
+unknown id, ETRS89-SWE [SWEREF 99] to WGS 84 (1) + Transformation from RH2000 height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction), unknown accuracy, Sweden - onshore and offshore., has ballpark transformation
+unknown id, Ballpark geographic offset from ETRS89-SWE [SWEREF 99] to WGS 84 + Transformation from RH2000 height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction), unknown accuracy, World, has ballpark transformation

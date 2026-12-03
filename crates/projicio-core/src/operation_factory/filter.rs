@@ -243,6 +243,7 @@ struct Characteristics {
     ballpark: bool,
     ballpark_vertical: bool,
     null_transformation: bool,
+    has_xyz_gridshift: bool,
     etrs89_to_etrs89: bool,
     uses_etrf2000: bool,
     uses_generic_etrs89: bool,
@@ -291,6 +292,7 @@ fn characteristics(
         ballpark: operation.has_ballpark_transformation,
         ballpark_vertical: name.contains(BALLPARK_VERTICAL_TRANSFORMATION),
         null_transformation: is_null_transformation(name),
+        has_xyz_gridshift: proj_string.has_xyz_gridshift,
         etrs89_to_etrs89: operation.source_crs().name().starts_with("ETRS89-")
             && operation.target_crs().name().starts_with("ETRS89-"),
         uses_etrf2000: name.contains("ETRF2000"),
@@ -374,6 +376,10 @@ fn sort_before(
             return a_first;
         }
     }
+    // operations whose PROJ string has an xyzgridshift step sort first at this point of proj's SortFunction
+    if let Some(a_first) = first_is_true(a_info.has_xyz_gridshift, b_info.has_xyz_gridshift) {
+        return a_first;
+    }
     // proj's IOGP 373-07-7 check, whose first test can never hold as proj writes it
     if a_info.etrs89_to_etrs89
         && b_info.etrs89_to_etrs89
@@ -408,7 +414,10 @@ fn sort_before(
     }
     for (first, second) in [
         ("NTF (Paris) to NTF (1)", "NTF (Paris) to NTF (2)"),
-        ("NTF (Paris) to RGF93 v1 (1)", "NTF (Paris) to RGF93 v1 (2)"),
+        (
+            "NTF (Paris) to ETRS89-FRA [RGF93 v1] (1)",
+            "NTF (Paris) to ETRS89-FRA [RGF93 v1] (2)",
+        ),
     ] {
         if a_name.contains(first) && b_name.contains(second) {
             return true;

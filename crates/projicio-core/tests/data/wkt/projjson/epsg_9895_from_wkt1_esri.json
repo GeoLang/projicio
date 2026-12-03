@@ -51,7 +51,7 @@
     }
   },
   "conversion": {
-    "name": "unnamed",
+    "name": "unknown",
     "method": {
       "name": "Transverse Mercator",
       "id": {

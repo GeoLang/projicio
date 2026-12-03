@@ -602,22 +602,33 @@ fn inverse_conversion_name(forward_name: &str) -> String {
     inverted.join(" + ")
 }
 
+pub(crate) fn unsplit_inverse_name(forward_name: &str) -> String {
+    // createPropertiesForInverse names a transformation or concatenated operation without splitting its name on " + "
+    if forward_name.contains(" + ") {
+        return format!("{INVERSE_OF}'{forward_name}'");
+    }
+    match forward_name.strip_prefix(INVERSE_OF) {
+        Some(inverted) => inverted
+            .strip_prefix('\'')
+            .and_then(|quoted| quoted.strip_suffix('\''))
+            .unwrap_or(inverted)
+            .to_string(),
+        None => format!("{INVERSE_OF}{forward_name}"),
+    }
+}
+
 pub(crate) fn inverse_transformation_name(
     forward_name: &str,
     source: &Crs,
     target: &Crs,
 ) -> String {
-    // proj 9.8.1's createPropertiesForInverse keeps a transformation's leading "Inverse of"
     let operation_type = "Transformation";
     if forward_name.is_empty()
         || forward_name == build_operation_name(operation_type, source, target)
     {
         return build_operation_name(operation_type, target, source);
     }
-    if forward_name.contains(" + ") {
-        return format!("{INVERSE_OF}'{forward_name}'");
-    }
-    format!("{INVERSE_OF}{forward_name}")
+    unsplit_inverse_name(forward_name)
 }
 
 fn inverted_scale(parameter_values: &[OperationParameterValue]) -> Vec<OperationParameterValue> {
@@ -883,10 +894,8 @@ mod tests {
             inverse_transformation_name("ED50 to WGS 84 (18)", &a, &b),
             "Inverse of ED50 to WGS 84 (18)"
         );
-        assert_eq!(
-            inverse_transformation_name("Inverse of X", &a, &b),
-            "Inverse of Inverse of X"
-        );
+        assert_eq!(inverse_transformation_name("Inverse of X", &a, &b), "X");
+        assert_eq!(inverse_transformation_name("Inverse of 'X'", &a, &b), "X");
         assert_eq!(
             inverse_transformation_name("Transformation from A to B", &a, &b),
             "Transformation from B to A"

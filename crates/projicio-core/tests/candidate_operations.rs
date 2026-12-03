@@ -611,10 +611,8 @@ fn wgs84_3d_to_hd72_eov_and_eoma_1980_height_goes_back_through_hd72_as_projinfo_
     assert_eq!(
         names(&operations),
         [
-            "Inverse of HD72 to WGS 84 (4) + HD72 to ETRF2000 (2) + ETRF2000 to EOMA 1980 height (2) + Inverse of HD72 to ETRF2000 (2) + Egyseges Orszagos Vetuleti".to_string(),
-            "Inverse of HD72 to WGS 84 (3) + HD72 to ETRF2000 (2) + ETRF2000 to EOMA 1980 height (2) + Inverse of HD72 to ETRF2000 (2) + Egyseges Orszagos Vetuleti".to_string(),
-            "Inverse of ETRS89 to WGS 84 (1) + ETRS89 to ETRF2000 + ETRF2000 to EOMA 1980 height (2) + Inverse of HD72 to ETRF2000 (2) + Egyseges Orszagos Vetuleti".to_string(),
-            "Inverse of ETRS89 to WGS 84 (1) + ETRS89 to ETRF2000 + ETRF2000 to EOMA 1980 height (2) + Inverse of Ballpark geographic offset from HD72 to ETRF2000 + Egyseges Orszagos Vetuleti".to_string(),
+            "Inverse of ETRS89-HUN [ETRF2000] to WGS 84 (1) + ETRS89-HUN [ETRF2000] to EOMA 1980 height (2) + Inverse of HD72 to ETRS89-HUN [ETRF2000] (2) + Egyseges Orszagos Vetuleti".to_string(),
+            "Inverse of ETRS89-HUN [ETRF2000] to WGS 84 (1) + ETRS89-HUN [ETRF2000] to EOMA 1980 height (2) + Inverse of Ballpark geographic offset from HD72 to ETRS89-HUN [ETRF2000] + Egyseges Orszagos Vetuleti".to_string(),
             format!("{ballpark_vertical_to_hd72} + Inverse of Ballpark geographic offset from HD72 to WGS 84 + Egyseges Orszagos Vetuleti"),
             format!("{ballpark_vertical_to_wgs84} + Inverse of Ballpark geographic offset from HD72 to WGS 84 + Egyseges Orszagos Vetuleti"),
             format!("{ballpark_vertical_to_hd72} + Inverse of HD72 to WGS 84 (4) + Egyseges Orszagos Vetuleti"),
@@ -910,7 +908,7 @@ fn excerpts_parse_into_assertions() {
     assert_eq!(blocks.len(), 2);
     assert_eq!(blocks[0].count, Some(3));
     assert_eq!(blocks[0].codes, [(0, 15994), (1, 1644)]);
-    assert_eq!(blocks[0].names.len(), 1);
+    assert_eq!(blocks[0].names.len(), 2);
     assert_eq!(blocks[1].names[0].0, 0);
 }
 
@@ -1691,12 +1689,11 @@ fn onshore_operation_wins_over_a_more_accurate_offshore_one_as_in_cs2cs() {
 }
 
 #[test]
-fn utm_grid_system_has_no_proj_string_as_in_proj() {
-    // cs2cs -d 12 EPSG:4326 EPSG:32600 prints "* * inf" for 45 10
-    let converted = CandidateOperations::from_epsg(4326, 32600)
-        .and_then(|operations| operations.convert([45.0, 10.0, 0.0]));
-    assert!(
-        matches!(converted, Err(Error::OperationNotExecutable { .. })),
-        "{converted:?}"
-    );
+fn utm_grid_system_converts_as_cs2cs() {
+    // printf '45 10\n' | cs2cs -d 12 EPSG:4326 EPSG:32600 with PROJ 9.9.0 prints 32578815.302916709334 4983436.768349296413
+    let converted = epsg(4326, 32600).convert([45.0, 10.0, 0.0]).unwrap();
+    let expected = [32_578_815.302_916_7, 4_983_436.768_349_3];
+    for (value, expected) in converted.iter().zip(expected) {
+        assert!((value - expected).abs() <= METRE_TOLERANCE, "{converted:?}");
+    }
 }

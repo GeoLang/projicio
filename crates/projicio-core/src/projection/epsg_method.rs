@@ -7,7 +7,7 @@ use crate::{Coord, Ellipsoid, Error, Geographic};
 
 pub(crate) mod aea;
 mod aeqd;
-mod cass;
+pub(crate) mod cass;
 mod cea;
 mod col_urban;
 mod eqc;
@@ -23,11 +23,11 @@ mod nzmg;
 mod omerc;
 pub(crate) mod options_without_epsg_method;
 mod ortho;
-mod poly;
+pub(crate) mod poly;
 mod somerc;
 pub(crate) mod stere;
 mod sterea;
-mod tmerc;
+pub(crate) mod tmerc;
 mod tmerczoned;
 
 use math::{adjlon, prepare_angular_input};

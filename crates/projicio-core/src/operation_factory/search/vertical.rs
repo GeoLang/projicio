@@ -103,7 +103,15 @@ fn promoted_remarks(crs: &Crs, remarks: &str) -> String {
 }
 
 pub(super) fn promote_to_3d(crs: &Crs) -> Crs {
-    promote_to_3d_with_axis(crs, &ellipsoidal_height_metre())
+    // proj 9.9.0's CRS::promoteTo3D gives a projected CRS an ellipsoidal height in the unit of its first axis
+    let height_unit = match crs {
+        Crs::Projected(projected) => projected.coordinate_system.axes[0].unit.clone(),
+        _ => UnitOfMeasure::metre(),
+    };
+    promote_to_3d_with_axis(
+        crs,
+        &CoordinateSystemAxis::ellipsoidal_height_up(&height_unit),
+    )
 }
 
 fn promote_geographic_to_3d(
@@ -2158,8 +2166,19 @@ impl Search<'_> {
             }
             _ => Crs::Geographic(source_geographic.clone()),
         };
+        let mut interpolation_names = BTreeSet::new();
+        let mut interpolation_crs_3d = Vec::new();
         for vertical in &vertical_transforms {
-            let interpolation = operation_interpolation_crs(&vertical.operation)
+            let own_interpolation = operation_interpolation_crs(&vertical.operation);
+            if let Some(own_interpolation) = own_interpolation {
+                if interpolation_names.insert(own_interpolation.name().to_string()) {
+                    let promoted = promote_to_3d(own_interpolation);
+                    if !promoted.identifiers().is_empty() {
+                        interpolation_crs_3d.push(promoted);
+                    }
+                }
+            }
+            let interpolation = own_interpolation
                 .cloned()
                 .unwrap_or_else(|| interpolation_without_one.clone());
             // createOperationsCompoundToCompound searches the horizontal steps around a vertical transform without epochs
@@ -2204,6 +2223,28 @@ impl Search<'_> {
                     found.push(horizontal_null_vertical_proj_based(
                         source, target, horizontal, vertical,
                     ));
+                }
+            }
+        }
+
+        // proj's case for BD72 + Ostend height to Amersfoort + NAP height, whose Ostend height to NAP height interpolates in ETRS89, through ETRS89 3D
+        for interpolation in &interpolation_crs_3d {
+            let firsts: Vec<CandidateOperation> = self
+                .operations_at_source_epoch(source, interpolation)?
+                .into_iter()
+                .filter(|operation| !operation.has_ballpark_transformation)
+                .collect();
+            if firsts.is_empty() {
+                continue;
+            }
+            let lasts: Vec<CandidateOperation> = self
+                .operations_at_target_epoch(interpolation, target)?
+                .into_iter()
+                .filter(|operation| !operation.has_ballpark_transformation)
+                .collect();
+            for first in &firsts {
+                for last in &lasts {
+                    found.extend(concatenate(vec![first.clone(), last.clone()], true)?);
                 }
             }
         }

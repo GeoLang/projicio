@@ -66,8 +66,8 @@ const HORIZONTAL_GRID_METHODS: [i32; 5] = [
 ];
 // singleoperation.cpp writes no PROJ string for the time-specific Helmert methods
 const TRANSFORMATION_METHODS_WITHOUT_PROJ: [i32; 2] = [1065, 1066];
-// PROJ 9.8 has no projection for these conversion methods
-const CONVERSION_METHODS_WITHOUT_PROJ: [i32; 6] = [9816, 9817, 9824, 9826, 9828, 9830];
+// PROJ 9.9 has no projection for these conversion methods
+const CONVERSION_METHODS_WITHOUT_PROJ: [i32; 5] = [9816, 9817, 9826, 9828, 9830];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NotExecutableKind {
@@ -419,6 +419,8 @@ enum ExecutableStep {
         offsets: [f64; 2],
         matrix: [[f64; 2]; 2],
         run_matrix: [[f64; 2]; 2],
+        // singleoperation.cpp converts a seismic bin grid's map grid to metres easting then northing ahead of the affine step
+        forward_source_axes: PlanarAxes,
         inverse: bool,
     },
     CartesianGridOffsets {
@@ -586,10 +588,11 @@ impl ExecutableStep {
             ExecutableStep::Affine {
                 offsets,
                 run_matrix: matrix,
+                forward_source_axes,
                 inverse: false,
                 ..
             } => {
-                let [x, y, z] = native;
+                let [x, y, z] = forward_source_axes.decode(native);
                 Ok([
                     offsets[0] + matrix[0][0] * x + matrix[0][1] * y,
                     offsets[1] + matrix[1][0] * x + matrix[1][1] * y,
@@ -599,17 +602,18 @@ impl ExecutableStep {
             ExecutableStep::Affine {
                 offsets,
                 run_matrix: matrix,
+                forward_source_axes,
                 inverse: true,
                 ..
             } => {
                 // affine.cpp reverse_4d takes the offsets off before the inverted matrix
                 let x = native[0] - offsets[0];
                 let y = native[1] - offsets[1];
-                Ok([
+                Ok(forward_source_axes.encode([
                     matrix[0][0] * x + matrix[0][1] * y,
                     matrix[1][0] * x + matrix[1][1] * y,
                     native[2],
-                ])
+                ]))
             }
             ExecutableStep::CartesianGridOffsets {
                 source,
@@ -699,17 +703,20 @@ fn adjacent_steps_cancel(previous: &ExecutableStep, current: &ExecutableStep) ->
             ExecutableStep::Affine {
                 offsets: previous_offsets,
                 matrix: previous_matrix,
+                forward_source_axes: previous_forward_source_axes,
                 inverse: previous_inverse,
                 ..
             },
             ExecutableStep::Affine {
                 offsets: current_offsets,
                 matrix: current_matrix,
+                forward_source_axes: current_forward_source_axes,
                 inverse: current_inverse,
                 ..
             },
         ) => {
             previous_inverse != current_inverse
+                && previous_forward_source_axes == current_forward_source_axes
                 && affine_parameter_texts(previous_offsets, previous_matrix)
                     == affine_parameter_texts(current_offsets, current_matrix)
         }
@@ -1045,6 +1052,18 @@ const PARAMETER_ORDINATE_1_EVAL_POINT_TARGET_CRS: i32 = 8621;
 const PARAMETER_ORDINATE_2_EVAL_POINT_TARGET_CRS: i32 = 8622;
 const PARAMETER_SCALE_FACTOR_FOR_SOURCE_CRS_AXES: i32 = 1061;
 const PARAMETER_ROTATION_ANGLE_OF_SOURCE_CRS_AXES: i32 = 8614;
+const METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_PLUS_90: i32 = 9666;
+const METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_MINUS_90: i32 = 1049;
+const PARAMETER_BIN_GRID_ORIGIN_I: i32 = 8733;
+const PARAMETER_BIN_GRID_ORIGIN_J: i32 = 8734;
+const PARAMETER_BIN_GRID_ORIGIN_EASTING: i32 = 8735;
+const PARAMETER_BIN_GRID_ORIGIN_NORTHING: i32 = 8736;
+const PARAMETER_SCALE_FACTOR_OF_BIN_GRID: i32 = 8737;
+const PARAMETER_BIN_WIDTH_ON_I_AXIS: i32 = 8738;
+const PARAMETER_BIN_WIDTH_ON_J_AXIS: i32 = 8739;
+const PARAMETER_MAP_GRID_BEARING_OF_BIN_GRID_J_AXIS: i32 = 8740;
+const PARAMETER_BIN_NODE_INCREMENT_ON_I_AXIS: i32 = 8741;
+const PARAMETER_BIN_NODE_INCREMENT_ON_J_AXIS: i32 = 8742;
 
 fn compile_generic(
     method: &MethodCode,
@@ -1063,6 +1082,7 @@ fn compile_generic(
                 [raw(PARAMETER_A1)?, raw(PARAMETER_A2)?],
                 [raw(PARAMETER_B1)?, raw(PARAMETER_B2)?],
             ],
+            UNCHANGED_PLANAR_AXES,
             method.inverse,
         )?,
         METHOD_SIMILARITY => {
@@ -1081,8 +1101,13 @@ fn compile_generic(
                     [scale * rotation.cos(), scale * rotation.sin()],
                     [-scale * rotation.sin(), scale * rotation.cos()],
                 ],
+                UNCHANGED_PLANAR_AXES,
                 method.inverse,
             )?
+        }
+        METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_PLUS_90
+        | METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_MINUS_90 => {
+            seismic_bin_grid(method, parameter_values, source, target)?
         }
         METHOD_AXIS_ORDER_REVERSAL_2D | METHOD_AXIS_ORDER_REVERSAL_3D => {
             ExecutableStep::AxisOrder {
@@ -1106,9 +1131,65 @@ fn compile_generic(
     Ok(Some(step))
 }
 
+fn seismic_bin_grid(
+    method: &MethodCode,
+    parameter_values: &[OperationParameterValue],
+    source: &Crs,
+    target: &Crs,
+) -> Result<ExecutableStep, NotExecutable> {
+    // singleoperation.cpp writes the reverse of EPSG guidance note 7-2 section 2.4.3.3, from the map grid to the bin grid
+    let si = |code: i32| -> Result<f64, NotExecutable> {
+        Ok(parameter_measure(parameter_values, code)?.si_value())
+    };
+    let origin = [
+        si(PARAMETER_BIN_GRID_ORIGIN_I)?,
+        si(PARAMETER_BIN_GRID_ORIGIN_J)?,
+    ];
+    let origin_easting = si(PARAMETER_BIN_GRID_ORIGIN_EASTING)?;
+    let origin_northing = si(PARAMETER_BIN_GRID_ORIGIN_NORTHING)?;
+    let scale_factor = si(PARAMETER_SCALE_FACTOR_OF_BIN_GRID)?;
+    let bin_width_i = si(PARAMETER_BIN_WIDTH_ON_I_AXIS)?;
+    let bin_width_j = si(PARAMETER_BIN_WIDTH_ON_J_AXIS)?;
+    let bearing = si(PARAMETER_MAP_GRID_BEARING_OF_BIN_GRID_J_AXIS)?;
+    let increment_i = si(PARAMETER_BIN_NODE_INCREMENT_ON_I_AXIS)?;
+    let increment_j = si(PARAMETER_BIN_NODE_INCREMENT_ON_J_AXIS)?;
+    if scale_factor == 0.0 || bin_width_i == 0.0 || bin_width_j == 0.0 {
+        return Err(NotExecutable::without_proj(
+            "Invalid seismic bin grid operation: the scale factor of the bin grid and the bin widths must be non-zero"
+                .to_string(),
+        ));
+    }
+    let bins_per_metre_i = increment_i / (scale_factor * bin_width_i);
+    let bins_per_metre_j = increment_j / (scale_factor * bin_width_j);
+    let sign_i = if method.code == METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_PLUS_90 {
+        1.0
+    } else {
+        -1.0
+    };
+    let matrix = [
+        [
+            sign_i * bins_per_metre_i * bearing.cos(),
+            -sign_i * bins_per_metre_i * bearing.sin(),
+        ],
+        [
+            bins_per_metre_j * bearing.sin(),
+            bins_per_metre_j * bearing.cos(),
+        ],
+    ];
+    let offsets = std::array::from_fn(|row| {
+        origin[row] - (matrix[row][0] * origin_easting + matrix[row][1] * origin_northing)
+    });
+    let forward_source_axes = match method.forward(source, target).0 {
+        Crs::Projected(projected) => planar_axes(&projected.coordinate_system.axes),
+        _ => UNCHANGED_PLANAR_AXES,
+    };
+    affine(offsets, matrix, forward_source_axes, method.inverse)
+}
+
 fn affine(
     offsets: [f64; 2],
     matrix: [[f64; 2]; 2],
+    forward_source_axes: PlanarAxes,
     inverse: bool,
 ) -> Result<ExecutableStep, NotExecutable> {
     if !inverse {
@@ -1116,6 +1197,7 @@ fn affine(
             offsets,
             matrix,
             run_matrix: matrix,
+            forward_source_axes,
             inverse,
         });
     }
@@ -1134,6 +1216,7 @@ fn affine(
             [e / determinant, -b / determinant],
             [-d / determinant, a / determinant],
         ],
+        forward_source_axes,
         inverse,
     })
 }
@@ -2442,6 +2525,73 @@ mod tests {
         assert_eq!(
             plan_error(7702).kind,
             NotExecutableKind::NoProjImplementation
+        );
+    }
+
+    fn seismic_bin_grid_fixture(file_name: &str) -> CandidateOperation {
+        let path = format!(
+            "{}/tests/data/seismic_bin_grid/{file_name}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let operation =
+            CoordinateOperation::from_projjson(&std::fs::read_to_string(path).unwrap()).unwrap();
+        CandidateOperation::new(operation)
+    }
+
+    fn assert_converts(operation: &CandidateOperation, point: [f64; 2], expected: [f64; 2]) {
+        let converted = operation.convert([point[0], point[1], 0.0]).unwrap();
+        assert!(
+            converted
+                .iter()
+                .zip(expected)
+                .all(|(got, want)| (got - want).abs() < 1e-6),
+            "{point:?}: {converted:?} is not {expected:?}"
+        );
+    }
+
+    #[test]
+    fn seismic_bin_grid_i_equals_j_plus_90_runs_as_proj() {
+        // EPSG:6918 with a Cartesian bin grid, as projinfo 9.9.0 writes its PROJJSON
+        let operation = seismic_bin_grid_fixture("i_equals_j_plus_90.json");
+        // projinfo 9.9.0 @i_equals_j_plus_90.json -o PROJ --single-line -q
+        assert_eq!(
+            proj_string_text(operation.operation()).unwrap(),
+            "+proj=affine +xoff=62692.7547606425 +s11=0.0375937198266086 +s12=-0.0136829950122287 +yoff=-451347.522624406 +s21=0.0273659900244574 +s22=0.0751874396532172"
+        );
+        // cct 9.9.0 -d 9 on that string, and with -I for the inverse
+        assert_converts(&operation, [456_781.0, 5_836_723.0], [1.0, 1.0]);
+        assert_converts(
+            &operation,
+            [464_855.62, 5_837_055.90],
+            [299.999_932_947, 246.999_869_032],
+        );
+        assert_converts(
+            &operation.inverse().unwrap(),
+            [300.0, 247.0],
+            [464_855.622_134_812, 5_837_055.900_964_87],
+        );
+    }
+
+    #[test]
+    fn seismic_bin_grid_i_equals_j_minus_90_converts_the_map_grid_unit_as_proj() {
+        // EPSG:6919 with a Cartesian bin grid, its map grid in US survey feet
+        let operation = seismic_bin_grid_fixture("i_equals_j_minus_90.json");
+        // projinfo 9.9.0 @i_equals_j_minus_90.json -o PROJ --single-line -q
+        assert_eq!(
+            proj_string_text(operation.operation()).unwrap(),
+            "+proj=pipeline +step +proj=unitconvert +xy_in=us-ft +xy_out=m +step +proj=affine +xoff=57541.6000950241 +s11=-0.0373693924043851 +s12=-0.0136013465078097 +yoff=-226962.970754743 +s21=-0.0272026930156193 +s22=0.0747387848087701"
+        );
+        // cct 9.9.0 -d 9 on that string, and with -I for the inverse
+        assert_converts(&operation, [871_200.0, 10_280_160.0], [5000.0, 0.0]);
+        assert_converts(
+            &operation,
+            [890_972.63, 10_298_199.29],
+            [4_700.000_059_929, 246.999_998_804],
+        );
+        assert_converts(
+            &operation.inverse().unwrap(),
+            [4700.0, 247.0],
+            [890_972.634_629_129, 10_298_199.291_737_4],
         );
     }
 }

@@ -1,5 +1,5 @@
-PROJCRS["RGF93 v1 / Lambert-93",
-    BASEGEODCRS["RGF93 v1",
+PROJCRS["ETRS89-FRA [RGF93 v1] / Lambert-93",
+    BASEGEODCRS["ETRS89-FRA [RGF93 v1]",
         DATUM["Reseau Geodesique Francais 1993 v1",
             ELLIPSOID["GRS 1980",6378137,298.257222101,
                 LENGTHUNIT["metre",1]]],

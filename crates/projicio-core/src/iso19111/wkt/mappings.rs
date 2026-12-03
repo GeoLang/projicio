@@ -729,6 +729,28 @@ static PARAMS_GEOGRAPHIC_TOPOCENTRIC: [&ParamMapping; 3] = [
     &PARAM_LONG_TOPO_ORIGIN,
     &PARAM_HEIGHT_TOPO_ORIGIN_WITH_H0,
 ];
+static PARAM_INITIAL_LONGITUDE: ParamMapping = ParamMapping {
+    wkt2_name: "Initial longitude",
+    epsg_code: 8830,
+    wkt1_name: None,
+    unit_type: UnitType::Angular,
+    proj_name: Some("lon_0"),
+};
+static PARAM_ZONE_WIDTH: ParamMapping = ParamMapping {
+    wkt2_name: "Zone width",
+    epsg_code: 8831,
+    wkt1_name: None,
+    unit_type: UnitType::Angular,
+    proj_name: Some("width"),
+};
+static PARAMS_TRANSVERSE_MERCATOR_ZONED: [&ParamMapping; 6] = [
+    &PARAM_LATITUDE_NAT_ORIGIN,
+    &PARAM_INITIAL_LONGITUDE,
+    &PARAM_ZONE_WIDTH,
+    &PARAM_SCALE_FACTOR,
+    &PARAM_FALSE_EASTING,
+    &PARAM_FALSE_NORTHING,
+];
 static PARAM_UNIT_CONVERSION_SCALAR: ParamMapping = ParamMapping {
     wkt2_name: "Unit conversion scalar",
     epsg_code: 1051,
@@ -766,6 +788,13 @@ static PARAM_A2: ParamMapping = ParamMapping {
     unit_type: UnitType::Unknown,
     proj_name: None,
 };
+static PARAM_A3: ParamMapping = ParamMapping {
+    wkt2_name: "A3",
+    epsg_code: 0,
+    wkt1_name: None,
+    unit_type: UnitType::Unknown,
+    proj_name: None,
+};
 static PARAM_B0: ParamMapping = ParamMapping {
     wkt2_name: "B0",
     epsg_code: 8639,
@@ -787,8 +816,47 @@ static PARAM_B2: ParamMapping = ParamMapping {
     unit_type: UnitType::Unknown,
     proj_name: None,
 };
+static PARAM_B3: ParamMapping = ParamMapping {
+    wkt2_name: "B3",
+    epsg_code: 0,
+    wkt1_name: None,
+    unit_type: UnitType::Unknown,
+    proj_name: None,
+};
+static PARAM_C0: ParamMapping = ParamMapping {
+    wkt2_name: "C0",
+    epsg_code: 0,
+    wkt1_name: None,
+    unit_type: UnitType::Unknown,
+    proj_name: None,
+};
+static PARAM_C1: ParamMapping = ParamMapping {
+    wkt2_name: "C1",
+    epsg_code: 0,
+    wkt1_name: None,
+    unit_type: UnitType::Unknown,
+    proj_name: None,
+};
+static PARAM_C2: ParamMapping = ParamMapping {
+    wkt2_name: "C2",
+    epsg_code: 0,
+    wkt1_name: None,
+    unit_type: UnitType::Unknown,
+    proj_name: None,
+};
+static PARAM_C3: ParamMapping = ParamMapping {
+    wkt2_name: "C3",
+    epsg_code: 0,
+    wkt1_name: None,
+    unit_type: UnitType::Unknown,
+    proj_name: None,
+};
 static PARAMS_AFFINE_PARAMETRIC_TRANSFORMATION: [&ParamMapping; 6] = [
     &PARAM_A0, &PARAM_A1, &PARAM_A2, &PARAM_B0, &PARAM_B1, &PARAM_B2,
+];
+static PARAMS3_DAFFINE_PARAMETRIC_TRANSFORMATION: [&ParamMapping; 12] = [
+    &PARAM_A0, &PARAM_A1, &PARAM_A2, &PARAM_A3, &PARAM_B0, &PARAM_B1, &PARAM_B2, &PARAM_B3,
+    &PARAM_C0, &PARAM_C1, &PARAM_C2, &PARAM_C3,
 ];
 static PARAM_ORDINATE1_EVAL_POINT_TARGET_CRS: ParamMapping = ParamMapping {
     wkt2_name: "Ordinate 1 of evaluation point in target CRS",
@@ -823,6 +891,88 @@ static PARAMS_SIMILARITY_TRANSFORMATION: [&ParamMapping; 4] = [
     &PARAM_ORDINATE2_EVAL_POINT_TARGET_CRS,
     &PARAM_SCALE_FACTOR_FOR_SOURCE_CRSAXES,
     &PARAM_ROTATION_ANGLE_OF_SOURCE_CRSAXES,
+];
+static PARAM_BIN_GRID_ORIGIN_I: ParamMapping = ParamMapping {
+    wkt2_name: "Bin grid origin I",
+    epsg_code: 8733,
+    wkt1_name: None,
+    unit_type: UnitType::Scale,
+    proj_name: None,
+};
+static PARAM_BIN_GRID_ORIGIN_J: ParamMapping = ParamMapping {
+    wkt2_name: "Bin grid origin J",
+    epsg_code: 8734,
+    wkt1_name: None,
+    unit_type: UnitType::Scale,
+    proj_name: None,
+};
+static PARAM_BIN_GRID_ORIGIN_EASTING: ParamMapping = ParamMapping {
+    wkt2_name: "Bin grid origin Easting",
+    epsg_code: 8735,
+    wkt1_name: None,
+    unit_type: UnitType::Linear,
+    proj_name: None,
+};
+static PARAM_BIN_GRID_ORIGIN_NORTHING: ParamMapping = ParamMapping {
+    wkt2_name: "Bin grid origin Northing",
+    epsg_code: 8736,
+    wkt1_name: None,
+    unit_type: UnitType::Linear,
+    proj_name: None,
+};
+static PARAM_SCALE_FACTOR_OF_BIN_GRID: ParamMapping = ParamMapping {
+    wkt2_name: "Scale factor of bin grid",
+    epsg_code: 8737,
+    wkt1_name: None,
+    unit_type: UnitType::Scale,
+    proj_name: None,
+};
+static PARAM_BIN_WIDTH_ON_IAXIS: ParamMapping = ParamMapping {
+    wkt2_name: "Bin width on I-axis",
+    epsg_code: 8738,
+    wkt1_name: None,
+    unit_type: UnitType::Linear,
+    proj_name: None,
+};
+static PARAM_BIN_WIDTH_ON_JAXIS: ParamMapping = ParamMapping {
+    wkt2_name: "Bin width on J-axis",
+    epsg_code: 8739,
+    wkt1_name: None,
+    unit_type: UnitType::Linear,
+    proj_name: None,
+};
+static PARAM_MAP_GRID_BEARING_OF_BIN_GRID_JAXIS: ParamMapping = ParamMapping {
+    wkt2_name: "Map grid bearing of bin grid J-axis",
+    epsg_code: 8740,
+    wkt1_name: None,
+    unit_type: UnitType::Angular,
+    proj_name: None,
+};
+static PARAM_BIN_NODE_INCREMENT_ON_IAXIS: ParamMapping = ParamMapping {
+    wkt2_name: "Bin node increment on I-axis",
+    epsg_code: 8741,
+    wkt1_name: None,
+    unit_type: UnitType::Scale,
+    proj_name: None,
+};
+static PARAM_BIN_NODE_INCREMENT_ON_JAXIS: ParamMapping = ParamMapping {
+    wkt2_name: "Bin node increment on J-axis",
+    epsg_code: 8742,
+    wkt1_name: None,
+    unit_type: UnitType::Scale,
+    proj_name: None,
+};
+static PARAMS_SEISMIC_BIN_GRID: [&ParamMapping; 10] = [
+    &PARAM_BIN_GRID_ORIGIN_I,
+    &PARAM_BIN_GRID_ORIGIN_J,
+    &PARAM_BIN_GRID_ORIGIN_EASTING,
+    &PARAM_BIN_GRID_ORIGIN_NORTHING,
+    &PARAM_SCALE_FACTOR_OF_BIN_GRID,
+    &PARAM_BIN_WIDTH_ON_IAXIS,
+    &PARAM_BIN_WIDTH_ON_JAXIS,
+    &PARAM_MAP_GRID_BEARING_OF_BIN_GRID_JAXIS,
+    &PARAM_BIN_NODE_INCREMENT_ON_IAXIS,
+    &PARAM_BIN_NODE_INCREMENT_ON_JAXIS,
 ];
 static PARAM_XTRANSLATION: ParamMapping = ParamMapping {
     wkt2_name: "X-axis translation",
@@ -1215,7 +1365,7 @@ static PARAM_TINOFFSET_FILE: ParamMapping = ParamMapping {
 };
 static PARAMS_TINOFFSET_FILE: [&ParamMapping; 1] = [&PARAM_TINOFFSET_FILE];
 
-pub(crate) static PROJECTION_METHOD_MAPPINGS: [MethodMapping; 98] = [
+pub(crate) static PROJECTION_METHOD_MAPPINGS: [MethodMapping; 99] = [
     MethodMapping {
         wkt2_name: "Transverse Mercator",
         epsg_code: 9807,
@@ -2000,9 +2150,17 @@ pub(crate) static PROJECTION_METHOD_MAPPINGS: [MethodMapping; 98] = [
         proj_name_aux: None,
         params: &PARAMS_GEOGRAPHIC_TOPOCENTRIC,
     },
+    MethodMapping {
+        wkt2_name: "Transverse Mercator Zoned Grid System",
+        epsg_code: 9824,
+        wkt1_name: None,
+        proj_name_main: Some("tmerczoned"),
+        proj_name_aux: None,
+        params: &PARAMS_TRANSVERSE_MERCATOR_ZONED,
+    },
 ];
 
-pub(crate) static OTHER_METHOD_MAPPINGS: [MethodMapping; 60] = [
+pub(crate) static OTHER_METHOD_MAPPINGS: [MethodMapping; 63] = [
     MethodMapping {
         wkt2_name: "Change of Vertical Unit",
         epsg_code: 1069,
@@ -2076,12 +2234,36 @@ pub(crate) static OTHER_METHOD_MAPPINGS: [MethodMapping; 60] = [
         params: &PARAMS_AFFINE_PARAMETRIC_TRANSFORMATION,
     },
     MethodMapping {
+        wkt2_name: "3D Affine parametric transformation",
+        epsg_code: 0,
+        wkt1_name: None,
+        proj_name_main: None,
+        proj_name_aux: None,
+        params: &PARAMS3_DAFFINE_PARAMETRIC_TRANSFORMATION,
+    },
+    MethodMapping {
         wkt2_name: "Similarity transformation",
         epsg_code: 9621,
         wkt1_name: None,
         proj_name_main: None,
         proj_name_aux: None,
         params: &PARAMS_SIMILARITY_TRANSFORMATION,
+    },
+    MethodMapping {
+        wkt2_name: "P6 I=J+90 seismic bin grid coordinate operation",
+        epsg_code: 9666,
+        wkt1_name: None,
+        proj_name_main: None,
+        proj_name_aux: None,
+        params: &PARAMS_SEISMIC_BIN_GRID,
+    },
+    MethodMapping {
+        wkt2_name: "P6 I=J-90 seismic bin grid coordinate operation",
+        epsg_code: 1049,
+        wkt1_name: None,
+        proj_name_main: None,
+        proj_name_aux: None,
+        params: &PARAMS_SEISMIC_BIN_GRID,
     },
     MethodMapping {
         wkt2_name: "Pole rotation (GRIB convention)",
@@ -2485,7 +2667,7 @@ pub(crate) static OTHER_METHOD_MAPPINGS: [MethodMapping; 60] = [
     },
 ];
 
-pub(crate) static METHOD_NAME_CODES: [(&str, i32); 104] = [
+pub(crate) static METHOD_NAME_CODES: [(&str, i32); 107] = [
     ("Transverse Mercator", 9807),
     ("Transverse Mercator (South Orientated)", 9808),
     ("Lambert Conic Conformal (1SP)", 9801),
@@ -2531,6 +2713,8 @@ pub(crate) static METHOD_NAME_CODES: [(&str, i32); 104] = [
     ("Longitude rotation", 9601),
     ("Affine parametric transformation", 9624),
     ("Similarity transformation", 9621),
+    ("P6 I=J+90 seismic bin grid coordinate operation", 9666),
+    ("P6 I=J-90 seismic bin grid coordinate operation", 1049),
     ("Coordinate Frame rotation (geocentric domain)", 1032),
     ("Coordinate Frame rotation full matrix (geocen)", 1132),
     ("Coordinate Frame rotation (geog2D domain)", 9607),
@@ -2608,9 +2792,10 @@ pub(crate) static METHOD_NAME_CODES: [(&str, i32); 104] = [
         "Geocentric translations using NEU velocity grid (gtg)",
         1144,
     ),
+    ("Transverse Mercator Zoned Grid System", 9824),
 ];
 
-pub(crate) static PARAM_NAME_CODES: [(&str, i32); 78] = [
+pub(crate) static PARAM_NAME_CODES: [(&str, i32); 90] = [
     ("Co-latitude of cone axis", 1036),
     ("Latitude of natural origin", 8801),
     ("Longitude of natural origin", 8802),
@@ -2680,6 +2865,16 @@ pub(crate) static PARAM_NAME_CODES: [(&str, i32); 78] = [
     ("Ordinate 1 of evaluation point", 8617),
     ("Ordinate 2 of evaluation point", 8618),
     ("Ordinate 3 of evaluation point", 8667),
+    ("Bin grid origin I", 8733),
+    ("Bin grid origin J", 8734),
+    ("Bin grid origin Easting", 8735),
+    ("Bin grid origin Northing", 8736),
+    ("Scale factor of bin grid", 8737),
+    ("Bin width on I-axis", 8738),
+    ("Bin width on J-axis", 8739),
+    ("Map grid bearing of bin grid J-axis", 8740),
+    ("Bin node increment on I-axis", 8741),
+    ("Bin node increment on J-axis", 8742),
     ("Geocentric translation file", 8727),
     ("Inclination in latitude", 8730),
     ("Inclination in longitude", 8731),
@@ -2689,6 +2884,8 @@ pub(crate) static PARAM_NAME_CODES: [(&str, i32); 78] = [
     ("Point motion velocity north grid file", 1072),
     ("Source epoch", 1068),
     ("Target epoch", 1069),
+    ("Initial longitude", 8830),
+    ("Zone width", 8831),
 ];
 
 pub(crate) static PARAMS_ESRI_EQUIDISTANT_CYLINDRICAL: [EsriParamMapping; 4] = [

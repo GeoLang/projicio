@@ -1,3 +1,3 @@
 Candidate operations found: 2
-unknown id, NKG_ETRF00 to ETRF97@2000.0 + ETRF97@2000.0 to ETRF97@1999.5 using nkgrf03vel_realigned + Conversion from SWEREF99 (geocentric) to SWEREF99 (geog2D), 0.01 m, Sweden - onshore and offshore., at least one grid missing
-unknown id, Conversion from NKG_ETRF00 to NKG_ETRF00 (geographic) + Ballpark geographic offset from NKG_ETRF00 (geographic) to SWEREF99, unknown accuracy, World, has ballpark transformation
+unknown id, NKG_ETRF00 to ETRF97@2000.0 + ETRF97@2000.0 to ETRF97@1999.5 using nkgrf03vel_realigned + Conversion from ETRS89-SWE [SWEREF 99] (geocentric) to ETRS89-SWE [SWEREF 99] (geog2D), 0.01 m, Sweden - onshore and offshore., at least one grid missing
+unknown id, Conversion from NKG_ETRF00 to NKG_ETRF00 (geographic) + Ballpark geographic offset from NKG_ETRF00 (geographic) to ETRS89-SWE [SWEREF 99], unknown accuracy, World, has ballpark transformation

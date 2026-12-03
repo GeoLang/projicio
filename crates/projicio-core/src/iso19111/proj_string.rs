@@ -1453,6 +1453,8 @@ const LATITUDE_MERCATOR_1SP: ProjParameter = ProjParameter {
 };
 const LATITUDE_STANDARD_PARALLEL: ProjParameter = parameter(8832, "lat_ts", Angular);
 const PROJECTION_PLANE_ORIGIN_HEIGHT: ProjParameter = parameter(1039, "h_0", Linear);
+const INITIAL_LONGITUDE: ProjParameter = parameter(8830, "lon_0", Angular);
+const ZONE_WIDTH: ProjParameter = parameter(8831, "width", Angular);
 
 const NATURAL_ORIGIN: &[ProjParameter] = &[
     LATITUDE_NATURAL_ORIGIN,
@@ -1579,6 +1581,14 @@ const COLOMBIA_URBAN: &[ProjParameter] = &[
     FALSE_NORTHING,
     PROJECTION_PLANE_ORIGIN_HEIGHT,
 ];
+const TRANSVERSE_MERCATOR_ZONED: &[ProjParameter] = &[
+    LATITUDE_NATURAL_ORIGIN,
+    INITIAL_LONGITUDE,
+    ZONE_WIDTH,
+    SCALE_FACTOR_K0,
+    FALSE_EASTING,
+    FALSE_NORTHING,
+];
 
 struct ProjMethod {
     epsg_code: Option<i32>,
@@ -1614,7 +1624,7 @@ const fn method_without_epsg_code(
 }
 
 // parammappings.cpp gProjectionMethodMappings for the PROJ names projicio reads, in its order
-static PROJ_METHODS: [ProjMethod; 42] = [
+static PROJ_METHODS: [ProjMethod; 43] = [
     method(9807, "tmerc", None, NATURAL_ORIGIN_SCALE_K),
     method(9808, "tmerc", Some("axis=wsu"), NATURAL_ORIGIN_SCALE_K),
     method(9822, "aea", None, ALBERS),
@@ -1657,6 +1667,7 @@ static PROJ_METHODS: [ProjMethod; 42] = [
     method(1078, "eqearth", None, LONGITUDE_NATURAL_ORIGIN_ONLY),
     method(9813, "labrd", None, LABORDE),
     method(1052, "col_urban", None, COLOMBIA_URBAN),
+    method(9824, "tmerczoned", None, TRANSVERSE_MERCATOR_ZONED),
 ];
 
 fn method_of_code(epsg_code: i32) -> &'static ProjMethod {
@@ -2083,7 +2094,7 @@ fn projected_crs(step: &Step, title: &str) -> Result<(ProjectedCrs, bool), Error
             deprecated: false,
             base_crs: Box::new(wgs84_geographic_crs()),
             conversion: Conversion {
-                name: "unnamed".to_string(),
+                name: UNKNOWN.to_string(),
                 ..conversion
             },
             coordinate_system,
@@ -2322,6 +2333,19 @@ mod tests {
         assert_eq!(si_parameter(&crs, 8807), 10_000_000.0);
         let datum = crs.base_crs.datum.ellipsoid();
         assert_eq!(datum.name, "WGS 84");
+    }
+
+    #[test]
+    fn tmerczoned_reads_as_the_transverse_mercator_zoned_grid_system() {
+        // projinfo 9.9.0 -o WKT2:2019 on this string writes method 9824 with initial longitude -180 and zone width 6
+        let crs = projected(
+            "+proj=tmerczoned +lat_0=0 +lon_0=-180 +width=6 +k_0=0.9996 +x_0=500000 +y_0=0 +datum=WGS84 +units=m +no_defs +type=crs",
+        );
+        assert_eq!(method_code(&crs), 9824);
+        assert!((si_parameter(&crs, 8830) - (-180.0f64).to_radians()).abs() < 1e-15);
+        assert!((si_parameter(&crs, 8831) - 6.0f64.to_radians()).abs() < 1e-15);
+        assert_eq!(si_parameter(&crs, 8805), 0.9996);
+        assert_eq!(si_parameter(&crs, 8806), 500_000.0);
     }
 
     #[test]

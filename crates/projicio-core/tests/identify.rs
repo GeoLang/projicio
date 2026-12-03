@@ -405,7 +405,7 @@ fn compound_crs_with_an_engineering_component_is_found_through_its_vertical_crs_
     let Crs::Compound(compound) = &crs else {
         panic!("a CompoundCRS reads as a compound CRS");
     };
-    // projinfo --identify -q 'ENGCRS["Site grid",EDATUM["Site datum"],CS[Cartesian,2],AXIS["easting (x)",east,LENGTHUNIT["metre",1]],AXIS["northing (y)",north,LENGTHUNIT["metre",1]]]' prints "Identification match count: 0"
+    // projinfo --identify -q -o WKT2_2019 'ENGCRS["Site grid",EDATUM["Site datum"],CS[Cartesian,2],AXIS["easting (x)",east,LENGTHUNIT["metre",1]],AXIS["northing (y)",north,LENGTHUNIT["metre",1]]]' prints "Identification match count: 0"
     assert!(compound.components[0].identify().unwrap().is_empty());
 }
 
@@ -571,7 +571,7 @@ fn compd_cs_with_towgs84_is_found_at_25_by_its_name_and_by_its_bound_horizontal_
 
 #[test]
 fn bound_crs_of_a_grid_to_wgs84_is_refused_as_projinfo_refuses_it() {
-    // PROJ_NETWORK=OFF projinfo --identify -q -o WKT2_2019 --single-line "$(cat clarke_1866_with_conus_nadgrids.proj) +type=crs" > clarke_1866_with_conus_nadgrids.projinfo.txt
+    // PROJ_NETWORK=OFF projinfo --identify -q -o WKT2_2019 --single-line "$(cat clarke_1866_with_conus_nadgrids.proj) +type=crs" > clarke_1866_with_conus_nadgrids.projinfo.txt 2>&1
     let text = identify_data("clarke_1866_with_conus_nadgrids.proj");
     let crs = Crs::from_proj_string(text.trim_end()).unwrap();
     let projinfo = identify_data("clarke_1866_with_conus_nadgrids.projinfo.txt");

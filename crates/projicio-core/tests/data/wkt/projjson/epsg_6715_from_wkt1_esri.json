@@ -10,7 +10,7 @@
     "axis": [
       {
         "name": "Easting",
-        "abbreviation": "",
+        "abbreviation": "E",
         "direction": "east",
         "unit": {
           "type": "LinearUnit",
@@ -20,7 +20,7 @@
       },
       {
         "name": "Northing",
-        "abbreviation": "",
+        "abbreviation": "N",
         "direction": "north",
         "unit": {
           "type": "LinearUnit",

@@ -164,26 +164,19 @@ impl AzimuthalEquidistant {
         match self.mode {
             Mode::Equatorial | Mode::Oblique => {
                 let cosphi_x_coslam = cosphi * coslam;
-                let y = if self.mode == Mode::Equatorial {
-                    cosphi_x_coslam
-                } else {
-                    self.sinph0 * sinphi + self.cosph0 * cosphi_x_coslam
-                };
-                if (y.abs() - 1.0).abs() < TOL {
-                    if y < 0.0 {
-                        return Err(outside_domain());
-                    }
-                    return Ok(self.geodesic_forward(lp));
+                // aeqd.cpp takes c from atan2 of hypot and cos, acos loses digits near the centre and the antipode
+                let cosc = self.sinph0 * sinphi + self.cosph0 * cosphi_x_coslam;
+                let t = self.cosph0 * sinphi - self.sinph0 * cosphi_x_coslam;
+                let sinc = (cosphi * sinlam).hypot(t);
+                if cosc < TOL - 1.0 {
+                    return Err(outside_domain());
                 }
-                let c = y.acos();
-                let k = c / c.sin();
-                let x = k * cosphi * sinlam;
-                let y = if self.mode == Mode::Equatorial {
-                    k * sinphi
+                let k = if sinc == 0.0 {
+                    1.0
                 } else {
-                    k * (self.cosph0 * sinphi - self.sinph0 * cosphi_x_coslam)
+                    sinc.atan2(cosc) / sinc
                 };
-                Ok(Coord::new(x, y))
+                Ok(Coord::new(k * cosphi * sinlam, k * t))
             }
             Mode::NorthPole | Mode::SouthPole => {
                 let (phi, coslam) = if self.mode == Mode::NorthPole {

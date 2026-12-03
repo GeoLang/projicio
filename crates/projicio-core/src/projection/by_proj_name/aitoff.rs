@@ -7,38 +7,59 @@ use crate::projection::epsg_method::math::outside_domain;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
-#[derive(Clone, Copy)]
-enum AitoffMode {
-    Aitoff,
-    WinkelTripel { cos_phi1: f64 },
+fn aitoff_forward(lambda: f64, phi: f64) -> Coord {
+    let sin_half_lambda = (0.5 * lambda).sin();
+    let sin_phi = phi.sin();
+    let cos_phi = phi.cos();
+    // aitoff_s_forward takes alpha from atan2, acos loses the relative accuracy near the origin
+    let sin_alpha = (cos_phi * sin_half_lambda).hypot(sin_phi);
+    let alpha_over_sin_alpha = if sin_alpha == 0.0 {
+        1.0
+    } else {
+        sin_alpha.atan2(cos_phi * (0.5 * lambda).cos()) / sin_alpha
+    };
+    Coord::new(
+        2.0 * cos_phi * sin_half_lambda * alpha_over_sin_alpha,
+        sin_phi * alpha_over_sin_alpha,
+    )
 }
 
-struct Aitoff {
-    mode: AitoffMode,
-}
-
-impl Aitoff {
-    fn forward_xy(&self, lambda: f64, phi: f64) -> Coord {
-        let c = 0.5 * lambda;
-        let d = (phi.cos() * c.cos()).acos();
-        let (x, y) = if d != 0.0 {
-            let y = 1.0 / d.sin();
-            (2.0 * d * phi.cos() * c.sin() * y, y * (d * phi.sin()))
-        } else {
-            (0.0, 0.0)
-        };
-        match self.mode {
-            AitoffMode::Aitoff => Coord::new(x, y),
-            AitoffMode::WinkelTripel { cos_phi1 } => {
-                Coord::new((x + lambda * cos_phi1) * 0.5, (y + phi) * 0.5)
-            }
-        }
-    }
-}
+struct Aitoff;
 
 impl ClassicProjection for Aitoff {
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
-        Ok(self.forward_xy(lp.lambda, lp.phi))
+        Ok(aitoff_forward(lp.lambda, lp.phi))
+    }
+
+    fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
+        // aitoff_s_inverse_closed, whose domain is the ellipse x^2 + 4 y^2 <= (2 pi)^2 covering the sphere twice
+        let half_x = 0.5 * xy.x;
+        let alpha = half_x.hypot(xy.y);
+        if alpha > PI {
+            return Err(outside_domain());
+        }
+        let sin_alpha = alpha.sin();
+        let phi = if alpha == 0.0 {
+            xy.y
+        } else {
+            (xy.y / alpha * sin_alpha).asin()
+        };
+        let lambda = 2.0 * (half_x * sin_alpha).atan2(alpha * alpha.cos());
+        Ok(LambdaPhi { lambda, phi })
+    }
+}
+
+struct WinkelTripel {
+    cos_phi1: f64,
+}
+
+impl ClassicProjection for WinkelTripel {
+    fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
+        let aitoff = aitoff_forward(lp.lambda, lp.phi);
+        Ok(Coord::new(
+            (aitoff.x + lp.lambda * self.cos_phi1) * 0.5,
+            (aitoff.y + lp.phi) * 0.5,
+        ))
     }
 
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
@@ -52,6 +73,7 @@ impl ClassicProjection for Aitoff {
                 phi: 0.0,
             });
         }
+        let cos_phi1 = self.cos_phi1;
         let mut phi = xy.y;
         let mut lambda = xy.x;
         let mut iteration;
@@ -70,22 +92,12 @@ impl ClassicProjection for Aitoff {
                     return Err(outside_domain());
                 }
                 let d = d.acos() / denominator;
-                let mut f1 = 2.0 * d * c * cp * sl;
-                let mut f2 = d * c * sp;
-                let mut f1p = 2.0 * (sl * cl * sp * cp / c - d * sp * sl);
-                let mut f1l = cp * cp * sl * sl / c + d * cp * cl * sp * sp;
-                let mut f2p = sp * sp * cl / c + d * sl * sl * cp;
-                let mut f2l = 0.5 * (sp * cp * sl / c - d * sp * cp * cp * sl * cl);
-                if let AitoffMode::WinkelTripel { cos_phi1 } = self.mode {
-                    f1 = 0.5 * (f1 + lambda * cos_phi1);
-                    f2 = 0.5 * (f2 + phi);
-                    f1p *= 0.5;
-                    f1l = 0.5 * (f1l + cos_phi1);
-                    f2p = 0.5 * (f2p + 1.0);
-                    f2l *= 0.5;
-                }
-                f1 -= xy.x;
-                f2 -= xy.y;
+                let f1 = 0.5 * (2.0 * d * c * cp * sl + lambda * cos_phi1) - xy.x;
+                let f2 = 0.5 * (d * c * sp + phi) - xy.y;
+                let f1p = sl * cl * sp * cp / c - d * sp * sl;
+                let f1l = 0.5 * (cp * cp * sl * sl / c + d * cp * cl * sp * sp + cos_phi1);
+                let f2p = 0.5 * (sp * sp * cl / c + d * sl * sl * cp + 1.0);
+                let f2l = 0.25 * (sp * cp * sl / c - d * sp * cp * cp * sl * cl);
                 let determinant = f1p * f2l - f2p * f1l;
                 let dl = ((f2 * f1p - f1 * f2p) / determinant) % PI;
                 let dp = (f1 * f2l - f2 * f1l) / determinant;
@@ -107,13 +119,22 @@ impl ClassicProjection for Aitoff {
             if phi < -FRAC_PI_2 {
                 phi -= 2.0 * (phi + FRAC_PI_2);
             }
-            let at_pole = (phi.abs() - FRAC_PI_2).abs() < EPSILON;
-            if at_pole && matches!(self.mode, AitoffMode::Aitoff) {
-                lambda = 0.0;
-            }
-            let xy_solution = self.forward_xy(lambda, phi);
+            // aitoff_s_inverse checks the solution with the acos form of the Aitoff forward, not aitoff_s_forward's atan2 form
+            let half_lambda = 0.5 * lambda;
+            let d = (phi.cos() * half_lambda.cos()).acos();
+            let (aitoff_x, aitoff_y) = if d != 0.0 {
+                let y = 1.0 / d.sin();
+                (
+                    2.0 * d * phi.cos() * half_lambda.sin() * y,
+                    y * (d * phi.sin()),
+                )
+            } else {
+                (0.0, 0.0)
+            };
+            let x_solution = (aitoff_x + lambda * cos_phi1) * 0.5;
+            let y_solution = (aitoff_y + phi) * 0.5;
             let solution_above_epsilon =
-                (xy.x - xy_solution.x).abs() > EPSILON || (xy.y - xy_solution.y).abs() > EPSILON;
+                (xy.x - x_solution).abs() > EPSILON || (xy.y - y_solution).abs() > EPSILON;
             if !solution_above_epsilon {
                 break;
             }
@@ -131,9 +152,7 @@ impl ClassicProjection for Aitoff {
 }
 
 pub(super) fn aitoff(setup: &ProjectionSetup) -> Result<ProjNamedProjection, SetupError> {
-    Ok(setup.projection(Aitoff {
-        mode: AitoffMode::Aitoff,
-    }))
+    Ok(setup.projection(Aitoff))
 }
 
 pub(super) fn wintri(setup: &ProjectionSetup) -> Result<ProjNamedProjection, SetupError> {
@@ -149,7 +168,5 @@ pub(super) fn wintri(setup: &ProjectionSetup) -> Result<ProjNamedProjection, Set
     } else {
         FRAC_2_PI
     };
-    Ok(setup.projection(Aitoff {
-        mode: AitoffMode::WinkelTripel { cos_phi1 },
-    }))
+    Ok(setup.projection(WinkelTripel { cos_phi1 }))
 }

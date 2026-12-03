@@ -1,7 +1,7 @@
 {
   "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
   "type": "ConcatenatedOperation",
-  "name": "NTF (Paris) to RGF93 v1 (2)",
+  "name": "NTF (Paris) to ETRS89-FRA [RGF93 v1] (2)",
   "source_crs": {
     "type": "GeographicCRS",
     "name": "NTF (Paris)",
@@ -57,10 +57,11 @@
   },
   "target_crs": {
     "type": "GeographicCRS",
-    "name": "RGF93 v1",
+    "name": "ETRS89-FRA [RGF93 v1]",
     "datum": {
       "type": "GeodeticReferenceFrame",
       "name": "Reseau Geodesique Francais 1993 v1",
+      "anchor_epoch": 1993,
       "ellipsoid": {
         "name": "GRS 1980",
         "semi_major_axis": 6378137,
@@ -88,7 +89,7 @@
       "authority": "EPSG",
       "code": 4171
     },
-    "remarks": "See CRS code 7084 for alternate system with axes reversed used by IGN for GIS purposes. Replaced by RGF93 v2 (CRS code 9777) from 2010-06-18."
+    "remarks": "See CRS code 7084 for alternate system with axes reversed used by IGN for GIS purposes. Replaced by ETRS89-FRA [RGF93 v2] (CRS code 9777) from 2010-06-18."
   },
   "steps": [
     {
@@ -211,7 +212,7 @@
     },
     {
       "type": "Transformation",
-      "name": "Inverse of RGF93 v1 to NTF (2)",
+      "name": "Inverse of ETRS89-FRA [RGF93 v1] to NTF (2)",
       "source_crs": {
         "type": "GeographicCRS",
         "name": "NTF",
@@ -248,10 +249,11 @@
       },
       "target_crs": {
         "type": "GeographicCRS",
-        "name": "RGF93 v1",
+        "name": "ETRS89-FRA [RGF93 v1]",
         "datum": {
           "type": "GeodeticReferenceFrame",
           "name": "Reseau Geodesique Francais 1993 v1",
+          "anchor_epoch": 1993,
           "ellipsoid": {
             "name": "GRS 1980",
             "semi_major_axis": 6378137,
@@ -279,7 +281,7 @@
           "authority": "EPSG",
           "code": 4171
         },
-        "remarks": "See CRS code 7084 for alternate system with axes reversed used by IGN for GIS purposes. Replaced by RGF93 v2 (CRS code 9777) from 2010-06-18."
+        "remarks": "See CRS code 7084 for alternate system with axes reversed used by IGN for GIS purposes. Replaced by ETRS89-FRA [RGF93 v2] (CRS code 9777) from 2010-06-18."
       },
       "method": {
         "name": "HORIZONTAL_SHIFT_GTIFF"
@@ -299,7 +301,7 @@
         "authority": "INVERSE(DERIVED_FROM(EPSG))",
         "code": 15958
       },
-      "remarks": "Emulation using NTv2 method of NTF to RGF93 v1 (1), code 9327. Note that grid file parameters are of opposite sign. May be taken as approximate CT to ETRS89 or WGS 84 (see codes 15959 and 15960). Also used to transform later realizations of RGF93 to NTF."
+      "remarks": "Emulation using NTv2 method of NTF to ETRS89-FRA [RGF93 v1] (1), code 9327. Note that grid file parameters are of opposite sign. May be taken as approximate CT to ETRS89 or WGS 84 (see codes 15959 and 15960). Also used to transform later realizations of RGF93 to NTF."
     }
   ],
   "accuracy": "1.0",

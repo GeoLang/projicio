@@ -2,9 +2,9 @@
 
 use std::f64::consts::FRAC_PI_2;
 
-use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use super::{ForwardAndInverse, ProjNamedProjection, ProjectionSetup, SetupError};
 use crate::projection::epsg_method::math::{MeridianDistance, aasin, outside_domain};
-use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
+use crate::projection::epsg_method::{ClassicProjection, EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error};
 
 const EPS10: f64 = 1e-10;
@@ -104,15 +104,18 @@ impl ClassicProjection for SphericalSinusoidal {
     }
 }
 
-pub(super) fn sinu(setup: &ProjectionSetup) -> Result<ProjNamedProjection, SetupError> {
-    let shape = &setup.ellipsoid;
+pub(super) fn sinusoidal(shape: &EllipsoidConstants) -> Box<dyn ClassicProjection + Send + Sync> {
     if shape.es == 0.0 {
-        return Ok(setup.projection(SphericalSinusoidal::new(0.0, 1.0)));
+        return Box::new(SphericalSinusoidal::new(0.0, 1.0));
     }
-    Ok(setup.projection(EllipsoidalSinusoidal {
+    Box::new(EllipsoidalSinusoidal {
         es: shape.es,
         meridian_distance: MeridianDistance::new(shape.n),
-    }))
+    })
+}
+
+pub(super) fn sinu(setup: &ProjectionSetup) -> Result<ProjNamedProjection, SetupError> {
+    Ok(setup.with_forward_and_inverse(ForwardAndInverse::Classic(sinusoidal(&setup.ellipsoid))))
 }
 
 pub(super) fn eck6(setup: &ProjectionSetup) -> Result<ProjNamedProjection, SetupError> {

@@ -10,7 +10,7 @@ const N_ITER: usize = 10;
 const I_ITER: usize = 20;
 const ITOL: f64 = 1e-12;
 
-pub(super) struct Polyconic {
+pub(crate) struct Polyconic {
     ml0: f64,
     phi0: f64,
     form: Form,
@@ -30,7 +30,7 @@ fn outside_domain() -> Error {
 }
 
 impl Polyconic {
-    pub(super) fn new(shape: &EllipsoidConstants, phi0: f64) -> Self {
+    pub(crate) fn new(shape: &EllipsoidConstants, phi0: f64) -> Self {
         if shape.es == 0.0 {
             return Self {
                 ml0: -phi0,

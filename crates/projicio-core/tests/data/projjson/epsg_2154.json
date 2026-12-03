@@ -1,13 +1,14 @@
 {
   "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
   "type": "ProjectedCRS",
-  "name": "RGF93 v1 / Lambert-93",
+  "name": "ETRS89-FRA [RGF93 v1] / Lambert-93",
   "base_crs": {
     "type": "GeographicCRS",
-    "name": "RGF93 v1",
+    "name": "ETRS89-FRA [RGF93 v1]",
     "datum": {
       "type": "GeodeticReferenceFrame",
       "name": "Reseau Geodesique Francais 1993 v1",
+      "anchor_epoch": 1993,
       "ellipsoid": {
         "name": "GRS 1980",
         "semi_major_axis": 6378137,
@@ -35,7 +36,7 @@
       "authority": "EPSG",
       "code": 4171
     },
-    "remarks": "See CRS code 7084 for alternate system with axes reversed used by IGN for GIS purposes. Replaced by RGF93 v2 (CRS code 9777) from 2010-06-18."
+    "remarks": "See CRS code 7084 for alternate system with axes reversed used by IGN for GIS purposes. Replaced by ETRS89-FRA [RGF93 v2] (CRS code 9777) from 2010-06-18."
   },
   "conversion": {
     "name": "Lambert-93",

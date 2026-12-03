@@ -575,7 +575,7 @@ fn methods_outside_the_port_raise_naming_the_code() {
         "{error}"
     );
 
-    // PROJ 9.8.1 has no PROJ string for the time-specific methods
+    // PROJ 9.9.0 has no PROJ string for the time-specific methods
     let time_specific = seven_parameters([1.0, 2.0, 3.0], [0.1, 0.2, 0.3], ARC_SECOND, 1.0);
     for method_code in [1065, 1066] {
         let error = geocentric_transformation_from_epsg_method(method_code, &time_specific)

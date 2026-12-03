@@ -6,7 +6,9 @@ use super::execution::{ExecutionPlan, pipeline_key};
 use super::extent::AreaOfUse;
 use crate::Error;
 use crate::iso19111::authority_factory::create_coordinate_operation;
-use crate::iso19111::coordinate_operation::{build_operation_name, modified_identifiers};
+use crate::iso19111::coordinate_operation::{
+    build_operation_name, modified_identifiers, unsplit_inverse_name,
+};
 use crate::iso19111::datum::Ellipsoid;
 use crate::iso19111::metadata::Identifier;
 use crate::iso19111::operation::{Conversion, operations_are_strictly_equivalent};
@@ -247,6 +249,29 @@ impl CandidateOperation {
         self
     }
 
+    pub(crate) fn interpolation_crs(&self) -> Option<&Crs> {
+        match &self.operation {
+            CoordinateOperation::Transformation(transformation) => {
+                transformation.interpolation_crs.as_deref()
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn with_interpolation_crs(mut self, interpolation: &Crs) -> Self {
+        // proj's setInterpolationCRS, whose value the setCRSsUpdateInverse after it gives the inverse too
+        let interpolation = Arc::new(interpolation.clone());
+        if let CoordinateOperation::Transformation(transformation) = &mut self.operation {
+            transformation.interpolation_crs = Some(interpolation.clone());
+        }
+        if let Some(Some(CoordinateOperation::Transformation(inverted))) =
+            self.inverted_steps.first_mut()
+        {
+            inverted.interpolation_crs = Some(interpolation);
+        }
+        self
+    }
+
     pub fn inverse(&self) -> Result<Self, Error> {
         let mut steps = Vec::new();
         let mut inverted_steps = Vec::new();
@@ -392,10 +417,7 @@ fn inverse_name(operation: &CoordinateOperation) -> String {
                 .join(" + ");
         }
         if forward_name != build_operation_name(operation_type, source, target) {
-            if forward_name.contains(" + ") {
-                return format!("{INVERSE_OF}'{forward_name}'");
-            }
-            return format!("{INVERSE_OF}{forward_name}");
+            return unsplit_inverse_name(forward_name);
         }
     }
     build_operation_name(operation_type, target, source)

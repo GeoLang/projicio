@@ -581,15 +581,12 @@ fn reversed_grid_file_inverts_an_inverse() {
     else {
         panic!("EPSG:9890 is a transformation");
     };
-    assert_eq!(
-        rgf93_to_ntf.name,
-        "Inverse of Inverse of RGF93 v2 to NTF (2)"
-    );
+    assert_eq!(rgf93_to_ntf.name, "ETRS89-FRA [RGF93 v2] to NTF (2)");
     assert_eq!(
         rgf93_to_ntf.method.name,
         "Inverse of HORIZONTAL_SHIFT_GTIFF"
     );
-    assert_eq!(rgf93_to_ntf.source_crs.name(), "RGF93 v2");
+    assert_eq!(rgf93_to_ntf.source_crs.name(), "ETRS89-FRA [RGF93 v2]");
     assert_eq!(
         rgf93_to_ntf.parameter_values[0].value,
         ParameterValue::Filename("fr_ign_ntf_r93.tif".to_string())
@@ -603,7 +600,10 @@ fn reversed_grid_file_inverts_an_inverse() {
     let CoordinateOperation::Transformation(reversed_step) = &ntf_paris_to_rgf93.steps[1] else {
         panic!("the second step of EPSG:7811 is a transformation");
     };
-    assert_eq!(reversed_step.name, "Inverse of RGF93 v1 to NTF (2)");
+    assert_eq!(
+        reversed_step.name,
+        "Inverse of ETRS89-FRA [RGF93 v1] to NTF (2)"
+    );
     assert_eq!(reversed_step.method.name, "HORIZONTAL_SHIFT_GTIFF");
     assert_eq!(
         reversed_step.identifiers[0].code_space,

@@ -6,6 +6,18 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-03: EPSG:32600 and EPSG:32700 transform and write `+proj=tmerczoned` as PROJ 9.9.0
+  does, and the PROJ string reader reads `+proj=tmerczoned`. The seismic bin grid methods
+  9666 and 1049 run and write their affine step, with the map grid's unit conversion and
+  axis swap. The method tables come from PROJ 9.9.0's parammappings.cpp.
+- 2026-12-03: `ProjPipeline` runs PROJ 9.9.0's polyhedral.cpp projections tsea, dsea, isea and
+  ivea, with `+net`, `+dual`, `+orient`, `+orient_lat`, `+orient_lon`, `+azi`, `+lat_0` and
+  `+lon_0`, scaled to the authalic radius on an ellipsoid. isea replaces the 9.8.1 port, so
+  `+mode`, `+resolution` and `+aperture` are ignored as PROJ 9.9.0 ignores them, and its inverse
+  runs for every option.
+- 2026-12-03: `ProjPipeline` runs PROJ 9.9.0's new projections hourglass and interrupted,
+  where they raised. interrupted takes `+base=` cass, poly, sinu or tmerc and refuses any
+  other base, as PROJ does.
 - 2026-12-02: `ProjPipeline` runs the PROJ projections boggs, collg, crast, denoy, fahey,
   fouc_s, hatano, larr, lask, mbt_fps, mbtfpp, mbtfpq, nell, nell_h, nicol and urm5, where
   they raised. boggs, denoy, larr, lask, nicol and urm5 have no inverse, as in PROJ.
@@ -552,6 +564,29 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-03: CRS reading follows PROJ 9.9.0. WKT1 and PROJ string conversions are named
+  "unknown", where they were "unnamed", and the ESRI Gauss Kruger one "unknown (Gauss
+  Kruger)". WKT axes named Easting and Northing without an abbreviation get E and N. A
+  projected CRS promoted to 3D has its ellipsoidal height in the unit of its first axis, and
+  a WKT1 COMPD_CS whose ellipsoidal VERT_CS unit differs from the projected CRS unit raises.
+  Two adjacent translation-only helmert steps sum when either is inverted, and two inverted
+  helmerts with opposite values are dropped.
+- 2026-12-03: `create_operations` follows PROJ 9.9.0's operation search. Between a CRS on a
+  datum ensemble and one on another datum it adds the operations through the ensemble's
+  members, so EPSG:3906 to EPSG:4258 also lists the MGI 1901 operations to ETRS89-SVN,
+  ETRS89-SRB and ETRS89-XKX. Compound to compound searches also go through the 3D form of a
+  vertical transformation's interpolation CRS, operations with an xyzgridshift step sort
+  ahead once accuracy and area tie, and the NTF (Paris) tie-break uses the ETRS89-FRA
+  [RGF93 v1] names.
+- 2026-12-03: spherical aeqd, aitoff and wintri forwards take the angular distance from atan2
+  as PROJ 9.9.0 does, which keeps accuracy near the centre and the antipode. aitoff inverts in
+  closed form on the whole ellipse, where it iterated, so `+over` gives longitudes past 180.
+  The inverse of a transformation named "Inverse of X" is named "X".
+- 2026-12-03: the projinfo, cs2cs and cct fixtures under `tests/data` and the tool output the
+  tests quote are PROJ 9.9.0's with EPSG v13.102, where they were PROJ 9.8.1's, and the
+  `test_operationfactory` excerpts are cut from 9.9.0. `crs_axes.tsv` adds the eight EPSG CRSs
+  the 9.9.0 gie suites name. EPSG:11005 and PROJ:EPSG_6364_TO_EPSG_5703 keep their 9.8.1
+  fixtures, as 9.9.0 builds neither.
 - 2026-12-02: the gie and GIGS suites under `tests/data` are PROJ 9.8.1's, where they were
   PROJ master 8cf4fde's. builtins.gie and epsg_grid.gie lose master's cases, hourglass.gie,
   interrupted.gie and the two tinshift_gpkg files go, and GIGS 5110 is `5110.gie.failing`.

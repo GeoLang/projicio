@@ -130,7 +130,7 @@ fn between_epochs_with_grids(
 
 #[test]
 fn time_dependent_operations_run_at_the_source_epoch_between_epochs() {
-    // printf '50 10 0\n' | PROJ_NETWORK=OFF cs2cs -d 12 "EPSG:9000@2025" "EPSG:8999@2025", which projinfo writes with +proj=set +v_4=2025 before the time-dependent helmert
+    // printf '50 10 0\n' | PROJ_NETWORK=OFF cs2cs -d 12 --s_epoch 2025 --t_epoch 2025 EPSG:9000 EPSG:8999, which projinfo writes with +proj=set +v_4=2025 before the time-dependent helmert
     let operations =
         CandidateOperations::between_epochs(&crs(9000), 2025.0, &crs(8999), 2025.0).unwrap();
     let [latitude, longitude, _] = operations.convert([50.0, 10.0, 0.0]).unwrap();
@@ -143,7 +143,7 @@ fn time_dependent_operations_run_at_the_source_epoch_between_epochs() {
 
 #[test]
 fn epoch_change_inside_a_datum_pivot_matches_cs2cs() {
-    // printf '60 -100 100\n50 -75 20\n' | PROJ_NETWORK=OFF cs2cs -d 12 "EPSG:8254@2010" "EPSG:7912@2020"
+    // printf '60 -100 100\n50 -75 20\n' | PROJ_NETWORK=OFF cs2cs -d 12 --s_epoch 2010 --t_epoch 2020 EPSG:8254 EPSG:7912
     let Some(directory) = proj_data_directory(&["ca_nrc_NAD83v70VG.tif"]) else {
         return;
     };
@@ -180,9 +180,9 @@ fn coordinate_epoch_on_a_static_crs_raises() {
 
 #[test]
 fn point_motion_between_epochs_matches_cs2cs() {
-    // printf '60 -100 100\n50 -75 20\n' | cs2cs -d 12 "EPSG:8254@2010" "EPSG:8254@2020"
+    // printf '60 -100 100\n50 -75 20\n' | cs2cs -d 12 --s_epoch 2010 --t_epoch 2020 EPSG:8254 EPSG:8254
     // printf '60 -100 100\n' | cs2cs -d 12 --s_epoch 2020 --t_epoch 2010 EPSG:8254 EPSG:8254
-    // printf '60 -100\n' | cs2cs -d 12 "EPSG:8255@2010" "EPSG:8255@2020"
+    // printf '60 -100\n' | cs2cs -d 12 --s_epoch 2010 --t_epoch 2020 EPSG:8255 EPSG:8255
     let Some(directory) = proj_data_directory(&["ca_nrc_NAD83v70VG.tif"]) else {
         return;
     };
@@ -230,7 +230,7 @@ fn candidate_names(operations: &CandidateOperations) -> Vec<&str> {
 fn compound_crs_between_epochs_moves_its_points_in_the_geographic_3d_crs_as_cs2cs() {
     // projinfo -s EPSG:8255+9245 --s_epoch 2010 -t EPSG:8255+9245 --t_epoch 2020 --spatial-test intersects --grid-check discard_missing --summary
     // printf '60 -100 100\n50 -75 20\n' | PROJ_NETWORK=OFF cs2cs -d 12 --s_epoch 2010 --t_epoch 2020 EPSG:8255+9245 EPSG:8255+9245
-    // printf '60 -100 100.084559104452\n' | PROJ_NETWORK=OFF cs2cs -d 12 "EPSG:8255+9245@2020" "EPSG:8255+9245@2010"
+    // printf '60 -100 100.084559104452\n' | PROJ_NETWORK=OFF cs2cs -d 12 --s_epoch 2020 --t_epoch 2010 EPSG:8255+9245 EPSG:8255+9245
     let Some(directory) = proj_data_directory(&["ca_nrc_NAD83v70VG.tif", "ca_nrc_CGG2013an83.tif"])
     else {
         return;
@@ -268,8 +268,8 @@ fn compound_crs_between_epochs_moves_its_points_in_the_geographic_3d_crs_as_cs2c
 #[test]
 fn nad83_csrs_v7_and_cgvd2013a_2002_height_at_2002_go_through_nad83_csrs_v4_as_cs2cs() {
     // projinfo -s EPSG:8255+20034 --s_epoch 2002 -t EPSG:8254 --t_epoch 2002 --spatial-test intersects --grid-check discard_missing --summary
-    // printf '60 -100 100\n50 -75 20\n' | PROJ_NETWORK=OFF cs2cs -d 12 "EPSG:8255+20034@2002" "EPSG:8254@2002"
-    // printf '60 -100 58.433000564575\n' | PROJ_NETWORK=OFF cs2cs -d 12 "EPSG:8254@2002" "EPSG:8255+20034@2002"
+    // printf '60 -100 100\n50 -75 20\n' | PROJ_NETWORK=OFF cs2cs -d 12 --s_epoch 2002 --t_epoch 2002 EPSG:8255+20034 EPSG:8254
+    // printf '60 -100 58.433000564575\n' | PROJ_NETWORK=OFF cs2cs -d 12 --s_epoch 2002 --t_epoch 2002 EPSG:8254 EPSG:8255+20034
     let Some(directory) = proj_data_directory(&["ca_nrc_CGG2013an83.tif"]) else {
         return;
     };
@@ -379,7 +379,7 @@ fn compound_crs_chain_through_geographic_3d_runs_each_half_at_its_own_epoch_as_c
 
 #[test]
 fn gravsoft_point_motion_between_epochs_matches_cs2cs() {
-    // printf '60 20 100\n' | cs2cs -d 12 "EPSG:8403@2000" "EPSG:8403@2010"
+    // printf '60 20 100\n' | cs2cs -d 12 --s_epoch 2000 --t_epoch 2010 EPSG:8403 EPSG:8403
     let Some(directory) = proj_data_directory(&["eur_nkg_nkgrf17vel.tif"]) else {
         return;
     };
@@ -528,7 +528,7 @@ fn new_zealand_deformation_model_runs_as_cct() {
 
 #[test]
 fn new_zealand_deformation_model_without_an_epoch_falls_back_as_cs2cs() {
-    // printf -- '-41.3 174.8 100\n' | cs2cs -d 12 EPSG:7907 EPSG:4959 prints the point unchanged, and "EPSG:7907@2020" EPSG:4959 prints -41.300006681462 174.800004845881 100
+    // printf -- '-41.3 174.8 100\n' | cs2cs -d 12 EPSG:7907 EPSG:4959 prints the point unchanged, and --s_epoch 2020 EPSG:7907 EPSG:4959 prints -41.300006681462 174.800004845881 100
     let Some(directory) = proj_data_directory(&["nz_linz_nzgd2000-20180701.json"]) else {
         return;
     };

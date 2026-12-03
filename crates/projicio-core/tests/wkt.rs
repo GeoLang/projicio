@@ -1489,6 +1489,53 @@ fn compd_cs_of_a_horizontal_crs_and_its_geographic_crs_reads_as_a_3d_crs() {
             projinfo_text(expected)
         );
     }
+}
+
+#[test]
+fn compd_cs_of_a_projected_crs_in_feet_takes_its_height_in_feet_or_raises() {
+    // PROJ 9.9.0 projinfo -q -o WKT2_2019 of each COMPD_CS
+    let nad83 = "GEOGCS[\"NAD83\",DATUM[\"North_American_Datum_1983\",SPHEROID[\"GRS 1980\",6378137,298.257222101]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]";
+    let long_island = format!(
+        "PROJCS[\"NAD83 / New York Long Island (ftUS)\",{nad83},PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"latitude_of_origin\",40.1666666666667],PARAMETER[\"central_meridian\",-74],PARAMETER[\"standard_parallel_1\",41.0333333333333],PARAMETER[\"standard_parallel_2\",40.6666666666667],PARAMETER[\"false_easting\",984250],PARAMETER[\"false_northing\",0],UNIT[\"US survey foot\",0.304800609601219],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]]"
+    );
+    let nad83_3d = "GEOGCS[\"NAD83\",DATUM[\"North_American_Datum_1983\",SPHEROID[\"GRS 1980\",6378137,298.257222101]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433],AXIS[\"Longitude\",EAST],AXIS[\"Latitude\",NORTH],AXIS[\"Ellipsoidal height\",UP]]";
+    let Crs::Projected(projected) = parse_wkt(
+        "Long Island + NAD83 3D",
+        &format!("COMPD_CS[\"Long Island + NAD83 3D\",{long_island},{nad83_3d}]"),
+    ) else {
+        panic!("a projected CRS and its geographic 3D CRS read as a projected 3D CRS");
+    };
+    let axes: Vec<(&str, &str, &str)> = projected
+        .coordinate_system
+        .axes
+        .iter()
+        .map(|axis| {
+            (
+                axis.name.as_str(),
+                axis.abbreviation.as_str(),
+                axis.unit.name.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        axes,
+        [
+            ("Easting", "E", "US survey foot"),
+            ("Northing", "N", "US survey foot"),
+            ("Ellipsoidal height", "h", "US survey foot")
+        ]
+    );
+    assert_eq!(projected.conversion.name, "unknown");
+
+    let ellipsoidal_height_in_metres = "VERT_CS[\"ellipsoidal height\",VERT_DATUM[\"Ellipsoid\",2002],UNIT[\"metre\",1],AXIS[\"Up\",UP]]";
+    let err = Crs::from_wkt(&format!(
+        "COMPD_CS[\"Long Island + h\",{long_island},{ellipsoidal_height_in_metres}]"
+    ))
+    .unwrap_err();
+    assert!(
+        matches!(&err, Error::InvalidWkt(message) if message == "All axis of a CartesianCS must have the same unit"),
+        "{err}"
+    );
     // projinfo raises the same message for this COMPD_CS
     let nad27 = "GEOGCS[\"NAD27\",DATUM[\"North_American_Datum_1927\",SPHEROID[\"Clarke 1866\",6378206.4,294.978698213898]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]";
     let err = Crs::from_wkt(&format!(

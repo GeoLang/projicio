@@ -370,7 +370,7 @@ projicio-wasm:         WebAssembly bindings, built with wasm-pack build --target
 
 Every EPSG CRS, deprecated ones included, builds from the registry.
 A projected CRS transforms when `from_epsg_method` implements its conversion method, see
-below, except method 9824 (EPSG:32600 and EPSG:32700), which PROJ 9.8.1 cannot export. A
+below. A
 conversion whose EPSG method code PROJ has no mapping for runs the method PROJ
 finds by name, with a missing scale factor taken as 1 and any other missing parameter as 0,
 and a conversion named Popular Visualisation Mercator runs as web Mercator on WGS 84, as

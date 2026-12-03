@@ -45,12 +45,13 @@ mod gstmerc;
 mod hammer;
 mod hatano;
 mod healpix;
+mod hourglass;
 mod igh;
 mod igh_o;
 mod imoll;
 mod imoll_o;
 mod imw_p;
-mod isea;
+mod interrupted;
 mod lagrng;
 mod larr;
 mod lask;
@@ -72,6 +73,7 @@ mod ob_tran;
 mod ocea;
 mod oea;
 mod patterson;
+mod polyhedral;
 mod putp2;
 mod putp3;
 mod putp4p;
@@ -85,6 +87,8 @@ mod s2;
 mod sch;
 mod sconics;
 mod som;
+mod sphere;
+mod sphere_latitude;
 mod spilhaus;
 mod stere;
 mod sts;
@@ -98,6 +102,7 @@ mod urmfps;
 mod vandg;
 mod vandg2;
 mod vandg4;
+mod vec3;
 mod wag2;
 mod wag3;
 mod wag7;
@@ -304,7 +309,7 @@ impl ProjNamedProjection {
 type Constructor = fn(&ProjectionSetup) -> Result<ProjNamedProjection, SetupError>;
 
 // pj_list.h names, each with the PJ_PROJECTION setup function of its file in PROJ's src/projections
-const PROJ_NAMED_PROJECTIONS: [(&str, Constructor); 133] = [
+const PROJ_NAMED_PROJECTIONS: [(&str, Constructor); 138] = [
     ("adams_hemi", adams::adams_hemi),
     ("adams_ws1", adams::adams_ws1),
     ("adams_ws2", adams::adams_ws2),
@@ -327,6 +332,7 @@ const PROJ_NAMED_PROJECTIONS: [(&str, Constructor); 133] = [
     ("comill", comill::comill),
     ("crast", crast::crast),
     ("denoy", denoy::denoy),
+    ("dsea", polyhedral::dsea),
     ("eck1", eck1::eck1),
     ("eck2", eck2::eck2),
     ("eck3", eck3::eck3),
@@ -351,12 +357,15 @@ const PROJ_NAMED_PROJECTIONS: [(&str, Constructor); 133] = [
     ("hammer", hammer::hammer),
     ("hatano", hatano::hatano),
     ("healpix", healpix::healpix),
+    ("hourglass", hourglass::hourglass),
     ("igh", igh::igh),
     ("igh_o", igh_o::igh_o),
     ("imoll", imoll::imoll),
     ("imoll_o", imoll_o::imoll_o),
     ("imw_p", imw_p::imw_p),
-    ("isea", isea::isea),
+    ("interrupted", interrupted::interrupted),
+    ("isea", polyhedral::isea),
+    ("ivea", polyhedral::ivea),
     ("kav5", sts::kav5),
     ("kav7", eck3::kav7),
     ("lagrng", lagrng::lagrng),
@@ -419,6 +428,7 @@ const PROJ_NAMED_PROJECTIONS: [(&str, Constructor); 133] = [
     ("tobmerc", tobmerc::tobmerc),
     ("tpeqd", tpeqd::tpeqd),
     ("tpers", nsper::tpers),
+    ("tsea", polyhedral::tsea),
     ("ups", stere::ups),
     ("urm5", urm5::urm5),
     ("urmfps", urmfps::urmfps),

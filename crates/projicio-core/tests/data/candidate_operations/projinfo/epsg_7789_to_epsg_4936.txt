@@ -1,6 +1,17 @@
-Candidate operations found: 5
+Candidate operations found: 16
+EPSG:8880, ITRF2014 to ETRF2014 (2), 0.0 m, Europe - onshore and offshore - ETRF extent - approximately 16°W to 33°E and 33°N to 84°N., time-dependent operation
+EPSG:8366, ITRF2014 to ETRF2014 (1), 0.0 m, Europe - onshore and offshore - ETRF extent - approximately 16°W to 33°E and 33°N to 84°N., time-dependent operation
+EPSG:10574, ITRF2014 to ETRF2020 (1), 0.001 m, Europe - onshore and offshore - ETRF extent - approximately 16°W to 33°E and 33°N to 84°N., time-dependent operation
+EPSG:8405, ITRF2014 to ETRF2000 (1), 0.01 m, Europe - onshore and offshore - ETRF extent - approximately 16°W to 33°E and 33°N to 84°N., time-dependent operation
+EPSG:10815, ITRF2014 to NKG_ETRF14 (1), 0.001 m, Denmark, Estonia, Finland, Latvia, Lithuania, and Sweden - onshore and offshore; Norway - onshore, nearshore, and offshore southeast of a line joining Haugesund and the western limit of the Norway-Denmark maritime boundary., at least one grid missing, time-dependent operation
+EPSG:10817, ITRF2014 to ETRS89-NOR [EUREF89] (1), 0.006 m, Norway - onshore., at least one grid missing, time-dependent operation
 NKG:ITRF2014_TO_NO, ITRF2014 to ETRS89(NO), 0.01 m, Norway - onshore., at least one grid missing, time-dependent operation
+EPSG:10824, ITRF2014 to ETRS89-SWE [SWEREF 99] (1), 0.004 m, Sweden - onshore and offshore., at least one grid missing, time-dependent operation
+EPSG:10816, ITRF2014 to ETRS89-FIN [EUREF-FIN] (1), 0.004 m, Finland - onshore and offshore., at least one grid missing, time-dependent operation
 NKG:ITRF2014_TO_FI, ITRF2014 to ETRS89(FI)), 0.01 m, Finland - onshore and offshore., at least one grid missing, time-dependent operation
+EPSG:10894, ITRF2014 to ETRS89-DNK (1), 0.006 m, Denmark - onshore and offshore., at least one grid missing, time-dependent operation
 NKG:ITRF2014_TO_DK, ITRF2014 to ETRS89(DK), 0.01 m, Denmark - onshore and offshore., at least one grid missing, time-dependent operation
+NKG:ITRF2014_TO_LV, ITRF2014 to ETRS89 (LKS-92), 0.01 m, Latvia - onshore and offshore., at least one grid missing, time-dependent operation
+EPSG:10818, ITRF2014 to ETRS89-LTU [LKS94] (1), 0.013 m, Lithuania - onshore and offshore., at least one grid missing, time-dependent operation
+EPSG:10825, ITRF2014 to ETRS89-EST [EST97] (1), 0.005 m, Estonia - onshore and offshore., at least one grid missing, time-dependent operation
 NKG:ITRF2014_TO_EE, ITRF2014 to ETRS89 (EUREF-EST97), 0.01 m, Estonia - onshore and offshore., at least one grid missing, time-dependent operation
-unknown id, Ballpark geocentric translation from ITRF2014 to ETRS89, unknown accuracy, World, has ballpark transformation

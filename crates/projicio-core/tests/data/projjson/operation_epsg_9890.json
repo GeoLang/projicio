@@ -1,13 +1,14 @@
 {
   "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
   "type": "Transformation",
-  "name": "Inverse of Inverse of RGF93 v2 to NTF (2)",
+  "name": "ETRS89-FRA [RGF93 v2] to NTF (2)",
   "source_crs": {
     "type": "GeographicCRS",
-    "name": "RGF93 v2",
+    "name": "ETRS89-FRA [RGF93 v2]",
     "datum": {
       "type": "GeodeticReferenceFrame",
       "name": "Reseau Geodesique Francais 1993 v2",
+      "anchor_epoch": 2009,
       "ellipsoid": {
         "name": "GRS 1980",
         "semi_major_axis": 6378137,
@@ -35,7 +36,7 @@
       "authority": "EPSG",
       "code": 9777
     },
-    "remarks": "Replaces RGF93 v1 (CRS code 4171) from 2010-06-18. Replaced by RGF93 v2b (CRS code 9782) from 2021-01-05. See CRS code 9779 for alternate system with axes reversed used by IGN for GIS purposes."
+    "remarks": "Replaces ETRS89-FRA [RGF93 v1] (CRS code 4171) from 2010-06-18. Replaced by ETRS89-FRA [RGF93 v2b] (CRS code 9782) from 2021-01-05. See CRS code 9779 for alternate system with axes reversed used by IGN for GIS purposes."
   },
   "target_crs": {
     "type": "GeographicCRS",
@@ -97,5 +98,5 @@
     "authority": "DERIVED_FROM(EPSG)",
     "code": 9890
   },
-  "remarks": "Emulation of transformation NTF to RGF93 v2 (1), code 9888. Note that grid file parameters are of opposite sign. Parameter file is from RGF93 v1 to NTF (code 15958), assuming that RGF93 v1 is equivalent to RGF93 v2 within the accuracy of the CT."
+  "remarks": "Emulation of transformation NTF to ETRS89-FRA [RGF93 v2] (1), code 9888. Note that grid file parameters are of opposite sign. Parameter file is from ETRS89-FRA [RGF93 v1] to NTF (code 15958), assuming that ETRS89-FRA [RGF93 v1] is equivalent to ETRS89-FRA [RGF93 v2] within the accuracy of the CT."
 }

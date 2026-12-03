@@ -10,13 +10,13 @@
     "axis": [
       {
         "name": "Easting",
-        "abbreviation": "",
+        "abbreviation": "E",
         "direction": "east",
         "unit": "metre"
       },
       {
         "name": "Northing",
-        "abbreviation": "",
+        "abbreviation": "N",
         "direction": "north",
         "unit": "metre"
       }

@@ -1,5 +1,7 @@
 TEST(operation, geogCRS_to_geogCRS_context_default) {
     auto authFactory =
+        AuthorityFactory::create(DatabaseContext::create(), std::string());
+    auto authFactoryEPSG =
         AuthorityFactory::create(DatabaseContext::create(), "EPSG");
     auto ctxt = CoordinateOperationContext::create(authFactory, nullptr, 0);
     ctxt->setSpatialCriterion(
@@ -10,13 +12,16 @@ TEST(operation, geogCRS_to_geogCRS_context_default) {
     // Directly found in database
     {
         auto list = CoordinateOperationFactory::create()->createOperations(
-            authFactory->createCoordinateReferenceSystem("4179"), // Pulkovo 42
-            authFactory->createCoordinateReferenceSystem("4258"), // ETRS89
+            authFactoryEPSG->createCoordinateReferenceSystem(
+                "4179"), // Pulkovo 42
+            authFactoryEPSG->createCoordinateReferenceSystem("4258"), // ETRS89
             ctxt);
         ASSERT_EQ(list.size(), 3U);
         // Romania has a larger area than Poland (given our approx formula)
-        EXPECT_EQ(list[0]->getEPSGCode(), 15994); // Romania - 3m
-        EXPECT_EQ(list[1]->getEPSGCode(), 1644);  // Poland - 1m
+        EXPECT_EQ(list[0]->nameStr(),
+                  "Pulkovo 1942(58) to ETRS89 (4)"); // Romania - 3m
+        EXPECT_EQ(list[0]->getEPSGCode(), 15994);    // Romania - 3m
+        EXPECT_EQ(list[1]->getEPSGCode(), 1644);     // Poland - 1m
         EXPECT_EQ(list[2]->nameStr(),
                   "Ballpark geographic offset from Pulkovo 1942(58) to ETRS89");
 
@@ -35,13 +40,12 @@ TEST(operation, geogCRS_to_geogCRS_context_default) {
     // Reverse case
     {
         auto list = CoordinateOperationFactory::create()->createOperations(
-            authFactory->createCoordinateReferenceSystem("4258"),
-            authFactory->createCoordinateReferenceSystem("4179"), ctxt);
+            authFactoryEPSG->createCoordinateReferenceSystem("4258"),
+            authFactoryEPSG->createCoordinateReferenceSystem("4179"), ctxt);
         ASSERT_EQ(list.size(), 3U);
         // Romania has a larger area than Poland (given our approx formula)
         EXPECT_EQ(list[0]->nameStr(),
-                  "Inverse of Pulkovo 1942(58) to ETRS89 (4)"); // Romania - 3m
-
+                  "Inverse of Pulkovo 1942(58) to ETRS89 (4)");
         EXPECT_EQ(
             list[0]->exportToPROJString(PROJStringFormatter::create().get()),
             "+proj=pipeline +step +proj=axisswap +order=2,1 +step "

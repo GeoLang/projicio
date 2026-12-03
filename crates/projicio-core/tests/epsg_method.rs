@@ -228,19 +228,13 @@ fn utm_grid_system_parameters(false_northing: f64) -> [(u32, f64); 6] {
 
 #[test]
 fn transverse_mercator_zoned_grid_system_north() {
-    // PROJ 9.8.1 has no tmerczoned and cs2cs prints `* * inf` for EPSG:32600 and EPSG:32700.
-    // These references are tmerc at the zone's central meridian with x_0 = 500000 + zone * 1000000.
-    // cct takes longitude then latitude, the rows below keep latitude first.
-    // printf '15 52 0 0\n' | cct -d 6 +proj=tmerc +lat_0=0 +lon_0=15 +k=0.9996 +x_0=33500000 +y_0=0 +ellps=WGS84
-    // printf -- '-74 40 0 0\n' | cct -d 6 +proj=tmerc +lat_0=0 +lon_0=-75 +k=0.9996 +x_0=18500000 +y_0=0 +ellps=WGS84
-    // printf '179 10 0 0\n' | cct -d 6 +proj=tmerc +lat_0=0 +lon_0=177 +k=0.9996 +x_0=60500000 +y_0=0 +ellps=WGS84
+    // printf '52 15\n40 -74\n10 179\n' | cs2cs -f %.6f EPSG:4326 EPSG:32600 with PROJ 9.9.0
     let forward = [
         [52.0, 15.0, 33500000.000000, 5761038.212590],
         [40.0, -74.0, 18585360.461843, 4428236.064633],
         [10.0, 179.0, 60719233.138834, 1106077.129706],
     ];
-    // printf '18585360.461843 4428236.064633 0 0\n' | cct -I -d 12 +proj=tmerc +lat_0=0 +lon_0=-75 +k=0.9996 +x_0=18500000 +y_0=0 +ellps=WGS84
-    // printf '60719233.138834 1106077.129706 0 0\n' | cct -I -d 12 +proj=tmerc +lat_0=0 +lon_0=177 +k=0.9996 +x_0=60500000 +y_0=0 +ellps=WGS84
+    // printf '18585360.461843 4428236.064633\n60719233.138834 1106077.129706\n' | cs2cs -f %.12f EPSG:32600 EPSG:4326 with PROJ 9.9.0
     let inverse = [
         [
             18585360.461843,
@@ -267,15 +261,12 @@ fn transverse_mercator_zoned_grid_system_north() {
 
 #[test]
 fn transverse_mercator_zoned_grid_system_south() {
-    // references are tmerc at the zone's central meridian, as in the northern test
-    // printf '25 -30 0 0\n' | cct -d 6 +proj=tmerc +lat_0=0 +lon_0=27 +k=0.9996 +x_0=35500000 +y_0=10000000 +ellps=WGS84
-    // printf -- '-56 -20 0 0\n' | cct -d 6 +proj=tmerc +lat_0=0 +lon_0=-57 +k=0.9996 +x_0=21500000 +y_0=10000000 +ellps=WGS84
+    // printf -- '-30 25\n-20 -56\n' | cs2cs -f %.6f EPSG:4326 EPSG:32700 with PROJ 9.9.0
     let forward = [
         [-30.0, 25.0, 35307084.894821, 6679530.713502],
         [-20.0, -56.0, 21604609.323832, 7788206.443835],
     ];
-    // printf '35307084.894821 6679530.713502 0 0\n' | cct -I -d 12 +proj=tmerc +lat_0=0 +lon_0=27 +k=0.9996 +x_0=35500000 +y_0=10000000 +ellps=WGS84
-    // printf '21604609.323832 7788206.443835 0 0\n' | cct -I -d 12 +proj=tmerc +lat_0=0 +lon_0=-57 +k=0.9996 +x_0=21500000 +y_0=10000000 +ellps=WGS84
+    // printf '35307084.894821 6679530.713502\n21604609.323832 7788206.443835\n' | cs2cs -f %.12f EPSG:32700 EPSG:4326 with PROJ 9.9.0
     let inverse = [
         [
             35307084.894821,

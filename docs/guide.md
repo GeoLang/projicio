@@ -5,11 +5,11 @@ How projicio resolves CRSs, what it embeds, how datum shifts and grids work, how
 ## CRS Coverage
 
 `Transform::new(from, to)` reads each side into the ISO 19111 model and builds the
-candidate operations PROJ 9.8.1's `proj_create_crs_to_crs` builds between the two, see
+candidate operations using the port of PROJ 9.8.1's `proj_create_crs_to_crs`, see
 [choosing an operation](#choosing-an-operation-between-two-crss). A side is one of:
 
 - an EPSG code, `"EPSG:27700"` or `"27700"`, built from the embedded registry, which holds
-  every EPSG CRS of every kind, the 7199 current ones and the 525 deprecated ones
+  8,004 EPSG CRSs, including deprecated entries
 - WKT1 (GDAL or ESRI) or WKT2, such as the content of a `.prj` file
 - PROJJSON
 - a PROJ string, legacy input read as PROJ's `PROJStringParser` reads it
@@ -156,7 +156,7 @@ equals `projinfo [-k operation] <authority>:<code> -o PROJJSON -q` once the `sco
 `area` members, and the `remarks` members of objects other than coordinate operations, are
 dropped from both.
 
-The data is a binary blob generated from PROJ 9.8.1's proj.db (EPSG v12.029) by
+The data is a binary blob generated from PROJ 9.9.0's proj.db (EPSG v13.102) by
 `tools/gen-epsg-registry`, a package outside the workspace so that building or testing
 projicio never builds SQLite. The generator refuses a proj.db from any other PROJ
 release:
@@ -167,9 +167,9 @@ cargo run --manifest-path tools/gen-epsg-registry/Cargo.toml -- --proj-db /usr/s
 
 It prints each section's size and the blob's size after gzip.
 `crates/projicio-core/data/epsg.provenance.json` records the EPSG and PROJ versions it
-came from, its checksum and its record counts. CI builds proj.db from the PROJ 9.8.1
-release tarball and regenerates the blob with `--check` to prove it still matches byte
-for byte.
+came from, its checksum and its record counts. To verify that the blob
+regenerates byte for byte, build `proj.db` from the PROJ 9.9.0 release
+tarball and add `--check` to the generator command.
 
 The WKT method and parameter tables (`src/iso19111/wkt/mappings.rs`) and the ESRI name
 table (`data/esri_names.tsv`, 1.4 MB, embedded) come from a
@@ -292,10 +292,10 @@ Projections are ported from PROJ 9.8.1. The test suite checks them against IOGP 
 Note 7-2 worked examples, NOAA NGS datasheets and IGN's published Lambert-93 constants.
 
 The parity suite compares transforms against C PROJ's `cs2cs`. CI runs it weekly against
-PROJ 9.8.1 (`.github/workflows/parity.yml`), and locally it runs with:
+PROJ 9.9.0 (`.github/workflows/parity.yml`). To run against a local build:
 
 ```bash
-PROJICIO_CS2CS=/usr/bin/cs2cs cargo test -p projicio-core --test proj_parity -- --ignored
+PROJICIO_CS2CS=/path/to/proj-9.9.0/bin/cs2cs cargo test -p projicio-core --test proj_parity -- --ignored
 ```
 
 `tools/proj-agreement` measures agreement with `cs2cs` over every current EPSG CRS and

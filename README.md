@@ -5,9 +5,9 @@
 
 Pure-Rust coordinate reference system and map projection engine.
 
-Transforms coordinates, heights included, between the 7199 current EPSG CRSs of every kind
-and the 525 deprecated ones, picking the coordinate operation PROJ 9.8.1 would pick, without
-linking C PROJ or GDAL.
+Transforms coordinates and heights using an embedded registry of 8,004 EPSG
+CRSs, including deprecated entries. The registry comes from PROJ 9.9.0.
+Transform execution runs in pure Rust.
 
 [Documentation](https://geolang.github.io/projicio/) · [GitHub](https://github.com/GeoLang/projicio)
 
@@ -38,8 +38,8 @@ linking C PROJ or GDAL.
 - **Projections, datum shifts and grids by EPSG method**: 38 projection methods, Helmert
   and other datum transformations, and NTv2, NTv1, CTable2, GTX and PROJ GeoTIFF horizontal,
   geoid and vertical offset grids and PROJ's JSON triangulations (TIN) you register at runtime
-- **EPSG metadata**: names, deprecation, datums and areas of use, generated from PROJ
-  9.8.1's proj.db and embedded, in the WebAssembly build too
+- **EPSG metadata**: names, deprecation, datums and areas of use from the
+  PROJ 9.9.0 database (EPSG v13.102), embedded in native and WebAssembly builds
 - **CLI and WebAssembly bindings**, grid registration included
 - **Pure Rust**: no C dependencies and no data files to install
 
@@ -50,7 +50,13 @@ source's z is an ellipsoidal height, as in `cs2cs EPSG:4326 EPSG:5773`.
 
 ## Quick Start
 
+Install the CLI from a checkout. The first transform takes a New York
+longitude and latitude and prints Web Mercator easting, northing and height.
+
 ```bash
+cargo install --path crates/projicio-cli
+projicio transform --from EPSG:4326 --to EPSG:3857 -- -74.006 40.7128
+
 # Transform a coordinate, which prints easting, northing and the height
 projicio transform --from EPSG:4326 --to EPSG:27700 -- -0.1275 51.50722
 
@@ -77,7 +83,7 @@ println!("NYC in Web Mercator: {}, {}", point.x, point.y);
 
 Projections follow the published formulas and are tested against IOGP Guidance Note 7-2,
 NOAA NGS datasheets and IGN's Lambert-93 constants. A parity suite compares transforms with
-PROJ 9.8.1's `cs2cs` weekly in CI. `tools/proj-agreement` measures agreement with `cs2cs`
+PROJ 9.9.0's `cs2cs` weekly in CI. `tools/proj-agreement` measures agreement with `cs2cs`
 over every current EPSG CRS and operation. The current scores are in the
 [guide](docs/guide.md#accuracy).
 

@@ -195,7 +195,9 @@ file differs.
 
 Contains data from the EPSG Dataset, © IOGP, at the version recorded in the provenance
 file, obtained through PROJ's proj.db. Terms of use are at
-[epsg.org](https://epsg.org/terms-of-use.html).
+[epsg.org](https://epsg.org/terms-of-use.html). The ESRI table contains data from Esri's
+[projection-engine-db-doc](https://github.com/Esri/projection-engine-db-doc), copyright
+2010-2018 Environmental Systems Research Institute, Inc., under the Apache License 2.0.
 
 ## Datum shift grids
 

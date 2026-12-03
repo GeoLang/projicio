@@ -125,6 +125,11 @@ under the BSD 3-Clause License, kept in
 gl-matrix, copyright 2015-2021 Brandon Jones and Colin MacKenzie IV, used under its MIT
 license, kept in [LICENSES/gl-matrix-MIT.txt](LICENSES/gl-matrix-MIT.txt).
 
+The ESRI names in `data/esri_names.tsv` come from Esri's
+[projection-engine-db-doc](https://github.com/Esri/projection-engine-db-doc) through PROJ's
+proj.db, copyright 2010-2018 Environmental Systems Research Institute, Inc., used under the
+Apache License 2.0, kept in [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt).
+
 ## License
 
 MPL-2.0, see [LICENSE](LICENSE). projicio-core is `MPL-2.0 AND Apache-2.0 AND BSD-3-Clause AND MIT`, since it includes the Apache-2.0, BSD-3-Clause and MIT code named under Credits.

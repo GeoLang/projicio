@@ -24,6 +24,13 @@ impl Rectangle {
         (self.min_x..=self.max_x).contains(&x) && (self.min_y..=self.max_y).contains(&y)
     }
 
+    fn intersects(&self, other: &Rectangle) -> bool {
+        self.max_x >= other.min_x
+            && self.min_x <= other.max_x
+            && self.max_y >= other.min_y
+            && self.min_y <= other.max_y
+    }
+
     fn halves(&self) -> [Rectangle; 2] {
         // quadtree.hpp splitBounds cuts along x when the rectangle is wider than it is tall
         let (mut first, mut second) = (*self, *self);
@@ -104,6 +111,20 @@ impl Node {
         }
         None
     }
+
+    fn collect_intersecting(&self, window: &Rectangle, found: &mut Vec<usize>) {
+        if !self.rectangle.intersects(window) {
+            return;
+        }
+        for (feature, bounds) in &self.features {
+            if bounds.intersects(window) {
+                found.push(*feature);
+            }
+        }
+        for subnode in &self.subnodes {
+            subnode.collect_intersecting(window, found);
+        }
+    }
 }
 
 pub(super) struct QuadTree {
@@ -129,5 +150,11 @@ impl QuadTree {
     ) -> Option<R> {
         // quadtree.hpp search lists the features of a node before those of its subnodes, and tinshift takes the first match
         self.root.find_map(x, y, &mut found)
+    }
+
+    pub(super) fn features_intersecting(&self, window: &Rectangle) -> Vec<usize> {
+        let mut found = Vec::new();
+        self.root.collect_intersecting(window, &mut found);
+        found
     }
 }

@@ -208,7 +208,7 @@ let t = Transform::new("EPSG:4267", "EPSG:4269").unwrap();
 ```
 
 `register_bytes` takes the file contents instead. NTv2, NTv1, CTable2, GTX, PROJ's GeoTIFF
-grids, PROJ's JSON triangulation (TIN) files and its JSON deformation model master files read. A grid registers under any name PROJ accepts for it: the proj-data file name
+grids, PROJ's JSON and GeoPackage triangulation (TIN) files and its JSON deformation model master files read. A grid registers under any name PROJ accepts for it: the proj-data file name
 (`us_noaa_conus.tif`), its old PROJ name (`conus`), or EPSG's file name (`conus.las`), see
 [horizontal grid transformations by EPSG method](#horizontal-grid-transformations-by-epsg-method).
 Registration is process wide, and a name can be registered once. `Transform::new` reads the
@@ -539,8 +539,8 @@ copies of their grids in NTv2, CTable2 and NTv1 form from PROJ 9.8.1's `data/tes
 (NADCON5) and 9327 (IGN) on proj-data's GeoTIFF grids. It reads them from the directory
 `PROJICIO_PROJ_DATA_DIR` names and fails on a missing one, or without the variable reads
 `/usr/share/proj` and skips each grid that is absent. `vertical_operations` reads
-`mx_inegi_ggm10.tif` for `PROJ:EPSG_6364_TO_EPSG_5703` the same way. CI fetches these seven
-grids from cdn.proj.org with pinned SHA-256 sums and sets the variable. `examples/grid_operation_batch.rs`
+`us_nga_egm08_25.tif` for `PROJ:WGS_84_G1762_TO_EGM2008` and `mx_inegi_ggm10.tif` for a
+`+geoidgrids` CRS the same way. CI fetches these eight grids from cdn.proj.org with pinned SHA-256 sums and sets the variable. `examples/grid_operation_batch.rs`
 runs an EPSG operation by code on the grids in a directory, one case per stdin line.
 
 The TIN methods, Cartesian Grid Offsets by TIN Interpolation (JSON) (1138), Geographic2D
@@ -559,8 +559,22 @@ CRSs, it receives the coordinates unchanged, which are YKJ easting and northing 
 search runs it in its interpolation CRS, EPSG:2393. A point
 outside every triangle raises naming the file, unless the file's `fallback_strategy`
 picks the nearest side or centroid. The parser, the barycentric interpolation, the
-fallback search and the quadtree that finds the triangle are ported from PROJ 9.8.1's
-`tinshift_impl.hpp` and `quadtree.hpp`. `tests/tin_and_nadcon5_operations.rs` compares
+fallback search and the quadtree that finds the triangle are ported from PROJ 9.9.0's
+`tinshift_json_impl.hpp` and `quadtree.hpp`.
+
+A file whose name ends in `.gpkg` or `.GPKG` registers as a GeoPackage triangulation, as
+PROJ 9.9.0's `tinshift.cpp` opens it, with the checks and messages of `tinshift_gpkg.cpp`:
+the `https://proj.org` entry of `gpkg_metadata`, the `vertices` bounding box in
+`gpkg_contents`, and the `vertices` and `triangles_def` tables, all read at registration.
+projicio reads the SQLite file with its own read-only reader (`src/sqlite_file`, written
+from the SQLite file format document): the header, table b-tree pages, records, overflow
+pages, `sqlite_schema` and the column names of each `CREATE TABLE`. It refuses a file in WAL
+mode, since the `-wal` file is not among the registered bytes, UTF-16 text, and WITHOUT
+ROWID tables and generated columns. Where PROJ narrows the triangles through the R-tree
+`rtree_triangles_geom`, projicio searches a quadtree of the same source bounding boxes and
+takes the matches by ascending fid, the order SQLite returns them in. A zero-length `.gpkg`
+raises `Cannot get metadata: no such table: gpkg_metadata`, as PROJ does. Files on
+cdn.proj.org named by URL are not fetched, so register them by that URL. `tests/tin_and_nadcon5_operations.rs` compares
 the four files, EPSG:10778, YKJ + N43 height to YKJ + N60 height and the NADCON5 files
 below against `cct` and `cs2cs`, reading them as
 `horizontal_shift_grid_proj_data_geotiff` does, and CI fetches them too.

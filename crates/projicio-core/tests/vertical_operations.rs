@@ -212,13 +212,13 @@ fn assert_runs_as_cct(code: OperationCode<'_>, fixture: &str) {
 
 #[test]
 fn proj_authority_geoid_operation_runs_forward_and_inverse_as_cct() {
-    let Some(directory) = proj_data_directory(&["mx_inegi_ggm10.tif"]) else {
+    let Some(directory) = proj_data_directory(&["us_nga_egm08_25.tif"]) else {
         return;
     };
-    horizontal_shift_grid::register_from_directory(&directory, "mx_inegi_ggm10.tif").unwrap();
+    horizontal_shift_grid::register_from_directory(&directory, "us_nga_egm08_25.tif").unwrap();
     assert_runs_as_cct(
-        OperationCode::Proj("EPSG_6364_TO_EPSG_5703"),
-        "proj_epsg_6364_to_epsg_5703",
+        OperationCode::Proj("WGS_84_G1762_TO_EGM2008"),
+        "proj_wgs_84_g1762_to_egm2008",
     );
 }
 

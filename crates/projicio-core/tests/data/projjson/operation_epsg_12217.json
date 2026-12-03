@@ -1,13 +1,14 @@
 {
   "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
   "type": "Transformation",
-  "name": "Mexico ITRF2008 to NAVD88 height",
+  "name": "ETRS89-NLD [AGRS2010] to LAT-NLD depth (1)",
   "source_crs": {
     "type": "GeographicCRS",
-    "name": "Mexico ITRF2008",
+    "name": "ETRS89-NLD [AGRS2010]",
     "datum": {
       "type": "GeodeticReferenceFrame",
-      "name": "Mexico ITRF2008",
+      "name": "AGRS2010 (ETRF2000)",
+      "anchor_epoch": 2010.5,
       "ellipsoid": {
         "name": "GRS 1980",
         "semi_major_axis": 6378137,
@@ -39,60 +40,62 @@
     },
     "id": {
       "authority": "EPSG",
-      "code": 6364
+      "code": 11036
     },
-    "remarks": "Replaces Mexico ITRF92 (CRS code 4482) from December 2010."
+    "remarks": "National realization of ETRS89 in the Netherlands, aligned to ETRF2000."
   },
   "target_crs": {
     "type": "VerticalCRS",
-    "name": "NAVD88 height",
+    "name": "LAT-NLD depth",
     "datum": {
       "type": "VerticalReferenceFrame",
-      "name": "North American Vertical Datum 1988"
+      "name": "Lowest Astronomical Tide Netherlands"
     },
     "coordinate_system": {
       "subtype": "vertical",
       "axis": [
         {
-          "name": "Gravity-related height",
-          "abbreviation": "H",
-          "direction": "up",
+          "name": "Depth",
+          "abbreviation": "D",
+          "direction": "down",
           "unit": "metre"
         }
       ]
     },
     "id": {
       "authority": "EPSG",
-      "code": 5703
+      "code": 9287
     }
   },
   "method": {
-    "name": "Geographic3D to GravityRelatedHeight (gtx)",
+    "name": "Geographic3D to Depth (gtx)",
     "id": {
       "authority": "EPSG",
-      "code": 9665
+      "code": 1121
     }
   },
   "parameters": [
     {
       "name": "Geoid (height correction) model file",
-      "value": "mx_inegi_ggm10.tif",
+      "value": "nllat2018.gtx",
       "id": {
         "authority": "EPSG",
         "code": 8666
       }
     }
   ],
-  "scope": "Not known.",
-  "area": "Mexico - onshore.",
+  "accuracy": "0.1",
+  "scope": "Derivation of depths from GNSS observations.",
+  "area": "4859 - Netherlands - offshore and nearshore - east of 2.54° and south of 55.7625°",
   "bbox": {
-    "south_latitude": 14.51,
-    "west_longitude": -118.47,
-    "north_latitude": 32.72,
-    "east_longitude": -86.68
+    "south_latitude": 51.33,
+    "west_longitude": 2.54,
+    "north_latitude": 55.76,
+    "east_longitude": 7.21
   },
   "id": {
-    "authority": "DERIVED_FROM(PROJ)",
-    "code": "EPSG_6364_TO_EPSG_5703"
-  }
+    "authority": "EPSG",
+    "code": 12217
+  },
+  "remarks": "For reversible alternative to this transformation see ETRS89-NLD [AGRS2010] to ETRS89-NLD [AGRS2010] + LAT-NLD depth (1) (code 12218)."
 }

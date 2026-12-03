@@ -342,8 +342,8 @@ fn esri_names_read_back_to_official_names() {
     else {
         panic!("EPSG:2154 is projected");
     };
-    assert_eq!(projected.name, "RGF93 v1 / Lambert-93");
-    assert_eq!(projected.base_crs.name, "RGF93 v1");
+    assert_eq!(projected.name, "ETRS89-FRA [RGF93 v1] / Lambert-93");
+    assert_eq!(projected.base_crs.name, "ETRS89-FRA [RGF93 v1]");
     let GeodeticDatum::ReferenceFrame(datum) = &projected.base_crs.datum else {
         panic!("RGF93 v1 has one datum");
     };
@@ -855,18 +855,19 @@ fn esri_etrs89_projected_crs_takes_the_norwegian_base_epsg_moved_it_to() {
     assert!(crs.is_equivalent_to(&expected, Criterion::EquivalentExceptAxisOrderGeogcrs));
 }
 
-// projinfo EPSG:10875 -o WKT1:GDAL -q
-const EPSG_10875_GDAL: &str = include_str!("data/wkt/wkt1_gdal/epsg_10875.wkt");
+// projinfo EPSG:11057 -o WKT1:GDAL -q, whose datum ETRS89-AUT_2002 no datum name or alias resembles
+const EPSG_11057_GDAL: &str = include_str!("data/wkt/wkt1_gdal/epsg_11057.wkt");
 
 #[test]
 fn wkt1_datum_name_no_datum_resembles_takes_the_authority_name() {
-    let Crs::Geographic(crs) = parse_wkt("10875", EPSG_10875_GDAL) else {
-        panic!("EPSG:10875 is geographic");
+    let Crs::Geographic(crs) = parse_wkt("11057", EPSG_11057_GDAL) else {
+        panic!("EPSG:11057 is geographic");
     };
     let GeodeticDatum::ReferenceFrame(datum) = &crs.datum else {
         panic!("one datum");
     };
-    assert_eq!(datum.name, "ETRS89-NOR [EUREF89]");
+    // projinfo given this WKT names the datum "ETRS89-AUT [2002]"
+    assert_eq!(datum.name, "ETRS89-AUT [2002]");
 }
 
 #[test]
@@ -1143,18 +1144,18 @@ fn esri_etrs89_projected_crs_takes_the_remarks_of_its_new_base() {
 }
 
 #[test]
-fn etrf2000_pl_cs92_takes_the_base_crs_of_epsg_2180() {
-    // projinfo EPSG:2180 -o <dialect> -q, and projinfo given that WKT -o PROJJSON -q
+fn etrf2000_pl_cs92_reads_as_etrs89_pl_1992_on_the_base_crs_of_epsg_2180() {
+    // PROJ 9.8.1's projinfo EPSG:2180 -o <dialect> -q, and PROJ 9.9.0's projinfo given that WKT -o PROJJSON -q
     let cases = [
         (
-            "EPSG:2180 WKT2 2015",
-            include_str!("data/wkt/wkt2_2015/epsg_2180.wkt"),
-            include_str!("data/wkt/projjson/epsg_2180_from_wkt2_2015.json"),
+            "ETRF2000-PL / CS92 WKT2 2015",
+            include_str!("data/wkt/wkt2_2015/epsg_2180_proj_9_8_1.wkt"),
+            include_str!("data/wkt/projjson/epsg_2180_proj_9_8_1_from_wkt2_2015.json"),
         ),
         (
-            "EPSG:2180 WKT1 ESRI",
-            include_str!("data/wkt/wkt1_esri/epsg_2180.wkt"),
-            include_str!("data/wkt/projjson/epsg_2180_from_wkt1_esri.json"),
+            "ETRF2000-PL / CS92 WKT1 ESRI",
+            include_str!("data/wkt/wkt1_esri/epsg_2180_proj_9_8_1.wkt"),
+            include_str!("data/wkt/projjson/epsg_2180_proj_9_8_1_from_wkt1_esri.json"),
         ),
     ];
     for (name, wkt, projjson) in cases {
@@ -1162,8 +1163,8 @@ fn etrf2000_pl_cs92_takes_the_base_crs_of_epsg_2180() {
         let Crs::Projected(projected) = &crs else {
             panic!("{name} is projected");
         };
-        assert_eq!(projected.name, "ETRF2000-PL / CS92", "{name}");
-        assert_eq!(projected.base_crs.identifiers[0].code, "9702", "{name}");
+        assert_eq!(projected.name, "ETRS89 / PL-1992", "{name}");
+        assert_eq!(projected.base_crs.identifiers[0].code, "4258", "{name}");
     }
 }
 

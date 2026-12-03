@@ -11,7 +11,7 @@
         "name": "ETRS89-NOR [EUREF89]",
         "datum": {
           "type": "GeodeticReferenceFrame",
-          "name": "ETRS89-NOR [EUREF89]",
+          "name": "EUREF89",
           "anchor_epoch": 1995,
           "ellipsoid": {
             "name": "GRS 1980",
@@ -60,7 +60,7 @@
     ],
     "id": {
       "authority": "EPSG",
-      "code": 20001
+      "code": 11563
     }
   },
   "target_crs": {
@@ -72,7 +72,7 @@
         "name": "ETRS89-NOR [EUREF89]",
         "datum": {
           "type": "GeodeticReferenceFrame",
-          "name": "ETRS89-NOR [EUREF89]",
+          "name": "EUREF89",
           "anchor_epoch": 1995,
           "ellipsoid": {
             "name": "GRS 1980",
@@ -137,7 +137,7 @@
             "name": "ETRS89-NOR [EUREF89]",
             "datum": {
               "type": "GeodeticReferenceFrame",
-              "name": "ETRS89-NOR [EUREF89]",
+              "name": "EUREF89",
               "anchor_epoch": 1995,
               "ellipsoid": {
                 "name": "GRS 1980",
@@ -186,7 +186,7 @@
         ],
         "id": {
           "authority": "EPSG",
-          "code": 20001
+          "code": 11563
         }
       },
       "target_crs": {
@@ -194,7 +194,7 @@
         "name": "ETRS89-NOR [EUREF89]",
         "datum": {
           "type": "GeodeticReferenceFrame",
-          "name": "ETRS89-NOR [EUREF89]",
+          "name": "EUREF89",
           "anchor_epoch": 1995,
           "ellipsoid": {
             "name": "GRS 1980",
@@ -236,7 +236,7 @@
         "name": "ETRS89-NOR [EUREF89]",
         "datum": {
           "type": "GeodeticReferenceFrame",
-          "name": "ETRS89-NOR [EUREF89]",
+          "name": "EUREF89",
           "anchor_epoch": 1995,
           "ellipsoid": {
             "name": "GRS 1980",
@@ -287,9 +287,9 @@
       "accuracy": "1.0",
       "id": {
         "authority": "INVERSE(DERIVED_FROM(EPSG))",
-        "code": 10107
+        "code": 11564
       },
-      "remarks": "Reversible alternative to ETRS89-NOR [EUREF89] to SVD2006 height (1) (code 10106). The interpolation CRS is EUREF89 but using any realization of ETRS89 including ensemble-based EPSG:4258 is adequate for grid interpolation."
+      "remarks": "Reversible alternative to ETRS89-NOR [EUREF89] to SVD2006 height (1) (code 11562). The interpolation CRS is EUREF89 but using any realization of ETRS89 including ensemble-based EPSG:4258 is adequate for grid interpolation."
     },
     {
       "type": "Transformation",
@@ -299,7 +299,7 @@
         "name": "ETRS89-NOR [EUREF89]",
         "datum": {
           "type": "GeodeticReferenceFrame",
-          "name": "ETRS89-NOR [EUREF89]",
+          "name": "EUREF89",
           "anchor_epoch": 1995,
           "ellipsoid": {
             "name": "GRS 1980",
@@ -345,7 +345,7 @@
             "name": "ETRS89-NOR [EUREF89]",
             "datum": {
               "type": "GeodeticReferenceFrame",
-              "name": "ETRS89-NOR [EUREF89]",
+              "name": "EUREF89",
               "anchor_epoch": 1995,
               "ellipsoid": {
                 "name": "GRS 1980",
@@ -402,7 +402,7 @@
         "name": "ETRS89-NOR [EUREF89]",
         "datum": {
           "type": "GeodeticReferenceFrame",
-          "name": "ETRS89-NOR [EUREF89]",
+          "name": "EUREF89",
           "anchor_epoch": 1995,
           "ellipsoid": {
             "name": "GRS 1980",
@@ -469,7 +469,7 @@
   },
   "id": {
     "authority": "EPSG",
-    "code": 11005
+    "code": 12091
   },
-  "remarks": "Accuracy is RMS of the accuracies of the two concatenated operation steps."
+  "remarks": "Height difference derived through difference in geoid separation models. Accuracy is RMS of the accuracies of the two concatenated operation steps."
 }

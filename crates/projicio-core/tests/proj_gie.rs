@@ -190,7 +190,7 @@ expect 55 12 -27.8257
 fn require_grid_applies_until_the_next_crs_pair() {
     let cases = cases_of("proj-gie/epsg_grid.gie");
     assert_eq!(case_at(&cases, 18).required_grids, ["us_nga_egm08_25.tif"]);
-    assert_eq!(case_at(&cases, 30).required_grids, ["fr_ign_RAF20.tif"]);
+    assert_eq!(case_at(&cases, 84).required_grids, ["fr_ign_RAF20.tif"]);
     let unregistered = parse(UNREGISTERED_GRID).unwrap();
     assert!(matches!(
         run(case_at(&unregistered, 6), &axes()),

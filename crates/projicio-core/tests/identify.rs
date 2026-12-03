@@ -397,7 +397,7 @@ fn compound_crs_whose_parts_no_registered_compound_crs_holds_is_built_from_its_i
 fn compound_crs_with_an_engineering_component_is_found_through_its_vertical_crs_at_25() {
     let (matches, projinfo) = projinfo_identified("site_grid_plus_odn_height");
     assert_eq!(matches, projinfo);
-    assert_eq!(matches.len(), 33);
+    assert_eq!(matches.len(), 35);
     assert!(matches.iter().all(|found| confidence(found) == 25));
 
     let crs =

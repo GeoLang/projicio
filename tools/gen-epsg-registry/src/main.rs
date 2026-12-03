@@ -684,9 +684,6 @@ struct EpsgTables {
     datums: BTreeMap<u32, DatumRecord<'static>>,
     vertical_datums: BTreeMap<u32, VerticalDatumRecord<'static>>,
     engineering_datums: BTreeMap<u32, EngineeringDatumRecord<'static>>,
-    current_geodetic_datum_codes: BTreeSet<u32>,
-    current_vertical_datum_codes: BTreeSet<u32>,
-    current_engineering_datum_codes: BTreeSet<u32>,
     coordinate_systems: BTreeMap<u32, CoordinateSystemRecord<'static>>,
     crs_definitions: BTreeMap<u32, CrsDefinitionRecord>,
     proj_compound_crs: BTreeMap<&'static str, ProjCompoundCrsRecord<'static>>,
@@ -696,18 +693,6 @@ struct EpsgTables {
     current_operations: BTreeMap<OperationCode<'static>, OperationRecord<'static>>,
     grid_alternatives: BTreeMap<&'static str, GridAlternativeRecord<'static>>,
     supersessions: Vec<SupersessionRecord>,
-}
-
-fn current_codes(connection: &Connection, table: &str) -> BTreeSet<u32> {
-    query_single_column(
-        connection,
-        &format!(
-            "SELECT CAST(code AS TEXT) FROM {table} WHERE auth_name = 'EPSG' AND deprecated = 0"
-        ),
-    )
-    .iter()
-    .map(|code| parse_code(code, table))
-    .collect()
 }
 
 fn load_epsg_tables(connection: &Connection) -> EpsgTables {
@@ -772,9 +757,6 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
         datums: load_datums(connection, &usages("geodetic_datum")),
         vertical_datums: load_vertical_datums(connection, &usages("vertical_datum")),
         engineering_datums: load_engineering_datums(connection, &usages("engineering_datum")),
-        current_geodetic_datum_codes: current_codes(connection, "geodetic_datum"),
-        current_vertical_datum_codes: current_codes(connection, "vertical_datum"),
-        current_engineering_datum_codes: current_codes(connection, "engineering_datum"),
         coordinate_systems: load_coordinate_systems(connection),
         crs_definitions,
         proj_compound_crs: load_proj_compound_crs(connection, &proj_usages("compound_crs")),
@@ -1939,50 +1921,11 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         }
     }
 
-    let mut datum_codes = tables.current_geodetic_datum_codes.clone();
-    let mut vertical_datum_codes = tables.current_vertical_datum_codes.clone();
-    let mut engineering_datum_codes = tables.current_engineering_datum_codes.clone();
-    for definition in &crs_definitions {
-        match definition.kind {
-            CrsDefinitionKind::Geodetic { datum_code, .. } => {
-                datum_codes.insert(datum_code);
-            }
-            CrsDefinitionKind::Vertical { datum_code, .. } => {
-                vertical_datum_codes.insert(datum_code);
-            }
-            CrsDefinitionKind::Engineering { datum_code, .. } => {
-                engineering_datum_codes.insert(datum_code);
-            }
-            CrsDefinitionKind::Projected { .. } | CrsDefinitionKind::Compound { .. } => {}
-        }
-    }
-    let member_codes: Vec<u32> = datum_codes
-        .iter()
-        .filter_map(|code| lookup(&tables.datums, *code, "datum").ensemble.as_ref())
-        .flat_map(|ensemble| ensemble.member_codes.iter().copied())
-        .collect();
-    datum_codes.extend(member_codes);
-    let vertical_member_codes: Vec<u32> = vertical_datum_codes
-        .iter()
-        .filter_map(|code| {
-            lookup(&tables.vertical_datums, *code, "vertical datum")
-                .ensemble
-                .as_ref()
-        })
-        .flat_map(|ensemble| ensemble.member_codes.iter().copied())
-        .collect();
-    vertical_datum_codes.extend(vertical_member_codes);
-    let datums = lookup_all(&tables.datums, &datum_codes, "datum");
-    let vertical_datums = lookup_all(
-        &tables.vertical_datums,
-        &vertical_datum_codes,
-        "vertical datum",
-    );
-    let engineering_datums = lookup_all(
-        &tables.engineering_datums,
-        &engineering_datum_codes,
-        "engineering datum",
-    );
+    // proj's factory builds every EPSG datum, deprecated ones that no crs uses included
+    let datums: Vec<&DatumRecord> = tables.datums.values().collect();
+    let vertical_datums: Vec<&VerticalDatumRecord> = tables.vertical_datums.values().collect();
+    let engineering_datums: Vec<&EngineeringDatumRecord> =
+        tables.engineering_datums.values().collect();
     let ellipsoids = lookup_all(
         &tables.ellipsoids,
         &datums

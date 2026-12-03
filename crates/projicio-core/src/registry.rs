@@ -1465,7 +1465,7 @@ mod tests {
     #[test]
     fn concatenated_operation_lists_its_steps() {
         let operation = coordinate_operation(OperationCode::Epsg(10778)).unwrap();
-        assert_eq!(operation.name, "KKJ to EUREF-FIN (3)");
+        assert_eq!(operation.name, "KKJ to ETRS89-FIN [EUREF-FIN] (3)");
         assert_eq!(
             (operation.source_crs_code, operation.target_crs_code),
             (CrsCode::Epsg(4123), CrsCode::Epsg(10690))

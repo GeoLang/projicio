@@ -2549,10 +2549,10 @@ mod tests {
         );
         // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:4979 -t EPSG:5773 --spatial-test intersects --grid-check known_available -o PROJ writes +proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=vgridshift +grids=us_nga_egm96_15.tif +multiplier=1 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1
         assert_step_count(&step_counts(4979, 5773), "WGS 84 to EGM96 height (1)", 5);
-        // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:5701 -t EPSG:5732 --spatial-test intersects --grid-check known_available -o PROJ
+        // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:4440 -t EPSG:7839 --spatial-test intersects --grid-check known_available -o PROJ
         assert_step_count(
-            &step_counts(5701, 5732),
-            "Inverse of ETRS89 to ODN height (2) + ETRS89 to Belfast height (2)",
+            &step_counts(4440, 7839),
+            "Inverse of NZGD2000 to NZVD2009 height (2) + NZGD2000 to NZVD2016 height (2)",
             6,
         );
         // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:10364 -t EPSG:10349 --spatial-test intersects --grid-check known_available -o PROJ writes +proj=geogoffset +dh=-2
@@ -2890,7 +2890,7 @@ mod tests {
                 "+proj=vgridshift +grids=nz_linz_auckht1946-nzvd2016.tif +multiplier=1",
             ),
             (
-                10351,
+                12218,
                 "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=vgridshift +grids=nl_nsgi_nllat2018.tif +multiplier=1 +step +proj=axisswap +order=1,2,-3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
             ),
         ];

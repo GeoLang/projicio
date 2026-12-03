@@ -1,8 +1,8 @@
 {
   "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
-  "type": "Transformation",
-  "name": "ETRS89 to LAT-NLD depth (1)",
-  "source_crs": {
+  "type": "ProjectedCRS",
+  "name": "ETRS89 / PL-1992",
+  "base_crs": {
     "type": "GeographicCRS",
     "name": "ETRS89",
     "datum_ensemble": {
@@ -454,73 +454,99 @@
           "abbreviation": "Lon",
           "direction": "east",
           "unit": "degree"
-        },
-        {
-          "name": "Ellipsoidal height",
-          "abbreviation": "h",
-          "direction": "up",
-          "unit": "metre"
         }
       ]
     },
     "id": {
       "authority": "EPSG",
-      "code": 4937
+      "code": 4258
     },
     "remarks": "Has been realized through ETRF89, ETRF90, ETRF91, ETRF92, ETRF93, ETRF94, ETRF96, ETRF97, ETRF2000, ETRF2005 and ETRF2014. This 'ensemble' covers any or all of these realizations without distinction."
   },
-  "target_crs": {
-    "type": "VerticalCRS",
-    "name": "LAT-NLD depth",
-    "datum": {
-      "type": "VerticalReferenceFrame",
-      "name": "Lowest Astronomical Tide Netherlands"
-    },
-    "coordinate_system": {
-      "subtype": "vertical",
-      "axis": [
-        {
-          "name": "Depth",
-          "abbreviation": "D",
-          "direction": "down",
-          "unit": "metre"
-        }
-      ]
-    },
-    "id": {
-      "authority": "EPSG",
-      "code": 9287
-    }
-  },
-  "method": {
-    "name": "Geographic3D to Depth (gtx)",
-    "id": {
-      "authority": "EPSG",
-      "code": 1121
-    }
-  },
-  "parameters": [
-    {
-      "name": "Geoid (height correction) model file",
-      "value": "nllat2018.gtx",
+  "conversion": {
+    "name": "Poland CS92",
+    "method": {
+      "name": "Transverse Mercator",
       "id": {
         "authority": "EPSG",
-        "code": 8666
+        "code": 9807
       }
-    }
-  ],
-  "accuracy": "0.1",
-  "scope": "Derivation of depths from GNSS observations.",
-  "area": "4859 - Netherlands - offshore and nearshore - east of 2.54° and south of 55.7625°",
+    },
+    "parameters": [
+      {
+        "name": "Latitude of natural origin",
+        "value": 0,
+        "unit": "degree",
+        "id": {
+          "authority": "EPSG",
+          "code": 8801
+        }
+      },
+      {
+        "name": "Longitude of natural origin",
+        "value": 19,
+        "unit": "degree",
+        "id": {
+          "authority": "EPSG",
+          "code": 8802
+        }
+      },
+      {
+        "name": "Scale factor at natural origin",
+        "value": 0.9993,
+        "unit": "unity",
+        "id": {
+          "authority": "EPSG",
+          "code": 8805
+        }
+      },
+      {
+        "name": "False easting",
+        "value": 500000,
+        "unit": "metre",
+        "id": {
+          "authority": "EPSG",
+          "code": 8806
+        }
+      },
+      {
+        "name": "False northing",
+        "value": -5300000,
+        "unit": "metre",
+        "id": {
+          "authority": "EPSG",
+          "code": 8807
+        }
+      }
+    ]
+  },
+  "coordinate_system": {
+    "subtype": "Cartesian",
+    "axis": [
+      {
+        "name": "Northing",
+        "abbreviation": "x",
+        "direction": "north",
+        "unit": "metre"
+      },
+      {
+        "name": "Easting",
+        "abbreviation": "y",
+        "direction": "east",
+        "unit": "metre"
+      }
+    ]
+  },
+  "scope": "Topographic mapping (medium and small scale).",
+  "area": "Poland - onshore and offshore.",
   "bbox": {
-    "south_latitude": 51.33,
-    "west_longitude": 2.54,
-    "north_latitude": 55.76,
-    "east_longitude": 7.21
+    "south_latitude": 49,
+    "west_longitude": 14.14,
+    "north_latitude": 55.93,
+    "east_longitude": 24.15
   },
   "id": {
     "authority": "EPSG",
-    "code": 10350
-  },
-  "remarks": "For reversible alternative to this transformation see ETRS89 to ETRS89 + LAT-NLD depth (1) (code 10351)."
+    "code": 2180
+  }
 }

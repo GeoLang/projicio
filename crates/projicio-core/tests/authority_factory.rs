@@ -146,8 +146,8 @@ const NON_GEODETIC_OPERATION_FIXTURES: [(OperationCode<'static>, &str); 18] = [
         include_str!("data/projjson/operation_epsg_10518.json"),
     ),
     (
-        OperationCode::Epsg(10350),
-        include_str!("data/projjson/operation_epsg_10350.json"),
+        OperationCode::Epsg(12217),
+        include_str!("data/projjson/operation_epsg_12217.json"),
     ),
     (
         OperationCode::Epsg(7980),
@@ -174,16 +174,16 @@ const NON_GEODETIC_OPERATION_FIXTURES: [(OperationCode<'static>, &str); 18] = [
         include_str!("data/projjson/operation_epsg_7987.json"),
     ),
     (
-        OperationCode::Epsg(8363),
-        include_str!("data/projjson/operation_epsg_8363.json"),
+        OperationCode::Epsg(11523),
+        include_str!("data/projjson/operation_epsg_11523.json"),
     ),
     (
-        OperationCode::Epsg(11005),
-        include_str!("data/projjson/operation_epsg_11005.json"),
+        OperationCode::Epsg(12091),
+        include_str!("data/projjson/operation_epsg_12091.json"),
     ),
     (
-        OperationCode::Proj("EPSG_6364_TO_EPSG_5703"),
-        include_str!("data/projjson/operation_proj_epsg_6364_to_epsg_5703.json"),
+        OperationCode::Proj("WGS_84_G1762_TO_EGM2008"),
+        include_str!("data/projjson/operation_proj_wgs_84_g1762_to_egm2008.json"),
     ),
     (
         OperationCode::Proj("BI_HEIGHT_TO_ODN_HEIGHT"),
@@ -653,14 +653,14 @@ fn concatenated_operation_inverts_its_last_conversion() {
         names,
         [
             "Finland Uniform Coordinate System",
-            "KKJ / Finland Uniform Coordinate System to EUREF-FIN / TM35FIN(E,N) (1)",
+            "YKJ to ETRS89-FIN [EUREF-FIN] / TM35FIN(E,N) (1)",
             "Inverse of TM35FIN"
         ]
     );
     let CoordinateOperation::Conversion { source_crs, .. } = &kkj_to_euref_fin.steps[2] else {
         panic!("the last step is a conversion");
     };
-    assert_eq!(source_crs.name(), "EUREF-FIN / TM35FIN(E,N)");
+    assert_eq!(source_crs.name(), "ETRS89-FIN [EUREF-FIN] / TM35FIN(E,N)");
 }
 
 #[test]
@@ -783,9 +783,9 @@ fn geoid_grid_takes_proj_file_name_unless_proj_leaves_out_the_method() {
 
     // proj's isGeographic3DToGravityRelatedHeight leaves out Geographic3D to Depth (gtx)
     let CoordinateOperation::Transformation(etrs89_to_lat_nl_depth) =
-        create_coordinate_operation(OperationCode::Epsg(10350)).unwrap()
+        create_coordinate_operation(OperationCode::Epsg(12217)).unwrap()
     else {
-        panic!("EPSG:10350 is a transformation");
+        panic!("EPSG:12217 is a transformation");
     };
     assert_eq!(
         etrs89_to_lat_nl_depth.parameter_values[0].value,
@@ -828,11 +828,11 @@ fn height_depth_reversal_step_leads_to_a_depth_crs() {
 #[test]
 fn compound_crs_chains_to_a_step_on_its_vertical_component() {
     let CoordinateOperation::Concatenated(svd2006_to_svd2024) =
-        create_coordinate_operation(OperationCode::Epsg(11005)).unwrap()
+        create_coordinate_operation(OperationCode::Epsg(12091)).unwrap()
     else {
-        panic!("EPSG:11005 is concatenated");
+        panic!("EPSG:12091 is concatenated");
     };
-    // projinfo -k operation EPSG:11005 -o PROJJSON writes the compound CRS of the first step, not proj.db's vertical source
+    // projinfo -k operation EPSG:12091 -o PROJJSON writes the compound CRS of the first step, not proj.db's vertical source
     assert_eq!(
         svd2006_to_svd2024.source_crs.name(),
         "ETRS89-NOR [EUREF89] + SVD2006 height"

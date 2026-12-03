@@ -1,20 +1,42 @@
-// adapted from PROJ src/transformations/tinshift.cpp, tinshift.hpp, tinshift_impl.hpp and tinshift_exceptions.hpp (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/transformations/tinshift.cpp, tinshift_iface.hpp, tinshift_json.hpp, tinshift_json_impl.hpp and tinshift_json_exceptions.hpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use serde_json::{Map, Value};
 
 use super::quadtree::{QuadTree, Rectangle};
+use super::tinshift_gpkg::GeoPackageTinShift;
 use crate::Error;
 
-// tinshift_impl.hpp FindTriangle's tolerance on barycentric coordinates and on degenerate triangle sides
-const EPSILON: f64 = 1e-10;
+// tinshift_json_impl.hpp FindTriangle's and tinshift_gpkg.cpp findTriangle's tolerance on barycentric coordinates and on degenerate triangles
+pub(super) const EPSILON: f64 = 1e-10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Fallback {
+pub(super) enum Fallback {
     NearestSide,
     NearestCentroid,
 }
 
-pub(crate) struct TinShift {
+pub(crate) enum TinShift {
+    Json(JsonTinShift),
+    GeoPackage(GeoPackageTinShift),
+}
+
+impl TinShift {
+    pub(crate) fn forward(&self, point: [f64; 3]) -> Result<[f64; 3], Error> {
+        match self {
+            TinShift::Json(tin) => tin.forward(point),
+            TinShift::GeoPackage(tin) => tin.forward(point),
+        }
+    }
+
+    pub(crate) fn inverse(&self, point: [f64; 3]) -> Result<[f64; 3], Error> {
+        match self {
+            TinShift::Json(tin) => tin.inverse(point),
+            TinShift::GeoPackage(tin) => tin.inverse(point),
+        }
+    }
+}
+
+pub(crate) struct JsonTinShift {
     name: String,
     fallback: Option<Fallback>,
     transforms_horizontal: bool,
@@ -24,22 +46,26 @@ pub(crate) struct TinShift {
     vertices: Vec<f64>,
     triangles: Vec<[usize; 3]>,
     forward_quadtree: QuadTree,
-    // None without target positions, where tinshift_impl.hpp Evaluator::inverse searches the forward quadtree
+    // None without target positions, where tinshift_json_impl.hpp TINShiftJSONEvaluator::inverse searches the forward quadtree
     inverse_quadtree: Option<QuadTree>,
 }
 
-struct Located {
-    triangle: usize,
-    lambdas: [f64; 3],
+pub(super) struct Located {
+    pub(super) triangle: usize,
+    pub(super) lambdas: [f64; 3],
 }
 
-struct Barycentric {
-    determinant: f64,
-    first: f64,
-    second: f64,
+pub(super) struct Barycentric {
+    pub(super) determinant: f64,
+    pub(super) first: f64,
+    pub(super) second: f64,
 }
 
-fn barycentric([[x1, y1], [x2, y2], [x3, y3]]: [[f64; 2]; 3], x: f64, y: f64) -> Barycentric {
+pub(super) fn barycentric(
+    [[x1, y1], [x2, y2], [x3, y3]]: [[f64; 2]; 3],
+    x: f64,
+    y: f64,
+) -> Barycentric {
     let determinant = (y2 - y3) * (x1 - x3) + (x3 - x2) * (y1 - y3);
     Barycentric {
         determinant,
@@ -48,11 +74,11 @@ fn barycentric([[x1, y1], [x2, y2], [x3, y3]]: [[f64; 2]; 3], x: f64, y: f64) ->
     }
 }
 
-fn squared_distance(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
+pub(super) fn squared_distance(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
     (x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2)
 }
 
-fn squared_distance_to_segment(
+pub(super) fn squared_distance_to_segment(
     [x, y]: [f64; 2],
     [x1, y1]: [f64; 2],
     [x2, y2]: [f64; 2],
@@ -69,7 +95,7 @@ fn squared_distance_to_segment(
 }
 
 fn position_columns(transforms_horizontal: bool, forward: bool) -> [usize; 2] {
-    // tinshift_impl.hpp searches the target positions going back, when the file has them
+    // tinshift_json_impl.hpp searches the target positions going back, when the file has them
     if transforms_horizontal && !forward {
         [2, 3]
     } else {
@@ -88,11 +114,17 @@ fn optional_string<'a>(
     }
 }
 
-fn required_string<'a>(object: &'a Map<String, Value>, key: &str) -> Result<&'a str, String> {
+pub(super) fn required_string<'a>(
+    object: &'a Map<String, Value>,
+    key: &str,
+) -> Result<&'a str, String> {
     optional_string(object, key)?.ok_or_else(|| format!("Missing \"{key}\" key"))
 }
 
-fn array_member<'a>(object: &'a Map<String, Value>, key: &str) -> Result<&'a [Value], String> {
+pub(super) fn array_member<'a>(
+    object: &'a Map<String, Value>,
+    key: &str,
+) -> Result<&'a [Value], String> {
     match object.get(key) {
         None => Err(format!("Missing \"{key}\" key")),
         Some(Value::Array(items)) => Ok(items.as_slice()),
@@ -104,7 +136,7 @@ pub(super) fn check_optional_strings(
     object: &Map<String, Value>,
     keys: &[&str],
 ) -> Result<(), String> {
-    // tinshift_impl.hpp and defmodel_impl.hpp read these descriptive members, which must be strings when present
+    // tinshift_json_impl.hpp and defmodel_impl.hpp read these descriptive members, which must be strings when present
     for key in keys {
         optional_string(object, key)?;
     }
@@ -115,7 +147,7 @@ fn column_positions<'a>(
     columns: &'a [Value],
     array_name: &str,
 ) -> Result<impl Fn(&str) -> Option<usize> + 'a, String> {
-    // tinshift_impl.hpp keeps the last position of a repeated column name
+    // tinshift_json_impl.hpp keeps the last position of a repeated column name
     if columns.iter().any(|column| !column.is_string()) {
         return Err(format!("{array_name}[] item is not a string"));
     }
@@ -138,7 +170,7 @@ fn build_quadtree(
     column_count: usize,
     [x_column, y_column]: [usize; 2],
 ) -> QuadTree {
-    // tinshift_impl.hpp GetBounds and BuildQuadTree
+    // tinshift_json_impl.hpp GetBounds and BuildQuadTree
     let mut bounds = Rectangle {
         min_x: f64::MAX,
         min_y: f64::MAX,
@@ -174,8 +206,33 @@ enum HeightColumns {
     SourceAndTarget(usize, usize),
 }
 
-pub(super) fn read_tin_shift(name: &str, value: &Value) -> Result<TinShift, String> {
-    // tinshift_impl.hpp TINShiftFile::parse
+pub(super) struct TransformedComponents {
+    pub(super) horizontal: bool,
+    pub(super) vertical: bool,
+}
+
+pub(super) fn transformed_components(
+    object: &Map<String, Value>,
+) -> Result<TransformedComponents, String> {
+    let mut components = TransformedComponents {
+        horizontal: false,
+        vertical: false,
+    };
+    for component in array_member(object, "transformed_components")? {
+        match component.as_str() {
+            Some("horizontal") => components.horizontal = true,
+            Some("vertical") => components.vertical = true,
+            Some(other) => {
+                return Err(format!("transformed_components[] = {other} is not handled"));
+            }
+            None => return Err("transformed_components[] item is not a string".into()),
+        }
+    }
+    Ok(components)
+}
+
+pub(super) fn read_tin_shift(name: &str, value: &Value) -> Result<JsonTinShift, String> {
+    // tinshift_json_impl.hpp TINShiftJSONFile::parse
     let Value::Object(object) = value else {
         return Err("Not an object".into());
     };
@@ -222,18 +279,10 @@ pub(super) fn read_tin_shift(name: &str, value: &Value) -> Result<TinShift, Stri
     }
     check_optional_strings(object, &["input_crs", "output_crs"])?;
 
-    let mut transforms_horizontal = false;
-    let mut transforms_vertical = false;
-    for component in array_member(object, "transformed_components")? {
-        match component.as_str() {
-            Some("horizontal") => transforms_horizontal = true,
-            Some("vertical") => transforms_vertical = true,
-            Some(other) => {
-                return Err(format!("transformed_components[] = {other} is not handled"));
-            }
-            None => return Err("transformed_components[] item is not a string".into()),
-        }
-    }
+    let TransformedComponents {
+        horizontal: transforms_horizontal,
+        vertical: transforms_vertical,
+    } = transformed_components(object)?;
 
     let vertices_columns = array_member(object, "vertices_columns")?;
     let vertex_column = column_positions(vertices_columns, "vertices_columns")?;
@@ -332,7 +381,7 @@ pub(super) fn read_tin_shift(name: &str, value: &Value) -> Result<TinShift, Stri
             position_columns(transforms_horizontal, false),
         )
     });
-    Ok(TinShift {
+    Ok(JsonTinShift {
         name: name.to_string(),
         fallback,
         transforms_horizontal,
@@ -345,7 +394,7 @@ pub(super) fn read_tin_shift(name: &str, value: &Value) -> Result<TinShift, Stri
     })
 }
 
-impl TinShift {
+impl JsonTinShift {
     fn corners(&self, triangle: usize, [x_column, y_column]: [usize; 2]) -> [[f64; 2]; 3] {
         self.triangles[triangle].map(|vertex| {
             let row = vertex * self.column_count;
@@ -354,7 +403,7 @@ impl TinShift {
     }
 
     fn find_triangle(&self, x: f64, y: f64, forward: bool) -> Option<Located> {
-        // tinshift_impl.hpp FindTriangle
+        // tinshift_json_impl.hpp FindTriangle
         let columns = position_columns(self.transforms_horizontal, forward);
         let quadtree = match (&self.inverse_quadtree, forward) {
             (Some(inverse_quadtree), false) => inverse_quadtree,
@@ -386,7 +435,7 @@ impl TinShift {
         columns: [usize; 2],
         fallback: Fallback,
     ) -> Option<Located> {
-        // tinshift_impl.hpp FindTriangle's fallback, a scan of every triangle
+        // tinshift_json_impl.hpp FindTriangle's fallback, a scan of every triangle
         let mut closest_distance = f64::INFINITY;
         let mut closest_squared_distance = f64::INFINITY;
         let mut closest_triangle = 0;
@@ -414,7 +463,7 @@ impl TinShift {
                 }
             };
             match fallback {
-                // tinshift_impl.hpp measures to all three sides, since a triangle can wind either way
+                // tinshift_json_impl.hpp measures to all three sides, since a triangle can wind either way
                 Fallback::NearestSide => {
                     consider(squared_distance_to_segment(
                         [x, y],
@@ -443,7 +492,7 @@ impl TinShift {
                 )),
             }
         }
-        // tinshift_impl.hpp finds nothing when every triangle is degenerate or there is none
+        // tinshift_json_impl.hpp finds nothing when every triangle is degenerate or there is none
         if closest_distance.is_infinite() {
             return None;
         }
@@ -480,7 +529,7 @@ impl TinShift {
     }
 
     pub(crate) fn forward(&self, point: [f64; 3]) -> Result<[f64; 3], Error> {
-        // tinshift_impl.hpp Evaluator::forward
+        // tinshift_json_impl.hpp TINShiftJSONEvaluator::forward
         let [x, y, z] = point;
         let located = self
             .find_triangle(x, y, true)
@@ -499,7 +548,7 @@ impl TinShift {
     }
 
     pub(crate) fn inverse(&self, point: [f64; 3]) -> Result<[f64; 3], Error> {
-        // tinshift_impl.hpp Evaluator::inverse
+        // tinshift_json_impl.hpp TINShiftJSONEvaluator::inverse
         let [x, y, z] = point;
         let located = self
             .find_triangle(x, y, false)
@@ -538,7 +587,7 @@ mod tests {
         })
     }
 
-    fn parsed(content: &Value) -> Result<TinShift, String> {
+    fn parsed(content: &Value) -> Result<JsonTinShift, String> {
         read_tin_shift("test.json", content)
     }
 

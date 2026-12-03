@@ -10,7 +10,8 @@ use super::GridFile;
 use super::defmodel::MasterFile;
 use super::geotiff::read_geotiff_rasters;
 use super::grid::{Extent, HorizontalShiftGrid, HorizontalShiftGridSet, ShiftNodes};
-use super::tinshift::read_tin_shift;
+use super::tinshift::{TinShift, read_tin_shift};
+use super::tinshift_gpkg::read_geopackage_tin_shift;
 use super::vertical::{VerticalShiftGrid, VerticalShiftGridSet, VerticalShiftValues};
 
 pub(super) const ARC_SECOND_TO_RADIAN: f64 = (PI / 180.0) / 3600.0;
@@ -83,12 +84,13 @@ fn read_json_grid_file(name: &str, bytes: &[u8]) -> Result<GridFile, String> {
         return Err(too_large());
     }
     let invalid = |reason: String| format!("invalid model: {reason}");
+    // serde_json refuses JSON nested 128 levels deep, the depth tinshift_json_impl.hpp refuses
     let value: Value = serde_json::from_slice(bytes).map_err(|error| invalid(error.to_string()))?;
     // proj opens a JSON file as the kind its step reads, and both kinds name it in file_type
     match value.get("file_type").and_then(Value::as_str) {
         Some("triangulation_file") => {
             let tin = read_tin_shift(name, &value).map_err(invalid)?;
-            Ok(GridFile::Tin(Arc::new(tin)))
+            Ok(GridFile::Tin(Arc::new(TinShift::Json(tin))))
         }
         Some("deformation_model_master_file") => {
             if bytes.len() > MAXIMUM_MASTER_FILE_BYTES {
@@ -104,6 +106,12 @@ fn read_json_grid_file(name: &str, bytes: &[u8]) -> Result<GridFile, String> {
 }
 
 pub(super) fn read_grid_file(name: &str, bytes: &[u8]) -> Result<GridFile, String> {
+    // tinshift.cpp reads a file whose name ends in .gpkg or .GPKG as a GeoPackage triangulation
+    if name.ends_with(".gpkg") || name.ends_with(".GPKG") {
+        let tin = read_geopackage_tin_shift(name, bytes)
+            .map_err(|reason| format!("invalid file: {reason}"))?;
+        return Ok(GridFile::Tin(Arc::new(TinShift::GeoPackage(tin))));
+    }
     // grids.cpp VerticalShiftGridSet::open reads any file whose name ends in gtx as GTX
     if name.ends_with("gtx") || name.ends_with("GTX") {
         return Ok(GridFile::Gtx(Arc::new(read_gtx(name, bytes)?)));
@@ -128,7 +136,7 @@ pub(super) fn read_grid_file(name: &str, bytes: &[u8]) -> Result<GridFile, Strin
         return Ok(GridFile::GeoTiff(read_geotiff_rasters(name, bytes)?));
     } else {
         return Err(
-            "it is not an NTv1, NTv2 or CTable2 grid, a GeoTIFF or a JSON triangulation or deformation model, and its name does not end in gtx"
+            "it is not an NTv1, NTv2 or CTable2 grid, a GeoTIFF or a JSON triangulation or deformation model, and its name ends in neither gtx nor .gpkg"
                 .into(),
         );
     };

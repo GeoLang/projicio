@@ -8,6 +8,7 @@ mod gridshift;
 mod quadtree;
 mod reader;
 mod tinshift;
+mod tinshift_gpkg;
 mod vertical;
 mod vgridshift;
 mod xyzgridshift;
@@ -55,7 +56,7 @@ enum GridFile {
     DeformationModel(Arc<MasterFile>),
 }
 
-const TIN_FILE_REFUSED: &str = "it is a JSON triangulation, which only the TIN methods read";
+const TIN_FILE_REFUSED: &str = "it is a triangulation, which only the TIN methods read";
 const DEFORMATION_MODEL_REFUSED: &str = "it is a deformation model master file, which only the New Zealand Deformation Model method reads";
 
 impl GridFile {
@@ -595,7 +596,7 @@ pub(crate) fn tin_shift(file_name: &str) -> Result<RegisteredTinShift, Error> {
         | GridFile::GeoTiff(_)
         | GridFile::Gtx(_)
         | GridFile::DeformationModel(_) => Err(Error::GridError(format!(
-            "grid {} cannot serve tinshift: it is not a JSON triangulation",
+            "grid {} cannot serve tinshift: it is not a triangulation",
             grid.name
         ))),
     }

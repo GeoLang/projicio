@@ -7,6 +7,7 @@ pub mod iso19111;
 pub mod operation_factory;
 mod projection;
 pub mod registry;
+mod sqlite_file;
 mod transform;
 
 pub use datum_transformation::{

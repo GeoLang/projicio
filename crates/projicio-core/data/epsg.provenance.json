@@ -17,19 +17,19 @@
   },
   "output": {
     "file_name": "epsg.bin",
-    "byte_len": 1832000,
-    "sha256": "sha256:188406658600abbf5e8c7d91ea4a8160adf98304a12a97a0b654464261a3b0c4"
+    "byte_len": 1832128,
+    "sha256": "sha256:da6aefa514aa5d219be3db558eb82969127e41c786f3cd527f1b1bee2e74b3fb"
   },
   "counts": {
     "crs": 8004,
     "extents": 3469,
-    "datum_aliases": 1972,
-    "strings": 11191,
+    "datum_aliases": 1975,
+    "strings": 11193,
     "units_of_measure": 42,
     "ellipsoids": 53,
     "prime_meridians": 14,
-    "datums": 700,
-    "vertical_datums": 274,
+    "datums": 701,
+    "vertical_datums": 275,
     "engineering_datums": 15,
     "coordinate_systems": 94,
     "crs_definitions": 8004,

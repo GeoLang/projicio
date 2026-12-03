@@ -1987,6 +1987,49 @@ fn geoid_model_step_key(grid: &GeoidModelGrid<'_>) -> StepKey {
     ))
 }
 
+fn geographic_helmert_step_keys(transformation: &Transformation) -> Option<Vec<StepKey>> {
+    // singleoperation.cpp writes a Helmert step between geographic CRSs inside the unitconvert and axisswap steps of both CRSs, which io.cpp then merges with the steps beside it
+    let method = &transformation.method;
+    let parameter_values = &transformation.parameter_values;
+    let code = method_code(method).ok().map(|found| found.code);
+    let (source_crs, target_crs) = (&*transformation.source_crs, &*transformation.target_crs);
+    if !file_names(parameter_values).is_empty()
+        || unchanged_coordinates_key(code, parameter_values, source_crs, target_crs).is_some()
+    {
+        return None;
+    }
+    let steps = compile_transformation(transformation, GridPosition::StepCrs).ok()?;
+    let [
+        ExecutableStep::GeodeticFromNative(source),
+        between @ ..,
+        ExecutableStep::GeodeticToNative(target),
+    ] = steps.as_slice()
+    else {
+        return None;
+    };
+    let keeps_height = matches!(between.first(), Some(ExecutableStep::PushHeight));
+    Some(vec![
+        StepKey::Unchanged {
+            source: axis_key(source),
+            target: LONGITUDE_LATITUDE_RADIANS,
+        },
+        StepKey::Written(format!(
+            "{:?}|{:?}|{:?}|{:?}|{}|{:?}|{}|{keeps_height};",
+            method.identifiers,
+            method.name,
+            si_parameters(parameter_values),
+            source.ellipsoid,
+            source.prime_meridian,
+            target.ellipsoid,
+            target.prime_meridian,
+        )),
+        StepKey::Unchanged {
+            source: LONGITUDE_LATITUDE_RADIANS,
+            target: axis_key(target),
+        },
+    ])
+}
+
 fn operation_step_keys(operation: &CoordinateOperation) -> Option<Vec<StepKey>> {
     let (method, parameter_values) = match operation {
         CoordinateOperation::Conversion { conversion, .. } => {
@@ -2021,6 +2064,14 @@ fn operation_step_keys(operation: &CoordinateOperation) -> Option<Vec<StepKey>> 
                 target: axes,
             },
         ]);
+    }
+    if let CoordinateOperation::Transformation(transformation) = operation
+        && let Some(step_keys) = geographic_helmert_step_keys(transformation)
+    {
+        return Some(step_keys);
+    }
+    if let Some(step_keys) = geographic_geocentric_step_keys(operation, method) {
+        return Some(step_keys);
     }
     single_operation_key(operation, method, parameter_values).map(|step_key| vec![step_key])
 }
@@ -2074,31 +2125,52 @@ fn single_operation_key(
         si_parameters(parameter_values),
         file_names(parameter_values),
     );
+    Some(StepKey::Written(written))
+}
+
+fn geographic_geocentric_step_keys(
+    operation: &CoordinateOperation,
+    method: &OperationMethod,
+) -> Option<Vec<StepKey>> {
+    // conversion.cpp writes a geographic/geocentric conversion as a cart step inside the unitconvert and axisswap steps of the geographic CRS, which io.cpp merges with the steps beside it
+    let code = method_code(method).ok().map(|found| found.code);
     if code != Some(METHOD_GEOGRAPHIC_GEOCENTRIC) {
-        return Some(StepKey::Written(written));
+        return None;
     }
-    // conversion.cpp writes a geographic/geocentric conversion as a cart step, inverted from a geocentric source
-    let key = match (
+    let cart = |axes: &GeographicAxes, metres_per_unit: f64, to_geocentric: bool| {
+        StepKey::GeographicGeocentric {
+            written: format!(
+                "{:?}|{:?}|{:?}|{}|{metres_per_unit}|{to_geocentric};",
+                method.identifiers, method.name, axes.ellipsoid, axes.prime_meridian,
+            ),
+            ellipsoid: axes.ellipsoid,
+            to_geocentric,
+        }
+    };
+    match (
         crs_coordinates(operation.source_crs()).ok()?,
         crs_coordinates(operation.target_crs()).ok()?,
     ) {
-        (CrsCoordinates::Geographic(axes), CrsCoordinates::Geocentric { .. }) => {
-            StepKey::GeographicGeocentric {
-                written,
-                ellipsoid: axes.ellipsoid,
-                to_geocentric: true,
-            }
+        (CrsCoordinates::Geographic(axes), CrsCoordinates::Geocentric { metres_per_unit }) => {
+            Some(vec![
+                StepKey::Unchanged {
+                    source: axis_key(&axes),
+                    target: LONGITUDE_LATITUDE_RADIANS,
+                },
+                cart(&axes, metres_per_unit, true),
+            ])
         }
-        (CrsCoordinates::Geocentric { .. }, CrsCoordinates::Geographic(axes)) => {
-            StepKey::GeographicGeocentric {
-                written,
-                ellipsoid: axes.ellipsoid,
-                to_geocentric: false,
-            }
+        (CrsCoordinates::Geocentric { metres_per_unit }, CrsCoordinates::Geographic(axes)) => {
+            Some(vec![
+                cart(&axes, metres_per_unit, false),
+                StepKey::Unchanged {
+                    source: LONGITUDE_LATITUDE_RADIANS,
+                    target: axis_key(&axes),
+                },
+            ])
         }
-        _ => StepKey::Written(written),
-    };
-    Some(key)
+        _ => None,
+    }
 }
 
 fn proj_based_step_keys(proj_based: &ProjBasedOperation) -> Option<Vec<StepKey>> {
@@ -2579,7 +2651,7 @@ mod tests {
         // projinfo 9.9.0 @i_equals_j_minus_90.json -o PROJ --single-line -q
         assert_eq!(
             proj_string_text(operation.operation()).unwrap(),
-            "+proj=pipeline +step +proj=unitconvert +xy_in=us-ft +xy_out=m +step +proj=affine +xoff=57541.6000950241 +s11=-0.0373693924043851 +s12=-0.0136013465078097 +yoff=-226962.970754743 +s21=-0.0272026930156193 +s22=0.0747387848087701"
+            "+proj=pipeline +step +proj=unitconvert +xy_in=us-ft +xy_out=m +step +proj=affine +xoff=57541.6000950241 +s11=-0.0373693924043851 +s12=-0.0136013465078097 +yoff=-226962.970754743 +s21=-0.0272026930156194 +s22=0.0747387848087702"
         );
         // cct 9.9.0 -d 9 on that string, and with -I for the inverse
         assert_converts(&operation, [871_200.0, 10_280_160.0], [5000.0, 0.0]);

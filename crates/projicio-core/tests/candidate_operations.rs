@@ -88,6 +88,11 @@ fn wgs84_to_ch1903_bern_candidates_match_projinfo() {
 }
 
 #[test]
+fn wgs84_3d_to_gda94_geocentric_lists_the_g1762_member_operation_first_as_projinfo() {
+    assert_candidates_match_projinfo(4979, 4938, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
 fn lambert_93_to_utm_31n_candidates_match_projinfo() {
     assert_candidates_match_projinfo(2154, 32631, GridAvailabilityUse::KnownAvailable);
 }

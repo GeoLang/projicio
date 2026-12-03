@@ -179,13 +179,13 @@ PROJ 9.8.1 source checkout and its proj.db:
 uv run tools/gen-wkt-tables/generate.py <PROJ 9.8.1 source> /usr/share/proj/proj.db
 ```
 
-The CRS and vertical datum name table (`data/crs_and_vertical_datum_names.tsv`, 1.7 MB,
+The CRS and vertical datum name table (`data/crs_and_vertical_datum_names.tsv`, 1.8 MB,
 embedded), every geodetic, projected, vertical and compound CRS name and
 vertical datum name proj.db holds with its authority, code, deprecated flag and whether it
-is an alias, comes from proj.db alone:
+is an alias, comes from PROJ 9.9.0's proj.db alone, the one `epsg.bin` is built from:
 
 ```bash
-uv run tools/gen-crs-and-vertical-datum-names/generate.py /usr/share/proj/proj.db
+uv run tools/gen-crs-and-vertical-datum-names/generate.py <PROJ 9.9.0 proj.db>
 ```
 
 The blob and the ESRI table are embedded in every build, the wasm bindings included.

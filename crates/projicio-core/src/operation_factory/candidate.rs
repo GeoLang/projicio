@@ -74,6 +74,49 @@ fn retag(operation: &mut CoordinateOperation, source: &Arc<Crs>, target: &Arc<Cr
     }
 }
 
+fn crs_ends(operation: &CoordinateOperation) -> (Arc<Crs>, Arc<Crs>) {
+    match operation {
+        CoordinateOperation::Conversion {
+            source_crs,
+            target_crs,
+            ..
+        } => (source_crs.clone(), target_crs.clone()),
+        CoordinateOperation::Transformation(transformation) => (
+            transformation.source_crs.clone(),
+            transformation.target_crs.clone(),
+        ),
+        CoordinateOperation::Concatenated(concatenated) => (
+            concatenated.source_crs.clone(),
+            concatenated.target_crs.clone(),
+        ),
+        CoordinateOperation::ProjBased(proj_based) => {
+            (proj_based.source_crs.clone(), proj_based.target_crs.clone())
+        }
+        CoordinateOperation::ProjString(operation) => {
+            (operation.source_crs.clone(), operation.target_crs.clone())
+        }
+        CoordinateOperation::PointMotion(point_motion) => {
+            (point_motion.crs.clone(), point_motion.crs.clone())
+        }
+    }
+}
+
+fn retag_with_end_steps(operation: &mut CoordinateOperation, source: &Arc<Crs>, target: &Arc<Crs>) {
+    // proj's CoordinateOperation::setCRSsUpdateInverse gives a concatenated operation's first step its source and its last step its target
+    retag(operation, source, target);
+    let CoordinateOperation::Concatenated(concatenated) = operation else {
+        return;
+    };
+    if let Some(first) = concatenated.steps.first_mut() {
+        let (_, first_target) = crs_ends(first);
+        retag_with_end_steps(first, source, &first_target);
+    }
+    if let Some(last) = concatenated.steps.last_mut() {
+        let (last_source, _) = crs_ends(last);
+        retag_with_end_steps(last, &last_source, target);
+    }
+}
+
 fn derive_identifiers(operation: &mut CoordinateOperation) {
     let identifiers = modified_identifiers(operation.identifiers(), false, true);
     match operation {
@@ -229,13 +272,26 @@ impl CandidateOperation {
     }
 
     pub(crate) fn with_crs(mut self, source: &Crs, target: &Crs) -> Self {
-        // proj's setCRSsUpdateInverse, which on a concatenated operation moves only its own endpoints
         let source = Arc::new(source.clone());
         let target = Arc::new(target.clone());
-        retag(&mut self.operation, &source, &target);
-        let single = !matches!(self.operation, CoordinateOperation::Concatenated(_));
-        if let (true, Some(Some(inverted))) = (single, self.inverted_steps.first_mut()) {
-            retag(inverted, &target, &source);
+        retag_with_end_steps(&mut self.operation, &source, &target);
+        let (first_target, last_source) = match &self.operation {
+            CoordinateOperation::Concatenated(concatenated) => (
+                concatenated.steps.first().map(|step| crs_ends(step).1),
+                concatenated.steps.last().map(|step| crs_ends(step).0),
+            ),
+            _ => (Some(target.clone()), Some(source.clone())),
+        };
+        // proj's setCRSsUpdateInverse also moves the operation an inverted step came from
+        if let (Some(first_target), Some(Some(inverted))) =
+            (first_target, self.inverted_steps.first_mut())
+        {
+            retag_with_end_steps(inverted, &first_target, &source);
+        }
+        if let (Some(last_source), Some(Some(inverted))) =
+            (last_source, self.inverted_steps.last_mut())
+        {
+            retag_with_end_steps(inverted, &target, &last_source);
         }
         self
     }

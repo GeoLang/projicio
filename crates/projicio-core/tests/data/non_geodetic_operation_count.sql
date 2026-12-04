@@ -6,8 +6,7 @@ WITH operations AS (
 ),
 held AS (
   SELECT * FROM operations
-  WHERE auth_name = 'EPSG'
-     OR (auth_name = 'PROJ' AND source_crs_auth_name IN ('EPSG', 'PROJ') AND target_crs_auth_name IN ('EPSG', 'PROJ'))
+  WHERE auth_name IN ('EPSG', 'PROJ', 'ESRI', 'IGNF')
      OR (auth_name = 'NKG' AND kind = 'other' AND source_crs_auth_name = 'EPSG' AND target_crs_auth_name = 'EPSG')
 ),
 classified AS (

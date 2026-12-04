@@ -6,15 +6,18 @@
 //! semantic change is a format change: bump [`VERSION`] and regenerate the
 //! artifact so the CI reproducibility check proves writer and reader agree.
 //!
-//! The registry carries EPSG data only: CRS names, kind, deprecation, datum
+//! The registry carries EPSG's CRS names, kind, deprecation, datum
 //! links, areas of use and datum aliases, and the definitions behind them
 //! (units, ellipsoids, prime meridians, geodetic, vertical and engineering
 //! datums, coordinate systems, CRS definitions of every kind, conversions)
 //! plus every current EPSG coordinate operation, PROJ's own operations
 //! between EPSG CRSs, the NKG operations between EPSG and NKG CRSs, and
 //! PROJ's PROJ string operations, with the PROJ-authority compound CRSs and
-//! the NKG geodetic CRSs and areas of use these reach. It never carries
-//! transform behavior.
+//! the NKG geodetic CRSs and areas of use these reach. It also carries the
+//! geodetic, projected, vertical and compound CRSs of proj.db's ESRI, IGNF,
+//! IAU_2015 and OGC authorities with the objects they reference, the ESRI and
+//! IGNF operations, and proj.db's authority_to_authority_preference table. It
+//! never carries transform behavior.
 //!
 //! # Container
 //!
@@ -61,8 +64,19 @@
 //! - [`SECTION_NKG_EXTENT`] — proj.db's NKG-authority areas of use
 //! - [`SECTION_NKG_GEODETIC_CRS`] — proj.db's NKG-authority geodetic CRSs with
 //!   their datums
+//! - [`SECTION_AUTHORITY_UNIT_OF_MEASURE`], [`SECTION_AUTHORITY_ELLIPSOID`],
+//!   [`SECTION_AUTHORITY_PRIME_MERIDIAN`], [`SECTION_AUTHORITY_GEODETIC_DATUM`],
+//!   [`SECTION_AUTHORITY_VERTICAL_DATUM`],
+//!   [`SECTION_AUTHORITY_COORDINATE_SYSTEM`] and
+//!   [`SECTION_AUTHORITY_CONVERSION`] — the ESRI, IGNF, IAU_2015 and PROJ
+//!   objects the authority CRSs reference
+//! - [`SECTION_AUTHORITY_CRS`] — proj.db's ESRI, IGNF, IAU_2015 and OGC
+//!   geodetic, projected, vertical and compound CRSs
+//! - [`SECTION_AUTHORITY_EXTENT`] — proj.db's ESRI and IGNF areas of use
+//! - [`SECTION_AUTHORITY_PREFERENCE`] — proj.db's
+//!   authority_to_authority_preference rows
 //!
-//! Tag 15 is reserved and unassigned. Tags 22 and above are free for future
+//! Tag 15 is reserved and unassigned. Tags 32 and above are free for future
 //! use.
 //!
 //! # Records
@@ -103,7 +117,7 @@
 //!
 //! # Compact records
 //!
-//! Tags 4 to 14 and 16 to 21 are encoded and decoded by [`records`]. Their fields follow
+//! Tags 4 to 14 and 16 to 31 are encoded and decoded by [`records`]. Their fields follow
 //! each other with no fixed offsets:
 //!
 //! - `varint` is unsigned LEB128. Codes, counts and string references are
@@ -118,9 +132,12 @@
 //! - `codes` is a varint count then that many varint codes.
 //!
 //! Records are sorted by code, operations by EPSG code, then by PROJ code
-//! string, then by NKG code string, NKG areas of use and NKG geodetic CRSs by
-//! code string, grid alternatives by original name and supersessions by
-//! superseded code then replacement code.
+//! string, then by NKG code string, then by authority code, NKG areas of use
+//! and NKG geodetic CRSs by code string, authority records by object code
+//! (EPSG, then PROJ code string, then authority code), authority CRSs and
+//! areas of use by authority code, grid alternatives by original name and
+//! supersessions by superseded code then replacement code. An authority code
+//! sorts by authority (ESRI, IGNF, IAU_2015, OGC) then by code string.
 //!
 //! ```text
 //! unit of measure  code, name string, kind u8 (1 length 2 angle 3 scale
@@ -170,14 +187,52 @@
 //!                  (1 inverse direction 2 open license 4 direct download)
 //! supersession     superseded code, replacement code, u8 1 when proj.db
 //!                  marks the pair as having the same source and target CRS
+//! authority unit   object code, name string, kind u8, to-SI factor
+//!                  optional decimal
+//! authority ellipsoid  object code, name string, semi-major axis decimal,
+//!                  unit object code, inverse flattening optional decimal,
+//!                  semi-minor axis optional decimal
+//! authority prime meridian  object code, name string, longitude decimal,
+//!                  unit object code
+//! authority geodetic datum  object code, name string, ellipsoid object
+//!                  code, prime meridian object code, frame reference epoch
+//!                  optional decimal, anchor optional string, anchor epoch
+//!                  optional decimal, authority extent codes
+//! authority vertical datum  object code, name string, frame reference
+//!                  epoch optional decimal, anchor epoch optional decimal,
+//!                  authority extent codes
+//! authority coordinate system  object code, kind u8, axis count varint,
+//!                  then per axis: name string, abbreviation string,
+//!                  orientation string, unit object code
+//! authority conversion  object code, name string, method object code,
+//!                  method name string, parameters
+//! authority CRS    authority code, name string, remarks optional string,
+//!                  deprecated u8, kind u8 (1 to 3 geodetic as for a CRS
+//!                  definition: datum object code, coordinate system object
+//!                  code; 4 projected: base CRS code, conversion object code,
+//!                  coordinate system object code; 5 vertical: datum object
+//!                  code, coordinate system object code; 7 compound:
+//!                  horizontal CRS code, vertical CRS code; 8 projected from
+//!                  proj.db's text_definition: the WKT string), authority
+//!                  extent codes
+//! authority area of use  authority code, description string, west decimal,
+//!                  south decimal, east decimal, north decimal, in degrees
+//! authority preference  source authority string, target authority string,
+//!                  allowed authorities string
 //!
 //! method      code, name string
 //! parameters  count varint, then per parameter: code, name string,
 //!             value decimal, unit code
+//! authority code  varint `string << 2 | authority`, authority 0 ESRI,
+//!             1 IGNF, 2 IAU_2015, 3 OGC
 //! operation code  varint `EPSG code << 2`, `string << 2 | 1` for a
-//!             PROJ-authority code or `string << 2 | 2` for an NKG one
+//!             PROJ-authority code, `string << 2 | 2` for an NKG one or
+//!             `authority code << 2 | 3`; CRS codes are encoded the same way
+//! object code  varint `EPSG code << 2`, `string << 2 | 1` for a PROJ code
+//!             or `authority code << 2 | 2`
 //! authority extent codes  count varint, then per area of use a varint
-//!             `EPSG code << 1`, or `string << 1 | 1` for an NKG one
+//!             `EPSG code << 2`, `string << 2 | 1` for an NKG one or
+//!             `authority code << 2 | 2`
 //! ```
 //!
 //! Operation bodies by kind:
@@ -193,11 +248,13 @@
 //!                 parameter code, parameter name string, file name string,
 //!                 then interpolation CRS code (NO_CODE when absent)
 //! 4 concatenated  step count varint, then per step a varint
-//!                 `payload << 4 | direction << 2 | kind`: kind 0 an EPSG
+//!                 `payload << 5 | direction << 3 | kind`: kind 0 an EPSG
 //!                 operation with the payload its code, 1 an EPSG conversion
 //!                 with the payload its code, 2 a PROJ-authority operation
-//!                 and 3 an NKG one with the payload its code string; direction 0 none (EPSG
-//!                 steps), 1 forward, 2 reverse
+//!                 and 3 an NKG one with the payload its code string, 4 an
+//!                 ESRI or IGNF operation with the payload its authority
+//!                 code; direction 0 none (EPSG and IGNF steps), 1 forward,
+//!                 2 reverse
 //! 5 PROJ string   the PROJ string string, proj.db's method name for its
 //!                 PROJ:PROJString method
 //! ```
@@ -212,7 +269,7 @@ pub mod records;
 /// File magic, the first eight bytes of the container.
 pub const MAGIC: [u8; 8] = *b"EPSGMETA";
 /// Container format version. Bump on any layout or semantic change.
-pub const VERSION: u16 = 9;
+pub const VERSION: u16 = 10;
 /// Magic (8) + format version (2) + section count (2).
 pub const HEADER_SIZE: usize = 12;
 /// Tag (4) + record count (4) + byte offset (4) + byte length (4).
@@ -242,8 +299,18 @@ pub const SECTION_NON_GEODETIC_OPERATION: u32 = 18;
 pub const SECTION_PROJ_COMPOUND_CRS: u32 = 19;
 pub const SECTION_NKG_EXTENT: u32 = 20;
 pub const SECTION_NKG_GEODETIC_CRS: u32 = 21;
+pub const SECTION_AUTHORITY_UNIT_OF_MEASURE: u32 = 22;
+pub const SECTION_AUTHORITY_ELLIPSOID: u32 = 23;
+pub const SECTION_AUTHORITY_PRIME_MERIDIAN: u32 = 24;
+pub const SECTION_AUTHORITY_GEODETIC_DATUM: u32 = 25;
+pub const SECTION_AUTHORITY_VERTICAL_DATUM: u32 = 26;
+pub const SECTION_AUTHORITY_COORDINATE_SYSTEM: u32 = 27;
+pub const SECTION_AUTHORITY_CONVERSION: u32 = 28;
+pub const SECTION_AUTHORITY_CRS: u32 = 29;
+pub const SECTION_AUTHORITY_EXTENT: u32 = 30;
+pub const SECTION_AUTHORITY_PREFERENCE: u32 = 31;
 /// Tags below this value are assigned or reserved by this crate.
-pub const FIRST_UNRESERVED_SECTION_TAG: u32 = 22;
+pub const FIRST_UNRESERVED_SECTION_TAG: u32 = 32;
 
 /// A CRS expressed in longitude and latitude.
 pub const CRS_KIND_GEOGRAPHIC: u8 = 1;
@@ -834,6 +901,16 @@ mod tests {
             SECTION_NON_GEODETIC_OPERATION,
             SECTION_NKG_EXTENT,
             SECTION_NKG_GEODETIC_CRS,
+            SECTION_AUTHORITY_UNIT_OF_MEASURE,
+            SECTION_AUTHORITY_ELLIPSOID,
+            SECTION_AUTHORITY_PRIME_MERIDIAN,
+            SECTION_AUTHORITY_GEODETIC_DATUM,
+            SECTION_AUTHORITY_VERTICAL_DATUM,
+            SECTION_AUTHORITY_COORDINATE_SYSTEM,
+            SECTION_AUTHORITY_CONVERSION,
+            SECTION_AUTHORITY_CRS,
+            SECTION_AUTHORITY_EXTENT,
+            SECTION_AUTHORITY_PREFERENCE,
         ];
         let mut distinct = tags.to_vec();
         distinct.sort_unstable();

@@ -11,7 +11,7 @@ use projicio_core::operation_factory::{
     IntermediateCrsUse, OperationAuthority, OperationContext, SpatialCriterion, create_operations,
     proj_string_text,
 };
-use projicio_core::registry::{CrsCode, OperationCode};
+use projicio_core::registry::{Authority, AuthorityCode, CrsCode, OperationCode};
 
 fn data(file: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -317,18 +317,10 @@ fn vertical_crs_whose_name_finds_nothing_keeps_its_datum_operations_and_the_ball
 }
 
 #[test]
-fn vertical_crs_whose_name_finds_an_object_outside_the_registry_raises_naming_it() {
-    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
-    // HVD_height names ESRI:105601 alone in proj.db, and the registry holds EPSG objects only
-    let source = Crs::from_wkt(
-        r#"VERTCRS["HVD_height",VDATUM["unknown"],CS[vertical,1],AXIS["gravity-related height (H)",up,LENGTHUNIT["metre",1]]]"#,
-    )
-    .unwrap();
-    let error = create_operations(&source, &crs(4979), &context).unwrap_err();
-    assert!(
-        matches!(&error, Error::UnsupportedCrs(message) if message.contains("its name finds ESRI:105601")),
-        "{error}"
-    );
+fn vertical_crs_named_as_an_esri_vertical_crs_it_differs_from_keeps_the_ballpark_as_projinfo_does()
+{
+    // HVD_height names ESRI:105601 alone in proj.db, whose datum the unknown one of the WKT does not equal
+    assert_vertical_wkt_to_wgs84_3d_lists_as_projinfo("hvd_height_without_identifier.wkt");
 }
 
 fn etrs89_3d_to_compound_listed_as_projinfo(
@@ -391,7 +383,7 @@ fn compound_crs_without_identifier_named_as_a_proj_compound_crs_resolves_to_it_a
 }
 
 #[test]
-fn compound_crs_whose_name_finds_an_object_outside_the_registry_raises_naming_it() {
+fn compound_crs_named_as_an_ignf_compound_crs_it_differs_from_lists_as_projinfo() {
     let mut target = Crs::from_projjson(&read(
         "s_jtsk_krovak_plus_baltic_1957_height_without_identifier.json",
     ))
@@ -399,12 +391,28 @@ fn compound_crs_whose_name_finds_an_object_outside_the_registry_raises_naming_it
     let Crs::Compound(compound) = &mut target else {
         panic!("EPSG:5513+8357 reads as a compound CRS");
     };
-    // proj.db gives this name to IGNF:ATIGBONNE.BOURD alone
+    // proj.db gives this name to IGNF:ATIGBONNE.BOURD alone, which is not equivalent, so getResolvedCRS keeps the CRS and intersects the extents of its components
     compound.name = "ATIG Bonne France Etat Major et NGF-BOURDALOUE".to_string();
+    // PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF projinfo -s EPSG:4937 -t @<that JSON with jq '.name = "ATIG Bonne France Etat Major et NGF-BOURDALOUE"'> --spatial-test intersects --grid-check known_available --summary
+    etrs89_3d_to_compound_listed_as_projinfo(
+        &target,
+        "projinfo/s_jtsk_krovak_plus_baltic_1957_height_named_as_ignf_atigbonne_bourd_from_epsg_4937.txt",
+    );
+}
+
+#[test]
+fn projected_crs_whose_name_finds_a_spherical_iau_crs_raises_naming_it() {
+    let mut source =
+        Crs::from_projjson(&read("ed50_utm_30n_without_identifiers_or_usage.json")).unwrap();
+    let Crs::Projected(projected) = &mut source else {
+        panic!("EPSG:23030 reads as a projected CRS");
+    };
+    // proj.db gives this name to IAU_2015:49912 alone, a projected CRS on the spherical IAU_2015:49902
+    projected.name = "Mars (2015) / Ocentric / Equirectangular, clon = 0".to_string();
     let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
-    let error = create_operations(&crs(4937), &target, &context).unwrap_err();
+    let error = create_operations(&source, &crs(4326), &context).unwrap_err();
     assert!(
-        matches!(&error, Error::UnsupportedCrs(message) if message.contains("its name finds IGNF:ATIGBONNE.BOURD")),
+        matches!(&error, Error::UnsupportedCrs(message) if message.contains("its name finds IAU_2015:49912")),
         "{error}"
     );
 }
@@ -1433,6 +1441,15 @@ fn projinfo_id(operation: &CandidateOperation) -> String {
 }
 
 fn assert_lists_projinfo_rows(source: u32, target: u32, file: &str, authority: OperationAuthority) {
+    assert_lists_projinfo_rows_between(&crs(source), &crs(target), file, authority);
+}
+
+fn assert_lists_projinfo_rows_between(
+    source: &Crs,
+    target: &Crs,
+    file: &str,
+    authority: OperationAuthority,
+) {
     let projinfo = read(file);
     // projinfo --summary prints "id, name, accuracy, area" after a count line
     let projinfo_rows: Vec<&str> = projinfo
@@ -1443,7 +1460,7 @@ fn assert_lists_projinfo_rows(source: u32, target: u32, file: &str, authority: O
         authority,
         ..OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable)
     };
-    let operations = create_operations(&crs(source), &crs(target), &context).unwrap();
+    let operations = create_operations(source, target, &context).unwrap();
     assert_eq!(
         operations.len(),
         projinfo_rows.len(),
@@ -1488,6 +1505,87 @@ fn proj_twin_of_a_deprecated_vertical_operation_lists_as_projinfo() {
         9245,
         20034,
         "projinfo/epsg_9245_to_epsg_20034_any_authority.txt",
+        OperationAuthority::Any,
+    );
+}
+
+fn authority_crs(authority: Authority, code: &'static str) -> Crs {
+    create_coordinate_reference_system_of(CrsCode::Authority(AuthorityCode { authority, code }))
+        .unwrap_or_else(|e| panic!("{}:{code}: {e}", authority.name()))
+}
+
+#[test]
+fn esri_crs_lists_its_esri_operations_as_projinfo() {
+    // projinfo -s ESRI:37241 -t EPSG:4326 --spatial-test intersects --grid-check known_available --summary lists 14 ESRI Helmert transformations
+    assert_lists_projinfo_rows_between(
+        &authority_crs(Authority::Esri, "37241"),
+        &crs(4326),
+        "projinfo/esri_37241_to_epsg_4326.txt",
+        OperationAuthority::Any,
+    );
+}
+
+#[test]
+fn ignf_crs_lists_its_ignf_operation_as_projinfo() {
+    // projinfo -s IGNF:TAHAAG -t IGNF:RGPFG --spatial-test intersects --grid-check known_available --summary lists IGNF:TSG1004_TAHAAG_TO_RGPFG
+    assert_lists_projinfo_rows_between(
+        &authority_crs(Authority::Ignf, "TAHAAG"),
+        &authority_crs(Authority::Ignf, "RGPFG"),
+        "projinfo/ignf_tahaag_to_ignf_rgpfg.txt",
+        OperationAuthority::Any,
+    );
+}
+
+#[test]
+fn iau_projected_crs_from_its_base_lists_its_iau_conversion_as_projinfo() {
+    // projinfo -s IAU_2015:49900 -t IAU_2015:49910 --spatial-test intersects --grid-check known_available --summary lists IAU_2015:10, Equirectangular, clon = 0
+    assert_lists_projinfo_rows_between(
+        &authority_crs(Authority::Iau2015, "49900"),
+        &authority_crs(Authority::Iau2015, "49910"),
+        "projinfo/iau_2015_49900_to_iau_2015_49910.txt",
+        OperationAuthority::Any,
+    );
+}
+
+#[test]
+fn ogc_crs84_to_wgs84_lists_the_proj_axis_order_reversal_as_projinfo() {
+    // projinfo -s OGC:CRS84 -t EPSG:4326 --spatial-test intersects --grid-check known_available --summary lists PROJ:CRS84_TO_EPSG_4326, which proj.db files as a transformation and proj builds as a conversion
+    let source = authority_crs(Authority::Ogc, "CRS84");
+    assert_lists_projinfo_rows_between(
+        &source,
+        &crs(4326),
+        "projinfo/ogc_crs84_to_epsg_4326.txt",
+        OperationAuthority::Any,
+    );
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&source, &crs(4326), &context).unwrap();
+    assert!(matches!(
+        operations[0].operation(),
+        CoordinateOperation::Conversion { .. }
+    ));
+}
+
+#[test]
+fn geographic_crs_without_identifier_named_as_an_esri_crs_resolves_to_it_as_projinfo_does() {
+    // PROJ_DATA=<proj.db and proj.ini> projinfo -s @esri_37241_without_identifier.json -t EPSG:4326 --spatial-test intersects --grid-check known_available --summary, the JSON being projinfo -o PROJJSON --single-line -q ESRI:37241 | jq -c 'del(.id)', whose name only ESRI:37241 holds
+    let source = Crs::from_projjson(&read("esri_37241_without_identifier.json")).unwrap();
+    assert!(source.identifiers().is_empty());
+    assert_lists_projinfo_rows_between(
+        &source,
+        &crs(4326),
+        "projinfo/esri_37241_without_identifier_to_epsg_4326.txt",
+        OperationAuthority::Any,
+    );
+}
+
+#[test]
+fn renamed_crs_without_identifier_pivots_through_the_esri_crs_of_its_datum_as_projinfo_does() {
+    // projinfo -s @esri_37241_renamed_without_identifier.json -t EPSG:4326 --spatial-test intersects --grid-check known_available --summary, the JSON being ESRI:37241's with jq -c 'del(.id) | .name = "Graciosa renamed"', so only its datum name D_Graciosa_Base_SW_1948 finds a registry object
+    let source = Crs::from_projjson(&read("esri_37241_renamed_without_identifier.json")).unwrap();
+    assert_lists_projinfo_rows_between(
+        &source,
+        &crs(4326),
+        "projinfo/esri_37241_renamed_without_identifier_to_epsg_4326.txt",
         OperationAuthority::Any,
     );
 }

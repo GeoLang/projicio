@@ -969,6 +969,17 @@ static PROJ_PRIME_MERIDIANS: [(&str, &str); 13] = [
     ("copenhagen", "12d34'40.35\"E"),
 ];
 
+pub(crate) fn proj_prime_meridian_definition(name: &str) -> Option<&'static str> {
+    // datums.cpp pj_prime_meridians starts with greenwich at 0dE
+    if name == "greenwich" {
+        return Some("0dE");
+    }
+    PROJ_PRIME_MERIDIANS
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, definition)| *definition)
+}
+
 fn proj_named_prime_meridian(radians: f64) -> Option<(&'static str, f64)> {
     // datum.cpp PrimeMeridian::getPROJStringWellKnownName matches a meridian within 1e-10 radians
     PROJ_PRIME_MERIDIANS

@@ -5,7 +5,7 @@ use projicio_core::iso19111::authority_factory::{
     create_geodetic_datum, create_vertical_datum,
 };
 use projicio_core::iso19111::{WktDialect, WktLayout};
-use projicio_core::registry::{CrsCode, OperationCode};
+use projicio_core::registry::{Authority, AuthorityCode, CrsCode, OperationCode};
 
 fn epsg_code(code: &str) -> Result<u32, String> {
     code.parse()
@@ -13,8 +13,17 @@ fn epsg_code(code: &str) -> Result<u32, String> {
 }
 
 fn crs_code(code: &str) -> Result<CrsCode<'_>, String> {
-    match code.strip_prefix("NKG:") {
-        Some(code) => Ok(CrsCode::Nkg(code)),
+    if let Some(code) = code.strip_prefix("NKG:") {
+        return Ok(CrsCode::Nkg(code));
+    }
+    let authority_code = code.split_once(':').and_then(|(authority, code)| {
+        Some(AuthorityCode {
+            authority: Authority::from_name(authority)?,
+            code,
+        })
+    });
+    match authority_code {
+        Some(code) => Ok(CrsCode::Authority(code)),
         None => epsg_code(code).map(CrsCode::Epsg),
     }
 }

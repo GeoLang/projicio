@@ -19,7 +19,6 @@ use vertical_offset::VerticalOffset;
 use std::f64::consts::PI;
 use std::sync::Arc;
 
-use super::super::synthesized::prime_meridian;
 use super::{
     NotExecutable, NotExecutableKind, conversion_projection, grid_not_executable, method_code,
 };
@@ -34,10 +33,10 @@ use crate::horizontal_shift_grid::{
     proj_geocentric_translation_grid, proj_grid_shift, proj_vertical_grid_shift,
 };
 use crate::iso19111::authority_factory::{
-    create_coordinate_operation_from_urn, create_coordinate_reference_system,
+    create_coordinate_operation_from_urn, create_coordinate_reference_system_of,
 };
 use crate::iso19111::proj_pipeline::{PipelineStep, StepParameter, parse_pipeline, written};
-use crate::iso19111::{Crs, proj_named_ellipsoid, words};
+use crate::iso19111::{Crs, dmstor, proj_named_ellipsoid, proj_prime_meridian_definition, words};
 use crate::iso19111::{proj_name_has_epsg_method, proj_string_extension};
 use crate::projection::by_proj_name::{
     ProjNamedProjection, ProjectionParameters, SETUPS_SETTING_ES_TO_ZERO, SetupError,
@@ -45,6 +44,7 @@ use crate::projection::by_proj_name::{
 };
 use crate::projection::epsg_method::math::{adjlon, prepare_angular_input};
 use crate::projection::epsg_method::{EpsgMethodProjection, Origin, epsg_method_projection};
+use crate::registry::{Authority, AuthorityCode, CrsCode};
 use crate::{
     Coord, Coord3d, DatumTransformation, Ellipsoid, Error, GeocentricCoord, GeodeticCoord,
     Geographic, ProjErrorCode, Projection,
@@ -545,13 +545,20 @@ fn prime_meridian_radians(step: &PipelineStep) -> Result<f64, NotExecutable> {
     let Some(value) = step.value("pm") else {
         return Ok(0.0);
     };
-    // init.cpp reads +pm as a datums.cpp prime meridian name or an angle, as io.cpp's PROJ string reader does
-    let Ok(Crs::Geographic(geographic)) =
-        Crs::from_proj_string(&format!("+proj=longlat +ellps=GRS80 +pm={value}"))
-    else {
-        return Err(refused(step, "Invalid value for pm"));
-    };
-    Ok(prime_meridian(&geographic.datum).longitude.si_value())
+    // init.cpp reads +pm from datums.cpp's table, paris at 2d20'14.025"E and not io.cpp's 2.5969213 grads, else as an angle that is nonzero or starts with '0'
+    let angle = dmstor(value)
+        .filter(|(radians, length)| {
+            *length == value.len() && (*radians != 0.0 || value.starts_with('0'))
+        })
+        .map(|(radians, _)| radians);
+    let named = proj_prime_meridian_definition(value).map(|definition| {
+        dmstor(definition)
+            .expect("datums.cpp meridians are DMS strings")
+            .0
+    });
+    named
+        .or(angle)
+        .ok_or_else(|| refused(step, "Invalid value for pm"))
 }
 
 fn setup_failure(step: &PipelineStep, error: SetupError) -> NotExecutable {
@@ -2031,18 +2038,24 @@ impl ProjPipeline {
             });
         }
         let (authority, code) = init.split_at(5);
-        if authority.eq_ignore_ascii_case("IGNF:") {
-            return Err(NotExecutable::unported(format!(
-                "+init={init} reads proj.db's IGNF objects, which the registry does not hold"
-            ))
-            .into_error(text));
-        }
-        let code: u32 = code.parse().map_err(|_| Error::NoSuchAuthorityCode {
-            kind: "CRS",
-            code: format!("EPSG:{code}"),
-        })?;
-        // PROJ 9.9.0 installs no epsg init file, so io.cpp builds proj.db's CRS, and c_api.cpp pj_obj_create gives it a PJ on the ellipsoid of its extractGeodeticCRS
-        let crs = create_coordinate_reference_system(code)?;
+        // c_api.cpp proj_log_error sets PROJ_ERR_OTHER when proj_create logs "crs not found" with no errno set
+        let not_found = || Error::Proj {
+            code: ProjErrorCode::Other,
+            reason: format!("{text}: crs not found: {init}"),
+        };
+        let crs_code = if authority.eq_ignore_ascii_case("IGNF:") {
+            CrsCode::Authority(AuthorityCode {
+                authority: Authority::Ignf,
+                code,
+            })
+        } else {
+            CrsCode::Epsg(code.parse().map_err(|_| not_found())?)
+        };
+        // PROJ 9.9.0 installs no epsg or IGNF init file, so io.cpp builds proj.db's CRS, and c_api.cpp pj_obj_create gives it a PJ on the ellipsoid of its extractGeodeticCRS
+        let crs = match create_coordinate_reference_system_of(crs_code) {
+            Err(Error::NoSuchAuthorityCode { .. }) => return Err(not_found()),
+            other => other?,
+        };
         let datum = match &crs {
             Crs::Geodetic(geodetic) => Some(&geodetic.datum),
             other => other

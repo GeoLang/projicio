@@ -150,9 +150,26 @@ set on its `GeographicCrs`, `GeodeticCrs` or `ProjectedCrs`, which only WKT1 GDA
 projinfo does, by writing ` (deprecated)` after its name. Reading that WKT sets the flag
 again, and PROJJSON carries none. Unknown codes raise
 `Error::NoSuchAuthorityCode` naming the kind and code, and so do the 598 deprecated EPSG
-operations, which projinfo builds and PROJ's operation search never uses. `create_coordinate_reference_system_of(CrsCode::Nkg(code))` builds an NKG geodetic CRS. The registry carries no scope text,
-and remarks for coordinate operations and NKG CRSs only. An object's area of use is proj.db's extent description, as projinfo writes
-it.
+operations, which projinfo builds and PROJ's operation search never uses. `create_coordinate_reference_system_of(CrsCode::Nkg(code))` builds an NKG geodetic CRS.
+
+The registry also holds proj.db's ESRI, IGNF, IAU_2015 and OGC geodetic, projected,
+vertical and compound CRSs, deprecated ones included, with every datum of those
+authorities and the units, ellipsoids, prime meridians, coordinate systems and conversions
+they reference, the ESRI and IGNF operations and proj.db's
+`authority_to_authority_preference` table, all looked up by authority and code:
+`registry::authority_crs(AuthorityCode { authority: Authority::Ignf, code: "LAMB93" })`
+and `create_coordinate_reference_system_of(CrsCode::Authority(..))` build IGNF:LAMB93. An
+ESRI conversion, which proj.db names unnamed, takes the CRS's name as projinfo writes it,
+and the 173 ESRI projected CRSs that proj.db defines by an ESRI WKT string are read from
+that WKT. Left out, as projicio's model has no spherical coordinate system: the 12 IAU_2015
+planetocentric CRSs of type "other" and the 119 IAU_2015 projected CRSs on them. proj.db's
+celestial body of an ellipsoid is not carried. PROJ:CRS84_TO_EPSG_4326 and the two other
+axis order reversals proj.db files as transformations build as conversions, as in PROJ,
+without their area of use, which projicio's `Conversion` has no field for.
+
+The registry carries no scope text, and remarks for coordinate operations, NKG CRSs and
+ESRI, IGNF, IAU_2015 and OGC geodetic CRSs only. An object's area of use is proj.db's
+extent description, as projinfo writes it.
 
 ```rust
 use projicio_core::iso19111::authority_factory::{
@@ -166,7 +183,8 @@ println!("{}\n{}", lambert_93.to_projjson(), nad27_to_nad83.to_projjson().unwrap
 ```
 
 `examples/authority_factory_report.rs` reads lines of `crs <EPSG code>`, `crs NKG:<code>`,
-`operation <EPSG code>`, `operation PROJ:<code>` or `operation NKG:<code>` on stdin and prints the factory's
+`crs <ESRI, IGNF, IAU_2015 or OGC>:<code>`, `operation <EPSG code>`, `operation PROJ:<code>`,
+`operation NKG:<code>` or `operation <ESRI or IGNF>:<code>` on stdin and prints the factory's
 PROJJSON for each, or `error <message>`, each record ending in a nul byte. Its output
 equals `projinfo [-k operation] <authority>:<code> -o PROJJSON -q` once the `scope` and
 `area` members, and the `remarks` members of objects other than coordinate operations, are
@@ -211,9 +229,18 @@ file differs.
 
 Contains data from the EPSG Dataset, © IOGP, at the version recorded in the provenance
 file, obtained through PROJ's proj.db. Terms of use are at
-[epsg.org](https://epsg.org/terms-of-use.html). The ESRI table contains data from Esri's
+[epsg.org](https://epsg.org/terms-of-use.html). The ESRI table and the ESRI CRSs, objects
+and operations of `epsg.bin` contain data from Esri's
 [projection-engine-db-doc](https://github.com/Esri/projection-engine-db-doc), copyright
-2010-2018 Environmental Systems Research Institute, Inc., under the Apache License 2.0.
+2010-2018 Environmental Systems Research Institute, Inc., under the Apache License 2.0. The
+IGNF CRSs, objects and operations of `epsg.bin` contain data from IGN France's IGN-F
+register (IGNF.xml 3.1.0, last updated by IGN on 2019-05-24), under the
+[Licence Ouverte / Open Licence](https://www.etalab.gouv.fr/licence-ouverte-open-licence) of
+Etalab. The IAU_2015 CRSs and objects come from PROJ's `iau.sql` under PROJ's MIT license,
+built from Archinal et al. 2018, "Report of the IAU Working Group on Cartographic
+Coordinates and Rotational Elements: 2015", Celestial Mechanics and Dynamical Astronomy
+(2018), <https://doi.org/10.1007/s10569-017-9805-5>, and the OGC CRSs from PROJ's own SQL
+under the same license.
 
 ## Datum shift grids
 
@@ -352,8 +379,9 @@ accepted time, since `Coord3d` has no time, and must be within 1e-4 years of the
 Any other `operation` runs through `operation_factory::ProjPipeline`, forward or inverse as
 `direction` says, with angles in radians where the operation takes or gives them, as gie converts
 them. After `use_proj4_init_rules true` the operation runs through
-`ProjPipeline::new_with_proj4_init_rules`, where a step `+init=epsg:<code>` takes the
-parameters of the registry CRS's PROJ.4 string after its own, as PROJ 9.9.0 expands it.
+`ProjPipeline::new_with_proj4_init_rules`, where a step `+init=epsg:<code>` or
+`+init=IGNF:<code>` takes the parameters of the registry CRS's PROJ.4 string after its own, as
+PROJ 9.9.0 expands it.
 Otherwise it runs through `ProjPipeline::new`, which refuses `+init=epsg:` and `+init=IGNF:`
 with `InvalidOpWrongSyntax`, as `proj_create` does by default, so the nine GIGS `.failing`
 files without that command fail every case, as in PROJ. A step `+init=<file>:<section>`
@@ -987,27 +1015,33 @@ named NAD27 lists the operations of EPSG:4267, and `EPSG:5513+8357` resolves to
 compound CRS carrying the PROJ identifier does. A CRS without usage takes the extent of the
 match, equivalent or not, and a compound CRS without usage takes the intersection of its
 components' extents, so a WKT1 PROJCS with an EPSG identifier and no extent filters the
-candidates by the registered extent. A compound CRS whose name finds a single object outside
-the registry raises naming it. A geographic or projected CRS whose name or identifier finds
-an ESRI, IGNF, IAU_2015 or OGC CRS stays as given, where PROJ uses that CRS and its extent.
+candidates by the registered extent. A CRS whose name finds a single CRS outside the
+registry, an IAU_2015 CRS on a spherical coordinate system or a projected CRS on one, raises
+naming it. A CRS whose name or identifier finds an ESRI, IGNF, IAU_2015 or OGC CRS resolves
+to it as to an EPSG one, so a PROJJSON CRS without identifiers named
+GCS_Graciosa_Base_SW_1948 lists the ESRI operations of ESRI:37241, as projinfo does.
 
 Inside the search, a geographic, projected or vertical CRS left without an identifier the
 registry holds is looked up by name as `buildCRSIds` does, and a single match equivalent to it
 gives the registry code the database searches use. So a projected CRS without identifiers
 under a name proj.db does not hold, on a base CRS named Cadastre 1997, lists EPSG:4290 to WGS
 84 from EPSG:4475, as projinfo does. A geographic CRS whose datum is named unknown is not looked
-up, and the outcome is kept by table and name for the rest of the search. A CRS with an ESRI,
-IGNF, IAU_2015 or OGC identifier, and a name that finds a CRS of those authorities, gives no
-code, where PROJ searches the operations of that CRS.
+up, and the outcome is kept by table and name for the rest of the search. Identifiers of every
+authority the registry holds give codes, in the order the CRS lists them.
 
-The registry searches through an intermediate CRS (`findsOpsInRegistryWithIntermediate`) take
-EPSG, PROJ and NKG CRSs at either end and in the middle, with the authorities
-`authority_to_authority_preference` gives for the two ends. So EPSG:7789 to 7922 goes through
-NKG:ETRF14, EPSG:7789 to 4258 joins NKG:ITRF2014_TO_NKG_ETRF14 and NKG:ETRF14_TO_NO on the
-NKG_ETRF14 datum, and PROJ:S_JTSK_BALTIC_HEIGHT to EPSG:8360 goes through ETRS89 3D, as
-projinfo does. The datum pivot (`createOperationsWithDatumPivot`) lists the candidate CRSs of
-NKG datums as well as EPSG ones, so NKG:ETRF14 to EPSG:4619 goes through SWEREF99 geocentric.
-The step to a candidate CRS of the source datum in `findsOpsInRegistryWithIntermediate` is
+The registry searches (`findOpsInRegistryDirect` and `findsOpsInRegistryWithIntermediate`)
+take the EPSG, PROJ, NKG, ESRI, IGNF, IAU_2015 and OGC CRSs, with the authorities proj.db's
+`authority_to_authority_preference` gives for the two ends, which the registry embeds, and
+every authority where it gives none. So ESRI:37241 to EPSG:4326 lists the ESRI Helmert
+transformations, IGNF:TAHAAG to IGNF:RGPFG the IGNF one, OGC:CRS84 to EPSG:4326 the PROJ axis
+order reversal, EPSG:7789 to 7922 goes through NKG:ETRF14, EPSG:7789 to 4258 joins
+NKG:ITRF2014_TO_NKG_ETRF14 and NKG:ETRF14_TO_NO on the NKG_ETRF14 datum, and
+PROJ:S_JTSK_BALTIC_HEIGHT to EPSG:8360 goes through ETRS89 3D, as projinfo does. The datum
+pivot (`createOperationsWithDatumPivot`) lists the candidate CRSs of a datum in every
+authority, unless the CRS has a single identifier of the datum's authority, which restricts
+them to it as `findCandidateGeodCRSForDatum` does, and makes a single pass between two IGNF
+CRSs. The lists of CRSs sharing a datum (`GetListCRSWithSameDatum`) take every authority. The
+step to a candidate CRS of the source datum in `findsOpsInRegistryWithIntermediate` is
 searched without epochs, as in PROJ.
 
 A geodetic datum without an identifier is looked up by name as `createGeodeticCRSFromDatum`
@@ -1015,17 +1049,16 @@ does, through proj.db's geodetic datum names and aliases of every authority. A s
 match equivalent to the datum gives the candidate CRSs of the datum pivot, of the searches
 through an intermediate CRS and of the point motion search. So a geographic CRS without
 identifiers named NAD27 renamed, on a datum named North American Datum 1927, lists the 78
-NAD27 to WGS 84 transformations to EPSG:4326, as projinfo does. A match of the ESRI, IGNF,
-IAU_2015 or OGC authority gives no candidate, where PROJ takes that datum's CRSs.
+NAD27 to WGS 84 transformations to EPSG:4326, as projinfo does, and one renamed from
+ESRI:37241 lists the ESRI operations through the ESRI datum D_Graciosa_Base_SW_1948.
 
 An error building the registry CRS an identifier or a name finds, in `getResolvedCRS`,
 `buildCRSIds` and the projected CRS check of `createFromCoordinateReferenceSystemCodes`,
 leaves that CRS out and the search goes on, as PROJ's `catch` does.
 
 Left out, and raising:
-geoid models without an EPSG identifier, vertical and compound CRSs and vertical datums
-without an identifier whose name finds a deprecated or non-EPSG object, which the registry
-does not hold, a vertical datum
+geoid models without an EPSG identifier, vertical CRSs and vertical datums without an
+identifier whose name finds a deprecated object, a vertical datum
 without an identifier named after a vertical datum ensemble, and a compound CRS with BoundCRS
 horizontal and vertical components to a geographic CRS of another datum, also when it is a
 step to a hub between two compound CRSs. A compound CRS as a target of a BoundCRS finds no

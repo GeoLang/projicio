@@ -27,7 +27,7 @@ use super::synthesized::{
 use crate::Error;
 use crate::iso19111::authority_factory::{
     create_coordinate_operation, create_coordinate_reference_system,
-    create_coordinate_reference_system_of, create_geodetic_datum,
+    create_coordinate_reference_system_of, create_geodetic_datum_of,
     shared_coordinate_reference_system_of,
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure};
@@ -36,12 +36,12 @@ use crate::iso19111::datum::{DatumEnsemble, GeodeticDatum, VerticalDatum};
 use crate::iso19111::metadata::Extent;
 use crate::iso19111::operation::Conversion;
 use crate::iso19111::{
-    BoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs, GeographicCrs, NameRow,
-    NameSearch, NameTable, PointMotionOperation, objects_named,
+    BoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs, GeographicCrs, NameSearch,
+    NameTable, PointMotionOperation, objects_named,
 };
 use crate::registry::{
-    self, CrsCode, CrsDefinitionKind, DirectedOperation, GeodeticCrsType, OperationCode,
-    OperationKind,
+    self, Authority, AuthorityCode, AuthorityCrsKind, CrsCode, CrsDefinitionKind,
+    DirectedOperation, GeodeticCrsType, ObjectCode, OperationCode, OperationKind,
 };
 
 // proj's createOperations stops at this recursion depth
@@ -64,16 +64,21 @@ fn intersection_of(extents: impl IntoIterator<Item = Option<AreaOfUse>>) -> Opti
         })
 }
 
-fn registered_crs_code(found: &NameRow) -> Option<CrsCode<'static>> {
-    match found.code_space {
+fn registered_crs_code(code_space: &str, code: &str) -> Option<CrsCode<'static>> {
+    match code_space {
         "EPSG" => {
-            let code = found.code.parse().ok()?;
+            let code = code.parse().ok()?;
             registry::crs_definition(code).map(|_| CrsCode::Epsg(code))
         }
         "PROJ" => {
-            registry::proj_compound_crs(found.code).map(|definition| CrsCode::Proj(definition.code))
+            registry::proj_compound_crs(code).map(|definition| CrsCode::Proj(definition.code))
         }
-        _ => None,
+        "NKG" => registry::nkg_geodetic_crs(code).map(|definition| CrsCode::Nkg(definition.code)),
+        code_space => {
+            let authority = Authority::from_name(code_space)?;
+            registry::authority_crs(AuthorityCode { authority, code })
+                .map(|definition| CrsCode::Authority(definition.code))
+        }
     }
 }
 
@@ -100,15 +105,15 @@ fn registered_code_by_name(
     let [found] = matches.as_slice() else {
         return Ok(None);
     };
-    match (registered_crs_code(found), table) {
-        (Some(code), _) => Ok(Some(code)),
-        (None, NameTable::CompoundCrs) => Err(Error::UnsupportedCrs(format!(
-            "{name} has no identifier and its name finds {}:{}, which the registry does not hold",
-            found.code_space, found.code
-        ))),
-        // TODO: proj takes the ESRI, IGNF, IAU_2015 and OGC geographic, projected and vertical CRSs of proj.db, which the registry does not hold
-        (None, _) => Ok(None),
-    }
+    // the registry leaves out the IAU_2015 CRSs on a spherical coordinate system and the projected CRSs on them, which proj builds
+    registered_crs_code(found.code_space, found.code)
+        .map(Some)
+        .ok_or_else(|| {
+            Error::UnsupportedCrs(format!(
+                "{name} has no identifier and its name finds {}:{}, which the registry does not hold",
+                found.code_space, found.code
+            ))
+        })
 }
 
 fn is_crs_build_error(error: &Error) -> bool {
@@ -124,14 +129,8 @@ fn registered_by_first_identifier(crs: &Crs) -> Result<Option<Arc<Crs>>, Error> 
     let Some(identifier) = crs.identifiers().first() else {
         return Ok(None);
     };
-    let code = match identifier.code_space.as_str() {
-        "EPSG" => identifier.code.parse().ok().map(CrsCode::Epsg),
-        "PROJ" => registry::proj_compound_crs(&identifier.code)
-            .map(|definition| CrsCode::Proj(definition.code)),
-        // TODO: proj builds the ESRI, IGNF, IAU_2015 and OGC CRSs of proj.db, which the registry does not hold as geographic, projected or compound CRSs
-        _ => None,
-    };
-    let Some(code) = code else {
+    // a code the registry does not hold raises NoSuchAuthorityCodeException in getResolvedCRS's catch
+    let Some(code) = registered_crs_code(&identifier.code_space, &identifier.code) else {
         return Ok(None);
     };
     let registered = match shared_coordinate_reference_system_of(code) {
@@ -333,22 +332,24 @@ fn create_operation_without_database(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RegistryAuthority {
-    Proj,
-    Epsg,
-    Nkg,
+    // an authority name of proj.db, such as "PROJ" or "IGNF"
+    Named(&'static str),
     // proj's empty authority, which searches every authority at once
     Any,
 }
 
+const PROJ_AUTHORITY: RegistryAuthority = RegistryAuthority::Named("PROJ");
+
 impl RegistryAuthority {
+    fn issues(self, authority: &str) -> bool {
+        match self {
+            RegistryAuthority::Named(name) => name == authority,
+            RegistryAuthority::Any => true,
+        }
+    }
+
     fn issued(self, code: OperationCode<'_>) -> bool {
-        matches!(
-            (self, code),
-            (RegistryAuthority::Any, _)
-                | (RegistryAuthority::Proj, OperationCode::Proj(_))
-                | (RegistryAuthority::Epsg, OperationCode::Epsg(_))
-                | (RegistryAuthority::Nkg, OperationCode::Nkg(_))
-        )
+        self.issues(code.authority())
     }
 }
 
@@ -700,30 +701,97 @@ fn geodetic_crs_datum(code: CrsCode<'_>) -> Option<GeodeticCrsDatum> {
             datum_code_space: "NKG",
             datum_code: definition.datum.code.to_string(),
         }),
+        CrsCode::Authority(code) => {
+            let definition = registry::authority_crs(code)?;
+            let AuthorityCrsKind::Geodetic { datum_code, .. } = definition.kind else {
+                return None;
+            };
+            Some(GeodeticCrsDatum {
+                crs_name: definition.name,
+                datum_code_space: datum_code.authority(),
+                datum_code: datum_code.code_text(),
+            })
+        }
         CrsCode::Proj(_) => None,
     }
+}
+
+fn registry_authority_name(code_space: &str) -> Option<&'static str> {
+    match code_space {
+        "EPSG" => Some("EPSG"),
+        "PROJ" => Some("PROJ"),
+        "NKG" => Some("NKG"),
+        code_space => Authority::from_name(code_space).map(Authority::name),
+    }
+}
+
+fn registry_datum_code(code_space: &str, code: &str) -> Option<ObjectCode<'static>> {
+    match code_space {
+        "EPSG" => code.parse().ok().map(ObjectCode::Epsg),
+        code_space => {
+            let authority = Authority::from_name(code_space)?;
+            let datum = registry::authority_geodetic_datum(ObjectCode::Authority(AuthorityCode {
+                authority,
+                code,
+            }))?;
+            Some(datum.code)
+        }
+    }
+}
+
+fn sqlite_code_order(code: &CrsCode<'_>) -> (&'static str, bool, u64, String) {
+    // sqlite's ORDER BY auth_name, code puts integer codes, which EPSG, ESRI and IAU_2015 have, before text codes and orders them by value
+    let text = code.code_text();
+    let number = text.parse::<u64>().ok();
+    (
+        code.authority(),
+        number.is_none(),
+        number.unwrap_or(0),
+        text,
+    )
 }
 
 fn geodetic_crs_codes_with_datum(
     datum_code_space: &str,
     datum_code: &str,
+    authority: RegistryAuthority,
 ) -> Vec<CrsCode<'static>> {
-    // proj's "SELECT auth_name, code FROM geodetic_crs WHERE datum_auth_name = ? AND datum_code = ? AND deprecated = 0"
-    match datum_code_space {
-        "EPSG" => datum_code
-            .parse::<u32>()
-            .map(registry::geodetic_crs_with_datum)
-            .unwrap_or_default()
+    // proj's "SELECT auth_name, code FROM geodetic_crs WHERE datum_auth_name = ? AND datum_code = ? AND deprecated = 0", with "AND auth_name = ?" for a named authority
+    if datum_code_space == "NKG" {
+        return registry::nkg_geodetic_crs_with_datum(datum_code)
+            .into_iter()
+            .map(CrsCode::Nkg)
+            .filter(|code| authority.issues(code.authority()))
+            .collect();
+    }
+    let Some(datum) = registry_datum_code(datum_code_space, datum_code) else {
+        return Vec::new();
+    };
+    let epsg_codes = match datum {
+        ObjectCode::Epsg(datum_code) => registry::geodetic_crs_with_datum(datum_code)
             .into_iter()
             .filter(|code| registry::is_current_crs(*code))
             .map(CrsCode::Epsg)
             .collect(),
-        "NKG" => registry::nkg_geodetic_crs_with_datum(datum_code)
-            .into_iter()
-            .map(CrsCode::Nkg)
-            .collect(),
-        _ => Vec::new(),
-    }
+        ObjectCode::Proj(_) | ObjectCode::Authority(_) => Vec::new(),
+    };
+    let authority_codes = registry::authority_crs_definitions()
+        .iter()
+        .filter(|definition| {
+            !definition.deprecated
+                && matches!(
+                    definition.kind,
+                    AuthorityCrsKind::Geodetic { datum_code, .. } if datum_code == datum
+                )
+        })
+        .map(|definition| CrsCode::Authority(definition.code));
+    let mut codes: Vec<CrsCode<'static>> = epsg_codes
+        .into_iter()
+        .chain(authority_codes)
+        .filter(|code| authority.issues(code.authority()))
+        .collect();
+    codes.sort_by_key(sqlite_code_order);
+    codes
 }
 
 fn geodetic_crs_type(code: CrsCode<'_>) -> Option<GeodeticCrsType> {
@@ -737,6 +805,10 @@ fn geodetic_crs_type(code: CrsCode<'_>) -> Option<GeodeticCrsType> {
         CrsCode::Nkg(code) => {
             registry::nkg_geodetic_crs(code).map(|definition| definition.geodetic_type)
         }
+        CrsCode::Authority(code) => match registry::authority_crs(code)?.kind {
+            AuthorityCrsKind::Geodetic { geodetic_type, .. } => Some(geodetic_type),
+            _ => None,
+        },
         CrsCode::Proj(_) => None,
     }
 }
@@ -882,15 +954,11 @@ impl<'a> Search<'a> {
         }
     }
 
-    fn registry_authorities(&self) -> &'static [RegistryAuthority] {
-        // proj.db's authority_to_authority_preference gives PROJ,EPSG,NKG from EPSG to EPSG
+    fn context_authority(&self) -> RegistryAuthority {
+        // the authority of the context's AuthorityFactory, whose hasAuthorityRestriction is false for the empty authority
         match self.context.authority {
-            OperationAuthority::Any => &[
-                RegistryAuthority::Proj,
-                RegistryAuthority::Epsg,
-                RegistryAuthority::Nkg,
-            ],
-            OperationAuthority::Epsg => &[RegistryAuthority::Epsg],
+            OperationAuthority::Any => RegistryAuthority::Any,
+            OperationAuthority::Epsg => RegistryAuthority::Named("EPSG"),
         }
     }
 
@@ -926,55 +994,27 @@ impl<'a> Search<'a> {
         Ok(operation)
     }
 
-    fn crs_codes(&mut self, crs: &Crs) -> Vec<u32> {
-        // the EPSG identifiers proj's buildCRSIds keeps
+    fn registry_crs_codes(&mut self, crs: &Crs) -> Result<Vec<CrsCode<'static>>, Error> {
+        // proj's buildCRSIds
         let mut codes = Vec::new();
         for identifier in crs.identifiers() {
-            if !identifier.code_space.eq_ignore_ascii_case("EPSG") {
-                continue;
-            }
-            let Ok(code) = identifier.code.parse::<u32>() else {
+            let code_space = if identifier.code_space.eq_ignore_ascii_case("EPSG") {
+                "EPSG"
+            } else {
+                identifier.code_space.as_str()
+            };
+            let Some(code) = registered_crs_code(code_space, &identifier.code) else {
                 continue;
             };
             // proj's buildCRSIds skips an identifier its factory cannot build
-            let consistent = self.registry_crs(code).is_ok_and(|registered| {
+            let consistent = self.registered_crs(code).is_ok_and(|registered| {
                 registered.is_equivalent_to(crs, Criterion::EquivalentExceptAxisOrderGeogcrs)
             });
             if consistent {
                 codes.push(code);
             }
         }
-        codes
-    }
-
-    fn registry_crs_codes(&mut self, crs: &Crs) -> Result<Vec<CrsCode<'static>>, Error> {
-        // proj's buildCRSIds, where a PROJ identifier names one of proj.db's PROJ compound CRSs and an NKG one its NKG geodetic CRSs
-        let mut codes: Vec<CrsCode<'static>> =
-            self.crs_codes(crs).into_iter().map(CrsCode::Epsg).collect();
-        for identifier in crs.identifiers() {
-            let code = match identifier.code_space.as_str() {
-                "PROJ" => registry::proj_compound_crs(&identifier.code)
-                    .map(|definition| CrsCode::Proj(definition.code)),
-                "NKG" => registry::nkg_geodetic_crs(&identifier.code)
-                    .map(|definition| CrsCode::Nkg(definition.code)),
-                _ => None,
-            };
-            let Some(code) = code else {
-                continue;
-            };
-            let consistent = create_coordinate_reference_system_of(code).is_ok_and(|registered| {
-                registered.is_equivalent_to(crs, Criterion::EquivalentExceptAxisOrderGeogcrs)
-            });
-            if consistent {
-                codes.push(code);
-            }
-        }
-        // TODO: buildCRSIds keeps an ESRI, IGNF, IAU_2015 or OGC identifier of a CRS proj.db holds, which the registry does not hold
-        let other_authority = crs.identifiers().iter().any(|identifier| {
-            !identifier.code_space.eq_ignore_ascii_case("EPSG")
-                && !matches!(identifier.code_space.as_str(), "PROJ" | "NKG")
-        });
-        if !codes.is_empty() || other_authority || crs.name().eq_ignore_ascii_case("unknown") {
+        if !codes.is_empty() || crs.name().eq_ignore_ascii_case("unknown") {
             return Ok(codes);
         }
         Ok(self
@@ -1030,24 +1070,23 @@ impl<'a> Search<'a> {
         &self,
         source_code: CrsCode<'_>,
         target_code: CrsCode<'_>,
-    ) -> &'static [RegistryAuthority] {
-        // proj's getCandidateAuthorities over proj.db's authority_to_authority_preference, which has no row toward PROJ or NKG
-        match (self.context.authority, source_code, target_code) {
-            (OperationAuthority::Epsg, _, _) | (_, CrsCode::Epsg(_), CrsCode::Epsg(_)) => {
-                self.registry_authorities()
-            }
-            (OperationAuthority::Any, CrsCode::Proj(_), CrsCode::Epsg(_)) => {
-                &[RegistryAuthority::Proj, RegistryAuthority::Epsg]
-            }
-            (OperationAuthority::Any, CrsCode::Nkg(_), CrsCode::Epsg(_)) => &[
-                RegistryAuthority::Nkg,
-                RegistryAuthority::Proj,
-                RegistryAuthority::Epsg,
-            ],
-            (OperationAuthority::Any, _, CrsCode::Proj(_) | CrsCode::Nkg(_)) => {
-                &[RegistryAuthority::Any]
-            }
+    ) -> Vec<RegistryAuthority> {
+        // proj's getCandidateAuthorities
+        if self.context.authority == OperationAuthority::Epsg {
+            return vec![self.context_authority()];
         }
+        let allowed =
+            registry::allowed_authorities(source_code.authority(), target_code.authority());
+        if allowed.is_empty() {
+            return vec![RegistryAuthority::Any];
+        }
+        allowed
+            .into_iter()
+            .map(|name| match name {
+                "any" => RegistryAuthority::Any,
+                name => RegistryAuthority::Named(name),
+            })
+            .collect()
     }
 
     fn operations(&mut self, source: &Crs, target: &Crs) -> Result<Vec<CandidateOperation>, Error> {
@@ -1566,12 +1605,10 @@ impl<'a> Search<'a> {
         // proj's AuthorityFactory::getPointMotionOperationsFor: operations from a CRS of the datum to the same CRS
         let mut seen = HashSet::new();
         let mut point_motions = Vec::new();
-        for crs_code in self.geodetic_crs_codes_of_datum(datum)? {
+        for crs_code in self.geodetic_crs_codes_of_datum(datum, None)? {
             for directed in operations_between_any(crs_code, crs_code) {
                 let code = directed.operation.code;
-                if directed.inverse
-                    || !issued_by_any(self.registry_authorities(), code)
-                    || !seen.insert(code)
+                if directed.inverse || !self.context_authority().issued(code) || !seen.insert(code)
                 {
                     continue;
                 }
@@ -1682,9 +1719,9 @@ impl<'a> Search<'a> {
                     found.extend(self.registry_operations_between(
                         *source_code,
                         *target_code,
-                        *authority,
+                        authority,
                     )?);
-                    if *authority == RegistryAuthority::Proj {
+                    if authority == PROJ_AUTHORITY {
                         continue;
                     }
                     if !found.is_empty() {
@@ -1700,12 +1737,15 @@ impl<'a> Search<'a> {
         Ok(DirectOperations::default())
     }
 
-    fn projected_conversion(&mut self, projected_code: u32) -> Result<CandidateOperation, Error> {
-        let projected = create_coordinate_reference_system(projected_code)?;
+    fn projected_conversion(
+        &mut self,
+        projected_code: CrsCode<'static>,
+    ) -> Result<CandidateOperation, Error> {
+        let projected = create_coordinate_reference_system_of(projected_code)?;
         let Crs::Projected(projected_crs) = &projected else {
             return Err(Error::Factory {
                 kind: "CRS",
-                code: format!("EPSG:{projected_code}"),
+                code: projected_code.to_string(),
                 reason: "it is not a projected CRS".to_string(),
             });
         };
@@ -1725,17 +1765,31 @@ impl<'a> Search<'a> {
     ) -> Result<Vec<CandidateOperation>, Error> {
         // proj's createFromCoordinateReferenceSystemCodes with tryReverseOrder, restricted to one authority
         let report_only_intersecting = false;
-        if let (CrsCode::Epsg(source_epsg_code), CrsCode::Epsg(target_epsg_code)) =
-            (source_code, target_code)
-        {
-            let base_crs_code = match registry::crs_definition(target_epsg_code)
-                .map(|definition| definition.kind)
-            {
-                Some(CrsDefinitionKind::Projected { base_crs_code, .. }) => Some(base_crs_code),
-                _ => None,
-            };
-            if base_crs_code == Some(source_epsg_code) && authority == RegistryAuthority::Epsg {
-                match self.projected_conversion(target_epsg_code) {
+        // the base CRS and the conversion's authority of a projected target, whose conversion a restricted factory takes only from its own authority
+        let projected_target = match target_code {
+            CrsCode::Epsg(code) => {
+                match registry::crs_definition(code).map(|definition| definition.kind) {
+                    Some(CrsDefinitionKind::Projected { base_crs_code, .. }) => {
+                        Some((CrsCode::Epsg(base_crs_code), "EPSG"))
+                    }
+                    _ => None,
+                }
+            }
+            CrsCode::Authority(code) => {
+                match registry::authority_crs(code).map(|definition| definition.kind) {
+                    Some(AuthorityCrsKind::Projected {
+                        base_crs_code,
+                        conversion_code,
+                        ..
+                    }) => Some((base_crs_code, conversion_code.authority())),
+                    _ => None,
+                }
+            }
+            CrsCode::Proj(_) | CrsCode::Nkg(_) => None,
+        };
+        if let Some((base_crs_code, conversion_authority)) = projected_target {
+            if base_crs_code == source_code && authority.issues(conversion_authority) {
+                match self.projected_conversion(target_code) {
                     Ok(conversion) => return Ok(vec![conversion]),
                     // createFromCoordinateReferenceSystemCodes builds the projected CRS inside a catch (const std::exception &), and the operations table is searched next
                     Err(error) if is_crs_build_error(&error) => {}
@@ -1831,17 +1885,37 @@ impl<'a> Search<'a> {
         Ok(operations)
     }
 
+    fn datum_search_authority(
+        &self,
+        datum_code_space: &str,
+        preferred_authority: Option<&str>,
+    ) -> RegistryAuthority {
+        // createGeodeticCRSFromDatum searches with a factory of the datum's authority when that is the preferred one, else with the context's
+        match (
+            preferred_authority,
+            registry_authority_name(datum_code_space),
+        ) {
+            (Some(preferred), Some(name)) if preferred == name => RegistryAuthority::Named(name),
+            _ => self.context_authority(),
+        }
+    }
+
     fn geodetic_crs_codes_of_datum(
         &self,
         datum: &GeodeticDatum,
+        preferred_authority: Option<&str>,
     ) -> Result<Vec<CrsCode<'static>>, Error> {
-        // proj's createGeodeticCRSFromDatum, ordered by code
+        // proj's createGeodeticCRSFromDatum, ordered by authority and code
         let identifiers = datum_identifiers(datum);
         if !identifiers.is_empty() {
             return Ok(identifiers
                 .iter()
                 .flat_map(|identifier| {
-                    geodetic_crs_codes_with_datum(&identifier.code_space, &identifier.code)
+                    geodetic_crs_codes_with_datum(
+                        &identifier.code_space,
+                        &identifier.code,
+                        self.datum_search_authority(&identifier.code_space, preferred_authority),
+                    )
                 })
                 .collect());
         }
@@ -1858,9 +1932,6 @@ impl<'a> Search<'a> {
             return Ok(Vec::new());
         };
         let registered = match found.code_space {
-            "EPSG" => {
-                create_geodetic_datum(found.code.parse().expect("EPSG datum codes are numbers"))?
-            }
             "NKG" => {
                 let Some(crs_code) = registry::nkg_geodetic_crs_with_datum(found.code)
                     .first()
@@ -1873,28 +1944,47 @@ impl<'a> Search<'a> {
                     .expect("NKG CRSs are geodetic")
                     .as_reference_frame()
             }
-            // TODO: proj goes on with the ESRI, IGNF, IAU_2015 and OGC datums of proj.db, whose geodetic CRSs the registry does not hold
-            _ => return Ok(Vec::new()),
+            code_space => {
+                let datum_code = registry_datum_code(code_space, found.code).ok_or_else(|| {
+                    Error::UnsupportedCrs(format!(
+                        "the datum {} has no identifier and its name finds {}:{}, which the registry does not hold",
+                        frame.name, found.code_space, found.code
+                    ))
+                })?;
+                create_geodetic_datum_of(datum_code)?
+            }
         };
         if !frame.is_equivalent_to(&registered) {
             return Ok(Vec::new());
         }
-        Ok(geodetic_crs_codes_with_datum(found.code_space, found.code))
+        Ok(geodetic_crs_codes_with_datum(
+            found.code_space,
+            found.code,
+            self.datum_search_authority(found.code_space, preferred_authority),
+        ))
     }
 
-    fn geodetic_crs(&mut self, code: CrsCode<'static>) -> Result<Crs, Error> {
+    fn registered_crs(&mut self, code: CrsCode<'static>) -> Result<Crs, Error> {
         match code {
             CrsCode::Epsg(code) => self.registry_crs(code),
             code => create_coordinate_reference_system_of(code),
         }
     }
 
-    fn candidates_for_datum(&mut self, datum: &GeodeticDatum) -> Result<Vec<Crs>, Error> {
-        // proj's findCandidateGeodCRSForDatum
-        let codes = self.geodetic_crs_codes_of_datum(datum)?;
+    fn candidates_for_datum(
+        &mut self,
+        crs: &Crs,
+        datum: &GeodeticDatum,
+    ) -> Result<Vec<Crs>, Error> {
+        // proj's findCandidateGeodCRSForDatum, which prefers the authority of a CRS with a single identifier
+        let preferred_authority = match crs.identifiers() {
+            [identifier] => Some(identifier.code_space.as_str()),
+            _ => None,
+        };
+        let codes = self.geodetic_crs_codes_of_datum(datum, preferred_authority)?;
         codes
             .into_iter()
-            .map(|code| self.geodetic_crs(code))
+            .map(|code| self.registered_crs(code))
             .collect()
     }
 
@@ -1903,11 +1993,11 @@ impl<'a> Search<'a> {
         datum: &GeodeticDatum,
         geodetic_type: GeodeticCrsType,
     ) -> Result<Vec<Crs>, Error> {
-        // proj's createGeodeticCRSFromDatum with a geodetic CRS type
+        // proj's createGeodeticCRSFromDatum with a geodetic CRS type and no preferred authority
         let mut crss = Vec::new();
-        for code in self.geodetic_crs_codes_of_datum(datum)? {
+        for code in self.geodetic_crs_codes_of_datum(datum, None)? {
             if geodetic_crs_type(code) == Some(geodetic_type) {
-                crss.push(self.geodetic_crs(code)?);
+                crss.push(self.registered_crs(code)?);
             }
         }
         Ok(crss)
@@ -1961,7 +2051,7 @@ impl<'a> Search<'a> {
                         *source_code,
                         target,
                         *target_code,
-                        allowed,
+                        &allowed,
                     )?
                 } else {
                     let geographic_intermediate = matches!(source, Crs::Geographic(_))
@@ -1970,7 +2060,7 @@ impl<'a> Search<'a> {
                         *source_code,
                         *target_code,
                         geographic_intermediate,
-                        allowed,
+                        &allowed,
                     )?
                 };
                 if !found.is_empty() {
@@ -1995,7 +2085,7 @@ impl<'a> Search<'a> {
             .first()
             .map(|identifier| identifier.code_space.clone());
         let mut found = Vec::new();
-        for candidate in self.candidates_for_datum(source_datum)? {
+        for candidate in self.candidates_for_datum(source, source_datum)? {
             let candidate_identifiers = candidate.identifiers();
             let same_authority = originating_authority.is_none()
                 || candidate_identifiers.len() > 1
@@ -2269,7 +2359,9 @@ impl<'a> Search<'a> {
                 })
             });
         let codes = datum_identifier
-            .map(|(code_space, code)| geodetic_crs_codes_with_datum(&code_space, &code))
+            .map(|(code_space, code)| {
+                geodetic_crs_codes_with_datum(&code_space, &code, RegistryAuthority::Any)
+            })
             .unwrap_or_default();
         if codes.is_empty() {
             return vec![crs_code];
@@ -2458,8 +2550,8 @@ impl<'a> Search<'a> {
         if datum_is_unknown(source_datum) || datum_is_unknown(target_datum) {
             return Ok(());
         }
-        let source_candidates = self.candidates_for_datum(source_datum)?;
-        let target_candidates = self.candidates_for_datum(target_datum)?;
+        let source_candidates = self.candidates_for_datum(source, source_datum)?;
+        let target_candidates = self.candidates_for_datum(target, target_datum)?;
         // proj's sourceAndTargetAre3D, which makes the operations run between the candidates promoted to 3D
         let three_dimensional = axis_count(source) == 3 && axis_count(target) == 3;
         let dimensioned = |candidate: &Crs| {
@@ -2470,8 +2562,19 @@ impl<'a> Search<'a> {
             }
         };
 
-        for iteration in 0..3 {
-            let only_direct = iteration == 0;
+        let first_identified_by_ignf = |crs: &Crs| {
+            crs.identifiers()
+                .first()
+                .is_some_and(|identifier| identifier.code_space == "IGNF")
+        };
+        // createOperationsWithDatumPivot makes a single pass, with every transformation allowed, between two IGNF CRSs
+        let iterations = if first_identified_by_ignf(source) && first_identified_by_ignf(target) {
+            1
+        } else {
+            3
+        };
+        for iteration in 0..iterations {
+            let only_direct = iteration == 0 && iterations == 3;
             for source_candidate in &source_candidates {
                 if source_candidate.name() != source.name() {
                     continue;

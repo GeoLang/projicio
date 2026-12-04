@@ -189,32 +189,16 @@ impl<'a> EllipsoidRecord<'a> {
         write_string(out, self.name, strings);
         write::decimal(out, self.semi_major_axis);
         write_code(out, self.unit_code);
-        let (inverse_flattening, semi_minor_axis) = match self.shape {
-            EllipsoidShape::InverseFlattening(value) => (Some(value), None),
-            EllipsoidShape::SemiMinorAxis(value) => (None, Some(value)),
-        };
-        write::optional_decimal(out, inverse_flattening);
-        write::optional_decimal(out, semi_minor_axis);
+        write_ellipsoid_shape(out, self.shape);
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
-        let code = reader.code()?;
-        let name = strings.string(reader)?;
-        let semi_major_axis = reader.decimal()?;
-        let unit_code = reader.code()?;
-        let shape = match (reader.optional_decimal()?, reader.optional_decimal()?) {
-            (Some(inverse_flattening), None) => {
-                EllipsoidShape::InverseFlattening(inverse_flattening)
-            }
-            (None, Some(semi_minor_axis)) => EllipsoidShape::SemiMinorAxis(semi_minor_axis),
-            _ => return None,
-        };
         Some(Self {
-            code,
-            name,
-            semi_major_axis,
-            unit_code,
-            shape,
+            code: reader.code()?,
+            name: strings.string(reader)?,
+            semi_major_axis: reader.decimal()?,
+            unit_code: reader.code()?,
+            shape: read_ellipsoid_shape(reader)?,
         })
     }
 }
@@ -859,12 +843,83 @@ impl<'a> TransformationParameters<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum Authority {
+    Esri = 0,
+    Ignf = 1,
+    Iau2015 = 2,
+    Ogc = 3,
+}
+
+const AUTHORITIES: [Authority; 4] = [
+    Authority::Esri,
+    Authority::Ignf,
+    Authority::Iau2015,
+    Authority::Ogc,
+];
+const AUTHORITY_BITS: u32 = 2;
+
+impl Authority {
+    pub fn name(self) -> &'static str {
+        match self {
+            Authority::Esri => "ESRI",
+            Authority::Ignf => "IGNF",
+            Authority::Iau2015 => "IAU_2015",
+            Authority::Ogc => "OGC",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        AUTHORITIES
+            .into_iter()
+            .find(|authority| authority.name() == name)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AuthorityCode<'a> {
+    pub authority: Authority,
+    // text, since proj.db's IGNF and OGC codes are not numbers
+    pub code: &'a str,
+}
+
+impl std::fmt::Display for AuthorityCode<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}:{}", self.authority.name(), self.code)
+    }
+}
+
+impl<'a> AuthorityCode<'a> {
+    fn payload(&self, strings: &mut impl FnMut(&'a str) -> u32) -> u64 {
+        (u64::from(strings(self.code)) << AUTHORITY_BITS) | self.authority as u64
+    }
+
+    fn from_payload(payload: u64, strings: &StringTable<'a>) -> Option<Self> {
+        let tag = u8::try_from(payload & ((1 << AUTHORITY_BITS) - 1)).ok()?;
+        Some(Self {
+            authority: find_tagged(&AUTHORITIES, tag, |authority| authority as u8)?,
+            code: strings.get(u32::try_from(payload >> AUTHORITY_BITS).ok()?)?,
+        })
+    }
+
+    fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        write::varint(out, self.payload(strings));
+    }
+
+    fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Self::from_payload(reader.varint()?, strings)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum OperationCode<'a> {
     Epsg(u32),
     // proj.db's own operations between epsg crs, coded by text such as "WGS84_TO_WGS84_G1762"
     Proj(&'a str),
     // proj.db's Nordic Geodetic Commission operations between epsg crs, such as "NO_2020_INTRAPLATE"
     Nkg(&'a str),
+    // proj.db's ESRI and IGNF operations, such as "IGNF:TSG1004_TAHAAG_TO_RGPFG"
+    Authority(AuthorityCode<'a>),
 }
 
 impl std::fmt::Display for OperationCode<'_> {
@@ -873,21 +928,37 @@ impl std::fmt::Display for OperationCode<'_> {
             OperationCode::Epsg(code) => write!(formatter, "EPSG:{code}"),
             OperationCode::Proj(code) => write!(formatter, "PROJ:{code}"),
             OperationCode::Nkg(code) => write!(formatter, "NKG:{code}"),
+            OperationCode::Authority(code) => write!(formatter, "{code}"),
         }
     }
 }
 
 const OPERATION_CODE_PROJ: u64 = 1;
 const OPERATION_CODE_NKG: u64 = 2;
+const OPERATION_CODE_AUTHORITY: u64 = 3;
 const OPERATION_CODE_KIND_BITS: u32 = 2;
+const OPERATION_CODE_KIND_MASK: u64 = (1 << OPERATION_CODE_KIND_BITS) - 1;
+
+fn string_payload<'a>(payload: u64, strings: &StringTable<'a>) -> Option<&'a str> {
+    strings.get(u32::try_from(payload).ok()?)
+}
 
 impl<'a> OperationCode<'a> {
     pub fn parse(text: &'a str) -> Result<Self, std::num::ParseIntError> {
         if let Some(code) = text.strip_prefix("PROJ:") {
             return Ok(OperationCode::Proj(code));
         }
-        match text.strip_prefix("NKG:") {
-            Some(code) => Ok(OperationCode::Nkg(code)),
+        if let Some(code) = text.strip_prefix("NKG:") {
+            return Ok(OperationCode::Nkg(code));
+        }
+        let authority_code = text.split_once(':').and_then(|(authority, code)| {
+            Some(AuthorityCode {
+                authority: Authority::from_name(authority)?,
+                code,
+            })
+        });
+        match authority_code {
+            Some(code) => Ok(OperationCode::Authority(code)),
             None => text.parse().map(OperationCode::Epsg),
         }
     }
@@ -897,6 +968,7 @@ impl<'a> OperationCode<'a> {
             OperationCode::Epsg(_) => "EPSG",
             OperationCode::Proj(_) => "PROJ",
             OperationCode::Nkg(_) => "NKG",
+            OperationCode::Authority(code) => code.authority.name(),
         }
     }
 
@@ -904,26 +976,30 @@ impl<'a> OperationCode<'a> {
         match self {
             OperationCode::Epsg(code) => code.to_string(),
             OperationCode::Proj(code) | OperationCode::Nkg(code) => (*code).to_string(),
+            OperationCode::Authority(code) => code.code.to_string(),
         }
     }
 
     fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
         let (payload, kind) = match *self {
-            OperationCode::Epsg(code) => (code, 0),
-            OperationCode::Proj(code) => (strings(code), OPERATION_CODE_PROJ),
-            OperationCode::Nkg(code) => (strings(code), OPERATION_CODE_NKG),
+            OperationCode::Epsg(code) => (u64::from(code), 0),
+            OperationCode::Proj(code) => (u64::from(strings(code)), OPERATION_CODE_PROJ),
+            OperationCode::Nkg(code) => (u64::from(strings(code)), OPERATION_CODE_NKG),
+            OperationCode::Authority(code) => (code.payload(strings), OPERATION_CODE_AUTHORITY),
         };
-        write::varint(out, (u64::from(payload) << OPERATION_CODE_KIND_BITS) | kind);
+        write::varint(out, (payload << OPERATION_CODE_KIND_BITS) | kind);
     }
 
     fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
         let value = reader.varint()?;
-        let payload = u32::try_from(value >> OPERATION_CODE_KIND_BITS).ok()?;
-        match value & ((1 << OPERATION_CODE_KIND_BITS) - 1) {
-            0 => Some(OperationCode::Epsg(payload)),
-            OPERATION_CODE_PROJ => Some(OperationCode::Proj(strings.get(payload)?)),
-            OPERATION_CODE_NKG => Some(OperationCode::Nkg(strings.get(payload)?)),
-            _ => None,
+        let payload = value >> OPERATION_CODE_KIND_BITS;
+        match value & OPERATION_CODE_KIND_MASK {
+            0 => Some(OperationCode::Epsg(u32::try_from(payload).ok()?)),
+            OPERATION_CODE_PROJ => Some(OperationCode::Proj(string_payload(payload, strings)?)),
+            OPERATION_CODE_NKG => Some(OperationCode::Nkg(string_payload(payload, strings)?)),
+            _ => Some(OperationCode::Authority(AuthorityCode::from_payload(
+                payload, strings,
+            )?)),
         }
     }
 }
@@ -935,6 +1011,8 @@ pub enum CrsCode<'a> {
     Proj(&'a str),
     // proj.db's Nordic Geodetic Commission geodetic crs, such as "ETRF14", which only NKG operations reach
     Nkg(&'a str),
+    // proj.db's ESRI, IGNF, IAU_2015 and OGC crs, such as "IGNF:LAMB93"
+    Authority(AuthorityCode<'a>),
 }
 
 impl std::fmt::Display for CrsCode<'_> {
@@ -943,27 +1021,109 @@ impl std::fmt::Display for CrsCode<'_> {
             CrsCode::Epsg(code) => write!(formatter, "EPSG:{code}"),
             CrsCode::Proj(code) => write!(formatter, "PROJ:{code}"),
             CrsCode::Nkg(code) => write!(formatter, "NKG:{code}"),
+            CrsCode::Authority(code) => write!(formatter, "{code}"),
         }
     }
 }
 
 impl<'a> CrsCode<'a> {
+    pub fn authority(&self) -> &'static str {
+        match self {
+            CrsCode::Epsg(_) => "EPSG",
+            CrsCode::Proj(_) => "PROJ",
+            CrsCode::Nkg(_) => "NKG",
+            CrsCode::Authority(code) => code.authority.name(),
+        }
+    }
+
+    pub fn code_text(&self) -> String {
+        match self {
+            CrsCode::Epsg(code) => code.to_string(),
+            CrsCode::Proj(code) | CrsCode::Nkg(code) => (*code).to_string(),
+            CrsCode::Authority(code) => code.code.to_string(),
+        }
+    }
+
     fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
         let (payload, kind) = match *self {
-            CrsCode::Epsg(code) => (code, 0),
-            CrsCode::Proj(code) => (strings(code), OPERATION_CODE_PROJ),
-            CrsCode::Nkg(code) => (strings(code), OPERATION_CODE_NKG),
+            CrsCode::Epsg(code) => (u64::from(code), 0),
+            CrsCode::Proj(code) => (u64::from(strings(code)), OPERATION_CODE_PROJ),
+            CrsCode::Nkg(code) => (u64::from(strings(code)), OPERATION_CODE_NKG),
+            CrsCode::Authority(code) => (code.payload(strings), OPERATION_CODE_AUTHORITY),
         };
-        write::varint(out, (u64::from(payload) << OPERATION_CODE_KIND_BITS) | kind);
+        write::varint(out, (payload << OPERATION_CODE_KIND_BITS) | kind);
     }
 
     fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
         let value = reader.varint()?;
-        let payload = u32::try_from(value >> OPERATION_CODE_KIND_BITS).ok()?;
-        match value & ((1 << OPERATION_CODE_KIND_BITS) - 1) {
-            0 => Some(CrsCode::Epsg(payload)),
-            OPERATION_CODE_PROJ => Some(CrsCode::Proj(strings.get(payload)?)),
-            OPERATION_CODE_NKG => Some(CrsCode::Nkg(strings.get(payload)?)),
+        let payload = value >> OPERATION_CODE_KIND_BITS;
+        match value & OPERATION_CODE_KIND_MASK {
+            0 => Some(CrsCode::Epsg(u32::try_from(payload).ok()?)),
+            OPERATION_CODE_PROJ => Some(CrsCode::Proj(string_payload(payload, strings)?)),
+            OPERATION_CODE_NKG => Some(CrsCode::Nkg(string_payload(payload, strings)?)),
+            _ => Some(CrsCode::Authority(AuthorityCode::from_payload(
+                payload, strings,
+            )?)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ObjectCode<'a> {
+    Epsg(u32),
+    // proj.db's own objects, such as the coordinate system "OGRAPHIC_NORTH_WEST" or the method "SINUSOIDAL"
+    Proj(&'a str),
+    Authority(AuthorityCode<'a>),
+}
+
+impl std::fmt::Display for ObjectCode<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ObjectCode::Epsg(code) => write!(formatter, "EPSG:{code}"),
+            ObjectCode::Proj(code) => write!(formatter, "PROJ:{code}"),
+            ObjectCode::Authority(code) => write!(formatter, "{code}"),
+        }
+    }
+}
+
+const OBJECT_CODE_PROJ: u64 = 1;
+const OBJECT_CODE_AUTHORITY: u64 = 2;
+
+impl<'a> ObjectCode<'a> {
+    pub fn authority(&self) -> &'static str {
+        match self {
+            ObjectCode::Epsg(_) => "EPSG",
+            ObjectCode::Proj(_) => "PROJ",
+            ObjectCode::Authority(code) => code.authority.name(),
+        }
+    }
+
+    pub fn code_text(&self) -> String {
+        match self {
+            ObjectCode::Epsg(code) => code.to_string(),
+            ObjectCode::Proj(code) => (*code).to_string(),
+            ObjectCode::Authority(code) => code.code.to_string(),
+        }
+    }
+
+    fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        let (payload, kind) = match *self {
+            ObjectCode::Epsg(code) => (u64::from(code), 0),
+            ObjectCode::Proj(code) => (u64::from(strings(code)), OBJECT_CODE_PROJ),
+            ObjectCode::Authority(code) => (code.payload(strings), OBJECT_CODE_AUTHORITY),
+        };
+        write::varint(out, (payload << OPERATION_CODE_KIND_BITS) | kind);
+    }
+
+    fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        let value = reader.varint()?;
+        let payload = value >> OPERATION_CODE_KIND_BITS;
+        match value & OPERATION_CODE_KIND_MASK {
+            0 => Some(ObjectCode::Epsg(u32::try_from(payload).ok()?)),
+            OBJECT_CODE_PROJ => Some(ObjectCode::Proj(string_payload(payload, strings)?)),
+            OBJECT_CODE_AUTHORITY => Some(ObjectCode::Authority(AuthorityCode::from_payload(
+                payload, strings,
+            )?)),
             _ => None,
         }
     }
@@ -974,6 +1134,8 @@ pub enum ExtentCode<'a> {
     Epsg(u32),
     // proj.db's Nordic Geodetic Commission areas of use, such as "EXTENT_2020"
     Nkg(&'a str),
+    // proj.db's ESRI and IGNF areas of use
+    Authority(AuthorityCode<'a>),
 }
 
 impl std::fmt::Display for ExtentCode<'_> {
@@ -981,12 +1143,15 @@ impl std::fmt::Display for ExtentCode<'_> {
         match self {
             ExtentCode::Epsg(code) => write!(formatter, "EPSG:{code}"),
             ExtentCode::Nkg(code) => write!(formatter, "NKG:{code}"),
+            ExtentCode::Authority(code) => write!(formatter, "{code}"),
         }
     }
 }
 
 const EXTENT_CODE_NKG: u64 = 1;
-const EXTENT_CODE_KIND_BITS: u32 = 1;
+const EXTENT_CODE_AUTHORITY: u64 = 2;
+const EXTENT_CODE_KIND_BITS: u32 = 2;
+const EXTENT_CODE_KIND_MASK: u64 = (1 << EXTENT_CODE_KIND_BITS) - 1;
 
 fn write_extent_codes<'a>(
     out: &mut Vec<u8>,
@@ -996,10 +1161,11 @@ fn write_extent_codes<'a>(
     write::varint(out, codes.len() as u64);
     for code in codes {
         let (payload, kind) = match *code {
-            ExtentCode::Epsg(code) => (code, 0),
-            ExtentCode::Nkg(code) => (strings(code), EXTENT_CODE_NKG),
+            ExtentCode::Epsg(code) => (u64::from(code), 0),
+            ExtentCode::Nkg(code) => (u64::from(strings(code)), EXTENT_CODE_NKG),
+            ExtentCode::Authority(code) => (code.payload(strings), EXTENT_CODE_AUTHORITY),
         };
-        write::varint(out, (u64::from(payload) << EXTENT_CODE_KIND_BITS) | kind);
+        write::varint(out, (payload << EXTENT_CODE_KIND_BITS) | kind);
     }
 }
 
@@ -1011,10 +1177,14 @@ fn read_extent_codes<'a>(
     (0..count)
         .map(|_| {
             let value = reader.varint()?;
-            let payload = u32::try_from(value >> EXTENT_CODE_KIND_BITS).ok()?;
-            match value & EXTENT_CODE_NKG {
-                0 => Some(ExtentCode::Epsg(payload)),
-                _ => Some(ExtentCode::Nkg(strings.get(payload)?)),
+            let payload = value >> EXTENT_CODE_KIND_BITS;
+            match value & EXTENT_CODE_KIND_MASK {
+                0 => Some(ExtentCode::Epsg(u32::try_from(payload).ok()?)),
+                EXTENT_CODE_NKG => Some(ExtentCode::Nkg(string_payload(payload, strings)?)),
+                EXTENT_CODE_AUTHORITY => Some(ExtentCode::Authority(AuthorityCode::from_payload(
+                    payload, strings,
+                )?)),
+                _ => None,
             }
         })
         .collect()
@@ -1167,9 +1337,11 @@ const STEP_EPSG_OPERATION: u64 = 0;
 const STEP_EPSG_CONVERSION: u64 = 1;
 const STEP_PROJ_OPERATION: u64 = 2;
 const STEP_NKG_OPERATION: u64 = 3;
-const STEP_KIND_BITS: u32 = 2;
+const STEP_AUTHORITY_OPERATION: u64 = 4;
+const STEP_KIND_BITS: u32 = 3;
+const STEP_KIND_MASK: u64 = (1 << STEP_KIND_BITS) - 1;
 const STEP_DIRECTION_BITS: u32 = 2;
-const STEP_FIELD_MASK: u64 = 3;
+const STEP_DIRECTION_MASK: u64 = (1 << STEP_DIRECTION_BITS) - 1;
 const STEP_NO_DIRECTION: u64 = 0;
 const STEP_FORWARD: u64 = 1;
 const STEP_REVERSE: u64 = 2;
@@ -1187,6 +1359,9 @@ impl<'a> OperationStep<'a> {
             StepReference::Operation(OperationCode::Nkg(code)) => {
                 (STEP_NKG_OPERATION, u64::from(strings(code)))
             }
+            StepReference::Operation(OperationCode::Authority(code)) => {
+                (STEP_AUTHORITY_OPERATION, code.payload(strings))
+            }
         };
         let direction = match self.direction {
             None => STEP_NO_DIRECTION,
@@ -1201,22 +1376,27 @@ impl<'a> OperationStep<'a> {
 
     fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
         let header = reader.varint()?;
-        let payload = u32::try_from(header >> (STEP_KIND_BITS + STEP_DIRECTION_BITS)).ok()?;
-        let direction = match (header >> STEP_KIND_BITS) & STEP_FIELD_MASK {
+        let payload = header >> (STEP_KIND_BITS + STEP_DIRECTION_BITS);
+        let direction = match (header >> STEP_KIND_BITS) & STEP_DIRECTION_MASK {
             STEP_NO_DIRECTION => None,
             STEP_FORWARD => Some(StepDirection::Forward),
             STEP_REVERSE => Some(StepDirection::Reverse),
             _ => return None,
         };
-        let reference = match header & STEP_FIELD_MASK {
-            STEP_EPSG_OPERATION => StepReference::Operation(OperationCode::Epsg(payload)),
-            STEP_EPSG_CONVERSION => StepReference::Conversion(payload),
+        let reference = match header & STEP_KIND_MASK {
+            STEP_EPSG_OPERATION => {
+                StepReference::Operation(OperationCode::Epsg(u32::try_from(payload).ok()?))
+            }
+            STEP_EPSG_CONVERSION => StepReference::Conversion(u32::try_from(payload).ok()?),
             STEP_PROJ_OPERATION => {
-                StepReference::Operation(OperationCode::Proj(strings.get(payload)?))
+                StepReference::Operation(OperationCode::Proj(string_payload(payload, strings)?))
             }
             STEP_NKG_OPERATION => {
-                StepReference::Operation(OperationCode::Nkg(strings.get(payload)?))
+                StepReference::Operation(OperationCode::Nkg(string_payload(payload, strings)?))
             }
+            STEP_AUTHORITY_OPERATION => StepReference::Operation(OperationCode::Authority(
+                AuthorityCode::from_payload(payload, strings)?,
+            )),
             _ => return None,
         };
         Some(Self {
@@ -1421,11 +1601,449 @@ impl SupersessionRecord {
         Some(Self {
             superseded_code: reader.code()?,
             replacement_code: reader.code()?,
-            same_source_target_crs: match reader.u8()? {
-                0 => false,
-                1 => true,
-                _ => return None,
+            same_source_target_crs: read_flag(reader)?,
+        })
+    }
+}
+
+fn read_flag(reader: &mut Reader<'_>) -> Option<bool> {
+    match reader.u8()? {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuthorityPreferenceRecord<'a> {
+    pub source_authority: &'a str,
+    pub target_authority: &'a str,
+    // proj.db's comma-separated list in order of preference, where "any" stands for every authority
+    pub allowed_authorities: &'a str,
+}
+
+impl<'a> AuthorityPreferenceRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        write_string(out, self.source_authority, strings);
+        write_string(out, self.target_authority, strings);
+        write_string(out, self.allowed_authorities, strings);
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            source_authority: strings.string(reader)?,
+            target_authority: strings.string(reader)?,
+            allowed_authorities: strings.string(reader)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AuthorityExtentRecord<'a> {
+    pub code: AuthorityCode<'a>,
+    pub description: &'a str,
+    pub west: f64,
+    pub south: f64,
+    pub east: f64,
+    pub north: f64,
+}
+
+impl<'a> AuthorityExtentRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        self.code.encode(out, strings);
+        write_string(out, self.description, strings);
+        for bound in [self.west, self.south, self.east, self.north] {
+            write::decimal(out, bound);
+        }
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            code: AuthorityCode::decode(reader, strings)?,
+            description: strings.string(reader)?,
+            west: reader.decimal()?,
+            south: reader.decimal()?,
+            east: reader.decimal()?,
+            north: reader.decimal()?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AuthorityUnitRecord<'a> {
+    pub code: ObjectCode<'a>,
+    pub name: &'a str,
+    pub kind: UnitKind,
+    pub to_si_factor: Option<f64>,
+}
+
+impl<'a> AuthorityUnitRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        self.code.encode(out, strings);
+        write_string(out, self.name, strings);
+        write::u8(out, self.kind as u8);
+        write::optional_decimal(out, self.to_si_factor);
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            code: ObjectCode::decode(reader, strings)?,
+            name: strings.string(reader)?,
+            kind: find_tagged(&UNIT_KINDS, reader.u8()?, |kind| kind as u8)?,
+            to_si_factor: reader.optional_decimal()?,
+        })
+    }
+}
+
+fn write_ellipsoid_shape(out: &mut Vec<u8>, shape: EllipsoidShape) {
+    let (inverse_flattening, semi_minor_axis) = match shape {
+        EllipsoidShape::InverseFlattening(value) => (Some(value), None),
+        EllipsoidShape::SemiMinorAxis(value) => (None, Some(value)),
+    };
+    write::optional_decimal(out, inverse_flattening);
+    write::optional_decimal(out, semi_minor_axis);
+}
+
+fn read_ellipsoid_shape(reader: &mut Reader<'_>) -> Option<EllipsoidShape> {
+    match (reader.optional_decimal()?, reader.optional_decimal()?) {
+        (Some(inverse_flattening), None) => {
+            Some(EllipsoidShape::InverseFlattening(inverse_flattening))
+        }
+        (None, Some(semi_minor_axis)) => Some(EllipsoidShape::SemiMinorAxis(semi_minor_axis)),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AuthorityEllipsoidRecord<'a> {
+    pub code: ObjectCode<'a>,
+    pub name: &'a str,
+    pub semi_major_axis: f64,
+    pub unit_code: ObjectCode<'a>,
+    pub shape: EllipsoidShape,
+}
+
+impl<'a> AuthorityEllipsoidRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        self.code.encode(out, strings);
+        write_string(out, self.name, strings);
+        write::decimal(out, self.semi_major_axis);
+        self.unit_code.encode(out, strings);
+        write_ellipsoid_shape(out, self.shape);
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            code: ObjectCode::decode(reader, strings)?,
+            name: strings.string(reader)?,
+            semi_major_axis: reader.decimal()?,
+            unit_code: ObjectCode::decode(reader, strings)?,
+            shape: read_ellipsoid_shape(reader)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AuthorityPrimeMeridianRecord<'a> {
+    pub code: ObjectCode<'a>,
+    pub name: &'a str,
+    pub longitude: f64,
+    pub unit_code: ObjectCode<'a>,
+}
+
+impl<'a> AuthorityPrimeMeridianRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        self.code.encode(out, strings);
+        write_string(out, self.name, strings);
+        write::decimal(out, self.longitude);
+        self.unit_code.encode(out, strings);
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            code: ObjectCode::decode(reader, strings)?,
+            name: strings.string(reader)?,
+            longitude: reader.decimal()?,
+            unit_code: ObjectCode::decode(reader, strings)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AuthorityGeodeticDatumRecord<'a> {
+    pub code: ObjectCode<'a>,
+    pub name: &'a str,
+    pub ellipsoid_code: ObjectCode<'a>,
+    pub prime_meridian_code: ObjectCode<'a>,
+    // set only for dynamic datums
+    pub frame_reference_epoch: Option<f64>,
+    // proj.db's anchor text, which only IAU_2015 datums have, such as "Viking 1 lander: 47.95137 W"
+    pub anchor: Option<&'a str>,
+    pub anchor_epoch: Option<f64>,
+    pub extent_codes: Vec<ExtentCode<'a>>,
+}
+
+impl<'a> AuthorityGeodeticDatumRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        self.code.encode(out, strings);
+        write_string(out, self.name, strings);
+        self.ellipsoid_code.encode(out, strings);
+        self.prime_meridian_code.encode(out, strings);
+        write::optional_decimal(out, self.frame_reference_epoch);
+        write_optional_string(out, self.anchor, strings);
+        write::optional_decimal(out, self.anchor_epoch);
+        write_extent_codes(out, &self.extent_codes, strings);
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            code: ObjectCode::decode(reader, strings)?,
+            name: strings.string(reader)?,
+            ellipsoid_code: ObjectCode::decode(reader, strings)?,
+            prime_meridian_code: ObjectCode::decode(reader, strings)?,
+            frame_reference_epoch: reader.optional_decimal()?,
+            anchor: strings.optional_string(reader)?,
+            anchor_epoch: reader.optional_decimal()?,
+            extent_codes: read_extent_codes(reader, strings)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AuthorityVerticalDatumRecord<'a> {
+    pub code: ObjectCode<'a>,
+    pub name: &'a str,
+    // set only for dynamic datums
+    pub frame_reference_epoch: Option<f64>,
+    pub anchor_epoch: Option<f64>,
+    pub extent_codes: Vec<ExtentCode<'a>>,
+}
+
+impl<'a> AuthorityVerticalDatumRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        self.code.encode(out, strings);
+        write_string(out, self.name, strings);
+        write::optional_decimal(out, self.frame_reference_epoch);
+        write::optional_decimal(out, self.anchor_epoch);
+        write_extent_codes(out, &self.extent_codes, strings);
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            code: ObjectCode::decode(reader, strings)?,
+            name: strings.string(reader)?,
+            frame_reference_epoch: reader.optional_decimal()?,
+            anchor_epoch: reader.optional_decimal()?,
+            extent_codes: read_extent_codes(reader, strings)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuthorityAxis<'a> {
+    pub name: &'a str,
+    pub abbreviation: &'a str,
+    pub orientation: &'a str,
+    pub unit_code: ObjectCode<'a>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthorityCoordinateSystemRecord<'a> {
+    pub code: ObjectCode<'a>,
+    pub kind: CoordinateSystemKind,
+    pub axes: Vec<AuthorityAxis<'a>>,
+}
+
+impl<'a> AuthorityCoordinateSystemRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        self.code.encode(out, strings);
+        write::u8(out, self.kind as u8);
+        write::varint(out, self.axes.len() as u64);
+        for axis in &self.axes {
+            write_string(out, axis.name, strings);
+            write_string(out, axis.abbreviation, strings);
+            write_string(out, axis.orientation, strings);
+            axis.unit_code.encode(out, strings);
+        }
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        let code = ObjectCode::decode(reader, strings)?;
+        let kind = find_tagged(&COORDINATE_SYSTEM_KINDS, reader.u8()?, |kind| kind as u8)?;
+        let axis_count = reader.varint()?;
+        let axes = (0..axis_count)
+            .map(|_| {
+                Some(AuthorityAxis {
+                    name: strings.string(reader)?,
+                    abbreviation: strings.string(reader)?,
+                    orientation: strings.string(reader)?,
+                    unit_code: ObjectCode::decode(reader, strings)?,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(Self { code, kind, axes })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuthorityMethod<'a> {
+    // an EPSG method, or a PROJ one such as "SINUSOIDAL"
+    pub code: ObjectCode<'a>,
+    pub name: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AuthorityConversionRecord<'a> {
+    pub code: ObjectCode<'a>,
+    // "unnamed" for ESRI conversions, which proj names after the projected crs
+    pub name: &'a str,
+    pub method: AuthorityMethod<'a>,
+    pub parameters: Vec<ParameterValue<'a>>,
+}
+
+impl<'a> AuthorityConversionRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        self.code.encode(out, strings);
+        write_string(out, self.name, strings);
+        self.method.code.encode(out, strings);
+        write_string(out, self.method.name, strings);
+        write_parameters(out, &self.parameters, strings);
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            code: ObjectCode::decode(reader, strings)?,
+            name: strings.string(reader)?,
+            method: AuthorityMethod {
+                code: ObjectCode::decode(reader, strings)?,
+                name: strings.string(reader)?,
             },
+            parameters: read_parameters(reader, strings)?,
+        })
+    }
+}
+
+const PROJECTED_WKT_CRS_TAG: u8 = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthorityCrsKind<'a> {
+    Geodetic {
+        geodetic_type: GeodeticCrsType,
+        datum_code: ObjectCode<'a>,
+        coordinate_system_code: ObjectCode<'a>,
+    },
+    Projected {
+        base_crs_code: CrsCode<'a>,
+        conversion_code: ObjectCode<'a>,
+        coordinate_system_code: ObjectCode<'a>,
+    },
+    // proj.db's text_definition, the ESRI WKT proj parses in place of the other columns
+    ProjectedWkt(&'a str),
+    Vertical {
+        datum_code: ObjectCode<'a>,
+        coordinate_system_code: ObjectCode<'a>,
+    },
+    Compound {
+        horizontal_crs_code: CrsCode<'a>,
+        vertical_crs_code: CrsCode<'a>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthorityCrsRecord<'a> {
+    pub code: AuthorityCode<'a>,
+    pub name: &'a str,
+    // proj.db's description column, which proj reads as the remarks of a geodetic crs only
+    pub remarks: Option<&'a str>,
+    pub deprecated: bool,
+    pub kind: AuthorityCrsKind<'a>,
+    // in the order proj gives the crs domains
+    pub extent_codes: Vec<ExtentCode<'a>>,
+}
+
+impl<'a> AuthorityCrsRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        self.code.encode(out, strings);
+        write_string(out, self.name, strings);
+        write_optional_string(out, self.remarks, strings);
+        write::u8(out, u8::from(self.deprecated));
+        match self.kind {
+            AuthorityCrsKind::Geodetic {
+                geodetic_type,
+                datum_code,
+                coordinate_system_code,
+            } => {
+                write::u8(out, geodetic_type as u8);
+                datum_code.encode(out, strings);
+                coordinate_system_code.encode(out, strings);
+            }
+            AuthorityCrsKind::Projected {
+                base_crs_code,
+                conversion_code,
+                coordinate_system_code,
+            } => {
+                write::u8(out, PROJECTED_CRS_TAG);
+                base_crs_code.encode(out, strings);
+                conversion_code.encode(out, strings);
+                coordinate_system_code.encode(out, strings);
+            }
+            AuthorityCrsKind::ProjectedWkt(text) => {
+                write::u8(out, PROJECTED_WKT_CRS_TAG);
+                write_string(out, text, strings);
+            }
+            AuthorityCrsKind::Vertical {
+                datum_code,
+                coordinate_system_code,
+            } => {
+                write::u8(out, VERTICAL_CRS_TAG);
+                datum_code.encode(out, strings);
+                coordinate_system_code.encode(out, strings);
+            }
+            AuthorityCrsKind::Compound {
+                horizontal_crs_code,
+                vertical_crs_code,
+            } => {
+                write::u8(out, COMPOUND_CRS_TAG);
+                horizontal_crs_code.encode(out, strings);
+                vertical_crs_code.encode(out, strings);
+            }
+        }
+        write_extent_codes(out, &self.extent_codes, strings);
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        let code = AuthorityCode::decode(reader, strings)?;
+        let name = strings.string(reader)?;
+        let remarks = strings.optional_string(reader)?;
+        let deprecated = read_flag(reader)?;
+        let kind = match reader.u8()? {
+            PROJECTED_CRS_TAG => AuthorityCrsKind::Projected {
+                base_crs_code: CrsCode::decode(reader, strings)?,
+                conversion_code: ObjectCode::decode(reader, strings)?,
+                coordinate_system_code: ObjectCode::decode(reader, strings)?,
+            },
+            PROJECTED_WKT_CRS_TAG => AuthorityCrsKind::ProjectedWkt(strings.string(reader)?),
+            VERTICAL_CRS_TAG => AuthorityCrsKind::Vertical {
+                datum_code: ObjectCode::decode(reader, strings)?,
+                coordinate_system_code: ObjectCode::decode(reader, strings)?,
+            },
+            COMPOUND_CRS_TAG => AuthorityCrsKind::Compound {
+                horizontal_crs_code: CrsCode::decode(reader, strings)?,
+                vertical_crs_code: CrsCode::decode(reader, strings)?,
+            },
+            tag => AuthorityCrsKind::Geodetic {
+                geodetic_type: find_tagged(&GEODETIC_CRS_TYPES, tag, |kind| kind as u8)?,
+                datum_code: ObjectCode::decode(reader, strings)?,
+                coordinate_system_code: ObjectCode::decode(reader, strings)?,
+            },
+        };
+        Some(Self {
+            code,
+            name,
+            remarks,
+            deprecated,
+            kind,
+            extent_codes: read_extent_codes(reader, strings)?,
         })
     }
 }
@@ -2006,6 +2624,138 @@ mod tests {
         assert_eq!(
             decode_records(&payload, 3, SupersessionRecord::decode),
             None
+        );
+    }
+
+    #[test]
+    fn authority_crs_objects_and_an_operation_between_them_roundtrip() {
+        // sqlite3 proj.db "SELECT * FROM projected_crs WHERE auth_name = 'IGNF' AND code = 'LAMB93'", the IAU_2015 datum and ellipsoid 49900 and the IGNF concatenated operation TSG399_NTFPGRAD_TO_4326
+        let ignf = |code| AuthorityCode {
+            authority: Authority::Ignf,
+            code,
+        };
+        let iau = |code| {
+            ObjectCode::Authority(AuthorityCode {
+                authority: Authority::Iau2015,
+                code,
+            })
+        };
+        let extent = AuthorityExtentRecord {
+            code: ignf("4"),
+            description: "FRANCE METROPOLITAINE (CORSE COMPRISE)",
+            west: -5.5,
+            south: 41.0,
+            east: 10.0,
+            north: 52.0,
+        };
+        let lambert_93 = AuthorityCrsRecord {
+            code: ignf("LAMB93"),
+            name: "RGF93 Lambert 93",
+            remarks: None,
+            deprecated: false,
+            kind: AuthorityCrsKind::Projected {
+                base_crs_code: CrsCode::Authority(ignf("RGF93G")),
+                conversion_code: ObjectCode::Authority(ignf("PRC014052")),
+                coordinate_system_code: ObjectCode::Epsg(4499),
+            },
+            extent_codes: vec![ExtentCode::Authority(ignf("4"))],
+        };
+        let ellipsoid = AuthorityEllipsoidRecord {
+            code: iau("49900"),
+            name: "Mars (2015) - Sphere",
+            semi_major_axis: 3_396_190.0,
+            unit_code: ObjectCode::Epsg(9001),
+            shape: EllipsoidShape::SemiMinorAxis(3_396_190.0),
+        };
+        let datum = AuthorityGeodeticDatumRecord {
+            code: iau("49900"),
+            name: "Mars (2015) - Sphere",
+            ellipsoid_code: iau("49900"),
+            prime_meridian_code: iau("49900"),
+            frame_reference_epoch: None,
+            anchor: Some("Viking 1 lander: 47.95137 W"),
+            anchor_epoch: None,
+            extent_codes: Vec::new(),
+        };
+        let coordinate_system = AuthorityCoordinateSystemRecord {
+            code: ObjectCode::Proj("OGRAPHIC_NORTH_WEST"),
+            kind: CoordinateSystemKind::Ellipsoidal,
+            axes: vec![
+                AuthorityAxis {
+                    name: "Geodetic latitude",
+                    abbreviation: "Lat",
+                    orientation: "north",
+                    unit_code: ObjectCode::Epsg(9122),
+                },
+                AuthorityAxis {
+                    name: "Geodetic longitude",
+                    abbreviation: "Lon",
+                    orientation: "west",
+                    unit_code: ObjectCode::Epsg(9122),
+                },
+            ],
+        };
+        let operation = OperationRecord {
+            code: OperationCode::Authority(ignf("TSG399_NTFPGRAD_TO_4326")),
+            name: "Nouvelle Triangulation Francaise Paris grades to 4326",
+            remarks: None,
+            source_crs_code: CrsCode::Authority(ignf("NTFPGRAD")),
+            target_crs_code: CrsCode::Epsg(4326),
+            accuracy: Some(1.0),
+            extent_codes: vec![ExtentCode::Authority(ignf("4"))],
+            kind: OperationKind::ConcatenatedOperation(vec![
+                OperationStep {
+                    reference: StepReference::Operation(OperationCode::Authority(ignf("TSG1240"))),
+                    direction: None,
+                },
+                OperationStep {
+                    reference: StepReference::Operation(OperationCode::Authority(ignf(
+                        "TSG399_NTFG_TO_4326",
+                    ))),
+                    direction: None,
+                },
+            ]),
+        };
+
+        let encoded = encode(|out, strings| {
+            extent.encode(out, &mut |text| strings(text));
+            lambert_93.encode(out, &mut |text| strings(text));
+            ellipsoid.encode(out, &mut |text| strings(text));
+            datum.encode(out, &mut |text| strings(text));
+            coordinate_system.encode(out, &mut |text| strings(text));
+            operation.encode(out, &mut |text| strings(text));
+        });
+        let strings = StringTable::decode(&encoded.strings, encoded.string_count).unwrap();
+        let mut reader = Reader::new(&encoded.payload);
+        assert_eq!(
+            AuthorityExtentRecord::decode(&mut reader, &strings).unwrap(),
+            extent
+        );
+        assert_eq!(
+            AuthorityCrsRecord::decode(&mut reader, &strings).unwrap(),
+            lambert_93
+        );
+        assert_eq!(
+            AuthorityEllipsoidRecord::decode(&mut reader, &strings).unwrap(),
+            ellipsoid
+        );
+        assert_eq!(
+            AuthorityGeodeticDatumRecord::decode(&mut reader, &strings).unwrap(),
+            datum
+        );
+        assert_eq!(
+            AuthorityCoordinateSystemRecord::decode(&mut reader, &strings).unwrap(),
+            coordinate_system
+        );
+        assert_eq!(
+            OperationRecord::decode(&mut reader, &strings).unwrap(),
+            operation
+        );
+        assert!(reader.is_exhausted());
+        assert_eq!(operation.code.to_string(), "IGNF:TSG399_NTFPGRAD_TO_4326");
+        assert_eq!(
+            OperationCode::parse("IGNF:TSG1240"),
+            Ok(OperationCode::Authority(ignf("TSG1240")))
         );
     }
 

@@ -6,7 +6,7 @@
   },
   "registry_format": {
     "magic": "EPSGMETA",
-    "version": 9
+    "version": 10
   },
   "source_database": {
     "kind": "PROJ proj.db",
@@ -17,29 +17,39 @@
   },
   "output": {
     "file_name": "epsg.bin",
-    "byte_len": 1832128,
-    "sha256": "sha256:da6aefa514aa5d219be3db558eb82969127e41c786f3cd527f1b1bee2e74b3fb"
+    "byte_len": 2586269,
+    "sha256": "sha256:898cdca3211ed21f09408cb4d36e27407d42261548928c0d3dbf54bd7a73182e"
   },
   "counts": {
     "crs": 8004,
-    "extents": 3469,
+    "extents": 3489,
     "datum_aliases": 1975,
-    "strings": 11193,
-    "units_of_measure": 42,
+    "strings": 27858,
+    "units_of_measure": 44,
     "ellipsoids": 53,
     "prime_meridians": 14,
     "datums": 701,
     "vertical_datums": 275,
     "engineering_datums": 15,
-    "coordinate_systems": 94,
+    "coordinate_systems": 95,
     "crs_definitions": 8004,
     "proj_compound_crs": 4,
     "nkg_extents": 2,
     "nkg_geodetic_crs": 2,
-    "conversions": 2552,
-    "coordinate_operations": 2306,
-    "non_geodetic_operations": 891,
-    "grid_alternatives": 398,
-    "supersessions": 391
+    "conversions": 2553,
+    "coordinate_operations": 3433,
+    "non_geodetic_operations": 931,
+    "grid_alternatives": 438,
+    "supersessions": 391,
+    "authority_units_of_measure": 0,
+    "authority_ellipsoids": 377,
+    "authority_prime_meridians": 98,
+    "authority_geodetic_datums": 566,
+    "authority_vertical_datums": 289,
+    "authority_coordinate_systems": 6,
+    "authority_conversions": 1601,
+    "authority_crs": 5929,
+    "authority_extents": 506,
+    "authority_preferences": 6
   }
 }

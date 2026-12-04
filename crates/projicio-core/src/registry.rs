@@ -5,9 +5,10 @@
 //! aliases, plus the definitions behind EPSG's geodetic, projected, vertical,
 //! compound and engineering CRSs, deprecated ones included, every current EPSG
 //! coordinate operation, PROJ's own operations between EPSG CRSs and its PROJ
-//! string operations with the PROJ-authority compound CRSs they reach, and the
-//! NKG operations with the NKG geodetic CRSs and areas of use they reach,
-//! looked up by code.
+//! string operations with the PROJ-authority compound CRSs they reach, the
+//! NKG operations with the NKG geodetic CRSs and areas of use they reach, and
+//! the ESRI, IGNF, IAU_2015 and OGC CRSs with the objects they reference and
+//! the ESRI and IGNF operations, looked up by authority and code.
 //! Nothing here takes part in transforming a coordinate.
 //!
 //! The blob is parsed once on first use. The provenance file next to it
@@ -18,25 +19,34 @@ use projicio_epsg_format::records::{StringTable, decode_records};
 use projicio_epsg_format::{
     CRS_KIND_GEOGRAPHIC, CRS_KIND_OTHER, CRS_KIND_PROJECTED, CRS_RECORD_BASE_SIZE,
     DATUM_ALIAS_RECORD_BASE_SIZE, EXTENT_RECORD_BASE_SIZE, FLAG_DEPRECATED, HEADER_SIZE, MAGIC,
-    NO_CODE, SECTION_CONVERSION, SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM,
-    SECTION_CRS, SECTION_CRS_DEFINITION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID,
-    SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE,
-    SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS, SECTION_NON_GEODETIC_OPERATION,
-    SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS, SECTION_STRING, SECTION_SUPERSESSION,
-    SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION, read,
+    NO_CODE, SECTION_AUTHORITY_CONVERSION, SECTION_AUTHORITY_COORDINATE_SYSTEM,
+    SECTION_AUTHORITY_CRS, SECTION_AUTHORITY_ELLIPSOID, SECTION_AUTHORITY_EXTENT,
+    SECTION_AUTHORITY_GEODETIC_DATUM, SECTION_AUTHORITY_PREFERENCE,
+    SECTION_AUTHORITY_PRIME_MERIDIAN, SECTION_AUTHORITY_UNIT_OF_MEASURE,
+    SECTION_AUTHORITY_VERTICAL_DATUM, SECTION_CONVERSION, SECTION_COORDINATE_OPERATION,
+    SECTION_COORDINATE_SYSTEM, SECTION_CRS, SECTION_CRS_DEFINITION, SECTION_DATUM,
+    SECTION_DATUM_ALIAS, SECTION_ELLIPSOID, SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE,
+    SECTION_EXTENT, SECTION_GRID_RESOURCE, SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS,
+    SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS,
+    SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION,
+    read,
 };
 use std::sync::OnceLock;
 use thiserror::Error;
 
 pub use projicio_epsg_format::records::{
-    Axis, ConversionRecord, CoordinateSystemKind, CoordinateSystemRecord, CrsCode,
-    CrsDefinitionKind, CrsDefinitionRecord, DatumEnsemble, DatumRecord, EllipsoidRecord,
-    EllipsoidShape, EngineeringDatumRecord, ExtentCode, GeodeticCrsType, GridAlternativeRecord,
-    GridFileReference, HelmertParameters, Measure, MeasuredVector, NkgDatum, NkgExtentRecord,
-    NkgGeodeticCrsRecord, OperationCode, OperationKind, OperationMethod, OperationRecord,
-    OperationStep, ParameterValue, PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection,
-    StepReference, SupersessionRecord, TransformationParameters, UnitKind, UnitRecord,
-    VerticalDatumRecord,
+    Authority, AuthorityAxis, AuthorityCode, AuthorityConversionRecord,
+    AuthorityCoordinateSystemRecord, AuthorityCrsKind, AuthorityCrsRecord,
+    AuthorityEllipsoidRecord, AuthorityExtentRecord, AuthorityGeodeticDatumRecord, AuthorityMethod,
+    AuthorityPreferenceRecord, AuthorityPrimeMeridianRecord, AuthorityUnitRecord,
+    AuthorityVerticalDatumRecord, Axis, ConversionRecord, CoordinateSystemKind,
+    CoordinateSystemRecord, CrsCode, CrsDefinitionKind, CrsDefinitionRecord, DatumEnsemble,
+    DatumRecord, EllipsoidRecord, EllipsoidShape, EngineeringDatumRecord, ExtentCode,
+    GeodeticCrsType, GridAlternativeRecord, GridFileReference, HelmertParameters, Measure,
+    MeasuredVector, NkgDatum, NkgExtentRecord, NkgGeodeticCrsRecord, ObjectCode, OperationCode,
+    OperationKind, OperationMethod, OperationRecord, OperationStep, ParameterValue,
+    PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection, StepReference, SupersessionRecord,
+    TransformationParameters, UnitKind, UnitRecord, VerticalDatumRecord,
 };
 
 static REGISTRY_BYTES: &[u8] = include_bytes!("../data/epsg.bin");
@@ -56,7 +66,7 @@ pub enum CrsKind {
     Other,
 }
 
-/// An EPSG or NKG area of use.
+/// An EPSG, NKG, ESRI or IGNF area of use.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Extent {
     pub code: ExtentCode<'static>,
@@ -216,6 +226,86 @@ pub fn nkg_geodetic_crs(code: &str) -> Option<&'static NkgGeodeticCrsRecord<'sta
 
 pub fn conversion(code: u32) -> Option<&'static ConversionRecord<'static>> {
     find_by_code(&registry().conversions, code, |conversion| conversion.code)
+}
+
+pub fn authority_unit_of_measure(
+    code: ObjectCode<'_>,
+) -> Option<&'static AuthorityUnitRecord<'static>> {
+    find_by_code(&registry().authority_units, code, |unit| unit.code)
+}
+
+pub fn authority_ellipsoid(
+    code: ObjectCode<'_>,
+) -> Option<&'static AuthorityEllipsoidRecord<'static>> {
+    find_by_code(&registry().authority_ellipsoids, code, |ellipsoid| {
+        ellipsoid.code
+    })
+}
+
+pub fn authority_prime_meridian(
+    code: ObjectCode<'_>,
+) -> Option<&'static AuthorityPrimeMeridianRecord<'static>> {
+    find_by_code(&registry().authority_prime_meridians, code, |meridian| {
+        meridian.code
+    })
+}
+
+pub fn authority_geodetic_datum(
+    code: ObjectCode<'_>,
+) -> Option<&'static AuthorityGeodeticDatumRecord<'static>> {
+    find_by_code(&registry().authority_geodetic_datums, code, |datum| {
+        datum.code
+    })
+}
+
+pub fn authority_vertical_datum(
+    code: ObjectCode<'_>,
+) -> Option<&'static AuthorityVerticalDatumRecord<'static>> {
+    find_by_code(&registry().authority_vertical_datums, code, |datum| {
+        datum.code
+    })
+}
+
+pub fn authority_coordinate_system(
+    code: ObjectCode<'_>,
+) -> Option<&'static AuthorityCoordinateSystemRecord<'static>> {
+    find_by_code(&registry().authority_coordinate_systems, code, |system| {
+        system.code
+    })
+}
+
+pub fn authority_conversion(
+    code: ObjectCode<'_>,
+) -> Option<&'static AuthorityConversionRecord<'static>> {
+    find_by_code(&registry().authority_conversions, code, |conversion| {
+        conversion.code
+    })
+}
+
+pub fn authority_crs(code: AuthorityCode<'_>) -> Option<&'static AuthorityCrsRecord<'static>> {
+    find_by_code(&registry().authority_crs, code, |definition| {
+        definition.code
+    })
+}
+
+pub fn authority_crs_definitions() -> &'static [AuthorityCrsRecord<'static>] {
+    &registry().authority_crs
+}
+
+pub fn allowed_authorities(source_authority: &str, target_authority: &str) -> Vec<&'static str> {
+    // factory.cpp DatabaseContext::getAllowedAuthorities tries the pair, then the source to any, then any to the target, then any to any
+    let preferences = &registry().authority_preferences;
+    let row_of = |source: &str, target: &str| {
+        preferences
+            .iter()
+            .find(|row| row.source_authority == source && row.target_authority == target)
+    };
+    row_of(source_authority, target_authority)
+        .or_else(|| row_of(source_authority, "any"))
+        .or_else(|| row_of("any", target_authority))
+        .or_else(|| row_of("any", "any"))
+        .map(|row| row.allowed_authorities.split(',').collect())
+        .unwrap_or_default()
 }
 
 pub fn coordinate_operation(code: OperationCode<'_>) -> Option<&'static OperationRecord<'static>> {
@@ -431,7 +521,7 @@ pub fn nkg_geodetic_crs_with_datum(datum_code: &str) -> Vec<&'static str> {
         .collect()
 }
 
-fn find_by_code<T>(records: &[T], code: u32, code_of: impl Fn(&T) -> u32) -> Option<&T> {
+fn find_by_code<T, K: Ord>(records: &[T], code: K, code_of: impl Fn(&T) -> K) -> Option<&T> {
     let index = records.binary_search_by_key(&code, code_of).ok()?;
     Some(&records[index])
 }
@@ -492,6 +582,16 @@ struct Registry {
     supersessions: Vec<SupersessionRecord>,
     operation_endpoints: Vec<OperationEndpoint>,
     non_geodetic_operation_endpoints: Vec<OperationEndpoint>,
+    authority_units: Vec<AuthorityUnitRecord<'static>>,
+    authority_ellipsoids: Vec<AuthorityEllipsoidRecord<'static>>,
+    authority_prime_meridians: Vec<AuthorityPrimeMeridianRecord<'static>>,
+    authority_geodetic_datums: Vec<AuthorityGeodeticDatumRecord<'static>>,
+    authority_vertical_datums: Vec<AuthorityVerticalDatumRecord<'static>>,
+    authority_coordinate_systems: Vec<AuthorityCoordinateSystemRecord<'static>>,
+    authority_conversions: Vec<AuthorityConversionRecord<'static>>,
+    authority_crs: Vec<AuthorityCrsRecord<'static>>,
+    authority_extents: Vec<Extent>,
+    authority_preferences: Vec<AuthorityPreferenceRecord<'static>>,
 }
 
 impl Registry {
@@ -507,6 +607,7 @@ impl Registry {
         let extents = match code {
             ExtentCode::Epsg(_) => &self.extents,
             ExtentCode::Nkg(_) => &self.nkg_extents,
+            ExtentCode::Authority(_) => &self.authority_extents,
         };
         let index = extents
             .binary_search_by(|extent| extent.code.cmp(&code))
@@ -716,6 +817,96 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
     let operation_endpoints = index_operation_endpoints(&operations);
     let non_geodetic_operation_endpoints = index_operation_endpoints(&non_geodetic_operations);
 
+    let authority_units = decode_section(&table, SECTION_AUTHORITY_UNIT_OF_MEASURE, |reader| {
+        AuthorityUnitRecord::decode(reader, &strings)
+    })?;
+    let authority_ellipsoids = decode_section(&table, SECTION_AUTHORITY_ELLIPSOID, |reader| {
+        AuthorityEllipsoidRecord::decode(reader, &strings)
+    })?;
+    let authority_prime_meridians =
+        decode_section(&table, SECTION_AUTHORITY_PRIME_MERIDIAN, |reader| {
+            AuthorityPrimeMeridianRecord::decode(reader, &strings)
+        })?;
+    let authority_geodetic_datums =
+        decode_section(&table, SECTION_AUTHORITY_GEODETIC_DATUM, |reader| {
+            AuthorityGeodeticDatumRecord::decode(reader, &strings)
+        })?;
+    let authority_vertical_datums =
+        decode_section(&table, SECTION_AUTHORITY_VERTICAL_DATUM, |reader| {
+            AuthorityVerticalDatumRecord::decode(reader, &strings)
+        })?;
+    let authority_coordinate_systems =
+        decode_section(&table, SECTION_AUTHORITY_COORDINATE_SYSTEM, |reader| {
+            AuthorityCoordinateSystemRecord::decode(reader, &strings)
+        })?;
+    let authority_conversions = decode_section(&table, SECTION_AUTHORITY_CONVERSION, |reader| {
+        AuthorityConversionRecord::decode(reader, &strings)
+    })?;
+    let authority_crs = decode_section(&table, SECTION_AUTHORITY_CRS, |reader| {
+        AuthorityCrsRecord::decode(reader, &strings)
+    })?;
+    let authority_extents = decode_section(&table, SECTION_AUTHORITY_EXTENT, |reader| {
+        AuthorityExtentRecord::decode(reader, &strings)
+    })?;
+    let authority_preferences = decode_section(&table, SECTION_AUTHORITY_PREFERENCE, |reader| {
+        AuthorityPreferenceRecord::decode(reader, &strings)
+    })?;
+    require_sorted(
+        authority_units.iter().map(|unit| unit.code),
+        SECTION_AUTHORITY_UNIT_OF_MEASURE,
+    )?;
+    require_sorted(
+        authority_ellipsoids.iter().map(|ellipsoid| ellipsoid.code),
+        SECTION_AUTHORITY_ELLIPSOID,
+    )?;
+    require_sorted(
+        authority_prime_meridians
+            .iter()
+            .map(|meridian| meridian.code),
+        SECTION_AUTHORITY_PRIME_MERIDIAN,
+    )?;
+    require_sorted(
+        authority_geodetic_datums.iter().map(|datum| datum.code),
+        SECTION_AUTHORITY_GEODETIC_DATUM,
+    )?;
+    require_sorted(
+        authority_vertical_datums.iter().map(|datum| datum.code),
+        SECTION_AUTHORITY_VERTICAL_DATUM,
+    )?;
+    require_sorted(
+        authority_coordinate_systems
+            .iter()
+            .map(|system| system.code),
+        SECTION_AUTHORITY_COORDINATE_SYSTEM,
+    )?;
+    require_sorted(
+        authority_conversions
+            .iter()
+            .map(|conversion| conversion.code),
+        SECTION_AUTHORITY_CONVERSION,
+    )?;
+    require_sorted(
+        authority_crs.iter().map(|definition| definition.code),
+        SECTION_AUTHORITY_CRS,
+    )?;
+    require_sorted(
+        authority_extents.iter().map(|extent| extent.code),
+        SECTION_AUTHORITY_EXTENT,
+    )?;
+    let authority_extents = authority_extents
+        .into_iter()
+        .map(|extent| Extent {
+            code: ExtentCode::Authority(extent.code),
+            description: extent.description,
+            bounds: Some(ExtentBounds {
+                west: extent.west,
+                south: extent.south,
+                east: extent.east,
+                north: extent.north,
+            }),
+        })
+        .collect();
+
     Ok(Registry {
         crs,
         extents,
@@ -738,6 +929,16 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
         supersessions,
         operation_endpoints,
         non_geodetic_operation_endpoints,
+        authority_units,
+        authority_ellipsoids,
+        authority_prime_meridians,
+        authority_geodetic_datums,
+        authority_vertical_datums,
+        authority_coordinate_systems,
+        authority_conversions,
+        authority_crs,
+        authority_extents,
+        authority_preferences,
     })
 }
 
@@ -1030,6 +1231,104 @@ mod tests {
             registry.nkg_geodetic_crs.len(),
             provenance_count("nkg_geodetic_crs")
         );
+        assert_eq!(
+            registry.authority_units.len(),
+            provenance_count("authority_units_of_measure")
+        );
+        assert_eq!(
+            registry.authority_ellipsoids.len(),
+            provenance_count("authority_ellipsoids")
+        );
+        assert_eq!(
+            registry.authority_prime_meridians.len(),
+            provenance_count("authority_prime_meridians")
+        );
+        assert_eq!(
+            registry.authority_geodetic_datums.len(),
+            provenance_count("authority_geodetic_datums")
+        );
+        assert_eq!(
+            registry.authority_vertical_datums.len(),
+            provenance_count("authority_vertical_datums")
+        );
+        assert_eq!(
+            registry.authority_coordinate_systems.len(),
+            provenance_count("authority_coordinate_systems")
+        );
+        assert_eq!(
+            registry.authority_conversions.len(),
+            provenance_count("authority_conversions")
+        );
+        assert_eq!(
+            registry.authority_crs.len(),
+            provenance_count("authority_crs")
+        );
+        assert_eq!(
+            registry.authority_extents.len(),
+            provenance_count("authority_extents")
+        );
+        assert_eq!(
+            registry.authority_preferences.len(),
+            provenance_count("authority_preferences")
+        );
+    }
+
+    #[test]
+    fn authority_crs_reference_their_objects_by_authority_and_code() {
+        // sqlite3 proj.db "SELECT * FROM projected_crs WHERE auth_name = 'IGNF' AND code = 'LAMB93'" and the geodetic CRS and extent it names
+        let ignf = |code| AuthorityCode {
+            authority: Authority::Ignf,
+            code,
+        };
+        let lambert_93 = authority_crs(ignf("LAMB93")).unwrap();
+        assert_eq!(lambert_93.name, "RGF93 Lambert 93");
+        assert_eq!(
+            lambert_93.kind,
+            AuthorityCrsKind::Projected {
+                base_crs_code: CrsCode::Authority(ignf("RGF93G")),
+                conversion_code: ObjectCode::Authority(ignf("PRC014052")),
+                coordinate_system_code: ObjectCode::Epsg(4499),
+            }
+        );
+        assert_eq!(lambert_93.extent_codes, [ExtentCode::Authority(ignf("4"))]);
+        assert_eq!(
+            extent(ExtentCode::Authority(ignf("4")))
+                .unwrap()
+                .description,
+            "FRANCE METROPOLITAINE (CORSE COMPRISE)"
+        );
+        assert!(authority_conversion(ObjectCode::Authority(ignf("PRC014052"))).is_some());
+        assert!(matches!(
+            authority_crs(ignf("RGF93G")).unwrap().kind,
+            AuthorityCrsKind::Geodetic {
+                geodetic_type: GeodeticCrsType::Geographic2D,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn spherical_iau_crs_and_the_projected_crs_on_them_are_left_out() {
+        // sqlite3 proj.db "SELECT type FROM geodetic_crs WHERE auth_name = 'IAU_2015' AND code = '49902'" is "other", the planetocentric sphere projected by IAU_2015:49912
+        let iau = |code| AuthorityCode {
+            authority: Authority::Iau2015,
+            code,
+        };
+        assert!(authority_crs(iau("49902")).is_none());
+        assert!(authority_crs(iau("49912")).is_none());
+        assert!(authority_crs(iau("49910")).is_some());
+    }
+
+    #[test]
+    fn allowed_authorities_fall_back_from_the_pair_to_any_as_proj_does() {
+        // sqlite3 proj.db "SELECT * FROM authority_to_authority_preference"
+        assert_eq!(allowed_authorities("EPSG", "EPSG"), ["PROJ", "EPSG", "NKG"]);
+        assert_eq!(
+            allowed_authorities("IGNF", "EPSG"),
+            ["PROJ", "IGNF", "EPSG"]
+        );
+        assert_eq!(allowed_authorities("OGC", "EPSG"), ["PROJ", "EPSG", "any"]);
+        assert!(allowed_authorities("EPSG", "IGNF").is_empty());
     }
 
     #[test]
@@ -1538,6 +1837,11 @@ mod tests {
             .chain(1708..=1750)
             .chain([15835, 15837, 15839])
             .collect();
+        // proj.db files ESRI:108190 from EPSG:4326 to EPSG:4269
+        let esri_operation = OperationCode::Authority(AuthorityCode {
+            authority: Authority::Esri,
+            code: "108190",
+        });
         let codes_and_directions = |source, target| -> Vec<(OperationCode<'static>, bool)> {
             operations_between(CrsCode::Epsg(source), CrsCode::Epsg(target))
                 .iter()
@@ -1550,6 +1854,7 @@ mod tests {
             expected
                 .iter()
                 .map(|code| (OperationCode::Epsg(*code), false))
+                .chain([(esri_operation, true)])
                 .collect::<Vec<_>>()
         );
         assert_eq!(
@@ -1557,6 +1862,7 @@ mod tests {
             expected
                 .iter()
                 .map(|code| (OperationCode::Epsg(*code), true))
+                .chain([(esri_operation, false)])
                 .collect::<Vec<_>>()
         );
         assert!(operations_from(CrsCode::Epsg(4269)).iter().any(|directed| {
@@ -1634,7 +1940,11 @@ mod tests {
             .unwrap();
         assert!(matches!(codes[first_proj - 1], OperationCode::Epsg(_)));
         assert!(matches!(codes[first_nkg - 1], OperationCode::Proj(_)));
-        assert!(matches!(codes.last(), Some(OperationCode::Nkg(_))));
+        assert!(
+            codes[first_nkg..]
+                .iter()
+                .all(|code| matches!(code, OperationCode::Nkg(_) | OperationCode::Authority(_)))
+        );
     }
 
     #[test]

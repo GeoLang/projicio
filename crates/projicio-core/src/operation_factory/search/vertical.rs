@@ -4,10 +4,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock};
 
 use super::{
-    Search, exact_name_search_up_to_two, geographic_to_geographic, inverses, operations_from_any,
+    RegistryAuthority, Search, exact_name_search_up_to_two, geographic_to_geographic, inverses,
+    operations_from_any, registered_crs_code,
 };
 use crate::Error;
-use crate::iso19111::authority_factory::create_vertical_datum;
+use crate::iso19111::authority_factory::create_vertical_datum_of;
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure};
 use crate::iso19111::coordinate_operation::{
     PARAMETER_X_AXIS_TRANSLATION, PARAMETER_Z_AXIS_TRANSLATION,
@@ -25,7 +26,7 @@ use crate::iso19111::method_and_parameter_codes::{
 };
 use crate::iso19111::operation::{Conversion, OperationParameterValue, ParameterValue};
 use crate::iso19111::{
-    BoundCrs, CompoundCrs, CoordinateOperation, Criterion, Crs, GeographicCrs, NameRow, NameTable,
+    BoundCrs, CompoundCrs, CoordinateOperation, Criterion, Crs, GeographicCrs, NameTable,
     ProjBasedOperation, ProjectedCrs, VerticalCrs, VerticalHorizontalCrs,
     first_epsg_geographic_crs_named, objects_named, proj_to_string,
 };
@@ -41,7 +42,8 @@ use crate::operation_factory::synthesized::{
     datum_name, epsg_method, geodetic_datum, measure_value, transformation,
 };
 use crate::registry::{
-    self, DirectedOperation, GeodeticCrsType, ObjectNameRecord, ObjectNameTable, OperationCode,
+    self, Authority, AuthorityCode, AuthorityCrsKind, CrsCode, DirectedOperation, GeodeticCrsType,
+    ObjectCode, ObjectNameRecord, ObjectNameTable, OperationCode,
 };
 
 const BALLPARK_VERTICAL_TRANSFORMATION_WITHOUT_ELLIPSOIDAL_HEIGHT: &str =
@@ -909,12 +911,48 @@ pub(crate) fn records_named_ignoring_ascii_case(
         .filter(move |record| record.name.eq_ignore_ascii_case(name))
 }
 
-fn registered_code(found: &NameRow) -> Option<u32> {
-    // the registry holds the current EPSG objects only
-    if found.code_space != "EPSG" || found.deprecated {
-        return None;
+fn registered_vertical_datum_code(code_space: &str, code: &str) -> Option<ObjectCode<'static>> {
+    match code_space {
+        "EPSG" => code.parse().ok().map(ObjectCode::Epsg),
+        code_space => {
+            let authority = Authority::from_name(code_space)?;
+            let datum = registry::authority_vertical_datum(ObjectCode::Authority(AuthorityCode {
+                authority,
+                code,
+            }))?;
+            Some(datum.code)
+        }
     }
-    found.code.parse().ok()
+}
+
+fn vertical_crs_codes_with_datum(
+    datum: ObjectCode<'static>,
+    authority: RegistryAuthority,
+) -> Vec<CrsCode<'static>> {
+    // proj's createVerticalCRSFromDatum, whose query has deprecated = 0 and no ORDER BY, which leaves proj.db's EPSG rows before its ESRI and IGNF ones
+    let epsg_codes: Vec<CrsCode<'static>> = match datum {
+        ObjectCode::Epsg(datum_code) => registry::vertical_crs_with_datum(datum_code)
+            .into_iter()
+            .filter(|code| registry::is_current_crs(*code))
+            .map(CrsCode::Epsg)
+            .collect(),
+        ObjectCode::Proj(_) | ObjectCode::Authority(_) => Vec::new(),
+    };
+    let authority_codes = registry::authority_crs_definitions()
+        .iter()
+        .filter(|definition| {
+            !definition.deprecated
+                && matches!(
+                    definition.kind,
+                    AuthorityCrsKind::Vertical { datum_code, .. } if datum_code == datum
+                )
+        })
+        .map(|definition| CrsCode::Authority(definition.code));
+    epsg_codes
+        .into_iter()
+        .chain(authority_codes)
+        .filter(|code| authority.issues(code.authority()))
+        .collect()
 }
 
 fn identified_by_name_only(identifiers: &[Identifier], name: &str) -> bool {
@@ -1297,7 +1335,7 @@ impl Search<'_> {
         if !found.is_empty() || geographic.coordinate_system.axes.len() != 3 {
             return Ok(false);
         }
-        for candidate in self.candidates_for_datum(&geographic.datum)? {
+        for candidate in self.candidates_for_datum(geographic_crs, &geographic.datum)? {
             if let Crs::Geographic(candidate_geographic) = &candidate {
                 if candidate_geographic.coordinate_system.axes.len() == 2 {
                     *found = self
@@ -1318,18 +1356,17 @@ impl Search<'_> {
         }
         let mut candidates = Vec::new();
         for identifier in &datum.identifiers {
-            if !identifier.code_space.eq_ignore_ascii_case("EPSG") {
-                continue;
-            }
-            let Ok(datum_code) = identifier.code.parse::<u32>() else {
+            let code_space = if identifier.code_space.eq_ignore_ascii_case("EPSG") {
+                "EPSG"
+            } else {
+                identifier.code_space.as_str()
+            };
+            let Some(datum_code) = registered_vertical_datum_code(code_space, &identifier.code)
+            else {
                 continue;
             };
-            // createVerticalCRSFromDatum's query has deprecated = 0
-            for code in registry::vertical_crs_with_datum(datum_code)
-                .into_iter()
-                .filter(|code| registry::is_current_crs(*code))
-            {
-                candidates.push(self.registry_crs(code)?);
+            for code in vertical_crs_codes_with_datum(datum_code, self.context_authority()) {
+                candidates.push(self.registered_crs(code)?);
             }
         }
         Ok(candidates)
@@ -1349,24 +1386,33 @@ impl Search<'_> {
         let [found] = matches.as_slice() else {
             return Ok(Vec::new());
         };
-        let code = registered_code(found).ok_or_else(|| {
-            Error::UnsupportedCrs(format!(
-                "the vertical datum {} of {vertical_name} has no identifier and its name finds {}:{}, which the registry does not hold",
-                datum.name, found.code_space, found.code
-            ))
-        })?;
-        if registry::vertical_datum(code).is_some_and(|record| record.ensemble.is_some()) {
+        let code = (!found.deprecated)
+            .then(|| registered_vertical_datum_code(found.code_space, found.code))
+            .flatten()
+            .ok_or_else(|| {
+                Error::UnsupportedCrs(format!(
+                    "the vertical datum {} of {vertical_name} has no identifier and its name finds {}:{}, which the registry does not hold",
+                    datum.name, found.code_space, found.code
+                ))
+            })?;
+        let is_ensemble = match code {
+            ObjectCode::Epsg(code) => {
+                registry::vertical_datum(code).is_some_and(|record| record.ensemble.is_some())
+            }
+            ObjectCode::Proj(_) | ObjectCode::Authority(_) => false,
+        };
+        if is_ensemble {
             return Err(Error::UnsupportedCrs(format!(
-                "the vertical datum {} of {vertical_name} has no identifier and names the datum ensemble EPSG:{code}, and how findCandidateVertCRSForDatum compares a reference frame with an ensemble is not ported",
+                "the vertical datum {} of {vertical_name} has no identifier and names the datum ensemble {code}, and how findCandidateVertCRSForDatum compares a reference frame with an ensemble is not ported",
                 datum.name
             )));
         }
-        if !datum.is_equivalent_to(&create_vertical_datum(code)?) {
+        if !datum.is_equivalent_to(&create_vertical_datum_of(code)?) {
             return Ok(Vec::new());
         }
-        registry::vertical_crs_with_datum(code)
+        vertical_crs_codes_with_datum(code, self.context_authority())
             .into_iter()
-            .map(|crs_code| self.registry_crs(crs_code))
+            .map(|crs_code| self.registered_crs(crs_code))
             .collect()
     }
 
@@ -1383,13 +1429,16 @@ impl Search<'_> {
         let [found] = matches.as_slice() else {
             return Ok(None);
         };
-        let code = registered_code(found).ok_or_else(|| {
-            Error::UnsupportedCrs(format!(
-                "{} has no identifier and its name finds {}:{}, which the registry does not hold",
-                vertical.name, found.code_space, found.code
-            ))
-        })?;
-        let registered = self.registry_crs(code)?;
+        let code = (!found.deprecated)
+            .then(|| registered_crs_code(found.code_space, found.code))
+            .flatten()
+            .ok_or_else(|| {
+                Error::UnsupportedCrs(format!(
+                    "{} has no identifier and its name finds {}:{}, which the registry does not hold",
+                    vertical.name, found.code_space, found.code
+                ))
+            })?;
+        let registered = self.registered_crs(code)?;
         let equivalent = matches!(&registered, Crs::Vertical(registered_vertical) if vertical.is_equivalent_to(registered_vertical));
         Ok(equivalent.then_some(registered))
     }
@@ -1509,8 +1558,8 @@ impl Search<'_> {
                     })
                     .collect();
                 let report_only_intersecting = true;
-                found.extend(self.registry_rows(stored, *authority, report_only_intersecting)?);
-                if *authority == super::RegistryAuthority::Proj {
+                found.extend(self.registry_rows(stored, authority, report_only_intersecting)?);
+                if authority == super::PROJ_AUTHORITY {
                     continue;
                 }
                 if !found.is_empty() {

@@ -371,7 +371,7 @@ fn factory_operations_between_non_geodetic_crs_write_the_projjson_projinfo_write
 
 #[test]
 fn factory_builds_every_operation_touching_a_non_geodetic_crs() {
-    // sqlite3 /usr/share/proj/proj.db < data/non_geodetic_operation_count.sql > data/non_geodetic_operation_count.txt
+    // sqlite3 <PROJ 9.9.0 proj.db> < data/non_geodetic_operation_count.sql > data/non_geodetic_operation_count.txt
     let proj_db_count: usize = include_str!("data/non_geodetic_operation_count.txt")
         .trim()
         .parse()

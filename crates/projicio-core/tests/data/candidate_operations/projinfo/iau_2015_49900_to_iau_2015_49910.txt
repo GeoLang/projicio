@@ -1,0 +1,2 @@
+Candidate operations found: 1
+IAU_2015:10, Equirectangular, clon = 0, 0 m, unknown domain of validity

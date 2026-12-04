@@ -64,10 +64,10 @@ use super::proj_pipeline::parse_pipeline;
 use super::projjson::proj_to_string;
 use crate::operation_factory::{CandidateOperation, concatenate};
 use crate::registry::{
-    self, CoordinateSystemKind, CrsCode, CrsDefinitionKind, DatumRecord, ExtentCode,
-    GeodeticCrsType, HelmertParameters, OperationCode, OperationKind, OperationRecord,
-    OperationStep, StepDirection, StepReference, TransformationParameters, UnitKind,
-    VerticalDatumRecord,
+    self, Authority, AuthorityCode, AuthorityCrsKind, CoordinateSystemKind, CrsCode,
+    CrsDefinitionKind, DatumRecord, ExtentCode, GeodeticCrsType, HelmertParameters, ObjectCode,
+    OperationCode, OperationKind, OperationRecord, OperationStep, StepDirection, StepReference,
+    TransformationParameters, UnitKind, VerticalDatumRecord,
 };
 use crate::{Error, ProjErrorCode};
 
@@ -96,25 +96,30 @@ fn cannot_build(kind: &'static str, code: impl std::fmt::Display, reason: String
 
 const UNIT_DEGREE: u32 = 9102;
 const UNIT_SEXAGESIMAL_DMS: u32 = 9110;
-// proj gives these units the degree's factor rather than proj.db's
-const UNITS_WITH_DEGREE_FACTOR: [u32; 2] = [9107, 9108];
+// proj gives these units the degree's factor rather than proj.db's, whatever their authority
+const UNITS_WITH_DEGREE_FACTOR: [&str; 2] = ["9107", "9108"];
 const DEGREE_IN_RADIANS: f64 = PI / 180.0;
 const ARC_SECOND_IN_RADIANS: f64 = PI / 180.0 / 3600.0;
 
-pub fn create_unit_of_measure(code: u32) -> Result<UnitOfMeasure, Error> {
-    let record =
-        registry::unit_of_measure(code).ok_or_else(|| not_found("unit of measure", code))?;
-    let name = match record.name {
+fn unit_of_measure_from(
+    code: ObjectCode<'_>,
+    name: &str,
+    kind: UnitKind,
+    to_si_factor: Option<f64>,
+) -> Result<UnitOfMeasure, Error> {
+    // factory.cpp createUnitOfMeasure
+    let name = match name {
         "degree (supplier to define representation)" => "degree",
         name => name,
     };
-    let mut conversion_to_si = if UNITS_WITH_DEGREE_FACTOR.contains(&code) {
+    let code_text = code.code_text();
+    let mut conversion_to_si = if UNITS_WITH_DEGREE_FACTOR.contains(&code_text.as_str()) {
         DEGREE_IN_RADIANS
     } else {
-        record.to_si_factor.ok_or_else(|| {
+        to_si_factor.ok_or_else(|| {
             cannot_build(
                 "unit of measure",
-                format!("EPSG:{code}"),
+                code,
                 "proj.db gives it no conversion factor".to_string(),
             )
         })?
@@ -124,7 +129,7 @@ pub fn create_unit_of_measure(code: u32) -> Result<UnitOfMeasure, Error> {
             conversion_to_si = exact;
         }
     }
-    let unit_type = match record.kind {
+    let unit_type = match kind {
         UnitKind::Length => UnitType::Linear,
         UnitKind::Angle => UnitType::Angular,
         UnitKind::Scale => UnitType::Scale,
@@ -134,9 +139,36 @@ pub fn create_unit_of_measure(code: u32) -> Result<UnitOfMeasure, Error> {
         name: name.to_string(),
         conversion_to_si,
         unit_type,
-        code_space: EPSG.to_string(),
-        code: code.to_string(),
+        code_space: code.authority().to_string(),
+        code: code_text,
     })
+}
+
+pub fn create_unit_of_measure(code: u32) -> Result<UnitOfMeasure, Error> {
+    let record =
+        registry::unit_of_measure(code).ok_or_else(|| not_found("unit of measure", code))?;
+    unit_of_measure_from(
+        ObjectCode::Epsg(code),
+        record.name,
+        record.kind,
+        record.to_si_factor,
+    )
+}
+
+fn authority_not_found(kind: &'static str, code: impl std::fmt::Display) -> Error {
+    Error::NoSuchAuthorityCode {
+        kind,
+        code: code.to_string(),
+    }
+}
+
+pub fn create_unit_of_measure_of(code: ObjectCode<'_>) -> Result<UnitOfMeasure, Error> {
+    let ObjectCode::Epsg(epsg_code) = code else {
+        let record = registry::authority_unit_of_measure(code)
+            .ok_or_else(|| authority_not_found("unit of measure", code))?;
+        return unit_of_measure_from(code, record.name, record.kind, record.to_si_factor);
+    };
+    create_unit_of_measure(epsg_code)
 }
 
 const DMS_FRACTION_DIGITS: usize = 12;
@@ -165,15 +197,23 @@ fn measure_in_unit(value: f64, unit_code: u32) -> Result<Measure, Error> {
     Ok(Measure::new(value, create_unit_of_measure(unit_code)?))
 }
 
-pub fn create_ellipsoid(code: u32) -> Result<Ellipsoid, Error> {
-    let record = registry::ellipsoid(code).ok_or_else(|| not_found("ellipsoid", code))?;
-    let unit = create_unit_of_measure(record.unit_code)?;
-    let shape = match record.shape {
+fn object_identifiers(code: ObjectCode<'_>) -> Vec<Identifier> {
+    vec![Identifier::new(code.authority(), &code.code_text())]
+}
+
+fn ellipsoid_from(
+    code: ObjectCode<'_>,
+    name: &str,
+    semi_major_axis: f64,
+    unit: UnitOfMeasure,
+    shape: registry::EllipsoidShape,
+) -> Ellipsoid {
+    let shape = match shape {
         registry::EllipsoidShape::InverseFlattening(inverse_flattening) => {
             EllipsoidShape::InverseFlattening(inverse_flattening)
         }
         registry::EllipsoidShape::SemiMinorAxis(semi_minor_axis)
-            if semi_minor_axis == record.semi_major_axis =>
+            if semi_minor_axis == semi_major_axis =>
         {
             EllipsoidShape::Sphere
         }
@@ -181,12 +221,38 @@ pub fn create_ellipsoid(code: u32) -> Result<Ellipsoid, Error> {
             EllipsoidShape::SemiMinorAxis(Measure::new(semi_minor_axis, unit.clone()))
         }
     };
-    Ok(Ellipsoid {
-        name: record.name.to_string(),
-        identifiers: epsg_identifiers(code),
-        semi_major_axis: Measure::new(record.semi_major_axis, unit),
+    Ellipsoid {
+        name: name.to_string(),
+        identifiers: object_identifiers(code),
+        semi_major_axis: Measure::new(semi_major_axis, unit),
         shape,
-    })
+    }
+}
+
+pub fn create_ellipsoid(code: u32) -> Result<Ellipsoid, Error> {
+    let record = registry::ellipsoid(code).ok_or_else(|| not_found("ellipsoid", code))?;
+    Ok(ellipsoid_from(
+        ObjectCode::Epsg(code),
+        record.name,
+        record.semi_major_axis,
+        create_unit_of_measure(record.unit_code)?,
+        record.shape,
+    ))
+}
+
+fn create_ellipsoid_of(code: ObjectCode<'_>) -> Result<Ellipsoid, Error> {
+    let ObjectCode::Epsg(epsg_code) = code else {
+        let record = registry::authority_ellipsoid(code)
+            .ok_or_else(|| authority_not_found("ellipsoid", code))?;
+        return Ok(ellipsoid_from(
+            code,
+            record.name,
+            record.semi_major_axis,
+            create_unit_of_measure_of(record.unit_code)?,
+            record.shape,
+        ));
+    };
+    create_ellipsoid(epsg_code)
 }
 
 pub fn create_prime_meridian(code: u32) -> Result<PrimeMeridian, Error> {
@@ -196,6 +262,24 @@ pub fn create_prime_meridian(code: u32) -> Result<PrimeMeridian, Error> {
         identifiers: epsg_identifiers(code),
         longitude: measure_in_unit(record.longitude, record.unit_code)?,
     })
+}
+
+fn create_prime_meridian_of(code: ObjectCode<'_>) -> Result<PrimeMeridian, Error> {
+    let ObjectCode::Epsg(epsg_code) = code else {
+        let record = registry::authority_prime_meridian(code)
+            .ok_or_else(|| authority_not_found("prime meridian", code))?;
+        // factory.cpp normalizeMeasure converts the sexagesimal unit 9110, a code only EPSG units have
+        let longitude = match record.unit_code {
+            ObjectCode::Epsg(unit_code) => measure_in_unit(record.longitude, unit_code)?,
+            unit_code => Measure::new(record.longitude, create_unit_of_measure_of(unit_code)?),
+        };
+        return Ok(PrimeMeridian {
+            name: record.name.to_string(),
+            identifiers: object_identifiers(code),
+            longitude,
+        });
+    };
+    create_prime_meridian(epsg_code)
 }
 
 fn reference_frame(record: &DatumRecord<'_>, name: &str) -> Result<GeodeticReferenceFrame, Error> {
@@ -254,6 +338,44 @@ fn create_geodetic_datum_or_ensemble(code: u32) -> Result<GeodeticDatum, Error> 
         record,
         record.name,
     )?)))
+}
+
+fn authority_reference_frame(code: ObjectCode<'_>) -> Result<GeodeticReferenceFrame, Error> {
+    // factory.cpp createGeodeticDatumOrEnsemble, where no datum of these authorities is an ensemble
+    let record = registry::authority_geodetic_datum(code)
+        .ok_or_else(|| authority_not_found("geodetic datum", code))?;
+    Ok(GeodeticReferenceFrame {
+        name: record.name.to_string(),
+        identifiers: object_identifiers(code),
+        remarks: String::new(),
+        domains: usage_domains(record.extent_codes.iter().copied())?,
+        anchor: record.anchor.map(str::to_string),
+        anchor_epoch: record.anchor_epoch,
+        ellipsoid: create_ellipsoid_of(record.ellipsoid_code)?,
+        prime_meridian: create_prime_meridian_of(record.prime_meridian_code)?,
+        dynamic: record
+            .frame_reference_epoch
+            .map(|frame_reference_epoch| DynamicFrame {
+                frame_reference_epoch,
+                deformation_model_name: None,
+            }),
+    })
+}
+
+pub fn create_geodetic_datum_of(code: ObjectCode<'_>) -> Result<GeodeticReferenceFrame, Error> {
+    match code {
+        ObjectCode::Epsg(code) => create_geodetic_datum(code),
+        code => authority_reference_frame(code),
+    }
+}
+
+fn create_geodetic_datum_or_ensemble_of(code: ObjectCode<'_>) -> Result<GeodeticDatum, Error> {
+    match code {
+        ObjectCode::Epsg(code) => create_geodetic_datum_or_ensemble(code),
+        code => Ok(GeodeticDatum::ReferenceFrame(Arc::new(
+            authority_reference_frame(code)?,
+        ))),
+    }
 }
 
 fn vertical_reference_frame(
@@ -316,6 +438,39 @@ fn create_vertical_datum_or_ensemble(code: u32) -> Result<VerticalDatum, Error> 
     )?))
 }
 
+pub fn create_vertical_datum_of(code: ObjectCode<'_>) -> Result<VerticalReferenceFrame, Error> {
+    // factory.cpp createVerticalDatumOrEnsemble, where no datum of these authorities is an ensemble
+    let ObjectCode::Epsg(epsg_code) = code else {
+        let record = registry::authority_vertical_datum(code)
+            .ok_or_else(|| authority_not_found("vertical datum", code))?;
+        return Ok(VerticalReferenceFrame {
+            name: record.name.to_string(),
+            identifiers: object_identifiers(code),
+            remarks: String::new(),
+            domains: usage_domains(record.extent_codes.iter().copied())?,
+            anchor: None,
+            anchor_epoch: record.anchor_epoch,
+            dynamic: record
+                .frame_reference_epoch
+                .map(|frame_reference_epoch| DynamicFrame {
+                    frame_reference_epoch,
+                    deformation_model_name: None,
+                }),
+            wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
+        });
+    };
+    create_vertical_datum(epsg_code)
+}
+
+fn create_vertical_datum_or_ensemble_of(code: ObjectCode<'_>) -> Result<VerticalDatum, Error> {
+    match code {
+        ObjectCode::Epsg(code) => create_vertical_datum_or_ensemble(code),
+        code => Ok(VerticalDatum::ReferenceFrame(create_vertical_datum_of(
+            code,
+        )?)),
+    }
+}
+
 pub fn create_engineering_datum(code: u32) -> Result<EngineeringDatum, Error> {
     let record =
         registry::engineering_datum(code).ok_or_else(|| not_found("engineering datum", code))?;
@@ -363,17 +518,26 @@ fn axis_direction(orientation: &str) -> Option<(AxisDirection, Option<Meridian>)
     None
 }
 
-pub fn create_coordinate_system(code: u32) -> Result<CoordinateSystem, Error> {
-    let record =
-        registry::coordinate_system(code).ok_or_else(|| not_found("coordinate system", code))?;
-    let axes = record
-        .axes
-        .iter()
+struct AxisFields<'a> {
+    name: &'a str,
+    abbreviation: &'a str,
+    orientation: &'a str,
+    unit: ObjectCode<'a>,
+}
+
+fn coordinate_system_from(
+    code: ObjectCode<'_>,
+    kind: CoordinateSystemKind,
+    axes: impl IntoIterator<Item = AxisFields<'static>>,
+) -> Result<CoordinateSystem, Error> {
+    // factory.cpp createCoordinateSystem
+    let axes = axes
+        .into_iter()
         .map(|axis| {
             let (direction, meridian) = axis_direction(axis.orientation).ok_or_else(|| {
                 cannot_build(
                     "coordinate system",
-                    format!("EPSG:{code}"),
+                    code,
                     format!("unknown axis direction: {}", axis.orientation),
                 )
             })?;
@@ -382,7 +546,7 @@ pub fn create_coordinate_system(code: u32) -> Result<CoordinateSystem, Error> {
                 identifiers: Vec::new(),
                 abbreviation: axis.abbreviation.to_string(),
                 direction,
-                unit: create_unit_of_measure(axis.unit_code)?,
+                unit: create_unit_of_measure_of(axis.unit)?,
                 minimum_value: None,
                 maximum_value: None,
                 range_meaning: None,
@@ -393,12 +557,12 @@ pub fn create_coordinate_system(code: u32) -> Result<CoordinateSystem, Error> {
     let invalid_axis_count = |kind_name: &str| {
         Err(cannot_build(
             "coordinate system",
-            format!("EPSG:{code}"),
+            code,
             format!("invalid number of axis for {kind_name}"),
         ))
     };
     let horizontal_axis_count = matches!(axes.len(), 2 | 3);
-    match record.kind {
+    match kind {
         CoordinateSystemKind::Ellipsoidal if horizontal_axis_count => {
             Ok(CoordinateSystem::Ellipsoidal(EllipsoidalCs { axes }))
         }
@@ -412,6 +576,39 @@ pub fn create_coordinate_system(code: u32) -> Result<CoordinateSystem, Error> {
         CoordinateSystemKind::Cartesian => invalid_axis_count("CartesianCS"),
         CoordinateSystemKind::Vertical => invalid_axis_count("VerticalCS"),
     }
+}
+
+pub fn create_coordinate_system(code: u32) -> Result<CoordinateSystem, Error> {
+    let record =
+        registry::coordinate_system(code).ok_or_else(|| not_found("coordinate system", code))?;
+    coordinate_system_from(
+        ObjectCode::Epsg(code),
+        record.kind,
+        record.axes.iter().map(|axis| AxisFields {
+            name: axis.name,
+            abbreviation: axis.abbreviation,
+            orientation: axis.orientation,
+            unit: ObjectCode::Epsg(axis.unit_code),
+        }),
+    )
+}
+
+fn create_coordinate_system_of(code: ObjectCode<'_>) -> Result<CoordinateSystem, Error> {
+    let ObjectCode::Epsg(epsg_code) = code else {
+        let record = registry::authority_coordinate_system(code)
+            .ok_or_else(|| authority_not_found("coordinate system", code))?;
+        return coordinate_system_from(
+            code,
+            record.kind,
+            record.axes.iter().map(|axis| AxisFields {
+                name: axis.name,
+                abbreviation: axis.abbreviation,
+                orientation: axis.orientation,
+                unit: axis.unit_code,
+            }),
+        );
+    };
+    create_coordinate_system(epsg_code)
 }
 
 // proj pins EPSG:4326 to the usage EPSG gave it before v10.077, extent 1262
@@ -680,11 +877,163 @@ fn create_nkg_geodetic_crs(code: &str) -> Result<Crs, Error> {
     }
 }
 
+fn create_authority_crs(code: AuthorityCode<'_>) -> Result<Crs, Error> {
+    // factory.cpp createGeodeticCRS, createProjectedCRS, createVerticalCRS and createCompoundCRS for the ESRI, IGNF, IAU_2015 and OGC authorities
+    let record = registry::authority_crs(code).ok_or_else(|| authority_not_found("CRS", code))?;
+    let name = record.name.to_string();
+    let identifiers = vec![Identifier::new(code.authority.name(), code.code)];
+    let domains = usage_domains(record.extent_codes.iter().copied())?;
+    let unsupported = |reason: &str| cannot_build("CRS", code, reason.to_string());
+    match record.kind {
+        AuthorityCrsKind::Geodetic {
+            geodetic_type,
+            datum_code,
+            coordinate_system_code,
+        } => {
+            let remarks = record.remarks.unwrap_or_default().to_string();
+            let datum = create_geodetic_datum_or_ensemble_of(datum_code)?;
+            match (
+                geodetic_type,
+                create_coordinate_system_of(coordinate_system_code)?,
+            ) {
+                (
+                    GeodeticCrsType::Geographic2D | GeodeticCrsType::Geographic3D,
+                    CoordinateSystem::Ellipsoidal(coordinate_system),
+                ) => Ok(Crs::Geographic(GeographicCrs {
+                    name,
+                    identifiers,
+                    remarks,
+                    domains,
+                    deprecated: record.deprecated,
+                    datum,
+                    coordinate_system,
+                    coordinate_system_is_implicit: false,
+                    wkt1_compound_form: None,
+                })),
+                (GeodeticCrsType::Geocentric, CoordinateSystem::Cartesian(coordinate_system)) => {
+                    Ok(Crs::Geodetic(GeodeticCrs {
+                        name,
+                        identifiers,
+                        remarks,
+                        domains,
+                        deprecated: record.deprecated,
+                        datum,
+                        coordinate_system,
+                    }))
+                }
+                _ => Err(unsupported(
+                    "its CRS type and coordinate system type do not match",
+                )),
+            }
+        }
+        AuthorityCrsKind::Projected {
+            base_crs_code,
+            conversion_code,
+            coordinate_system_code,
+        } => {
+            let CoordinateSystem::Cartesian(coordinate_system) =
+                create_coordinate_system_of(coordinate_system_code)?
+            else {
+                return Err(unsupported("its coordinate system is not Cartesian"));
+            };
+            let Crs::Geographic(base_crs) = create_coordinate_reference_system_of(base_crs_code)?
+            else {
+                return Err(unsupported("its base CRS is not geographic"));
+            };
+            let mut conversion = create_conversion_of(conversion_code)?;
+            // factory.cpp createProjectedCRS names an unnamed conversion, as every ESRI one is, after the CRS
+            if conversion.name == "unnamed" {
+                conversion.name = name.clone();
+            }
+            Ok(Crs::Projected(ProjectedCrs {
+                name,
+                identifiers,
+                remarks: String::new(),
+                domains,
+                deprecated: record.deprecated,
+                base_crs: Box::new(base_crs),
+                conversion,
+                coordinate_system,
+                coordinate_system_is_implicit: false,
+                wkt1_compound_form: None,
+            }))
+        }
+        AuthorityCrsKind::ProjectedWkt(text) => {
+            // factory.cpp createProjectedCRS keeps the base CRS, conversion and coordinate system that text_definition parses to
+            let Crs::Projected(parsed) = Crs::from_wkt(text)? else {
+                return Err(unsupported(
+                    "text_definition does not define a ProjectedCRS",
+                ));
+            };
+            let conversion = if parsed.conversion.name == "unnamed" {
+                Conversion {
+                    name: name.clone(),
+                    identifiers: Vec::new(),
+                    ..parsed.conversion
+                }
+            } else {
+                parsed.conversion
+            };
+            Ok(Crs::Projected(ProjectedCrs {
+                name,
+                identifiers,
+                remarks: String::new(),
+                domains,
+                deprecated: record.deprecated,
+                base_crs: parsed.base_crs,
+                conversion,
+                coordinate_system: parsed.coordinate_system,
+                coordinate_system_is_implicit: parsed.coordinate_system_is_implicit,
+                wkt1_compound_form: None,
+            }))
+        }
+        AuthorityCrsKind::Vertical {
+            datum_code,
+            coordinate_system_code,
+        } => {
+            let CoordinateSystem::Vertical(coordinate_system) =
+                create_coordinate_system_of(coordinate_system_code)?
+            else {
+                return Err(unsupported("its coordinate system is not vertical"));
+            };
+            Ok(Crs::Vertical(VerticalCrs {
+                name,
+                identifiers,
+                remarks: String::new(),
+                domains,
+                datum: create_vertical_datum_or_ensemble_of(datum_code)?,
+                coordinate_system,
+                geoid_models: Vec::new(),
+            }))
+        }
+        AuthorityCrsKind::Compound {
+            horizontal_crs_code,
+            vertical_crs_code,
+        } => {
+            let horizontal = create_coordinate_reference_system_of(horizontal_crs_code)?;
+            let vertical = create_coordinate_reference_system_of(vertical_crs_code)?;
+            if !matches!(vertical, Crs::Vertical(_)) {
+                return Err(unsupported("its vertical component is not a vertical CRS"));
+            }
+            let components = vec![horizontal, vertical];
+            CompoundCrs::check_components(&components)?;
+            Ok(Crs::Compound(CompoundCrs {
+                name,
+                identifiers,
+                remarks: String::new(),
+                domains,
+                components,
+            }))
+        }
+    }
+}
+
 pub fn create_coordinate_reference_system_of(code: CrsCode<'_>) -> Result<Crs, Error> {
     match code {
         CrsCode::Epsg(code) => create_coordinate_reference_system(code),
         CrsCode::Proj(code) => create_proj_compound_crs(code),
         CrsCode::Nkg(code) => create_nkg_geodetic_crs(code),
+        CrsCode::Authority(code) => create_authority_crs(code),
     }
 }
 
@@ -744,6 +1093,23 @@ pub fn create_conversion(code: u32) -> Result<Conversion, Error> {
         method: epsg_method(&record.method),
         parameter_values: record_parameter_values(&record.parameters)?,
     })
+}
+
+fn create_conversion_of(code: ObjectCode<'_>) -> Result<Conversion, Error> {
+    let ObjectCode::Epsg(epsg_code) = code else {
+        let record = registry::authority_conversion(code)
+            .ok_or_else(|| authority_not_found("conversion", code))?;
+        return Ok(Conversion {
+            name: record.name.to_string(),
+            identifiers: object_identifiers(code),
+            method: OperationMethod {
+                name: record.method.name.to_string(),
+                identifiers: object_identifiers(record.method.code),
+            },
+            parameter_values: record_parameter_values(&record.parameters)?,
+        });
+    };
+    create_conversion(epsg_code)
 }
 
 fn sqlite_real_text(value: f64) -> String {
@@ -1003,20 +1369,30 @@ const CONVERSION_METHODS_FILED_AS_TRANSFORMATIONS: [i32; 5] = [
     METHOD_HEIGHT_DEPTH_REVERSAL,
 ];
 
+fn conversion_filed_as_transformation(
+    record: &OperationRecord<'static>,
+    parameters: &TransformationParameters<'_>,
+) -> Result<CoordinateOperation, Error> {
+    // factory.cpp createCoordinateOperation, whose Conversion keeps the usages that projicio's Conversion has no field for
+    let common = operation_common(record)?;
+    let mut parameter_values = record_parameter_values(&parameters.parameters)?;
+    parameter_values.extend(grid_parameter_values(parameters));
+    Ok(CoordinateOperation::Conversion {
+        conversion: Conversion {
+            name: common.name,
+            identifiers: common.identifiers,
+            method: epsg_method(&parameters.method),
+            parameter_values,
+        },
+        source_crs: common.source_crs,
+        target_crs: common.target_crs,
+    })
+}
+
 fn other_transformation(
     record: &OperationRecord<'static>,
     parameters: &TransformationParameters<'_>,
 ) -> Result<KnownInverse<Transformation>, Error> {
-    if CONVERSION_METHODS_FILED_AS_TRANSFORMATIONS.contains(&(parameters.method.code as i32)) {
-        return Err(cannot_build(
-            "transformation",
-            record.code,
-            format!(
-                "method EPSG:{} makes it a conversion, which the model does not hold here",
-                parameters.method.code
-            ),
-        ));
-    }
     let mut parameter_values = record_parameter_values(&parameters.parameters)?;
     parameter_values.extend(grid_parameter_values(parameters));
     let transformation = build_transformation(
@@ -1063,6 +1439,14 @@ fn create_operation_with_known_inverse(
             CoordinateOperation::Transformation(helmert_transformation(record, helmert)?),
         )),
         OperationKind::GridTransformation(parameters) => grid_transformation(record, parameters),
+        OperationKind::OtherTransformation(parameters)
+            if CONVERSION_METHODS_FILED_AS_TRANSFORMATIONS
+                .contains(&(parameters.method.code as i32)) =>
+        {
+            Ok(KnownInverse::alone(conversion_filed_as_transformation(
+                record, parameters,
+            )?))
+        }
         OperationKind::OtherTransformation(parameters) => {
             Ok(other_transformation(record, parameters)?.map(CoordinateOperation::Transformation))
         }
@@ -1172,7 +1556,10 @@ fn operation_code<'a>(authority: &str, code: &'a str) -> Result<OperationCode<'a
             .map_err(|_| not_found()),
         "PROJ" => Ok(OperationCode::Proj(code)),
         "NKG" => Ok(OperationCode::Nkg(code)),
-        _ => Err(not_found()),
+        other => Ok(OperationCode::Authority(AuthorityCode {
+            authority: Authority::from_name(other).ok_or_else(not_found)?,
+            code,
+        })),
     }
 }
 
@@ -1185,7 +1572,10 @@ fn crs_code<'a>(authority: &str, code: &'a str) -> Result<CrsCode<'a>, Error> {
         "EPSG" => code.parse().map(CrsCode::Epsg).map_err(|_| not_found()),
         "PROJ" => Ok(CrsCode::Proj(code)),
         "NKG" => Ok(CrsCode::Nkg(code)),
-        _ => Err(not_found()),
+        other => Ok(CrsCode::Authority(AuthorityCode {
+            authority: Authority::from_name(other).ok_or_else(not_found)?,
+            code,
+        })),
     }
 }
 

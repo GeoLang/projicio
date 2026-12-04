@@ -1,0 +1,15 @@
+Candidate operations found: 14
+ESRI:108292, Graciosa_1948_To_WGS_1984_1_3par, 0.3 m, Portugal - central Azores onshore - Faial, Graciosa, Pico, Sao Jorge, Terceira.
+ESRI:108246, Graciosa_1948_To_WGS_1984_1_7par, 0.5 m, Portugal - central Azores onshore - Faial, Graciosa, Pico, Sao Jorge, Terceira.
+ESRI:108122, Graciosa_Base_SW_1948_To_WGS_1984_2, 1.0 m, Portugal - central Azores onshore - Faial, Graciosa, Pico, Sao Jorge, Terceira.
+ESRI:108112, Graciosa_Base_SW_1948_To_WGS_1984_1, 5.0 m, Portugal - central Azores onshore - Faial, Graciosa, Pico, Sao Jorge, Terceira.
+ESRI:108250, Graciosa_1948_To_WGS_1984_5_7par, 0.01 m, Portugal - central Azores - Sao Jorge island onshore.
+ESRI:108296, Graciosa_1948_To_WGS_1984_5_3par, 0.9 m, Portugal - central Azores - Sao Jorge island onshore.
+ESRI:108295, Graciosa_1948_To_WGS_1984_4_3par, 0.3 m, Portugal - central Azores - Pico island onshore.
+ESRI:108249, Graciosa_1948_To_WGS_1984_4_7par, 0.5 m, Portugal - central Azores - Pico island onshore.
+ESRI:108251, Graciosa_1948_To_WGS_1984_6_7par, 0.01 m, Portugal - central Azores - Terceira island onshore.
+ESRI:108297, Graciosa_1948_To_WGS_1984_6_3par, 0.2 m, Portugal - central Azores - Terceira island onshore.
+ESRI:108247, Graciosa_1948_To_WGS_1984_2_7par, 0.01 m, Portugal - central Azores - Faial island onshore.
+ESRI:108293, Graciosa_1948_To_WGS_1984_2_3par, 0.2 m, Portugal - central Azores - Faial island onshore.
+ESRI:108248, Graciosa_1948_To_WGS_1984_3_7par, 0.01 m, Portugal - central Azores - Graciosa island onshore.
+ESRI:108294, Graciosa_1948_To_WGS_1984_3_3par, 0.1 m, Portugal - central Azores - Graciosa island onshore.

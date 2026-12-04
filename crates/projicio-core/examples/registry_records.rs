@@ -23,7 +23,7 @@ fn vector(value: Option<MeasuredVector>) -> Value {
 fn crs_code(code: CrsCode<'_>) -> Value {
     match code {
         CrsCode::Epsg(code) => json!(code),
-        CrsCode::Proj(_) | CrsCode::Nkg(_) => json!(code.to_string()),
+        CrsCode::Proj(_) | CrsCode::Nkg(_) | CrsCode::Authority(_) => json!(code.to_string()),
     }
 }
 
@@ -32,7 +32,7 @@ fn extent_codes(codes: &[ExtentCode<'_>]) -> Value {
         .iter()
         .map(|code| match code {
             ExtentCode::Epsg(code) => json!(code),
-            ExtentCode::Nkg(_) => json!(code.to_string()),
+            ExtentCode::Nkg(_) | ExtentCode::Authority(_) => json!(code.to_string()),
         })
         .collect()
 }

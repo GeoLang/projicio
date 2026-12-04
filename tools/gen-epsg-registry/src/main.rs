@@ -13,23 +13,32 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use projicio_epsg_format::checksum::sha256_hex;
 use projicio_epsg_format::records::{
-    Axis, ConversionRecord, CoordinateSystemKind, CoordinateSystemRecord, CrsCode,
-    CrsDefinitionKind, CrsDefinitionRecord, DatumEnsemble, DatumRecord, EllipsoidRecord,
-    EllipsoidShape, EngineeringDatumRecord, ExtentCode, GeodeticCrsType, GridAlternativeRecord,
-    GridFileReference, HelmertParameters, Measure, MeasuredVector, NkgDatum, NkgExtentRecord,
-    NkgGeodeticCrsRecord, OperationCode, OperationKind, OperationMethod, OperationRecord,
-    OperationStep, ParameterValue, PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection,
-    StepReference, StringIndex, SupersessionRecord, TransformationParameters, UnitKind, UnitRecord,
-    VerticalDatumRecord,
+    Authority, AuthorityAxis, AuthorityCode, AuthorityConversionRecord,
+    AuthorityCoordinateSystemRecord, AuthorityCrsKind, AuthorityCrsRecord,
+    AuthorityEllipsoidRecord, AuthorityExtentRecord, AuthorityGeodeticDatumRecord, AuthorityMethod,
+    AuthorityPreferenceRecord, AuthorityPrimeMeridianRecord, AuthorityUnitRecord,
+    AuthorityVerticalDatumRecord, Axis, ConversionRecord, CoordinateSystemKind,
+    CoordinateSystemRecord, CrsCode, CrsDefinitionKind, CrsDefinitionRecord, DatumEnsemble,
+    DatumRecord, EllipsoidRecord, EllipsoidShape, EngineeringDatumRecord, ExtentCode,
+    GeodeticCrsType, GridAlternativeRecord, GridFileReference, HelmertParameters, Measure,
+    MeasuredVector, NkgDatum, NkgExtentRecord, NkgGeodeticCrsRecord, ObjectCode, OperationCode,
+    OperationKind, OperationMethod, OperationRecord, OperationStep, ParameterValue,
+    PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection, StepReference, StringIndex,
+    SupersessionRecord, TransformationParameters, UnitKind, UnitRecord, VerticalDatumRecord,
 };
 use projicio_epsg_format::{
     CRS_KIND_GEOGRAPHIC, CRS_KIND_OTHER, CRS_KIND_PROJECTED, FLAG_DEPRECATED, HEADER_SIZE, MAGIC,
-    NO_CODE, SECTION_CONVERSION, SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM,
-    SECTION_CRS, SECTION_CRS_DEFINITION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID,
-    SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE,
-    SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS, SECTION_NON_GEODETIC_OPERATION,
-    SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS, SECTION_STRING, SECTION_SUPERSESSION,
-    SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION, write,
+    NO_CODE, SECTION_AUTHORITY_CONVERSION, SECTION_AUTHORITY_COORDINATE_SYSTEM,
+    SECTION_AUTHORITY_CRS, SECTION_AUTHORITY_ELLIPSOID, SECTION_AUTHORITY_EXTENT,
+    SECTION_AUTHORITY_GEODETIC_DATUM, SECTION_AUTHORITY_PREFERENCE,
+    SECTION_AUTHORITY_PRIME_MERIDIAN, SECTION_AUTHORITY_UNIT_OF_MEASURE,
+    SECTION_AUTHORITY_VERTICAL_DATUM, SECTION_CONVERSION, SECTION_COORDINATE_OPERATION,
+    SECTION_COORDINATE_SYSTEM, SECTION_CRS, SECTION_CRS_DEFINITION, SECTION_DATUM,
+    SECTION_DATUM_ALIAS, SECTION_ELLIPSOID, SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE,
+    SECTION_EXTENT, SECTION_GRID_RESOURCE, SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS,
+    SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS,
+    SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION,
+    write,
 };
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, Row};
@@ -171,6 +180,16 @@ fn main() {
         non_geodetic_operations: selection.non_geodetic_operations.len(),
         grid_alternatives: selection.grid_alternatives.len(),
         supersessions: selection.supersessions.len(),
+        authority_units_of_measure: selection.authority.units.len(),
+        authority_ellipsoids: selection.authority.ellipsoids.len(),
+        authority_prime_meridians: selection.authority.prime_meridians.len(),
+        authority_geodetic_datums: selection.authority.geodetic_datums.len(),
+        authority_vertical_datums: selection.authority.vertical_datums.len(),
+        authority_coordinate_systems: selection.authority.coordinate_systems.len(),
+        authority_conversions: selection.authority.conversions.len(),
+        authority_crs: selection.authority.crs.len(),
+        authority_extents: selection.authority_extents.len(),
+        authority_preferences: selection.authority_preferences.len(),
     };
 
     let provenance = Provenance {
@@ -693,12 +712,25 @@ struct EpsgTables {
     current_operations: BTreeMap<OperationCode<'static>, OperationRecord<'static>>,
     grid_alternatives: BTreeMap<&'static str, GridAlternativeRecord<'static>>,
     supersessions: Vec<SupersessionRecord>,
+    authority_units: BTreeMap<ObjectCode<'static>, AuthorityUnitRecord<'static>>,
+    authority_ellipsoids: BTreeMap<ObjectCode<'static>, AuthorityEllipsoidRecord<'static>>,
+    authority_prime_meridians: BTreeMap<ObjectCode<'static>, AuthorityPrimeMeridianRecord<'static>>,
+    authority_geodetic_datums: BTreeMap<ObjectCode<'static>, AuthorityGeodeticDatumRecord<'static>>,
+    authority_vertical_datums: BTreeMap<ObjectCode<'static>, AuthorityVerticalDatumRecord<'static>>,
+    authority_coordinate_systems:
+        BTreeMap<ObjectCode<'static>, AuthorityCoordinateSystemRecord<'static>>,
+    authority_conversions: BTreeMap<ObjectCode<'static>, AuthorityConversionRecord<'static>>,
+    authority_crs: BTreeMap<AuthorityCode<'static>, AuthorityCrsRecord<'static>>,
+    authority_extents: BTreeMap<AuthorityCode<'static>, AuthorityExtentRecord<'static>>,
+    authority_preferences: Vec<AuthorityPreferenceRecord<'static>>,
 }
 
 fn load_epsg_tables(connection: &Connection) -> EpsgTables {
     let usages = |table: &str| load_usages(connection, table, EPSG);
     let proj_usages = |table: &str| load_usages(connection, table, PROJ);
     let nkg_usages = |table: &str| load_usages(connection, table, NKG);
+    let esri_usages = |table: &str| load_usages(connection, table, ESRI);
+    let ignf_usages = |table: &str| load_usages(connection, table, IGNF);
 
     let mut crs_definitions = BTreeMap::new();
     let definitions = load_geodetic_crs(connection, &usages("geodetic_crs"))
@@ -740,6 +772,14 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
         load_concatenated_operations(connection, EPSG, &usages("concatenated_operation")),
         load_concatenated_operations(connection, PROJ, &proj_usages("concatenated_operation")),
         load_concatenated_operations(connection, NKG, &nkg_usages("concatenated_operation")),
+        load_helmert_transformations(connection, ESRI, &esri_usages("helmert_transformation")),
+        load_grid_transformations(connection, ESRI, &esri_usages("grid_transformation")),
+        load_other_transformations(connection, ESRI, &esri_usages("other_transformation")),
+        load_concatenated_operations(connection, ESRI, &esri_usages("concatenated_operation")),
+        load_helmert_transformations(connection, IGNF, &ignf_usages("helmert_transformation")),
+        load_grid_transformations(connection, IGNF, &ignf_usages("grid_transformation")),
+        load_other_transformations(connection, IGNF, &ignf_usages("other_transformation")),
+        load_concatenated_operations(connection, IGNF, &ignf_usages("concatenated_operation")),
     ];
     for operation in operations.into_iter().flatten() {
         insert_unique(
@@ -770,12 +810,58 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
         current_operations,
         grid_alternatives: load_grid_alternatives(connection),
         supersessions: load_supersessions(connection),
+        authority_units: load_authority_units(connection),
+        authority_ellipsoids: load_authority_ellipsoids(connection),
+        authority_prime_meridians: load_authority_prime_meridians(connection),
+        authority_geodetic_datums: load_authority_geodetic_datums(connection),
+        authority_vertical_datums: load_authority_vertical_datums(connection),
+        authority_coordinate_systems: load_authority_coordinate_systems(connection),
+        authority_conversions: load_authority_conversions(connection),
+        authority_crs: load_authority_crs(connection),
+        authority_extents: load_authority_extents(connection),
+        authority_preferences: load_authority_preferences(connection),
     }
 }
 
 const EPSG: &str = "EPSG";
 const PROJ: &str = "PROJ";
 const NKG: &str = "NKG";
+const ESRI: &str = "ESRI";
+const IGNF: &str = "IGNF";
+// the authorities whose crs the registry holds next to EPSG, PROJ and NKG
+const CRS_AUTHORITIES: [&str; 4] = ["ESRI", "IGNF", "IAU_2015", "OGC"];
+// the authorities of the objects those crs reference, PROJ's coordinate systems and units included
+const OBJECT_AUTHORITIES: [&str; 5] = ["ESRI", "IGNF", "IAU_2015", "OGC", "PROJ"];
+
+fn sql_list(authorities: &[&str]) -> String {
+    let quoted: Vec<String> = authorities.iter().map(|name| quote_string(name)).collect();
+    format!("({})", quoted.join(", "))
+}
+
+fn authority_code(authority: &str, code: &'static str) -> AuthorityCode<'static> {
+    AuthorityCode {
+        authority: Authority::from_name(authority)
+            .unwrap_or_else(|| fatal(format!("the registry holds no {authority} objects"))),
+        code,
+    }
+}
+
+fn object_code(authority: &str, code: &'static str) -> ObjectCode<'static> {
+    match authority {
+        EPSG => ObjectCode::Epsg(parse_code(code, "object")),
+        PROJ => ObjectCode::Proj(code),
+        other => ObjectCode::Authority(authority_code(other, code)),
+    }
+}
+
+fn crs_code(authority: &str, code: &'static str) -> CrsCode<'static> {
+    match authority {
+        EPSG => CrsCode::Epsg(parse_code(code, "CRS")),
+        PROJ => CrsCode::Proj(code),
+        NKG => CrsCode::Nkg(code),
+        other => CrsCode::Authority(authority_code(other, code)),
+    }
+}
 
 #[derive(Debug, PartialEq)]
 struct UsageExtent {
@@ -787,8 +873,7 @@ type Usages = BTreeMap<String, Vec<UsageExtent>>;
 
 // keyed by the object code as proj.db's text, since proj's own codes are not numbers
 fn load_usages(connection: &Connection, table: &str, authority: &str) -> Usages {
-    // proj orders domains by scope score, then by usage code, which proj.db
-    // leaves null, so ties keep row order
+    // proj's createPropertiesSearchUsages orders domains by scope score, then by usage authority and code, and leaves out the PROJ unknown extent and scope that IAU_2015 objects use
     let sql = format!(
         "SELECT CAST(usage.object_code AS TEXT), usage.extent_auth_name,
                 CAST(usage.extent_code AS TEXT)
@@ -798,8 +883,12 @@ fn load_usages(connection: &Connection, table: &str, authority: &str) -> Usages 
           AND scope.code = usage.scope_code
          WHERE usage.object_table_name = {}
            AND usage.object_auth_name = {}
+           AND NOT (usage.extent_auth_name = 'PROJ' AND usage.extent_code = 'EXTENT_UNKNOWN')
+           AND NOT (usage.scope_auth_name = 'PROJ' AND usage.scope_code = 'SCOPE_UNKNOWN')
          ORDER BY usage.object_code,
                   CASE WHEN scope.scope LIKE '%large scale%' THEN 0 ELSE 1 END,
+                  usage.auth_name,
+                  CAST(usage.code AS TEXT),
                   usage.rowid",
         quote_string(table),
         quote_string(authority)
@@ -817,7 +906,7 @@ fn load_usages(connection: &Connection, table: &str, authority: &str) -> Usages 
     usages
 }
 
-fn epsg_or_nkg_extent_codes_of(usages: &Usages, code: &str) -> Vec<ExtentCode<'static>> {
+fn authority_extent_codes_of(usages: &Usages, code: &str) -> Vec<ExtentCode<'static>> {
     usages
         .get(code)
         .into_iter()
@@ -825,23 +914,31 @@ fn epsg_or_nkg_extent_codes_of(usages: &Usages, code: &str) -> Vec<ExtentCode<'s
         .map(|extent| match extent.authority {
             EPSG => ExtentCode::Epsg(parse_code(extent.code, "extent")),
             NKG => ExtentCode::Nkg(extent.code),
-            other => fatal(format!(
-                "proj.db gives {code} the area of use {other}:{}, and the registry holds EPSG and NKG areas of use only",
-                extent.code
-            )),
+            other => ExtentCode::Authority(authority_code(other, extent.code)),
         })
         .collect()
 }
 
 fn extent_codes_of(usages: &Usages, code: &str) -> Vec<u32> {
-    epsg_or_nkg_extent_codes_of(usages, code)
+    authority_extent_codes_of(usages, code)
         .into_iter()
         .map(|extent_code| match extent_code {
             ExtentCode::Epsg(extent_code) => extent_code,
-            ExtentCode::Nkg(_) => fatal(format!(
-                "proj.db gives {code} the area of use {extent_code}, and the registry holds NKG areas of use only for NKG objects and operations"
+            ExtentCode::Nkg(_) | ExtentCode::Authority(_) => fatal(format!(
+                "proj.db gives {code} the area of use {extent_code}, and the registry holds areas of use of other authorities only for objects and operations of those authorities"
             )),
         })
+        .collect()
+}
+
+fn usages_by_authority(
+    connection: &Connection,
+    table: &str,
+    authorities: &[&'static str],
+) -> BTreeMap<&'static str, Usages> {
+    authorities
+        .iter()
+        .map(|authority| (*authority, load_usages(connection, table, authority)))
         .collect()
 }
 
@@ -882,24 +979,12 @@ fn load_ellipsoids(connection: &Connection) -> BTreeMap<u32, EllipsoidRecord<'st
          WHERE auth_name = 'EPSG'",
         |row| {
             let code = column_code(row, 0);
-            let shape = match (
-                column_optional_number(row, 5),
-                column_optional_number(row, 6),
-            ) {
-                (Some(inverse_flattening), None) => {
-                    EllipsoidShape::InverseFlattening(inverse_flattening)
-                }
-                (None, Some(semi_minor_axis)) => EllipsoidShape::SemiMinorAxis(semi_minor_axis),
-                _ => fatal(format!(
-                    "EPSG ellipsoid {code} needs exactly one of inverse flattening and semi-minor axis"
-                )),
-            };
             let ellipsoid = EllipsoidRecord {
                 code,
                 name: column_text(row, 1),
                 semi_major_axis: column_number(row, 2),
                 unit_code: required_epsg_reference(row, 3),
-                shape,
+                shape: read_ellipsoid_shape(row, 5, ObjectCode::Epsg(code)),
             };
             insert_unique(&mut ellipsoids, code, ellipsoid, "ellipsoid");
         },
@@ -1300,9 +1385,9 @@ fn load_nkg_geodetic_crs(
                     prime_meridian_code: required_epsg_reference(row, 11),
                     frame_reference_epoch: column_optional_number(row, 13),
                     anchor_epoch: column_optional_number(row, 14),
-                    extent_codes: epsg_or_nkg_extent_codes_of(datum_usages, datum_code),
+                    extent_codes: authority_extent_codes_of(datum_usages, datum_code),
                 },
-                extent_codes: epsg_or_nkg_extent_codes_of(usages, code),
+                extent_codes: authority_extent_codes_of(usages, code),
             };
             insert_unique(&mut definitions, code, definition, "NKG geodetic CRS");
         },
@@ -1398,17 +1483,8 @@ fn load_conversions(connection: &Connection) -> BTreeMap<u32, ConversionRecord<'
 const OPERATION_COLUMNS: &str = "code, name, source_crs_auth_name, source_crs_code, \
      target_crs_auth_name, target_crs_code, accuracy";
 
-// the registry keeps proj.db's own and NKG's operations only between epsg crs, proj's own compound crs and NKG's geodetic crs
 fn current_operations_of(authority: &str) -> String {
-    let only_between_epsg_crs = if authority == EPSG {
-        ""
-    } else {
-        " AND source_crs_auth_name IN ('EPSG', 'PROJ', 'NKG') AND target_crs_auth_name IN ('EPSG', 'PROJ', 'NKG')"
-    };
-    format!(
-        "auth_name = {} AND deprecated = 0{only_between_epsg_crs}",
-        quote_string(authority)
-    )
+    format!("auth_name = {} AND deprecated = 0", quote_string(authority))
 }
 
 fn operation_code(row: &Row<'_>, authority: &str) -> OperationCode<'static> {
@@ -1416,7 +1492,7 @@ fn operation_code(row: &Row<'_>, authority: &str) -> OperationCode<'static> {
         EPSG => OperationCode::Epsg(column_code(row, 0)),
         PROJ => OperationCode::Proj(column_text(row, 0)),
         NKG => OperationCode::Nkg(column_text(row, 0)),
-        other => fatal(format!("the registry holds no {other} operations")),
+        other => OperationCode::Authority(authority_code(other, column_code_text(row, 0))),
     }
 }
 
@@ -1439,21 +1515,16 @@ fn read_operation(
         source_crs_code: operation_crs_code(row, 2),
         target_crs_code: operation_crs_code(row, 4),
         accuracy: column_optional_number(row, 6),
-        extent_codes: epsg_or_nkg_extent_codes_of(usages, &code.code_text()),
+        extent_codes: authority_extent_codes_of(usages, &code.code_text()),
         kind,
     }
 }
 
 fn operation_crs_code(row: &Row<'_>, authority_index: usize) -> CrsCode<'static> {
-    match column_text(row, authority_index) {
-        EPSG => CrsCode::Epsg(column_code(row, authority_index + 1)),
-        PROJ => CrsCode::Proj(column_text(row, authority_index + 1)),
-        NKG => CrsCode::Nkg(column_text(row, authority_index + 1)),
-        other => fatal(format!(
-            "proj.db {} is {other}, and the registry holds EPSG, PROJ and NKG CRSs only",
-            column_name(row, authority_index)
-        )),
-    }
+    crs_code(
+        column_text(row, authority_index),
+        column_code_text(row, authority_index + 1),
+    )
 }
 
 fn read_optional_vector(row: &Row<'_>, first_index: usize) -> Option<MeasuredVector> {
@@ -1676,6 +1747,12 @@ fn load_concatenated_operations(
             (Some(step_type), NKG) if step_type != "conversion" => {
                 StepReference::Operation(OperationCode::Nkg(step_code))
             }
+            (Some(step_type), ESRI | IGNF) if step_type != "conversion" => {
+                StepReference::Operation(OperationCode::Authority(authority_code(
+                    step_authority,
+                    step_code,
+                )))
+            }
             (Some(_), _) => fatal(format!(
                 "{authority} concatenated operation {operation_code} names step {step_authority}:{step_code}, which the registry cannot hold"
             )),
@@ -1773,6 +1850,512 @@ fn load_supersessions(connection: &Connection) -> Vec<SupersessionRecord> {
     supersessions
 }
 
+fn object_reference(row: &Row<'_>, authority_index: usize) -> Option<ObjectCode<'static>> {
+    match (
+        column_optional_text(row, authority_index),
+        column_value(row, authority_index + 1),
+    ) {
+        (None, ValueRef::Null) => None,
+        (Some(authority), ValueRef::Integer(_) | ValueRef::Text(_)) => Some(object_code(
+            authority,
+            column_code_text(row, authority_index + 1),
+        )),
+        _ => fatal(format!(
+            "proj.db {} and its code are not both set",
+            column_name(row, authority_index)
+        )),
+    }
+}
+
+fn required_object_reference(row: &Row<'_>, authority_index: usize) -> ObjectCode<'static> {
+    required(object_reference(row, authority_index), row, authority_index)
+}
+
+fn row_object_code(row: &Row<'_>) -> ObjectCode<'static> {
+    object_code(column_text(row, 0), column_code_text(row, 1))
+}
+
+fn read_ellipsoid_shape(
+    row: &Row<'_>,
+    inverse_flattening_index: usize,
+    code: impl std::fmt::Display,
+) -> EllipsoidShape {
+    match (
+        column_optional_number(row, inverse_flattening_index),
+        column_optional_number(row, inverse_flattening_index + 1),
+    ) {
+        (Some(inverse_flattening), None) => EllipsoidShape::InverseFlattening(inverse_flattening),
+        (None, Some(semi_minor_axis)) => EllipsoidShape::SemiMinorAxis(semi_minor_axis),
+        _ => fatal(format!(
+            "ellipsoid {code} needs exactly one of inverse flattening and semi-minor axis"
+        )),
+    }
+}
+
+fn load_authority_units(
+    connection: &Connection,
+) -> BTreeMap<ObjectCode<'static>, AuthorityUnitRecord<'static>> {
+    let mut units = BTreeMap::new();
+    for_each_row(
+        connection,
+        &format!(
+            "SELECT auth_name, code, name, type, conv_factor
+             FROM unit_of_measure
+             WHERE auth_name IN {}",
+            sql_list(&OBJECT_AUTHORITIES)
+        ),
+        |row| {
+            let unit = AuthorityUnitRecord {
+                code: row_object_code(row),
+                name: column_text(row, 2),
+                kind: named(&UNIT_KINDS_BY_NAME, column_text(row, 3), "unit type"),
+                to_si_factor: column_optional_number(row, 4),
+            };
+            insert_unique(&mut units, unit.code, unit, "unit of measure");
+        },
+    );
+    units
+}
+
+fn load_authority_ellipsoids(
+    connection: &Connection,
+) -> BTreeMap<ObjectCode<'static>, AuthorityEllipsoidRecord<'static>> {
+    let mut ellipsoids = BTreeMap::new();
+    for_each_row(
+        connection,
+        &format!(
+            "SELECT auth_name, code, name, semi_major_axis, uom_auth_name, uom_code,
+                    inv_flattening, semi_minor_axis
+             FROM ellipsoid
+             WHERE auth_name IN {}",
+            sql_list(&OBJECT_AUTHORITIES)
+        ),
+        |row| {
+            let code = row_object_code(row);
+            let ellipsoid = AuthorityEllipsoidRecord {
+                code,
+                name: column_text(row, 2),
+                semi_major_axis: column_number(row, 3),
+                unit_code: required_object_reference(row, 4),
+                shape: read_ellipsoid_shape(row, 6, code),
+            };
+            insert_unique(&mut ellipsoids, code, ellipsoid, "ellipsoid");
+        },
+    );
+    ellipsoids
+}
+
+fn load_authority_prime_meridians(
+    connection: &Connection,
+) -> BTreeMap<ObjectCode<'static>, AuthorityPrimeMeridianRecord<'static>> {
+    let mut prime_meridians = BTreeMap::new();
+    for_each_row(
+        connection,
+        &format!(
+            "SELECT auth_name, code, name, longitude, uom_auth_name, uom_code
+             FROM prime_meridian
+             WHERE auth_name IN {}",
+            sql_list(&OBJECT_AUTHORITIES)
+        ),
+        |row| {
+            let prime_meridian = AuthorityPrimeMeridianRecord {
+                code: row_object_code(row),
+                name: column_text(row, 2),
+                longitude: column_number(row, 3),
+                unit_code: required_object_reference(row, 4),
+            };
+            insert_unique(
+                &mut prime_meridians,
+                prime_meridian.code,
+                prime_meridian,
+                "prime meridian",
+            );
+        },
+    );
+    prime_meridians
+}
+
+fn reject_ensemble(row: &Row<'_>, accuracy_index: usize) {
+    if column_optional_number(row, accuracy_index).is_some() {
+        fatal(format!(
+            "datum {} is an ensemble, which the registry holds for EPSG only",
+            row_object_code(row)
+        ));
+    }
+}
+
+fn load_authority_geodetic_datums(
+    connection: &Connection,
+) -> BTreeMap<ObjectCode<'static>, AuthorityGeodeticDatumRecord<'static>> {
+    let usages = usages_by_authority(connection, "geodetic_datum", &OBJECT_AUTHORITIES);
+    let mut datums = BTreeMap::new();
+    for_each_row(
+        connection,
+        &format!(
+            "SELECT auth_name, code, name, ellipsoid_auth_name, ellipsoid_code,
+                    prime_meridian_auth_name, prime_meridian_code, frame_reference_epoch,
+                    ensemble_accuracy, anchor, anchor_epoch
+             FROM geodetic_datum
+             WHERE auth_name IN {}",
+            sql_list(&OBJECT_AUTHORITIES)
+        ),
+        |row| {
+            reject_ensemble(row, 8);
+            let code = row_object_code(row);
+            let datum = AuthorityGeodeticDatumRecord {
+                code,
+                name: column_text(row, 2),
+                ellipsoid_code: required_object_reference(row, 3),
+                prime_meridian_code: required_object_reference(row, 5),
+                frame_reference_epoch: column_optional_number(row, 7),
+                // proj's createGeodeticDatumOrEnsemble sets no anchor for an empty one
+                anchor: column_optional_text(row, 9).filter(|anchor| !anchor.is_empty()),
+                anchor_epoch: column_optional_number(row, 10),
+                extent_codes: authority_extent_codes_of(
+                    &usages[column_text(row, 0)],
+                    &code.code_text(),
+                ),
+            };
+            insert_unique(&mut datums, code, datum, "geodetic datum");
+        },
+    );
+    datums
+}
+
+fn load_authority_vertical_datums(
+    connection: &Connection,
+) -> BTreeMap<ObjectCode<'static>, AuthorityVerticalDatumRecord<'static>> {
+    let usages = usages_by_authority(connection, "vertical_datum", &OBJECT_AUTHORITIES);
+    let mut datums = BTreeMap::new();
+    for_each_row(
+        connection,
+        &format!(
+            "SELECT auth_name, code, name, frame_reference_epoch, ensemble_accuracy,
+                    anchor_epoch
+             FROM vertical_datum
+             WHERE auth_name IN {}",
+            sql_list(&OBJECT_AUTHORITIES)
+        ),
+        |row| {
+            reject_ensemble(row, 4);
+            let code = row_object_code(row);
+            let datum = AuthorityVerticalDatumRecord {
+                code,
+                name: column_text(row, 2),
+                frame_reference_epoch: column_optional_number(row, 3),
+                anchor_epoch: column_optional_number(row, 5),
+                extent_codes: authority_extent_codes_of(
+                    &usages[column_text(row, 0)],
+                    &code.code_text(),
+                ),
+            };
+            insert_unique(&mut datums, code, datum, "vertical datum");
+        },
+    );
+    datums
+}
+
+fn load_authority_coordinate_systems(
+    connection: &Connection,
+) -> BTreeMap<ObjectCode<'static>, AuthorityCoordinateSystemRecord<'static>> {
+    let mut coordinate_systems =
+        BTreeMap::<ObjectCode<'static>, AuthorityCoordinateSystemRecord<'static>>::new();
+    let mut dimensions = BTreeMap::new();
+    for_each_row(
+        connection,
+        &format!(
+            "SELECT coordinate_system.auth_name, coordinate_system.code, coordinate_system.type,
+                    coordinate_system.dimension, axis.coordinate_system_order, axis.name,
+                    axis.abbrev, axis.orientation, axis.uom_auth_name, axis.uom_code
+             FROM coordinate_system
+             JOIN axis
+               ON axis.coordinate_system_auth_name = coordinate_system.auth_name
+              AND axis.coordinate_system_code = coordinate_system.code
+             WHERE coordinate_system.auth_name IN {}
+               AND coordinate_system.type IN ('Cartesian', 'ellipsoidal', 'vertical')
+             ORDER BY coordinate_system.auth_name, coordinate_system.code,
+                      axis.coordinate_system_order",
+            sql_list(&OBJECT_AUTHORITIES)
+        ),
+        |row| {
+            let code = row_object_code(row);
+            dimensions.insert(code, column_usize(row, 3));
+            let coordinate_system =
+                coordinate_systems
+                    .entry(code)
+                    .or_insert_with(|| AuthorityCoordinateSystemRecord {
+                        code,
+                        kind: named(
+                            &COORDINATE_SYSTEM_KINDS_BY_NAME,
+                            column_text(row, 2),
+                            "coordinate system type",
+                        ),
+                        axes: Vec::new(),
+                    });
+            // proj.db 9.9.0 gives PROJ:ENh two axes of order 2, and factory.cpp createCoordinateSystem takes the axes in query order unchecked
+            coordinate_system.axes.push(AuthorityAxis {
+                name: column_text(row, 5),
+                abbreviation: column_text(row, 6),
+                orientation: column_text(row, 7),
+                unit_code: required_object_reference(row, 8),
+            });
+        },
+    );
+    for (code, coordinate_system) in &coordinate_systems {
+        if dimensions[code] != coordinate_system.axes.len() {
+            fatal(format!(
+                "coordinate system {code} has {} axes for dimension {}",
+                coordinate_system.axes.len(),
+                dimensions[code]
+            ));
+        }
+    }
+    coordinate_systems
+}
+
+fn load_authority_conversions(
+    connection: &Connection,
+) -> BTreeMap<ObjectCode<'static>, AuthorityConversionRecord<'static>> {
+    let sql = format!(
+        "SELECT auth_name, code, name, description, method_auth_name, method_code,
+                method_name, {}
+         FROM conversion
+         WHERE auth_name IN {}",
+        parameter_columns(CONVERSION_PARAMETER_SLOTS),
+        sql_list(&OBJECT_AUTHORITIES)
+    );
+    let mut conversions = BTreeMap::new();
+    for_each_row(connection, &sql, |row| {
+        let code = row_object_code(row);
+        if column_optional_text(row, 3).is_some_and(|description| !description.is_empty()) {
+            fatal(format!(
+                "conversion {code} has a description, which the registry does not hold"
+            ));
+        }
+        let conversion = AuthorityConversionRecord {
+            code,
+            name: column_text(row, 2),
+            method: AuthorityMethod {
+                code: required_object_reference(row, 4),
+                name: column_text(row, 6),
+            },
+            parameters: read_parameters(row, 7, CONVERSION_PARAMETER_SLOTS),
+        };
+        insert_unique(&mut conversions, code, conversion, "conversion");
+    });
+    conversions
+}
+
+fn row_authority_code(row: &Row<'_>) -> AuthorityCode<'static> {
+    authority_code(column_text(row, 0), column_code_text(row, 1))
+}
+
+fn read_authority_crs(
+    row: &Row<'_>,
+    usages: &BTreeMap<&'static str, Usages>,
+    remarks: Option<&'static str>,
+    kind: AuthorityCrsKind<'static>,
+) -> AuthorityCrsRecord<'static> {
+    let code = row_authority_code(row);
+    AuthorityCrsRecord {
+        code,
+        name: column_text(row, 2),
+        remarks,
+        deprecated: column_flag(row, row.as_ref().column_count() - 1),
+        kind,
+        extent_codes: authority_extent_codes_of(&usages[column_text(row, 0)], code.code),
+    }
+}
+
+fn load_authority_crs(
+    connection: &Connection,
+) -> BTreeMap<AuthorityCode<'static>, AuthorityCrsRecord<'static>> {
+    let mut definitions = Vec::new();
+    let authorities = sql_list(&CRS_AUTHORITIES);
+
+    let usages = usages_by_authority(connection, "geodetic_crs", &CRS_AUTHORITIES);
+    for_each_row(
+        connection,
+        &format!(
+            "SELECT auth_name, code, name, description, type, coordinate_system_auth_name,
+                    coordinate_system_code, datum_auth_name, datum_code, text_definition,
+                    deprecated
+             FROM geodetic_crs
+             WHERE auth_name IN {authorities}"
+        ),
+        |row| {
+            if column_optional_text(row, 9).is_some() {
+                fatal(format!(
+                    "geodetic CRS {} has a text definition, which the registry holds for projected CRSs only",
+                    row_authority_code(row)
+                ));
+            }
+            // TODO: hold proj.db's type "other", IAU_2015's geodetic crs on a spherical coordinate system, which projicio's model has no type for
+            if column_text(row, 4) == "other" {
+                eprintln!(
+                    "leaving out {}: its coordinate system is spherical",
+                    row_authority_code(row)
+                );
+                return;
+            }
+            let kind = AuthorityCrsKind::Geodetic {
+                geodetic_type: named(
+                    &GEODETIC_CRS_TYPES_BY_NAME,
+                    column_text(row, 4),
+                    "geodetic CRS type",
+                ),
+                datum_code: required_object_reference(row, 7),
+                coordinate_system_code: required_object_reference(row, 5),
+            };
+            // proj's createPropertiesSearchUsages sets no remarks for an empty description
+            let remarks = column_optional_text(row, 3).filter(|remarks| !remarks.is_empty());
+            definitions.push(read_authority_crs(row, &usages, remarks, kind));
+        },
+    );
+
+    let usages = usages_by_authority(connection, "projected_crs", &CRS_AUTHORITIES);
+    for_each_row(
+        connection,
+        &format!(
+            "SELECT auth_name, code, name, coordinate_system_auth_name, coordinate_system_code,
+                    geodetic_crs_auth_name, geodetic_crs_code, conversion_auth_name,
+                    conversion_code, text_definition, deprecated
+             FROM projected_crs
+             WHERE auth_name IN {authorities}"
+        ),
+        |row| {
+            let kind = match column_optional_text(row, 9) {
+                Some(text) => AuthorityCrsKind::ProjectedWkt(text),
+                None => AuthorityCrsKind::Projected {
+                    base_crs_code: crs_code(column_text(row, 5), column_code_text(row, 6)),
+                    conversion_code: required_object_reference(row, 7),
+                    coordinate_system_code: required_object_reference(row, 3),
+                },
+            };
+            definitions.push(read_authority_crs(row, &usages, None, kind));
+        },
+    );
+
+    let usages = usages_by_authority(connection, "vertical_crs", &CRS_AUTHORITIES);
+    for_each_row(
+        connection,
+        &format!(
+            "SELECT auth_name, code, name, coordinate_system_auth_name, coordinate_system_code,
+                    datum_auth_name, datum_code, deprecated
+             FROM vertical_crs
+             WHERE auth_name IN {authorities}"
+        ),
+        |row| {
+            let kind = AuthorityCrsKind::Vertical {
+                datum_code: required_object_reference(row, 5),
+                coordinate_system_code: required_object_reference(row, 3),
+            };
+            definitions.push(read_authority_crs(row, &usages, None, kind));
+        },
+    );
+
+    let usages = usages_by_authority(connection, "compound_crs", &CRS_AUTHORITIES);
+    for_each_row(
+        connection,
+        &format!(
+            "SELECT auth_name, code, name, horiz_crs_auth_name, horiz_crs_code,
+                    vertical_crs_auth_name, vertical_crs_code, deprecated
+             FROM compound_crs
+             WHERE auth_name IN {authorities}"
+        ),
+        |row| {
+            let kind = AuthorityCrsKind::Compound {
+                horizontal_crs_code: crs_code(column_text(row, 3), column_code_text(row, 4)),
+                vertical_crs_code: crs_code(column_text(row, 5), column_code_text(row, 6)),
+            };
+            definitions.push(read_authority_crs(row, &usages, None, kind));
+        },
+    );
+
+    let mut crs = BTreeMap::new();
+    for definition in definitions {
+        insert_unique(&mut crs, definition.code, definition, "CRS");
+    }
+    let unheld_bases: Vec<AuthorityCode<'static>> = crs
+        .values()
+        .filter(|definition| {
+            matches!(
+                definition.kind,
+                AuthorityCrsKind::Projected { base_crs_code: CrsCode::Authority(base), .. }
+                    if !crs.contains_key(&base)
+            )
+        })
+        .map(|definition| definition.code)
+        .collect();
+    for code in unheld_bases {
+        eprintln!("leaving out {code}: its base CRS is on a spherical coordinate system");
+        crs.remove(&code);
+    }
+    let unheld_components: Vec<AuthorityCode<'static>> = crs
+        .values()
+        .filter(|definition| match definition.kind {
+            AuthorityCrsKind::Compound {
+                horizontal_crs_code,
+                vertical_crs_code,
+            } => [horizontal_crs_code, vertical_crs_code]
+                .into_iter()
+                .any(|code| matches!(code, CrsCode::Authority(code) if !crs.contains_key(&code))),
+            _ => false,
+        })
+        .map(|definition| definition.code)
+        .collect();
+    for code in unheld_components {
+        eprintln!("leaving out {code}: a component is a CRS the registry does not hold");
+        crs.remove(&code);
+    }
+    crs
+}
+
+fn load_authority_extents(
+    connection: &Connection,
+) -> BTreeMap<AuthorityCode<'static>, AuthorityExtentRecord<'static>> {
+    let mut extents = BTreeMap::new();
+    for_each_row(
+        connection,
+        &format!(
+            "SELECT auth_name, code, description, west_lon, south_lat, east_lon, north_lat
+             FROM extent
+             WHERE auth_name IN {}",
+            sql_list(&CRS_AUTHORITIES)
+        ),
+        |row| {
+            let extent = AuthorityExtentRecord {
+                code: row_authority_code(row),
+                description: column_text(row, 2),
+                west: column_number(row, 3),
+                south: column_number(row, 4),
+                east: column_number(row, 5),
+                north: column_number(row, 6),
+            };
+            insert_unique(&mut extents, extent.code, extent, "area of use");
+        },
+    );
+    extents
+}
+
+fn load_authority_preferences(connection: &Connection) -> Vec<AuthorityPreferenceRecord<'static>> {
+    let mut preferences = Vec::new();
+    for_each_row(
+        connection,
+        "SELECT source_auth_name, target_auth_name, allowed_authorities
+         FROM authority_to_authority_preference
+         ORDER BY source_auth_name, target_auth_name",
+        |row| {
+            preferences.push(AuthorityPreferenceRecord {
+                source_authority: column_text(row, 0),
+                target_authority: column_text(row, 1),
+                allowed_authorities: column_text(row, 2),
+            });
+        },
+    );
+    preferences
+}
+
 struct Selection<'t> {
     units: Vec<&'t UnitRecord<'static>>,
     ellipsoids: Vec<&'t EllipsoidRecord<'static>>,
@@ -1791,6 +2374,191 @@ struct Selection<'t> {
     grid_alternatives: Vec<&'t GridAlternativeRecord<'static>>,
     supersessions: Vec<&'t SupersessionRecord>,
     extent_codes: BTreeSet<u32>,
+    authority: AuthorityObjects<'t>,
+    authority_extents: Vec<&'t AuthorityExtentRecord<'static>>,
+    authority_preferences: &'t [AuthorityPreferenceRecord<'static>],
+}
+
+struct AuthorityObjects<'t> {
+    units: Vec<&'t AuthorityUnitRecord<'static>>,
+    ellipsoids: Vec<&'t AuthorityEllipsoidRecord<'static>>,
+    prime_meridians: Vec<&'t AuthorityPrimeMeridianRecord<'static>>,
+    geodetic_datums: Vec<&'t AuthorityGeodeticDatumRecord<'static>>,
+    vertical_datums: Vec<&'t AuthorityVerticalDatumRecord<'static>>,
+    coordinate_systems: Vec<&'t AuthorityCoordinateSystemRecord<'static>>,
+    conversions: Vec<&'t AuthorityConversionRecord<'static>>,
+    crs: Vec<&'t AuthorityCrsRecord<'static>>,
+    extent_codes: BTreeSet<ExtentCode<'static>>,
+    epsg_references: EpsgReferences,
+}
+
+#[derive(Default)]
+struct EpsgReferences {
+    units: BTreeSet<u32>,
+    ellipsoids: BTreeSet<u32>,
+    prime_meridians: BTreeSet<u32>,
+    coordinate_systems: BTreeSet<u32>,
+    conversions: BTreeSet<u32>,
+}
+
+fn non_epsg_codes(
+    codes: impl IntoIterator<Item = ObjectCode<'static>>,
+    epsg_codes: &mut BTreeSet<u32>,
+) -> BTreeSet<ObjectCode<'static>> {
+    let mut others = BTreeSet::new();
+    for code in codes {
+        match code {
+            ObjectCode::Epsg(code) => {
+                epsg_codes.insert(code);
+            }
+            code => {
+                others.insert(code);
+            }
+        }
+    }
+    others
+}
+
+fn select_authority_objects(tables: &EpsgTables) -> AuthorityObjects<'_> {
+    let mut epsg_references = EpsgReferences::default();
+    let crs: Vec<&AuthorityCrsRecord> = tables.authority_crs.values().collect();
+    let mut geodetic_datum_codes = Vec::new();
+    let mut vertical_datum_codes = Vec::new();
+    let mut coordinate_system_codes = Vec::new();
+    let mut conversion_codes = Vec::new();
+    for definition in &crs {
+        match definition.kind {
+            AuthorityCrsKind::Geodetic {
+                datum_code,
+                coordinate_system_code,
+                ..
+            } => {
+                geodetic_datum_codes.push(datum_code);
+                coordinate_system_codes.push(coordinate_system_code);
+            }
+            AuthorityCrsKind::Projected {
+                conversion_code,
+                coordinate_system_code,
+                ..
+            } => {
+                conversion_codes.push(conversion_code);
+                coordinate_system_codes.push(coordinate_system_code);
+            }
+            AuthorityCrsKind::Vertical {
+                datum_code,
+                coordinate_system_code,
+            } => {
+                vertical_datum_codes.push(datum_code);
+                coordinate_system_codes.push(coordinate_system_code);
+            }
+            AuthorityCrsKind::ProjectedWkt(_) | AuthorityCrsKind::Compound { .. } => {}
+        }
+    }
+
+    // proj's factory builds every datum by code, those that no crs uses included, and the EPSG sections hold every EPSG datum
+    let mut epsg_geodetic_datum_codes = BTreeSet::new();
+    lookup_all(
+        &tables.authority_geodetic_datums,
+        &non_epsg_codes(geodetic_datum_codes, &mut epsg_geodetic_datum_codes),
+        "geodetic datum",
+    );
+    lookup_all(&tables.datums, &epsg_geodetic_datum_codes, "geodetic datum");
+    let geodetic_datums: Vec<&AuthorityGeodeticDatumRecord> =
+        tables.authority_geodetic_datums.values().collect();
+    let mut epsg_vertical_datum_codes = BTreeSet::new();
+    lookup_all(
+        &tables.authority_vertical_datums,
+        &non_epsg_codes(vertical_datum_codes, &mut epsg_vertical_datum_codes),
+        "vertical datum",
+    );
+    lookup_all(
+        &tables.vertical_datums,
+        &epsg_vertical_datum_codes,
+        "vertical datum",
+    );
+    let vertical_datums: Vec<&AuthorityVerticalDatumRecord> =
+        tables.authority_vertical_datums.values().collect();
+    let coordinate_systems = lookup_all(
+        &tables.authority_coordinate_systems,
+        &non_epsg_codes(
+            coordinate_system_codes,
+            &mut epsg_references.coordinate_systems,
+        ),
+        "coordinate system",
+    );
+    let conversions = lookup_all(
+        &tables.authority_conversions,
+        &non_epsg_codes(conversion_codes, &mut epsg_references.conversions),
+        "conversion",
+    );
+    let ellipsoids = lookup_all(
+        &tables.authority_ellipsoids,
+        &non_epsg_codes(
+            geodetic_datums.iter().map(|datum| datum.ellipsoid_code),
+            &mut epsg_references.ellipsoids,
+        ),
+        "ellipsoid",
+    );
+    let prime_meridians = lookup_all(
+        &tables.authority_prime_meridians,
+        &non_epsg_codes(
+            geodetic_datums
+                .iter()
+                .map(|datum| datum.prime_meridian_code),
+            &mut epsg_references.prime_meridians,
+        ),
+        "prime meridian",
+    );
+    let unit_codes = ellipsoids
+        .iter()
+        .map(|ellipsoid| ellipsoid.unit_code)
+        .chain(prime_meridians.iter().map(|meridian| meridian.unit_code))
+        .chain(
+            coordinate_systems
+                .iter()
+                .flat_map(|system| system.axes.iter().map(|axis| axis.unit_code)),
+        );
+    let units = lookup_all(
+        &tables.authority_units,
+        &non_epsg_codes(unit_codes, &mut epsg_references.units),
+        "unit of measure",
+    );
+    epsg_references
+        .units
+        .extend(conversions.iter().flat_map(|conversion| {
+            conversion
+                .parameters
+                .iter()
+                .map(|parameter| parameter.unit_code)
+        }));
+
+    let extent_codes = crs
+        .iter()
+        .flat_map(|definition| definition.extent_codes.iter().copied())
+        .chain(
+            geodetic_datums
+                .iter()
+                .flat_map(|datum| datum.extent_codes.iter().copied()),
+        )
+        .chain(
+            vertical_datums
+                .iter()
+                .flat_map(|datum| datum.extent_codes.iter().copied()),
+        )
+        .collect();
+
+    AuthorityObjects {
+        units,
+        ellipsoids,
+        prime_meridians,
+        geodetic_datums,
+        vertical_datums,
+        coordinate_systems,
+        conversions,
+        crs,
+        extent_codes,
+        epsg_references,
+    }
 }
 
 fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
@@ -1804,6 +2572,17 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         ),
         CrsCode::Proj(_) => false,
         CrsCode::Nkg(code) => tables.nkg_geodetic_crs.contains_key(code),
+        CrsCode::Authority(code) => matches!(
+            tables
+                .authority_crs
+                .get(&code)
+                .map(|definition| definition.kind),
+            Some(AuthorityCrsKind::Geodetic { .. })
+        ),
+    };
+    let is_held = |code: CrsCode<'static>| match code {
+        CrsCode::Authority(code) => tables.authority_crs.contains_key(&code),
+        CrsCode::Epsg(_) | CrsCode::Proj(_) | CrsCode::Nkg(_) => true,
     };
     let steps_resolve = |operation: &OperationRecord<'static>| match &operation.kind {
         OperationKind::ConcatenatedOperation(steps) => {
@@ -1820,6 +2599,13 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         if !matches!(operation.code, OperationCode::Epsg(_)) && !steps_resolve(operation) {
             eprintln!(
                 "leaving out {}: a step is a proj.db operation the registry does not hold",
+                operation.code
+            );
+            continue;
+        }
+        if !is_held(operation.source_crs_code) || !is_held(operation.target_crs_code) {
+            eprintln!(
+                "leaving out {}: its source or target CRS is one the registry does not hold",
                 operation.code
             );
             continue;
@@ -1889,7 +2675,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         .flat_map(|operation| [operation.source_crs_code, operation.target_crs_code])
         .filter_map(|code| match code {
             CrsCode::Proj(code) => Some(code),
-            CrsCode::Epsg(_) | CrsCode::Nkg(_) => None,
+            CrsCode::Epsg(_) | CrsCode::Nkg(_) | CrsCode::Authority(_) => None,
         })
         .collect();
     let proj_compound_crs = lookup_all(
@@ -1901,7 +2687,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         .flat_map(|operation| [operation.source_crs_code, operation.target_crs_code])
         .filter_map(|code| match code {
             CrsCode::Nkg(code) => Some(code),
-            CrsCode::Epsg(_) | CrsCode::Proj(_) => None,
+            CrsCode::Epsg(_) | CrsCode::Proj(_) | CrsCode::Authority(_) => None,
         })
         .collect();
     let nkg_geodetic_crs = lookup_all(
@@ -1920,6 +2706,10 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
             conversion_codes.insert(conversion_code);
         }
     }
+    // the authority objects reference EPSG objects that no EPSG object references, which the EPSG sections hold too
+    let authority = select_authority_objects(tables);
+    let epsg_references = &authority.epsg_references;
+    conversion_codes.extend(&epsg_references.conversions);
 
     // proj's factory builds every EPSG datum, deprecated ones that no crs uses included
     let datums: Vec<&DatumRecord> = tables.datums.values().collect();
@@ -1936,6 +2726,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
                     .iter()
                     .map(|definition| definition.datum.ellipsoid_code),
             )
+            .chain(epsg_references.ellipsoids.iter().copied())
             .collect(),
         "ellipsoid",
     );
@@ -1949,6 +2740,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
                     .iter()
                     .map(|definition| definition.datum.prime_meridian_code),
             )
+            .chain(epsg_references.prime_meridians.iter().copied())
             .collect(),
         "prime meridian",
     );
@@ -1962,6 +2754,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
                     .iter()
                     .map(|definition| definition.coordinate_system_code),
             )
+            .chain(epsg_references.coordinate_systems.iter().copied())
             .collect(),
         "coordinate system",
     );
@@ -1982,6 +2775,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
             .map(|parameter| parameter.unit_code)
     }));
     unit_codes.extend(all_operations().flat_map(|operation| operation_unit_codes(operation)));
+    unit_codes.extend(&epsg_references.units);
     let units = lookup_all(&tables.units, &unit_codes, "unit of measure");
 
     let grid_file_names: BTreeSet<&str> = all_operations()
@@ -2023,21 +2817,34 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
                 .chain(&definition.datum.extent_codes)
                 .copied()
         }))
+        .chain(authority.extent_codes.iter().copied())
         .collect();
     let nkg_extent_codes: BTreeSet<&'static str> = authority_extent_codes
         .iter()
         .filter_map(|code| match code {
             ExtentCode::Nkg(code) => Some(*code),
-            ExtentCode::Epsg(_) => None,
+            ExtentCode::Epsg(_) | ExtentCode::Authority(_) => None,
         })
         .collect();
     let nkg_extents = lookup_all(&tables.nkg_extents, &nkg_extent_codes, "NKG area of use");
+    let authority_area_codes: BTreeSet<AuthorityCode<'static>> = authority_extent_codes
+        .iter()
+        .filter_map(|code| match code {
+            ExtentCode::Authority(code) => Some(*code),
+            ExtentCode::Epsg(_) | ExtentCode::Nkg(_) => None,
+        })
+        .collect();
+    let authority_extents = lookup_all(
+        &tables.authority_extents,
+        &authority_area_codes,
+        "area of use",
+    );
     let extent_codes = crs_definitions
         .iter()
         .flat_map(|definition| definition.extent_codes.iter().copied())
         .chain(authority_extent_codes.iter().filter_map(|code| match code {
             ExtentCode::Epsg(code) => Some(*code),
-            ExtentCode::Nkg(_) => None,
+            ExtentCode::Nkg(_) | ExtentCode::Authority(_) => None,
         }))
         .chain(
             proj_compound_crs
@@ -2089,6 +2896,9 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         grid_alternatives,
         supersessions,
         extent_codes,
+        authority,
+        authority_extents,
+        authority_preferences: &tables.authority_preferences,
     }
 }
 
@@ -2192,6 +3002,7 @@ fn encode_string_referencing_sections(
     selection: &Selection<'_>,
     strings: &mut impl FnMut(&'static str) -> u32,
 ) -> Vec<Section> {
+    let authority = &selection.authority;
     vec![
         Section {
             tag: SECTION_UNIT_OF_MEASURE,
@@ -2287,6 +3098,76 @@ fn encode_string_referencing_sections(
                 record.encode(out, strings)
             }),
         },
+        Section {
+            tag: SECTION_AUTHORITY_UNIT_OF_MEASURE,
+            record_count: authority.units.len(),
+            payload: encode_each(&authority.units, |record, out| record.encode(out, strings)),
+        },
+        Section {
+            tag: SECTION_AUTHORITY_ELLIPSOID,
+            record_count: authority.ellipsoids.len(),
+            payload: encode_each(&authority.ellipsoids, |record, out| {
+                record.encode(out, strings)
+            }),
+        },
+        Section {
+            tag: SECTION_AUTHORITY_PRIME_MERIDIAN,
+            record_count: authority.prime_meridians.len(),
+            payload: encode_each(&authority.prime_meridians, |record, out| {
+                record.encode(out, strings)
+            }),
+        },
+        Section {
+            tag: SECTION_AUTHORITY_GEODETIC_DATUM,
+            record_count: authority.geodetic_datums.len(),
+            payload: encode_each(&authority.geodetic_datums, |record, out| {
+                record.encode(out, strings)
+            }),
+        },
+        Section {
+            tag: SECTION_AUTHORITY_VERTICAL_DATUM,
+            record_count: authority.vertical_datums.len(),
+            payload: encode_each(&authority.vertical_datums, |record, out| {
+                record.encode(out, strings)
+            }),
+        },
+        Section {
+            tag: SECTION_AUTHORITY_COORDINATE_SYSTEM,
+            record_count: authority.coordinate_systems.len(),
+            payload: encode_each(&authority.coordinate_systems, |record, out| {
+                record.encode(out, strings)
+            }),
+        },
+        Section {
+            tag: SECTION_AUTHORITY_CONVERSION,
+            record_count: authority.conversions.len(),
+            payload: encode_each(&authority.conversions, |record, out| {
+                record.encode(out, strings)
+            }),
+        },
+        Section {
+            tag: SECTION_AUTHORITY_CRS,
+            record_count: authority.crs.len(),
+            payload: encode_each(&authority.crs, |record, out| record.encode(out, strings)),
+        },
+        Section {
+            tag: SECTION_AUTHORITY_EXTENT,
+            record_count: selection.authority_extents.len(),
+            payload: encode_each(&selection.authority_extents, |record, out| {
+                record.encode(out, strings)
+            }),
+        },
+        Section {
+            tag: SECTION_AUTHORITY_PREFERENCE,
+            record_count: selection.authority_preferences.len(),
+            payload: selection
+                .authority_preferences
+                .iter()
+                .fold(Vec::new(), |mut out, record| {
+                    record.encode(&mut out, strings);
+                    out
+                }),
+        },
     ]
 }
 
@@ -2354,6 +3235,15 @@ fn column_optional_text(row: &Row<'_>, index: usize) -> Option<&'static str> {
 
 fn column_text(row: &Row<'_>, index: usize) -> &'static str {
     required(column_optional_text(row, index), row, index)
+}
+
+fn column_code_text(row: &Row<'_>, index: usize) -> &'static str {
+    // proj.db stores ESRI and IAU_2015 codes as integers and IGNF, OGC and PROJ codes as text
+    match column_value(row, index) {
+        ValueRef::Integer(value) => value.to_string().leak(),
+        ValueRef::Text(_) => column_text(row, index),
+        _ => fatal(format!("proj.db {} is not a code", column_name(row, index))),
+    }
 }
 
 fn column_optional_number(row: &Row<'_>, index: usize) -> Option<f64> {
@@ -2604,6 +3494,16 @@ struct Counts {
     non_geodetic_operations: usize,
     grid_alternatives: usize,
     supersessions: usize,
+    authority_units_of_measure: usize,
+    authority_ellipsoids: usize,
+    authority_prime_meridians: usize,
+    authority_geodetic_datums: usize,
+    authority_vertical_datums: usize,
+    authority_coordinate_systems: usize,
+    authority_conversions: usize,
+    authority_crs: usize,
+    authority_extents: usize,
+    authority_preferences: usize,
 }
 
 fn write_file(path: &Path, contents: &[u8]) {
@@ -2692,11 +3592,11 @@ mod tests {
         connection
             .execute_batch(
                 "CREATE TABLE scope(auth_name TEXT, code TEXT, scope TEXT);
-                 CREATE TABLE usage(object_table_name TEXT, object_auth_name TEXT,
-                     object_code TEXT, extent_auth_name TEXT, extent_code TEXT,
-                     scope_auth_name TEXT, scope_code TEXT);
+                 CREATE TABLE usage(auth_name TEXT, code TEXT, object_table_name TEXT,
+                     object_auth_name TEXT, object_code TEXT, extent_auth_name TEXT,
+                     extent_code TEXT, scope_auth_name TEXT, scope_code TEXT);
                  INSERT INTO scope VALUES ('EPSG', '1024', 'Not known.');
-                 INSERT INTO usage VALUES ('helmert_transformation', 'PROJ',
+                 INSERT INTO usage VALUES (NULL, NULL, 'helmert_transformation', 'PROJ',
                      'IGNF_RGF93G_TO_EPSG_4326', 'IGNF', '4', 'EPSG', '1024');",
             )
             .unwrap();

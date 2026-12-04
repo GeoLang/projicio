@@ -34,11 +34,11 @@ pub use crs::{
 };
 pub use geotiff_reader::{GeoKey, GeoKeyDirectory, GeoKeyValue};
 pub use identify::IdentifiedCrs;
-pub(crate) use identify::{
-    NameRow, NameSearch, NameTable, first_epsg_geographic_crs_named, objects_named,
-};
+pub(crate) use identify::{NameSearch, NameTable, first_epsg_geographic_crs_named, objects_named};
 pub(crate) use proj_string::words;
-pub(crate) use proj_string::{dmstor, proj_name_has_epsg_method, proj_string_extension};
+pub(crate) use proj_string::{
+    dmstor, proj_name_has_epsg_method, proj_prime_meridian_definition, proj_string_extension,
+};
 pub(crate) use wkt::{
     ProjectionByName, as_double, mapping_for_method, method_epsg_code, parameter_si_value,
     parameter_value_in_unit, projection_by_name, projection_step_text, web_mercator_extension,

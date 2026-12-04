@@ -32,6 +32,24 @@ All notable changes to this project will be documented in this file.
   that extension raise, since PROJ runs the extension in place of the conversion.
 - 2026-12-03: `ProjPipeline` runs `+over` on the EPSG method projections and `+geoc` on every
   projection, as fwd.cpp and inv.cpp do, where they raised.
+- 2026-12-03: The registry holds proj.db's ESRI, IGNF, IAU_2015 and OGC geodetic, projected,
+  vertical and compound CRSs with the objects they reference, the ESRI and IGNF operations,
+  PROJ's operations to IGNF and OGC CRSs and the `authority_to_authority_preference` table,
+  in registry format 10. `create_coordinate_reference_system_of(CrsCode::Authority(..))`
+  builds them, and the operation search resolves, searches and pivots through them as PROJ
+  9.9.0 does, so ESRI:37241 to EPSG:4326 lists its 14 ESRI transformations. A CRS without
+  identifiers whose name finds one of the 131 IAU_2015 CRSs on a spherical coordinate system,
+  which the registry leaves out, raises naming it.
+- 2026-12-03: The candidate search takes the authorities `authority_to_authority_preference`
+  gives for any pair of CRS authorities, lists the CRSs of a datum in every authority unless
+  the CRS has a single identifier of the datum's authority, and makes a single datum pivot
+  pass between two IGNF CRSs, as PROJ 9.9.0's `getCandidateAuthorities`,
+  `findCandidateGeodCRSForDatum` and `createOperationsWithDatumPivot` do.
+- 2026-12-03: An axis order reversal, change of vertical unit or height depth reversal that
+  proj.db files as an other transformation builds as a conversion, as PROJ 9.9.0's factory
+  does, where it raised.
+- 2026-12-03: Under PROJ.4 init rules, `+init=IGNF:<code>` expands to the PROJ string of the
+  registry's IGNF CRS, as PROJ 9.9.0's init.cpp `get_init` does for `epsg:`, where it raised.
 - 2026-12-03: the `gridshift` step runs in radians on a geographic grid and in projected units
   on a projected one, as PROJ 9.9.0 does, and takes `+interpolation`, `+no_z_transform`,
   `+coord_type`, a list of grids with `@` optional grids, and the height only grid types
@@ -618,6 +636,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-03: A PROJ string step reads `+pm=paris` as 2d20'14.025"E from PROJ 9.9.0's
+  datums.cpp table, as init.cpp does, where it read EPSG's 2.5969213 grads, 3.3e-9 degrees
+  east of it.
 - 2026-12-03: An hgridshift step or `+nadgrids` whose grids are all `@` and unregistered passes
   every point through, as PROJ 9.9.0's hgridshift.cpp does, where it raised at creation.
 - 2026-12-03: `+t_final=now` reads the date in local time, as PROJ 9.9.0's `pj_parse_t_final`

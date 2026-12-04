@@ -12,6 +12,7 @@ pub enum ProjErrorCode {
     CoordTransfmOutsideProjectionDomain,
     CoordTransfmOutsideGrid,
     CoordTransfmMissingTime,
+    Other,
     OtherNoInverseOp,
 }
 

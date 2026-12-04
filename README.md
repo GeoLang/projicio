@@ -125,10 +125,25 @@ under the BSD 3-Clause License, kept in
 gl-matrix, copyright 2015-2021 Brandon Jones and Colin MacKenzie IV, used under its MIT
 license, kept in [LICENSES/gl-matrix-MIT.txt](LICENSES/gl-matrix-MIT.txt).
 
-The ESRI names in `data/esri_names.tsv` come from Esri's
+The ESRI names in `data/esri_names.tsv`, and the ESRI CRSs, the objects they reference and the
+ESRI operations in `data/epsg.bin`, come from Esri's
 [projection-engine-db-doc](https://github.com/Esri/projection-engine-db-doc) through PROJ's
 proj.db, copyright 2010-2018 Environmental Systems Research Institute, Inc., used under the
 Apache License 2.0, kept in [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt).
+
+The IGNF CRSs, the objects they reference and the IGNF operations in `data/epsg.bin` come
+from IGN France's IGN-F register, IGNF.xml version 3.1.0 of 2019-05-24, through PROJ's
+proj.db. Source: IGN, last updated 2019-05-24, used under the
+[Licence Ouverte / Open Licence](https://www.etalab.gouv.fr/licence-ouverte-open-licence) of
+Etalab.
+
+The IAU_2015 CRSs and the objects they reference in `data/epsg.bin` come from PROJ's
+`iau.sql`, used under PROJ's MIT license, kept in [LICENSES/PROJ-MIT.txt](LICENSES/PROJ-MIT.txt),
+which is built from Archinal et al. 2018, "Report of the IAU Working Group on Cartographic
+Coordinates and Rotational Elements: 2015", Celestial Mechanics and Dynamical Astronomy
+(2018), <https://doi.org/10.1007/s10569-017-9805-5>. The OGC CRSs and PROJ's own CRSs,
+coordinate systems and operations in `data/epsg.bin` come from PROJ's SQL files under the same
+MIT license.
 
 ## License
 

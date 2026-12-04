@@ -507,7 +507,7 @@ fn operation_setup(operation: &str, proj4_init_rules: bool) -> Setup {
 }
 
 // gie.cpp's names of the error codes projicio raises
-const ERROR_CODE_NAMES: [(&str, ProjErrorCode); 10] = [
+const ERROR_CODE_NAMES: [(&str, ProjErrorCode); 11] = [
     (
         "invalid_op_wrong_syntax",
         ProjErrorCode::InvalidOpWrongSyntax,
@@ -541,6 +541,7 @@ const ERROR_CODE_NAMES: [(&str, ProjErrorCode); 10] = [
         "coord_transfm_missing_time",
         ProjErrorCode::CoordTransfmMissingTime,
     ),
+    ("other", ProjErrorCode::Other),
     ("no_inverse_op", ProjErrorCode::OtherNoInverseOp),
 ];
 

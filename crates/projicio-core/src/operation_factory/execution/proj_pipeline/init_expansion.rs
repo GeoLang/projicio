@@ -2,7 +2,7 @@
 
 use super::super::METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR;
 use super::{NotExecutable, Proj4InitRules, refused, refused_with, unported};
-use crate::iso19111::authority_factory::create_coordinate_reference_system;
+use crate::iso19111::authority_factory::create_coordinate_reference_system_of;
 use crate::iso19111::common::UnitOfMeasure;
 use crate::iso19111::datum::{GeodeticDatum, GeodeticReferenceFrame};
 use crate::iso19111::proj_pipeline::PipelineStep;
@@ -12,6 +12,7 @@ use crate::iso19111::{
     web_mercator_extension,
 };
 use crate::operation_factory::synthesized::prime_meridian;
+use crate::registry::{Authority, AuthorityCode, CrsCode};
 use crate::{Ellipsoid, Error, ProjErrorCode};
 
 // datum.cpp's EPSG_6326, EPSG_6267 and EPSG_6269, which crs.cpp GeodeticCRS::addDatumInfoToPROJString writes by these names
@@ -198,7 +199,7 @@ pub(super) fn init_expansion(
     // init.cpp get_init expands epsg: and IGNF: from proj.db, as PROJ 9.9.0 installs no init file of those names, and only under PROJ.4 init rules
     let registry_code = init
         .strip_prefix("epsg:")
-        .map(|code| ("epsg", code))
+        .map(|code| ("EPSG", code))
         .or_else(|| init.strip_prefix("IGNF:").map(|code| ("IGNF", code)));
     let Some((authority, code)) = registry_code else {
         return init_file_section(init).map_err(|reason| cannot_expand(&reason));
@@ -206,15 +207,16 @@ pub(super) fn init_expansion(
     if rules == Proj4InitRules::Disabled {
         return Err(cannot_expand(&format!("{init} expansion disallowed")));
     }
-    if authority == "IGNF" {
-        return Err(unported(
-            step,
-            &format!("+init={init} reads proj.db's IGNF objects, which the registry does not hold"),
-        ));
-    }
-    let not_found = || cannot_expand(&format!("crs not found: EPSG:{code}"));
-    let code: u32 = code.parse().map_err(|_| not_found())?;
-    let crs = match create_coordinate_reference_system(code) {
+    let not_found = || cannot_expand(&format!("crs not found: {authority}:{code}"));
+    let crs_code = if authority == "EPSG" {
+        CrsCode::Epsg(code.parse().map_err(|_| not_found())?)
+    } else {
+        CrsCode::Authority(AuthorityCode {
+            authority: Authority::Ignf,
+            code,
+        })
+    };
+    let crs = match create_coordinate_reference_system_of(crs_code) {
         Ok(crs) => crs,
         Err(Error::NoSuchAuthorityCode { .. }) => return Err(not_found()),
         Err(error) => return Err(unported(step, &format!("+init={init}: {error}"))),
@@ -227,14 +229,13 @@ mod tests {
     use super::*;
     use crate::operation_factory::ProjPipeline;
 
-    fn expansion(code: &str) -> String {
-        let init = format!("epsg:{code}");
+    fn expansion(init: &str) -> Result<String, NotExecutable> {
         let step = PipelineStep {
             name: format!("init={init}"),
             inverted: false,
             parameters: Vec::new(),
         };
-        init_expansion(&step, &init, Proj4InitRules::Enabled).unwrap()
+        init_expansion(&step, init, Proj4InitRules::Enabled)
     }
 
     #[test]
@@ -254,7 +255,114 @@ mod tests {
                 "+proj=utm +zone=15 +datum=NAD83 +units=m +no_defs +type=crs",
             ),
         ] {
-            assert_eq!(expansion(code), expected, "EPSG:{code}");
+            assert_eq!(
+                expansion(&format!("epsg:{code}")).unwrap(),
+                expected,
+                "EPSG:{code}"
+            );
+        }
+    }
+
+    #[test]
+    fn ignf_crs_expand_to_the_proj_string_proj_writes() {
+        // proj_create of +init=IGNF:<code> under PROJ.4 init rules, then proj_as_proj_string PJ_PROJ_4, as init.cpp get_init runs them on PROJ 9.9.0
+        for (code, expected) in [
+            (
+                "LAMB93",
+                "+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=44 +lat_2=49 +x_0=700000 +y_0=6600000 +ellps=GRS80 +units=m +no_defs +type=crs",
+            ),
+            (
+                "NTFLAMB2E",
+                "+proj=lcc +lat_1=46.8 +lat_0=46.8 +lon_0=0 +k_0=0.99987742 +x_0=600000 +y_0=2200000 +ellps=clrk80ign +pm=paris +units=m +no_defs +type=crs",
+            ),
+            ("RGF93G", "+proj=longlat +ellps=GRS80 +no_defs +type=crs"),
+            (
+                "RGF93",
+                "+proj=geocent +ellps=GRS80 +units=m +no_defs +type=crs",
+            ),
+            (
+                "NTFP",
+                "+proj=longlat +ellps=clrk80ign +pm=paris +no_defs +type=crs",
+            ),
+            ("WGS84G", "+proj=longlat +datum=WGS84 +no_defs +type=crs"),
+            (
+                "RGNCUTM58S",
+                "+proj=utm +zone=58 +south +ellps=intl +units=m +no_defs +type=crs",
+            ),
+            (
+                "GEOPORTALFXX",
+                "+proj=eqc +lat_ts=46.5 +lat_0=0 +lon_0=0 +x_0=0 +y_0=0 +ellps=GRS80 +units=m +no_defs +type=crs",
+            ),
+            (
+                "TERA50STEREO",
+                "+proj=stere +lat_0=-90 +lon_0=140 +k=0.960272946 +x_0=300000 +y_0=-2299363.482 +ellps=intl +units=m +no_defs +type=crs",
+            ),
+        ] {
+            assert_eq!(
+                expansion(&format!("IGNF:{code}")).unwrap(),
+                expected,
+                "IGNF:{code}"
+            );
+        }
+    }
+
+    #[test]
+    fn lone_init_step_naming_no_crs_is_refused_with_proj_err_other_as_cct() {
+        // PROJ_USE_PROJ4_INIT_RULES=YES proj990.sh cct prints "crs not found: IGNF:UTM20W84GUAD" and "Unknown error (code 4096)", and the same for epsg:999999
+        for definition in [
+            "+proj=pipeline +step +init=IGNF:UTM20W84GUAD",
+            "+proj=pipeline +step +init=epsg:999999",
+        ] {
+            let error = ProjPipeline::new_with_proj4_init_rules(definition).err();
+            assert!(
+                matches!(
+                    error,
+                    Some(Error::Proj {
+                        code: ProjErrorCode::Other,
+                        ..
+                    })
+                ),
+                "{error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn ignf_init_step_alone_is_a_crs_that_fails_every_point() {
+        // PROJ_USE_PROJ4_INIT_RULES=YES proj990.sh cct prints "Object is not a coordinate operation" at 2 49 0 0
+        let crs = ProjPipeline::new_with_proj4_init_rules("+proj=pipeline +step +init=IGNF:LAMB93")
+            .unwrap();
+        assert!(matches!(
+            crs.forward([2.0, 49.0, 0.0, f64::INFINITY]),
+            Err(Error::Proj {
+                code: ProjErrorCode::InvalidOpIllegalArgValue,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn inverse_ignf_init_step_runs_as_cct() {
+        // PROJ_USE_PROJ4_INIT_RULES=YES proj990.sh cct -d 12 on each definition at 700000 6600000 0 0
+        for (definition, expected) in [
+            ("+proj=pipeline +step +init=IGNF:LAMB93 +inv", [3.0, 46.5]),
+            (
+                "+proj=pipeline +step +init=IGNF:NTFLAMB2E +inv",
+                [7.244179378390, 82.603829095925],
+            ),
+        ] {
+            let inverse = ProjPipeline::new_with_proj4_init_rules(definition).unwrap();
+            let [longitude, latitude, _, _] = inverse
+                .forward([700000.0, 6600000.0, 0.0, f64::INFINITY])
+                .unwrap();
+            assert!(
+                (longitude.to_degrees() - expected[0]).abs() < 1e-9,
+                "{definition}: {longitude}"
+            );
+            assert!(
+                (latitude.to_degrees() - expected[1]).abs() < 1e-9,
+                "{definition}: {latitude}"
+            );
         }
     }
 

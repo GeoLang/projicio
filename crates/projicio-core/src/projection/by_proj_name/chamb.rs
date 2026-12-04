@@ -3,7 +3,7 @@
 use std::f64::consts::PI;
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
-use crate::projection::epsg_method::math::{aacos, aasin, adjlon};
+use crate::projection::epsg_method::math::{aacos, aasin, adjlon, no_inverse_operation};
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -70,6 +70,10 @@ struct ChamberlinTrimetric {
 }
 
 impl ClassicProjection for ChamberlinTrimetric {
+    fn has_inverse(&self) -> bool {
+        false
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let point = PointOnSphere {
             phi: lp.phi,
@@ -118,9 +122,7 @@ impl ClassicProjection for ChamberlinTrimetric {
 
     fn inverse(&self, _xy: Coord) -> Result<LambdaPhi, Error> {
         // chamb.cpp has no inverse, and pj_inv fails with PROJ_ERR_OTHER_NO_INVERSE_OP
-        Err(Error::ProjectionError(
-            "chamb has no inverse operation".to_string(),
-        ))
+        Err(no_inverse_operation("chamb"))
     }
 }
 

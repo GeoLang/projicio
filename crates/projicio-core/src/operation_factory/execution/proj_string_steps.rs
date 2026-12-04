@@ -950,13 +950,26 @@ fn proj_string_steps<'a>(
             ExecutableStep::Affine3d {
                 offsets,
                 matrix,
+                forward_source_axes,
+                forward_target_axes,
                 inverse,
                 ..
-            } => steps.push(ProjStringStep::Affine3d {
-                offsets: *offsets,
-                matrix: *matrix,
-                inverted: *inverse,
-            }),
+            } => {
+                let affine = ProjStringStep::Affine3d {
+                    offsets: *offsets,
+                    matrix: *matrix,
+                    inverted: *inverse,
+                };
+                if *inverse {
+                    steps.extend(inverse_planar_steps(forward_target_axes, false));
+                    steps.push(affine);
+                    steps.extend(planar_steps(forward_source_axes, false));
+                } else {
+                    steps.extend(inverse_planar_steps(forward_source_axes, false));
+                    steps.push(affine);
+                    steps.extend(planar_steps(forward_target_axes, false));
+                }
+            }
             ExecutableStep::CartesianGridOffsets {
                 source,
                 target,
@@ -1306,14 +1319,6 @@ pub(super) fn axis_and_unit_conversions_key(
         return String::new();
     }
     format!("{kept:?};")
-}
-
-pub(super) fn vertical_grid_shift_key(operation: &CoordinateOperation) -> Option<String> {
-    // singleoperation.cpp writes VERTCON and the other vertical offset grid methods as one vgridshift from the grid, the direction and the multiplier alone, whatever the method and CRSs
-    let grid = vertical_grid_steps(operation)?;
-    grid.geoid_model_geographic_crs
-        .is_none()
-        .then(|| format!("{:?};", grid.steps))
 }
 
 fn tin_shift_steps(operation: &CoordinateOperation) -> Option<Vec<ProjStringStep<'_>>> {
@@ -3191,7 +3196,7 @@ mod tests {
         .unwrap();
         let key = super::super::pipeline_key(&parsed).unwrap();
         assert!(
-            key.contains("vgridshift|nzgeoid09.sid|true|false;"),
+            key.contains("+inv +proj=vgridshift +grids=nzgeoid09.sid +multiplier=1;"),
             "{key}"
         );
         // projinfo -o PROJ -q --single-line @nzgd2000_to_nzvd2009_nzgeoid09_sid.json

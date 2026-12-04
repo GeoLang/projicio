@@ -1,4 +1,5 @@
 use projicio_core::operation_factory::ProjPipeline;
+use projicio_core::{Error, ProjErrorCode};
 
 const METRE_TOLERANCE: f64 = 1e-4;
 
@@ -152,4 +153,37 @@ fn ob_tran_of_a_step_without_a_2d_fwd_fails_each_point_as_cct() {
     let operation = pipeline("+proj=ob_tran +o_proj=geoc +ellps=GRS80 +o_lat_p=40 +o_lon_p=10");
     let point = [10_f64.to_radians(), 20_f64.to_radians(), 0.0, 0.0];
     assert!(operation.forward(point).is_err());
+}
+
+#[test]
+fn ob_tran_of_a_pipeline_is_refused_as_cct() {
+    // proj990.sh cct with each definition fails with error 1027, "Projection to be rotated is unknown"
+    for definition in [
+        "+proj=ob_tran +o_proj=pipeline +o_lat_p=40 +o_lon_p=10",
+        "+proj=pipeline +step +proj=ob_tran +o_proj=pipeline +o_lat_p=40 +o_lon_p=10",
+    ] {
+        assert!(
+            matches!(
+                ProjPipeline::new(definition),
+                Err(Error::Proj {
+                    code: ProjErrorCode::InvalidOpIllegalArgValue,
+                    ..
+                })
+            ),
+            "{definition}"
+        );
+    }
+}
+
+#[test]
+fn ob_tran_without_a_2d_fwd_is_refused_as_a_pipeline_step() {
+    // proj990.sh cct with this pipeline fails with error 1025, "Pipeline: Forward operation for ob_tran is not available"
+    let definition = "+proj=pipeline +step +proj=ob_tran +o_proj=sch +plat_0=10 +plon_0=10 +phdg_0=0 +o_lat_p=40 +o_lon_p=10 +step +proj=affine +s11=2";
+    assert!(matches!(
+        ProjPipeline::new(definition),
+        Err(Error::Proj {
+            code: ProjErrorCode::InvalidOpWrongSyntax,
+            ..
+        })
+    ));
 }

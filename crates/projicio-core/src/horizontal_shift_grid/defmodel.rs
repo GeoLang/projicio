@@ -1060,7 +1060,7 @@ mod tests {
     use super::*;
     use crate::horizontal_shift_grid::{deformation_model, register_from_directory};
 
-    const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/defmodel");
+    const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/proj-gie");
     // cct -d 12 prints twelve decimals of a degree
     const DEGREE_TOLERANCE: f64 = 1e-10;
 

@@ -408,6 +408,12 @@ def horizontal_offset_metadata(interpolation_method):
     return metadata + shift_description("arc-second")
 
 
+def horizontal_offset_in_degrees():
+    # gridshift.cpp reads only arc-second offsets in a geographic grid
+    metadata = [("TYPE", None, None, "HORIZONTAL_OFFSET")] + shift_description("degree")
+    return geotiff([shift_raster(PARENT_AREA, parent_shift, metadata)])
+
+
 def with_node(shift, node, value):
     # replaces both shifts at one node, given as longitude and latitude
     def shifted(longitude, latitude):
@@ -545,6 +551,7 @@ def main():
         "geocentric_translation_varying.tif": varying_geocentric_translation(),
         "gridshift_horizontal_offset_with_height.tif": horizontal_offset_with_height(),
         "gridshift_separate_height.tif": separate_height_grid(),
+        "gridshift_degree_offsets.tif": horizontal_offset_in_degrees(),
     }
     for name, contents in geotiffs.items():
         (directory / name).write_bytes(contents)

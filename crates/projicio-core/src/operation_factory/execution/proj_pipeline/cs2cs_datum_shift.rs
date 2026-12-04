@@ -1,18 +1,18 @@
-// adapted from PROJ src/create.cpp (cs2cs_emulation_setup), src/datum_set.cpp (pj_datum_set), src/datums.cpp (pj_datums), src/fwd.cpp (fwd_prepare) and src/inv.cpp (inv_prepare, inv_finalize) (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/create.cpp (cs2cs_emulation_setup), src/datum_set.cpp (pj_datum_set), src/datums.cpp (pj_datums), src/transformations/hgridshift.cpp, src/fwd.cpp (fwd_prepare) and src/inv.cpp (inv_prepare, inv_finalize) (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::{
     CoordinateUnits, METHOD_NTV2, NotExecutable, PARAMETER_LATITUDE_AND_LONGITUDE_DIFFERENCE_FILE,
-    PipelineStep, StepParameter, geocentric_helmert, grid_not_executable, has_huge_value,
-    parsed_number, refused, step_ellipsoid, unported,
+    PipelineStep, StepParameter, geocentric_helmert, grid_not_executable, parsed_number, refused,
+    step_ellipsoid,
 };
 use crate::datum_transformation::geographic_helmert;
 use crate::horizontal_shift_grid::{
-    VerticalGridShift, grid_transformation_from_epsg_method, proj_vertical_grid_shift,
+    NULL_GRID, VerticalGridShift, grid_list_entries, grid_transformation_from_epsg_method,
+    is_available, proj_vertical_grid_shift,
 };
-use crate::projection::epsg_method::math::prepare_angular_input;
 use crate::{
-    DatumTransformation, Ellipsoid, Error, GeocentricCoord, GeodeticCoord, Helmert,
-    geocentric_transformation_from_epsg_method,
+    DatumTransformation, Ellipsoid, Error, GeocentricConversion, GeocentricCoord, GeodeticCoord,
+    Helmert, geocentric_transformation_from_epsg_method,
 };
 
 struct ProjDatum {
@@ -135,11 +135,41 @@ pub(super) fn towgs84_values(step: &PipelineStep) -> Result<[f64; 7], NotExecuta
     Ok(values)
 }
 
+enum HorizontalShift {
+    Unshifted,
+    // the hgridshift of +nadgrids, or the helmert between a cart step on the step's ellipsoid and one on WGS 84
+    Geographic(Box<dyn DatumTransformation + Send + Sync>),
+    // create.cpp builds no WGS 84 cart step for geocent, so fwd.cpp and inv.cpp run the helmert on the angles
+    OnAngles {
+        helmert: Box<Helmert>,
+        cart: GeocentricConversion,
+    },
+}
+
 pub(super) struct Cs2csDatumShift {
     // from WGS 84 to the step's datum in fwd.cpp fwd_prepare, and back in inv.cpp inv_finalize
-    horizontal: Option<Box<dyn DatumTransformation + Send + Sync>>,
+    horizontal: HorizontalShift,
+    // the +towgs84 helmert, which fwd.cpp also runs on Cartesian input
     helmert: Option<Helmert>,
     vertical: Option<VerticalGridShift>,
+}
+
+fn grid_shift(grids: &str) -> Result<HorizontalShift, NotExecutable> {
+    // grids.cpp pj_hgrid_init leaves out every missing grid marked optional, and hgridshift.cpp passes points through unchanged when none is left
+    let every_grid_missing = grid_list_entries(grids)
+        .all(|entry| entry.optional && entry.name != NULL_GRID && !is_available(entry.name));
+    if every_grid_missing {
+        return Ok(HorizontalShift::Unshifted);
+    }
+    let grid_shift = grid_transformation_from_epsg_method(
+        METHOD_NTV2,
+        &[(PARAMETER_LATITUDE_AND_LONGITUDE_DIFFERENCE_FILE, grids)],
+        &Ellipsoid::GRS80,
+        &Ellipsoid::GRS80,
+        None,
+    )
+    .map_err(grid_not_executable)?;
+    Ok(HorizontalShift::Geographic(grid_shift))
 }
 
 impl Cs2csDatumShift {
@@ -153,29 +183,20 @@ impl Cs2csDatumShift {
             }
             None => None,
         };
-        let without_horizontal = |vertical| Self {
-            horizontal: None,
-            helmert: None,
-            vertical,
-        };
         // create.cpp ignores +towgs84 when +nadgrids names grids
         if let Some(grids) = non_empty("nadgrids") {
-            let grid_shift = grid_transformation_from_epsg_method(
-                METHOD_NTV2,
-                &[(PARAMETER_LATITUDE_AND_LONGITUDE_DIFFERENCE_FILE, grids)],
-                &Ellipsoid::GRS80,
-                &Ellipsoid::GRS80,
-                None,
-            )
-            .map_err(grid_not_executable)?;
             return Ok(Self {
-                horizontal: Some(grid_shift),
+                horizontal: grid_shift(grids)?,
                 helmert: None,
                 vertical,
             });
         }
         let Some(towgs84) = step.value("towgs84") else {
-            return Ok(without_horizontal(vertical));
+            return Ok(Self {
+                horizontal: HorizontalShift::Unshifted,
+                helmert: None,
+                vertical,
+            });
         };
         let ellipsoid = step_ellipsoid(step)?;
         let geocent = step.name == "geocent";
@@ -184,7 +205,11 @@ impl Cs2csDatumShift {
             let wgs84 = (ellipsoid.a - 6378137.0).abs() < 1e-8
                 && (ellipsoid.e2() - 0.0066943799901413).abs() < 1e-15;
             if wgs84 || geocent {
-                return Ok(without_horizontal(vertical));
+                return Ok(Self {
+                    horizontal: HorizontalShift::Unshifted,
+                    helmert: None,
+                    vertical,
+                });
             }
             let no_shift = geocentric_transformation_from_epsg_method(
                 METHOD_GEOCENTRIC_TRANSLATIONS,
@@ -192,17 +217,13 @@ impl Cs2csDatumShift {
             )
             .map_err(|error| refused(step, &error.to_string()))?;
             return Ok(Self {
-                horizontal: Some(
+                horizontal: HorizontalShift::Geographic(
                     geographic_helmert(no_shift, &ellipsoid, &Ellipsoid::WGS84)
                         .map_err(|error| refused(step, &error.to_string()))?,
                 ),
                 helmert: None,
                 vertical,
             });
-        }
-        // create.cpp builds no WGS 84 cart step for geocent, and fwd.cpp then runs the helmert on angles
-        if geocent {
-            return Err(unported(step, "+towgs84 on geocent is not ported"));
         }
         let helmert = geocentric_helmert(&PipelineStep {
             name: "helmert".to_string(),
@@ -222,22 +243,27 @@ impl Cs2csDatumShift {
                 },
             ],
         })?;
-        Ok(Self {
-            horizontal: Some(
+        let horizontal = if geocent {
+            HorizontalShift::OnAngles {
+                helmert: Box::new(helmert.clone()),
+                cart: GeocentricConversion::new(&ellipsoid)
+                    .map_err(|error| refused(step, &error.to_string()))?,
+            }
+        } else {
+            HorizontalShift::Geographic(
                 geographic_helmert(helmert.clone(), &ellipsoid, &Ellipsoid::WGS84)
                     .map_err(|error| refused(step, &error.to_string()))?,
-            ),
+            )
+        };
+        Ok(Self {
+            horizontal,
             helmert: Some(helmert),
             vertical,
         })
     }
 
-    fn is_empty(&self) -> bool {
-        self.horizontal.is_none() && self.vertical.is_none()
-    }
-
     pub(super) fn time_for_helmert(&self, point: [f64; 4]) -> [f64; 4] {
-        // fwd.cpp fwd_prepare and inv.cpp inv_prepare give a point without a time the time 0 before a +towgs84 helmert
+        // inv.cpp inv_prepare gives a point without a time the time 0 before a +towgs84 helmert, where fwd.cpp fwd_prepare leaves it
         let [x, y, z, time] = point;
         if self.helmert.is_some() && time == f64::INFINITY {
             return [x, y, z, 0.0];
@@ -245,44 +271,43 @@ impl Cs2csDatumShift {
         point
     }
 
-    pub(super) fn forward_prepared(
+    pub(super) fn cartesian_prepared(
         &self,
         point: [f64; 4],
         input: CoordinateUnits,
     ) -> Result<[f64; 4], Error> {
-        // fwd.cpp fwd_prepare shifts after its coordinate checks and longitude wrapping, before taking off +pm and +lon_0
-        if self.is_empty() {
+        // fwd.cpp fwd_prepare runs only the helmert on Cartesian input, and no shift on projected input
+        let (CoordinateUnits::Cartesian, Some(helmert)) = (input, &self.helmert) else {
             return Ok(point);
-        }
-        // fwd.cpp fwd_prepare fails a HUGE_VAL coordinate without an error code
-        if has_huge_value(&point) {
-            return Err(Error::ProjectionError("HUGE_VAL coordinate".to_string()));
-        }
-        let point = self.time_for_helmert(point);
-        match (input, &self.helmert) {
-            (CoordinateUnits::Radians, _) => self.shifted_from_wgs84(point),
-            (CoordinateUnits::Cartesian, Some(helmert)) => {
-                let [x, y, z, time] = point;
-                let shifted = helmert.inverse(GeocentricCoord { x, y, z }, None)?;
-                Ok([shifted.x, shifted.y, shifted.z, time])
-            }
-            _ => Ok(point),
-        }
+        };
+        let [x, y, z, time] = point;
+        let shifted = helmert.inverse(GeocentricCoord { x, y, z }, None)?;
+        Ok([shifted.x, shifted.y, shifted.z, time])
     }
 
-    fn shifted_from_wgs84(
+    pub(super) fn shifted_from_wgs84(
         &self,
         [longitude, latitude, height, time]: [f64; 4],
     ) -> Result<[f64; 4], Error> {
-        let prepared = prepare_angular_input(longitude, latitude)?;
         let wgs84 = GeodeticCoord {
-            longitude: prepared.lambda,
-            latitude: prepared.phi,
+            longitude,
+            latitude,
             height,
         };
         let local = match &self.horizontal {
-            Some(shift) => shift.inverse(wgs84, None)?,
-            None => wgs84,
+            HorizontalShift::Unshifted => wgs84,
+            HorizontalShift::Geographic(shift) => shift.inverse(wgs84, None)?,
+            HorizontalShift::OnAngles { helmert, cart } => {
+                let shifted = helmert.inverse(
+                    GeocentricCoord {
+                        x: longitude,
+                        y: latitude,
+                        z: height,
+                    },
+                    None,
+                )?;
+                cart.inverse(shifted)
+            }
         };
         let height = match &self.vertical {
             Some(shift) => shift.forward(local.longitude, local.latitude, local.height)?,
@@ -291,16 +316,10 @@ impl Cs2csDatumShift {
         Ok([local.longitude, local.latitude, height, time])
     }
 
-    pub(super) fn inverse_finalized(
+    pub(super) fn shifted_to_wgs84(
         &self,
-        point: [f64; 4],
-        output: CoordinateUnits,
+        [longitude, latitude, height, time]: [f64; 4],
     ) -> Result<[f64; 4], Error> {
-        // inv.cpp inv_finalize shifts after adding back +pm and +lon_0
-        if output != CoordinateUnits::Radians || self.is_empty() {
-            return Ok(point);
-        }
-        let [longitude, latitude, height, time] = point;
         let height = match &self.vertical {
             Some(shift) => shift.inverse(longitude, latitude, height)?,
             None => height,
@@ -311,8 +330,16 @@ impl Cs2csDatumShift {
             height,
         };
         let wgs84 = match &self.horizontal {
-            Some(shift) => shift.forward(local, None)?,
-            None => local,
+            HorizontalShift::Unshifted => local,
+            HorizontalShift::Geographic(shift) => shift.forward(local, None)?,
+            HorizontalShift::OnAngles { helmert, cart } => {
+                let shifted = helmert.forward(cart.cartesian(local), None)?;
+                GeodeticCoord {
+                    longitude: shifted.x,
+                    latitude: shifted.y,
+                    height: shifted.z,
+                }
+            }
         };
         Ok([wgs84.longitude, wgs84.latitude, wgs84.height, time])
     }

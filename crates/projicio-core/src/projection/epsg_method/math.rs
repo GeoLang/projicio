@@ -350,6 +350,14 @@ pub(crate) fn outside_domain() -> Error {
     }
 }
 
+pub(crate) fn no_inverse_operation(projection_name: &str) -> Error {
+    // inv.cpp pj_inv4d sets this error code for a PJ whose setup leaves inv, inv3d and inv4d unset
+    Error::Proj {
+        code: ProjErrorCode::OtherNoInverseOp,
+        reason: format!("{projection_name} has no inverse operation"),
+    }
+}
+
 pub(crate) fn illegal_argument_value(reason: String) -> Error {
     Error::Proj {
         code: ProjErrorCode::InvalidOpIllegalArgValue,

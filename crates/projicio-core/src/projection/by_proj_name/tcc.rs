@@ -1,13 +1,17 @@
 // adapted from PROJ src/projections/tcc.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
-use crate::projection::epsg_method::math::outside_domain;
+use crate::projection::epsg_method::math::{no_inverse_operation, outside_domain};
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
 struct TransverseCentralCylindrical;
 
 impl ClassicProjection for TransverseCentralCylindrical {
+    fn has_inverse(&self) -> bool {
+        false
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         const EPS10: f64 = 1e-10;
         let b = lp.phi.cos() * lp.lambda.sin();
@@ -23,9 +27,7 @@ impl ClassicProjection for TransverseCentralCylindrical {
 
     fn inverse(&self, _xy: Coord) -> Result<LambdaPhi, Error> {
         // tcc.cpp has no inverse, and pj_inv fails with PROJ_ERR_OTHER_NO_INVERSE_OP
-        Err(Error::ProjectionError(
-            "tcc has no inverse operation".to_string(),
-        ))
+        Err(no_inverse_operation("tcc"))
     }
 }
 

@@ -10,16 +10,14 @@ struct Coefficients {
     time_scale: f64,
 }
 
-pub(super) struct Affine {
+pub(in crate::operation_factory::execution) struct Affine {
     offsets: [f64; 4],
     forward: Coefficients,
     // affine.cpp computeReverseParameters leaves no inverse for a singular matrix or a zero tscale
     reverse: Option<Coefficients>,
 }
 
-pub(in crate::operation_factory::execution) fn inverse_matrix(
-    matrix: &[[f64; 3]; 3],
-) -> Option<[[f64; 3]; 3]> {
+fn inverse_matrix(matrix: &[[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
     // affine.cpp computeReverseParameters, whose A to I are these cofactors
     let [[a, b, c], [d, e, f], [g, h, i]] = *matrix;
     let cofactors = [
@@ -47,7 +45,29 @@ fn reverse_coefficients(forward: &Coefficients) -> Option<Coefficients> {
 }
 
 impl Affine {
-    pub(super) fn forward(&self, [x, y, z, t]: [f64; 4]) -> [f64; 4] {
+    pub(in crate::operation_factory::execution) fn new(
+        offsets: [f64; 3],
+        matrix: [[f64; 3]; 3],
+    ) -> Self {
+        let forward = Coefficients {
+            matrix,
+            time_scale: 1.0,
+        };
+        Affine {
+            offsets: [offsets[0], offsets[1], offsets[2], 0.0],
+            reverse: reverse_coefficients(&forward),
+            forward,
+        }
+    }
+
+    pub(in crate::operation_factory::execution) fn has_inverse(&self) -> bool {
+        self.reverse.is_some()
+    }
+
+    pub(in crate::operation_factory::execution) fn forward(
+        &self,
+        [x, y, z, t]: [f64; 4],
+    ) -> [f64; 4] {
         // affine.cpp forward_4d
         let [first, second, third] = self.forward.matrix;
         let [x_offset, y_offset, z_offset, t_offset] = self.offsets;
@@ -59,7 +79,10 @@ impl Affine {
         ]
     }
 
-    pub(super) fn inverse(&self, [x, y, z, t]: [f64; 4]) -> Result<[f64; 4], Error> {
+    pub(in crate::operation_factory::execution) fn inverse(
+        &self,
+        [x, y, z, t]: [f64; 4],
+    ) -> Result<[f64; 4], Error> {
         // affine.cpp reverse_4d
         // inv.cpp sets this error code for an affine step computeReverseParameters gives no inverse
         let reverse = self.reverse.ok_or_else(|| Error::Proj {
@@ -101,4 +124,30 @@ pub(super) fn affine(step: &PipelineStep) -> Result<Affine, NotExecutable> {
         reverse: reverse_coefficients(&forward),
         forward,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::operation_factory::ProjPipeline;
+    use crate::{Error, ProjErrorCode};
+
+    #[test]
+    fn inverted_singular_affine_is_refused_unless_omit_fwd_skips_it() {
+        // proj990.sh cct +proj=pipeline +step +proj=affine +s11=0 +inv fails with error 4098, and with +omit_fwd and a +step +proj=noop after it prints 1 1 0 at 1 1 0
+        assert!(matches!(
+            ProjPipeline::new("+proj=pipeline +step +proj=affine +s11=0 +inv"),
+            Err(Error::Proj {
+                code: ProjErrorCode::OtherNoInverseOp,
+                ..
+            })
+        ));
+        let skipped = ProjPipeline::new(
+            "+proj=pipeline +step +proj=affine +s11=0 +inv +omit_fwd +step +proj=noop",
+        )
+        .unwrap();
+        assert_eq!(
+            skipped.forward([1.0, 1.0, 0.0, f64::INFINITY]).unwrap(),
+            [1.0, 1.0, 0.0, f64::INFINITY]
+        );
+    }
 }

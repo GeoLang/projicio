@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use projicio_core::iso19111::{Criterion, Crs};
+use projicio_core::{Coord3d, Transform};
 
 #[test]
 fn proj_strings_read_as_projinfo_reads_them() {
@@ -17,4 +18,14 @@ fn proj_strings_read_as_projinfo_reads_them() {
         }
     }
     assert!(differing.is_empty(), "differ from projinfo: {differing:?}");
+}
+
+#[test]
+fn operations_through_a_proj_string_extension_raise_naming_it() {
+    // proj990.sh cs2cs runs the CRS's extension, +algo=evenden_snyder included, in place of its Transverse Mercator conversion
+    let extension = "+proj=tmerc +algo=evenden_snyder +lat_0=0 +lon_0=9 +k=0.9996 +x_0=500000 +ellps=GRS80 +units=m";
+    let result = Transform::new(extension, "+proj=longlat +ellps=GRS80")
+        .and_then(|transform| transform.convert(Coord3d::new(500_000.0, 5_500_000.0, 0.0)));
+    let error = result.unwrap_err();
+    assert!(error.to_string().contains(extension), "{error}");
 }

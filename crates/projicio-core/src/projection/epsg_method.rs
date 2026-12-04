@@ -70,6 +70,15 @@ pub(crate) struct LambdaPhi {
 pub(crate) trait ClassicProjection {
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error>;
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error>;
+
+    fn has_forward(&self) -> bool {
+        // pipeline.cpp refuses a step whose fwd or inv the PROJ setup leaves unset, where the step runs in that direction
+        true
+    }
+
+    fn has_inverse(&self) -> bool {
+        true
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -122,19 +131,45 @@ impl EllipsoidConstants {
     }
 }
 
-struct EpsgMethodProjection {
+pub(crate) struct EpsgMethodProjection {
     ellipsoid: Ellipsoid,
     a: f64,
     lam0: f64,
     x0: f64,
     y0: f64,
+    // init.cpp's +over, which fwd.cpp and inv.cpp read to leave longitudes past 180 degrees unwrapped
+    pub(crate) over: bool,
     classic: Box<dyn ClassicProjection + Send + Sync>,
+}
+
+impl EpsgMethodProjection {
+    fn new(
+        ellipsoid: &Ellipsoid,
+        a: f64,
+        origin: Origin,
+        classic: impl ClassicProjection + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            ellipsoid: *ellipsoid,
+            a,
+            lam0: origin.lam0,
+            x0: origin.x0,
+            y0: origin.y0,
+            over: false,
+            classic: Box::new(classic),
+        }
+    }
 }
 
 impl Projection for EpsgMethodProjection {
     fn forward(&self, geo: Geographic) -> Result<Coord, Error> {
-        let prepared = prepare_angular_input(geo.lon.to_radians(), geo.lat.to_radians())?;
-        let lambda = adjlon(prepared.lambda - self.lam0);
+        let longitude = geo.lon.to_radians();
+        let prepared = prepare_angular_input(longitude, geo.lat.to_radians())?;
+        let lambda = if self.over {
+            longitude - self.lam0
+        } else {
+            adjlon(prepared.lambda - self.lam0)
+        };
         let xy = self.classic.forward(LambdaPhi {
             lambda,
             phi: prepared.phi,
@@ -156,7 +191,11 @@ impl Projection for EpsgMethodProjection {
         if !(lp.lambda.is_finite() && lp.phi.is_finite()) {
             return Err(outside_domain());
         }
-        let lambda = adjlon(lp.lambda + self.lam0);
+        let lambda = if self.over {
+            lp.lambda + self.lam0
+        } else {
+            adjlon(lp.lambda + self.lam0)
+        };
         Ok(Geographic::new(lambda.to_degrees(), lp.phi.to_degrees()))
     }
 
@@ -236,29 +275,13 @@ impl Origin {
     }
 }
 
-fn boxed(
-    ellipsoid: &Ellipsoid,
-    a: f64,
-    origin: Origin,
-    classic: impl ClassicProjection + Send + Sync + 'static,
-) -> Box<dyn Projection + Send + Sync> {
-    Box::new(EpsgMethodProjection {
-        ellipsoid: *ellipsoid,
-        a,
-        lam0: origin.lam0,
-        x0: origin.x0,
-        y0: origin.y0,
-        classic: Box::new(classic),
-    })
-}
-
 fn oblique_mercator(
     parameters: &Parameters,
     shape: &EllipsoidConstants,
     ellipsoid: &Ellipsoid,
     x0: f64,
     y0: f64,
-) -> Result<Box<dyn Projection + Send + Sync>, Error> {
+) -> Result<EpsgMethodProjection, Error> {
     let phi0 = parameters.get(LATITUDE_OF_PROJECTION_CENTRE)?;
     let lonc = parameters.get(LONGITUDE_OF_PROJECTION_CENTRE)?;
     let alpha = parameters.get(AZIMUTH_AT_PROJECTION_CENTRE)?;
@@ -270,7 +293,9 @@ fn oblique_mercator(
     if swiss {
         let origin = Origin { lam0: lonc, x0, y0 };
         let somerc = somerc::SwissObliqueMercator::new(shape, phi0, k0)?;
-        return Ok(boxed(ellipsoid, shape.a, origin, somerc));
+        return Ok(EpsgMethodProjection::new(
+            ellipsoid, shape.a, origin, somerc,
+        ));
     }
     let definition = omerc::ObliqueMercatorDefinition {
         phi0,
@@ -289,7 +314,7 @@ fn oblique_mercator(
         x0,
         y0,
     };
-    Ok(boxed(ellipsoid, shape.a, origin, omerc))
+    Ok(EpsgMethodProjection::new(ellipsoid, shape.a, origin, omerc))
 }
 
 fn require_semi_major_axis(
@@ -310,7 +335,7 @@ fn krovak(
     parameters: &Parameters,
     ellipsoid: &Ellipsoid,
     axes: krovak::KrovakAxes,
-) -> Result<Box<dyn Projection + Send + Sync>, Error> {
+) -> Result<EpsgMethodProjection, Error> {
     require_semi_major_axis(parameters, ellipsoid, krovak::BESSEL_SEMI_MAJOR_AXIS)?;
     // conversion.cpp refuses any other cone axis or pseudo standard parallel, krovak.cpp hardcodes them
     let colatitude = parameters.get(COLATITUDE_OF_CONE_AXIS)?;
@@ -336,7 +361,7 @@ fn krovak(
     } else {
         krovak::Krovak::standard(phi0, k0, &origin, axes)?
     };
-    Ok(boxed(
+    Ok(EpsgMethodProjection::new(
         ellipsoid,
         krovak::BESSEL_SEMI_MAJOR_AXIS,
         origin,
@@ -347,7 +372,7 @@ fn krovak(
 fn new_zealand_map_grid(
     parameters: &Parameters,
     ellipsoid: &Ellipsoid,
-) -> Result<Box<dyn Projection + Send + Sync>, Error> {
+) -> Result<EpsgMethodProjection, Error> {
     require_semi_major_axis(parameters, ellipsoid, nzmg::SEMI_MAJOR_AXIS)?;
     // nzmg.cpp ignores the conversion's own origin, so any other origin is refused rather than dropped
     let given = [
@@ -378,13 +403,25 @@ pub fn from_epsg_method(
     parameters: &[(u32, f64)],
     ellipsoid: &Ellipsoid,
 ) -> Result<Box<dyn Projection + Send + Sync>, Error> {
+    Ok(Box::new(epsg_method_projection(
+        method_code,
+        parameters,
+        ellipsoid,
+    )?))
+}
+
+pub(crate) fn epsg_method_projection(
+    method_code: u32,
+    parameters: &[(u32, f64)],
+    ellipsoid: &Ellipsoid,
+) -> Result<EpsgMethodProjection, Error> {
     let p = Parameters {
         method_code,
         values: parameters,
     };
     let shape = EllipsoidConstants::from_ellipsoid(ellipsoid)?;
     let a = shape.a;
-    let projection: Box<dyn Projection + Send + Sync> = match method_code {
+    let projection = match method_code {
         9807 | 1111 => {
             let tmerc = tmerc::TransverseMercator::new(
                 &shape,
@@ -392,7 +429,7 @@ pub fn from_epsg_method(
                 p.scale_factor(SCALE_FACTOR_AT_NATURAL_ORIGIN)?,
                 TransverseMercatorAlgorithm::PoderEngsager,
             );
-            boxed(ellipsoid, a, Origin::natural(&p)?, tmerc)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, tmerc)
         }
         // conversion.cpp maps this to tmerc with +axis=wsu, which matches EPSG only with a zero false origin
         9808 => {
@@ -404,7 +441,7 @@ pub fn from_epsg_method(
                 p.scale_factor(SCALE_FACTOR_AT_NATURAL_ORIGIN)?,
                 TransverseMercatorAlgorithm::PoderEngsager,
             );
-            boxed(ellipsoid, a, Origin::natural(&p)?, tmerc)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, tmerc)
         }
         // tmerczoned.cpp ignores the latitude of natural origin
         9824 => {
@@ -419,7 +456,7 @@ pub fn from_epsg_method(
                 x0: p.get(FALSE_EASTING)?,
                 y0: p.get(FALSE_NORTHING)?,
             };
-            boxed(ellipsoid, a, origin, zoned)
+            EpsgMethodProjection::new(ellipsoid, a, origin, zoned)
         }
         9801 => {
             let phi1 = p.get(LATITUDE_OF_NATURAL_ORIGIN)?;
@@ -430,7 +467,7 @@ pub fn from_epsg_method(
                 phi1,
                 p.scale_factor(SCALE_FACTOR_AT_NATURAL_ORIGIN)?,
             )?;
-            boxed(ellipsoid, a, Origin::natural(&p)?, lcc)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, lcc)
         }
         1102 => {
             let phi1 = p.get(LATITUDE_OF_NATURAL_ORIGIN)?;
@@ -441,7 +478,7 @@ pub fn from_epsg_method(
                 phi1,
                 p.scale_factor(SCALE_FACTOR_AT_NATURAL_ORIGIN)?,
             )?;
-            boxed(ellipsoid, a, Origin::false_origin(&p)?, lcc)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::false_origin(&p)?, lcc)
         }
         // conversion.cpp maps the Belgian variant to plain lcc and marks it FIXME
         9802 | 9803 | 1051 => {
@@ -457,7 +494,7 @@ pub fn from_epsg_method(
                 p.get(LATITUDE_OF_SECOND_STANDARD_PARALLEL)?,
                 k0,
             )?;
-            boxed(ellipsoid, a, Origin::false_origin(&p)?, lcc)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::false_origin(&p)?, lcc)
         }
         9822 => {
             let aea = aea::AlbersEqualArea::new(
@@ -466,25 +503,25 @@ pub fn from_epsg_method(
                 p.get(LATITUDE_OF_FIRST_STANDARD_PARALLEL)?,
                 p.get(LATITUDE_OF_SECOND_STANDARD_PARALLEL)?,
             )?;
-            boxed(ellipsoid, a, Origin::false_origin(&p)?, aea)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::false_origin(&p)?, aea)
         }
         // parammappings.cpp maps the modified variant to the exact azimuthal equidistant too
         1125 | 9832 => {
             let aeqd = aeqd::AzimuthalEquidistant::new(&shape, p.get(LATITUDE_OF_NATURAL_ORIGIN)?)?;
-            boxed(ellipsoid, a, Origin::natural(&p)?, aeqd)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, aeqd)
         }
         9831 => {
             let guam =
                 aeqd::AzimuthalEquidistant::guam(&shape, p.get(LATITUDE_OF_NATURAL_ORIGIN)?)?;
-            boxed(ellipsoid, a, Origin::natural(&p)?, guam)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, guam)
         }
         9806 => {
             let cass = cass::CassiniSoldner::new(&shape, p.get(LATITUDE_OF_NATURAL_ORIGIN)?);
-            boxed(ellipsoid, a, Origin::natural(&p)?, cass)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, cass)
         }
         9833 => {
             let cass = cass::CassiniSoldner::hyperbolic(&shape, p.get(LATITUDE_OF_NATURAL_ORIGIN)?);
-            boxed(ellipsoid, a, Origin::natural(&p)?, cass)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, cass)
         }
         9809 => {
             let sterea = sterea::ObliqueStereographic::new(
@@ -492,7 +529,7 @@ pub fn from_epsg_method(
                 p.get(LATITUDE_OF_NATURAL_ORIGIN)?,
                 p.scale_factor(SCALE_FACTOR_AT_NATURAL_ORIGIN)?,
             )?;
-            boxed(ellipsoid, a, Origin::natural(&p)?, sterea)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, sterea)
         }
         // stere.cpp puts the true-scale latitude on the pole when lat_ts is absent
         9810 => {
@@ -502,7 +539,7 @@ pub fn from_epsg_method(
                 FRAC_PI_2,
                 p.scale_factor(SCALE_FACTOR_AT_NATURAL_ORIGIN)?,
             );
-            boxed(ellipsoid, a, Origin::natural(&p)?, stere)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, stere)
         }
         // conversion.cpp puts the origin on the pole on the standard parallel's side
         9829 => {
@@ -514,7 +551,7 @@ pub fn from_epsg_method(
                 x0: p.get(FALSE_EASTING)?,
                 y0: p.get(FALSE_NORTHING)?,
             };
-            boxed(ellipsoid, a, origin, stere)
+            EpsgMethodProjection::new(ellipsoid, a, origin, stere)
         }
         9812 => oblique_mercator(
             &p,
@@ -533,33 +570,35 @@ pub fn from_epsg_method(
         9820 => {
             let laea =
                 laea::LambertAzimuthalEqualArea::new(&shape, p.get(LATITUDE_OF_NATURAL_ORIGIN)?)?;
-            boxed(ellipsoid, a, Origin::natural(&p)?, laea)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, laea)
         }
         1027 => {
             let sphere = shape.authalic_sphere()?;
             let laea =
                 laea::LambertAzimuthalEqualArea::new(&sphere, p.get(LATITUDE_OF_NATURAL_ORIGIN)?)?;
-            boxed(ellipsoid, sphere.a, Origin::natural(&p)?, laea)
+            EpsgMethodProjection::new(ellipsoid, sphere.a, Origin::natural(&p)?, laea)
         }
         // conversion.cpp refuses a non-zero latitude of natural origin for Mercator
         9804 => {
             p.require_zero(LATITUDE_OF_NATURAL_ORIGIN)?;
             let merc =
                 merc::Mercator::with_scale(&shape, p.scale_factor(SCALE_FACTOR_AT_NATURAL_ORIGIN)?);
-            boxed(ellipsoid, a, Origin::natural(&p)?, merc)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, merc)
         }
         9805 => {
             let merc = merc::Mercator::with_standard_parallel(
                 &shape,
                 p.get(LATITUDE_OF_FIRST_STANDARD_PARALLEL)?,
             )?;
-            boxed(ellipsoid, a, Origin::natural(&p)?, merc)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, merc)
         }
-        1024 => boxed(ellipsoid, a, Origin::natural(&p)?, merc::Mercator::web()),
+        1024 => {
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, merc::Mercator::web())
+        }
         9819 | 1041 | 1042 | 1043 => krovak(&p, ellipsoid, krovak::KrovakAxes::EastingNorthing)?,
         9818 => {
             let poly = poly::Polyconic::new(&shape, p.get(LATITUDE_OF_NATURAL_ORIGIN)?);
-            boxed(ellipsoid, a, Origin::natural(&p)?, poly)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, poly)
         }
         9813 => {
             let labrd = labrd::Laborde::new(
@@ -573,7 +612,7 @@ pub fn from_epsg_method(
                 x0: p.get(FALSE_EASTING)?,
                 y0: p.get(FALSE_NORTHING)?,
             };
-            boxed(ellipsoid, a, origin, labrd)
+            EpsgMethodProjection::new(ellipsoid, a, origin, labrd)
         }
         9811 => new_zealand_map_grid(&p, ellipsoid)?,
         9835 => {
@@ -581,7 +620,7 @@ pub fn from_epsg_method(
                 &shape,
                 p.get(LATITUDE_OF_FIRST_STANDARD_PARALLEL)?,
             )?;
-            boxed(ellipsoid, a, Origin::natural(&p)?, cea)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, cea)
         }
         9834 => {
             let sphere = shape.authalic_sphere()?;
@@ -589,7 +628,7 @@ pub fn from_epsg_method(
                 &sphere,
                 p.get(LATITUDE_OF_FIRST_STANDARD_PARALLEL)?,
             )?;
-            boxed(ellipsoid, sphere.a, Origin::natural(&p)?, cea)
+            EpsgMethodProjection::new(ellipsoid, sphere.a, Origin::natural(&p)?, cea)
         }
         // EPSG's method has no latitude of origin, PROJ's mapping adds one, and eqc.cpp defaults lat_0 to zero
         1028 | 1029 => {
@@ -602,9 +641,9 @@ pub fn from_epsg_method(
                 p.get(LATITUDE_OF_FIRST_STANDARD_PARALLEL)?,
                 latitude_of_origin,
             )?;
-            boxed(ellipsoid, a, Origin::natural(&p)?, eqc)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, eqc)
         }
-        1078 => boxed(
+        1078 => EpsgMethodProjection::new(
             ellipsoid,
             a,
             Origin::natural(&p)?,
@@ -613,7 +652,7 @@ pub fn from_epsg_method(
         9840 => {
             let ortho =
                 ortho::Orthographic::new(&shape, p.get(LATITUDE_OF_NATURAL_ORIGIN)?, 0.0, 1.0);
-            boxed(ellipsoid, a, Origin::natural(&p)?, ortho)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, ortho)
         }
         1130 => {
             let ortho = ortho::Orthographic::new(
@@ -627,7 +666,7 @@ pub fn from_epsg_method(
                 x0: p.get(EASTING_AT_PROJECTION_CENTRE)?,
                 y0: p.get(NORTHING_AT_PROJECTION_CENTRE)?,
             };
-            boxed(ellipsoid, a, origin, ortho)
+            EpsgMethodProjection::new(ellipsoid, a, origin, ortho)
         }
         1052 => {
             let col_urban = col_urban::ColombiaUrban::new(
@@ -635,7 +674,7 @@ pub fn from_epsg_method(
                 p.get(LATITUDE_OF_NATURAL_ORIGIN)?,
                 p.get(PROJECTION_PLANE_ORIGIN_HEIGHT)?,
             );
-            boxed(ellipsoid, a, Origin::natural(&p)?, col_urban)
+            EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, col_urban)
         }
         // PROJ 9.8 has no projection for these and refuses to export them to a PROJ string
         9816 | 9817 | 9826 | 9828 | 9830 => {

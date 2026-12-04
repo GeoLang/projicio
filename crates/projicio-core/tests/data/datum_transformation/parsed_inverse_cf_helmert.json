@@ -1,0 +1,187 @@
+{
+  "type": "Transformation",
+  "name": "Inverse of PZ-90 to PZ-90.11 (1)",
+  "source_crs": {
+    "type": "GeodeticCRS",
+    "name": "PZ-90.11",
+    "datum": {
+      "type": "DynamicGeodeticReferenceFrame",
+      "name": "Parametry Zemli 1990.11",
+      "frame_reference_epoch": 2010,
+      "ellipsoid": {
+        "name": "PZ-90",
+        "semi_major_axis": 6378136,
+        "inverse_flattening": 298.257839303
+      }
+    },
+    "coordinate_system": {
+      "subtype": "Cartesian",
+      "axis": [
+        {
+          "name": "Geocentric X",
+          "abbreviation": "X",
+          "direction": "geocentricX",
+          "unit": "metre"
+        },
+        {
+          "name": "Geocentric Y",
+          "abbreviation": "Y",
+          "direction": "geocentricY",
+          "unit": "metre"
+        },
+        {
+          "name": "Geocentric Z",
+          "abbreviation": "Z",
+          "direction": "geocentricZ",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 7679
+    }
+  },
+  "target_crs": {
+    "type": "GeodeticCRS",
+    "name": "PZ-90",
+    "datum": {
+      "type": "DynamicGeodeticReferenceFrame",
+      "name": "Parametry Zemli 1990",
+      "frame_reference_epoch": 1990,
+      "ellipsoid": {
+        "name": "PZ-90",
+        "semi_major_axis": 6378136,
+        "inverse_flattening": 298.257839303
+      }
+    },
+    "coordinate_system": {
+      "subtype": "Cartesian",
+      "axis": [
+        {
+          "name": "Geocentric X",
+          "abbreviation": "X",
+          "direction": "geocentricX",
+          "unit": "metre"
+        },
+        {
+          "name": "Geocentric Y",
+          "abbreviation": "Y",
+          "direction": "geocentricY",
+          "unit": "metre"
+        },
+        {
+          "name": "Geocentric Z",
+          "abbreviation": "Z",
+          "direction": "geocentricZ",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 4922
+    }
+  },
+  "method": {
+    "name": "Inverse of CF rotation (geocentric domain)",
+    "id": {
+      "authority": "INVERSE(EPSG)",
+      "code": 1032
+    }
+  },
+  "parameters": [
+    {
+      "name": "X-axis translation",
+      "value": -1.443,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8605
+      }
+    },
+    {
+      "name": "Y-axis translation",
+      "value": 0.156,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8606
+      }
+    },
+    {
+      "name": "Z-axis translation",
+      "value": 0.222,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8607
+      }
+    },
+    {
+      "name": "X-axis rotation",
+      "value": -2.3,
+      "unit": {
+        "type": "AngularUnit",
+        "name": "milliarc-second",
+        "conversion_factor": 4.84813681109536e-09
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8608
+      }
+    },
+    {
+      "name": "Y-axis rotation",
+      "value": 3.54,
+      "unit": {
+        "type": "AngularUnit",
+        "name": "milliarc-second",
+        "conversion_factor": 4.84813681109536e-09
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8609
+      }
+    },
+    {
+      "name": "Z-axis rotation",
+      "value": -134.21,
+      "unit": {
+        "type": "AngularUnit",
+        "name": "milliarc-second",
+        "conversion_factor": 4.84813681109536e-09
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8610
+      }
+    },
+    {
+      "name": "Scale difference",
+      "value": -0.228,
+      "unit": {
+        "type": "ScaleUnit",
+        "name": "parts per million",
+        "conversion_factor": 1e-06
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8611
+      }
+    }
+  ],
+  "accuracy": "0.2",
+  "scope": "Geodesy.",
+  "area": "World.",
+  "bbox": {
+    "south_latitude": -90,
+    "west_longitude": -180,
+    "north_latitude": 90,
+    "east_longitude": 180
+  },
+  "id": {
+    "authority": "INVERSE(EPSG)",
+    "code": 7704
+  }
+}

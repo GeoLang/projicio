@@ -1,0 +1,2 @@
+Candidate operations found: 1
+unknown id, Ballpark geocentric translation from NKG_ETRF14 to ETRS89, unknown accuracy, World, has ballpark transformation

@@ -3,7 +3,7 @@
 use std::f64::consts::PI;
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
-use crate::projection::epsg_method::math::adjlon;
+use crate::projection::epsg_method::math::{adjlon, no_inverse_operation};
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -17,6 +17,10 @@ struct Bertin1953 {
 }
 
 impl ClassicProjection for Bertin1953 {
+    fn has_inverse(&self) -> bool {
+        false
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let lambda = lp.lambda - 16.5 * PI / 180.0;
         let cos_phi = lp.phi.cos();
@@ -52,9 +56,7 @@ impl ClassicProjection for Bertin1953 {
 
     fn inverse(&self, _xy: Coord) -> Result<LambdaPhi, Error> {
         // bertin1953.cpp has no inverse, and pj_inv fails with PROJ_ERR_OTHER_NO_INVERSE_OP
-        Err(Error::ProjectionError(
-            "bertin1953 has no inverse operation".to_string(),
-        ))
+        Err(no_inverse_operation("bertin1953"))
     }
 }
 

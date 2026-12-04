@@ -711,7 +711,7 @@ mod tests {
     fn nearest_side_fallback_extrapolates_proj_test_file_as_cct() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/data/tinshift/tinshift_fallback_nearest_side.json"
+            "/tests/data/proj-gie/tests/tinshift_fallback_nearest_side.json"
         );
         let content: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         let tin = read_tin_shift(path, &content).unwrap();

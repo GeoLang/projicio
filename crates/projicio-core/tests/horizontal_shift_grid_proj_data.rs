@@ -1,6 +1,6 @@
 mod cct_fixtures;
 
-use cct_fixtures::{EpsgCase, check_against_cct, data_path};
+use cct_fixtures::{EpsgCase, check_against_cct};
 
 const DEGREE_TOLERANCE: f64 = 1e-9;
 
@@ -8,7 +8,10 @@ fn check(code: u32, grid_name: &str) {
     check_against_cct(EpsgCase {
         code,
         grid_name,
-        grid_path: &data_path(grid_name),
+        grid_path: &format!(
+            "{}/tests/data/proj-gie/tests/{grid_name}",
+            env!("CARGO_MANIFEST_DIR")
+        ),
         tolerance_degrees: DEGREE_TOLERANCE,
     });
 }

@@ -27,6 +27,15 @@ struct GeneralOblique {
 }
 
 impl ClassicProjection for GeneralOblique {
+    fn has_forward(&self) -> bool {
+        // ob_tran.cpp sets its fwd and inv only where the projection it rotates has them
+        self.link.has_forward()
+    }
+
+    fn has_inverse(&self) -> bool {
+        self.link.has_inverse()
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let (sin_lambda, cos_lambda) = lp.lambda.sin_cos();
         let (sin_phi, cos_phi) = lp.phi.sin_cos();

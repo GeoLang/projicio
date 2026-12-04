@@ -1,6 +1,7 @@
 // adapted from PROJ src/projections/rpoly.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::projection::epsg_method::math::no_inverse_operation;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -12,6 +13,10 @@ struct RectangularPolyconic {
 }
 
 impl ClassicProjection for RectangularPolyconic {
+    fn has_inverse(&self) -> bool {
+        false
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let fa = match self.half_sin_phi1 {
             Some(half_sin_phi1) => (lp.lambda * half_sin_phi1).tan() * (0.5 / half_sin_phi1),
@@ -30,9 +35,7 @@ impl ClassicProjection for RectangularPolyconic {
 
     fn inverse(&self, _xy: Coord) -> Result<LambdaPhi, Error> {
         // rpoly.cpp has no inverse, and pj_inv fails with PROJ_ERR_OTHER_NO_INVERSE_OP
-        Err(Error::ProjectionError(
-            "rpoly has no inverse operation".to_string(),
-        ))
+        Err(no_inverse_operation("rpoly"))
     }
 }
 

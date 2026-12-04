@@ -8,7 +8,7 @@ mod selection;
 mod synthesized;
 
 pub use candidate::CandidateOperation;
-pub(crate) use candidate::{BALLPARK_GEOCENTRIC_TRANSLATION, NULL_GEOGRAPHIC_OFFSET};
+pub(crate) use candidate::{BALLPARK_GEOCENTRIC_TRANSLATION, NULL_GEOGRAPHIC_OFFSET, concatenate};
 pub use context::{
     GridAvailabilityUse, IntermediateCrsUse, OperationAuthority, OperationContext, SpatialCriterion,
 };

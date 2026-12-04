@@ -34,9 +34,10 @@ use crate::iso19111::common::{Measure, UnitOfMeasure};
 use crate::iso19111::coordinate_system::{AxisOrder, EllipsoidalCs};
 use crate::iso19111::datum::{DatumEnsemble, GeodeticDatum, VerticalDatum};
 use crate::iso19111::metadata::Extent;
+use crate::iso19111::operation::Conversion;
 use crate::iso19111::{
     BoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs, GeographicCrs, NameRow,
-    NameSearch, NameTable, PointMotionOperation, ProjectedCrs, objects_named,
+    NameSearch, NameTable, PointMotionOperation, objects_named,
 };
 use crate::registry::{
     self, CrsCode, CrsDefinitionKind, DirectedOperation, GeodeticCrsType, OperationCode,
@@ -411,32 +412,33 @@ fn inverses(operations: Vec<CandidateOperation>) -> Result<Vec<CandidateOperatio
     operations.iter().map(CandidateOperation::inverse).collect()
 }
 
-fn base_is_equivalent(derived: &Crs, other: &Crs) -> bool {
-    match derived {
-        Crs::Projected(projected) => {
-            crs_equivalent(&Crs::Geographic((*projected.base_crs).clone()), other)
-        }
+struct DerivedCrsParts<'a> {
+    base: Crs,
+    deriving_conversion: &'a Conversion,
+}
+
+fn derived_crs_parts(crs: &Crs) -> Option<DerivedCrsParts<'_>> {
+    // proj's ProjectedCRS and DerivedProjectedCRS are both a DerivedCRS
+    match crs {
+        Crs::Projected(projected) => Some(DerivedCrsParts {
+            base: Crs::Geographic((*projected.base_crs).clone()),
+            deriving_conversion: &projected.conversion,
+        }),
+        Crs::DerivedProjected(derived) => Some(DerivedCrsParts {
+            base: Crs::Projected((*derived.base_crs).clone()),
+            deriving_conversion: &derived.deriving_conversion,
+        }),
         Crs::Geographic(_)
         | Crs::Geodetic(_)
         | Crs::Bound(_)
         | Crs::Vertical(_)
         | Crs::Compound(_)
-        | Crs::Engineering(_)
-        | Crs::DerivedProjected(_) => false,
+        | Crs::Engineering(_) => None,
     }
 }
 
-fn holds_derived_projected_crs(crs: &Crs) -> bool {
-    match crs {
-        Crs::DerivedProjected(_) => true,
-        Crs::Bound(bound) => holds_derived_projected_crs(&bound.source_crs),
-        Crs::Compound(compound) => compound.components.iter().any(holds_derived_projected_crs),
-        Crs::Geographic(_)
-        | Crs::Geodetic(_)
-        | Crs::Projected(_)
-        | Crs::Vertical(_)
-        | Crs::Engineering(_) => false,
-    }
+fn base_is_equivalent(derived: &Crs, other: &Crs) -> bool {
+    derived_crs_parts(derived).is_some_and(|parts| crs_equivalent(&parts.base, other))
 }
 
 fn datum_identifiers(datum: &GeodeticDatum) -> &[crate::iso19111::metadata::Identifier] {
@@ -1056,16 +1058,6 @@ impl<'a> Search<'a> {
                 reason: "Too deep recursion in createOperations()".to_string(),
             });
         }
-        // TODO: port createOperationsDerivedTo for a DerivedProjectedCRS
-        if let Some(derived) = [source, target]
-            .into_iter()
-            .find(|crs| holds_derived_projected_crs(crs))
-        {
-            return Err(Error::UnsupportedCrs(format!(
-                "{}: operations through a DerivedProjectedCRS are not ported",
-                derived.name()
-            )));
-        }
         self.depth += 1;
         let operations = self.operations_at_depth(source, target);
         self.depth -= 1;
@@ -1089,11 +1081,11 @@ impl<'a> Search<'a> {
             self.geodetic_to_geodetic(source, target, &mut found, false)?;
             return Ok(found);
         }
-        if let Crs::Projected(projected) = source {
-            self.derived_to(projected, source, target, &mut found)?;
+        if let Some(parts) = derived_crs_parts(source) {
+            self.derived_to(parts, source, target, &mut found)?;
             return Ok(found);
         }
-        if matches!(target, Crs::Projected(_)) {
+        if derived_crs_parts(target).is_some() {
             return inverses(self.operations(target, source)?);
         }
         match (source, target) {
@@ -2779,15 +2771,15 @@ impl<'a> Search<'a> {
 
     fn derived_to(
         &mut self,
-        projected: &ProjectedCrs,
+        parts: DerivedCrsParts<'_>,
         source: &Crs,
         target: &Crs,
         found: &mut Vec<CandidateOperation>,
     ) -> Result<(), Error> {
         // proj's createOperationsDerivedTo, without its vertical CRS shortcut
-        let base = Arc::new(Crs::Geographic((*projected.base_crs).clone()));
+        let base = Arc::new(parts.base);
         let first = CandidateOperation::new(CoordinateOperation::Conversion {
-            conversion: projected.conversion.clone(),
+            conversion: parts.deriving_conversion.clone(),
             source_crs: base.clone(),
             target_crs: Arc::new(source.clone()),
         })

@@ -54,6 +54,7 @@ use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS,
     PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS, ParameterValue, Transformation, towgs84_parameters,
 };
+use crate::iso19111::proj_string_extension;
 use crate::iso19111::projjson::{proj_to_string, rounded_epoch_in_decimal_year};
 
 fn formatting_error(message: impl Into<String>) -> Error {
@@ -1326,6 +1327,14 @@ pub(crate) fn web_mercator_extension(crs: &ProjectedCrs) -> Option<String> {
 }
 
 fn write_extension_node(f: &mut Formatter, crs: &ProjectedCrs) {
+    // ProjectedCRS::_exportToWKT writes the PROJ string a CRS keeps in place of Conversion::addWKTExtensionNode
+    if let Some(extension) = proj_string_extension(&crs.remarks) {
+        f.start_node("EXTENSION", false);
+        f.add_quoted_string("PROJ4");
+        f.add_quoted_string(extension);
+        f.end_node();
+        return;
+    }
     // Conversion::addWKTExtensionNode for the methods the model holds
     let method_code = method_epsg_code(&crs.conversion.method);
     let web_mercator = method_code == METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR

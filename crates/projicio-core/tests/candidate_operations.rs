@@ -9,6 +9,7 @@ use projicio_core::iso19111::{CompoundCrs, CoordinateEpochs, CoordinateOperation
 use projicio_core::operation_factory::{
     AreaOfUse, CandidateOperation, CandidateOperations, CrsToCrsOptions, GridAvailabilityUse,
     IntermediateCrsUse, OperationAuthority, OperationContext, SpatialCriterion, create_operations,
+    proj_string_text,
 };
 use projicio_core::registry::{CrsCode, OperationCode};
 
@@ -208,6 +209,20 @@ fn nkg_etrf00_to_sweref99_candidates_pivot_through_the_nkg_datum_as_projinfo() {
         CrsCode::Nkg("ETRF00"),
         CrsCode::Epsg(4619),
         "projinfo/nkg_etrf00_to_epsg_4619.txt",
+    );
+}
+
+#[test]
+fn nkg_crs_without_its_id_lists_only_the_ballpark_as_projinfo() {
+    // projinfo -o PROJJSON -q NKG:ETRF14 without its id, and proj.db's NKG CRSs are geocentric, which getResolvedCRS and buildCRSIds never look up by name
+    // PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF projinfo -s @nkg_etrf14_without_id.json -t EPSG:4936 --spatial-test intersects --grid-check known_available --summary
+    let source = Crs::from_projjson(&read("nkg_etrf14_without_id.json")).unwrap();
+    assert!(source.identifiers().is_empty());
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&source, &crs(4936), &context).unwrap();
+    assert_eq!(
+        names(&operations),
+        projinfo_names("projinfo/nkg_etrf14_without_id_to_epsg_4936.txt")
     );
 }
 
@@ -1703,4 +1718,142 @@ fn utm_grid_system_converts_as_cs2cs() {
     for (value, expected) in converted.iter().zip(expected) {
         assert!((value - expected).abs() <= METRE_TOLERANCE, "{converted:?}");
     }
+}
+
+fn derived_projected_crs(file_name: &str) -> Crs {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/wkt/wkt2_2019")
+        .join(file_name);
+    let wkt = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file_name}: {e}"));
+    Crs::from_wkt(&wkt).unwrap_or_else(|e| panic!("{file_name}: {e}"))
+}
+
+fn assert_within(converted: [f64; 3], expected: [f64; 3], tolerance: f64) {
+    for (value, expected) in converted.iter().zip(expected) {
+        assert!(
+            (value - expected).abs() <= tolerance,
+            "got {converted:?}, cs2cs {expected:?}"
+        );
+    }
+}
+
+fn only_operation(source: &Crs, target: &Crs) -> CandidateOperation {
+    let operations = create_operations(
+        source,
+        target,
+        &OperationContext::new(OperationAuthority::Any),
+    )
+    .unwrap();
+    let [operation] = operations.as_slice() else {
+        panic!("{:?}", names(&operations));
+    };
+    operation.clone()
+}
+
+#[test]
+fn derived_projected_crs_runs_its_inverse_deriving_conversion_then_its_base_as_proj() {
+    let derived = derived_projected_crs("derived_projected_crs.wkt");
+    let operation = only_operation(&derived, &crs(4326));
+    // projinfo 9.9.0 -s @derived_projected_crs.wkt -t EPSG:4326 -o PROJ --single-line
+    assert_eq!(
+        operation.name(),
+        "Inverse of unnamed + Inverse of UTM zone 31N"
+    );
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +inv +proj=affine +xoff=1.1 +s11=2.1 +s12=3.1 +yoff=4.1 +s21=5.1 +s22=6.1 +step +inv +proj=utm +zone=31 +ellps=WGS84 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+    );
+    // echo 13450001.1 26950004.1 | cs2cs 9.9.0 -f %.9f "$(cat derived_projected_crs.wkt)" EPSG:4326
+    assert_within(
+        operation
+            .convert([13_450_001.1, 26_950_004.1, 0.0])
+            .unwrap(),
+        [36.144_718_099, 3.0, 0.0],
+        DEGREE_TOLERANCE,
+    );
+    // echo 36.14 3 | cs2cs 9.9.0 -f %.9f EPSG:4326 "$(cat derived_projected_crs.wkt)"
+    assert_within(
+        only_operation(&crs(4326), &derived)
+            .convert([36.14, 3.0, 0.0])
+            .unwrap(),
+        [13_448_378.812_402_02, 26_946_811.856_662_035, 0.0],
+        METRE_TOLERANCE,
+    );
+}
+
+#[test]
+fn derived_projected_crs_on_a_northing_easting_base_swaps_after_its_affine_step_as_proj() {
+    let derived = derived_projected_crs("derived_projected_crs_gauss_kruger.wkt");
+    let operation = only_operation(&derived, &crs(4314));
+    // projinfo 9.9.0 -s @derived_projected_crs_gauss_kruger.wkt -t EPSG:4314 -o PROJ --single-line
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +inv +proj=affine +xoff=100 +s11=1 +s12=0 +yoff=200 +s21=0 +s22=1 +step +proj=axisswap +order=2,1 +step +inv +proj=tmerc +lat_0=0 +lon_0=9 +k=1 +x_0=3500000 +y_0=0 +ellps=bessel +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+    );
+    // echo 5500100 3500200 | cs2cs 9.9.0 -f %.9f "$(cat derived_projected_crs_gauss_kruger.wkt)" EPSG:4314
+    assert_within(
+        operation.convert([5_500_100.0, 3_500_200.0, 0.0]).unwrap(),
+        [49.637_816_094, 9.0, 0.0],
+        DEGREE_TOLERANCE,
+    );
+}
+
+#[test]
+fn derived_projected_crs_places_the_areas_of_several_candidates_as_cs2cs() {
+    let derived = derived_projected_crs("derived_projected_crs_gauss_kruger.wkt");
+    let wgs84 = crs(4326);
+    // PROJ_DATA=<directory holding only proj.db> cs2cs 9.9.0 -f %.9f "$(cat derived_projected_crs_gauss_kruger.wkt)" EPSG:4326, which picks DHDN to WGS 84 (2) among four candidates
+    assert_within(
+        CandidateOperations::new(&derived, &wgs84)
+            .unwrap()
+            .convert([5_500_100.0, 3_500_200.0, 0.0])
+            .unwrap(),
+        [49.636_710_642, 8.998_963_564, 0.0],
+        DEGREE_TOLERANCE,
+    );
+    // the same with the two CRSs swapped, at 49.6 9.1
+    assert_within(
+        CandidateOperations::new(&wgs84, &derived)
+            .unwrap()
+            .convert([49.6, 9.1, 0.0])
+            .unwrap(),
+        [5_496_021.840_830_22, 3_507_503.792_679_367, 0.0],
+        METRE_TOLERANCE,
+    );
+}
+
+#[test]
+fn derived_projected_crs_by_a_3d_affine_conversion_converts_both_crs_units_and_axes_as_proj() {
+    // derived_projected_crs_gauss_kruger.wkt with a 3D Affine parametric transformation and easting, northing and height axes in US survey feet
+    let derived = derived_projected_crs("derived_projected_crs_3d_affine.wkt");
+    let operation = only_operation(&derived, &crs(4314));
+    // projinfo 9.9.0 -s @derived_projected_crs_3d_affine.wkt -t EPSG:4314 -o PROJ --single-line
+    assert_eq!(
+        operation.name(),
+        "Inverse of site grid + Inverse of 3-degree Gauss-Kruger zone 3 + Null geographic offset from DHDN (geog3D) to DHDN (geog2D)"
+    );
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +proj=unitconvert +xy_in=us-ft +z_in=us-ft +xy_out=m +z_out=m +step +inv +proj=affine +xoff=100 +s11=0.999 +s12=-0.02 +s13=0.001 +yoff=200 +s21=0.02 +s22=0.999 +s23=-0.002 +zoff=30 +s31=0.0005 +s32=0.0007 +s33=1.0001 +step +inv +proj=tmerc +lat_0=0 +lon_0=9 +k=1 +x_0=3500000 +y_0=0 +ellps=bessel +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+    );
+    // echo 11445187 17935659 18405 | cs2cs 9.9.0 -f %.9f "$(cat derived_projected_crs_3d_affine.wkt)" EPSG:4314
+    assert_within(
+        operation
+            .convert([11_445_187.0, 17_935_659.0, 18_405.0])
+            .unwrap(),
+        [48.730_519_868, 10.359_510_015, -0.144_608_981],
+        DEGREE_TOLERANCE,
+    );
+    // echo 48.73 10.36 0 | cs2cs 9.9.0 -f %.9f EPSG:4314 "$(cat derived_projected_crs_3d_affine.wkt)"
+    assert_within(
+        only_operation(&crs(4314), &derived)
+            .convert([48.73, 10.36, 0.0])
+            .unwrap(),
+        [
+            11_445_312.255_962_731,
+            17_935_474.086_479_332,
+            18_405.404_025_797,
+        ],
+        METRE_TOLERANCE,
+    );
 }

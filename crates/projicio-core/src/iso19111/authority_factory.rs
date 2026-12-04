@@ -62,13 +62,14 @@ use super::operation::{
 };
 use super::proj_pipeline::parse_pipeline;
 use super::projjson::proj_to_string;
-use crate::Error;
+use crate::operation_factory::{CandidateOperation, concatenate};
 use crate::registry::{
     self, CoordinateSystemKind, CrsCode, CrsDefinitionKind, DatumRecord, ExtentCode,
     GeodeticCrsType, HelmertParameters, OperationCode, OperationKind, OperationRecord,
     OperationStep, StepDirection, StepReference, TransformationParameters, UnitKind,
     VerticalDatumRecord,
 };
+use crate::{Error, ProjErrorCode};
 
 fn epsg_identifiers(code: u32) -> Vec<Identifier> {
     vec![Identifier::new(EPSG, &code.to_string())]
@@ -1092,47 +1093,240 @@ pub fn create_coordinate_operation(code: OperationCode<'_>) -> Result<Coordinate
     Ok(create_operation_with_known_inverse(code)?.operation)
 }
 
-pub fn create_coordinate_operation_from_urn(text: &str) -> Result<CoordinateOperation, Error> {
-    // io.cpp createFromUserInput and createFromURNPart for the URN of one coordinate operation
-    let urn = text.trim_start_matches([' ', '\t', '\r', '\n']);
-    let invalid = |reason: String| Error::Factory {
-        kind: "coordinate operation",
-        code: urn.to_string(),
-        reason,
-    };
-    if urn.starts_with("urn:ogc:def:coordinateOperation,") {
-        return Err(invalid(
-            "the combined URN of a concatenated operation is not ported".to_string(),
-        ));
-    }
+struct OgcUrnPart<'a> {
+    object_type: &'a str,
+    authority: &'a str,
+    code: &'a str,
+}
+
+fn ogc_urn_part(urn: &str) -> Option<OgcUrnPart<'_>> {
+    // io.cpp createFromUserInput, whose createFromURNPart tries the authority without its version first, and proj.db has no versioned authority
     let tokens: Vec<&str> = urn.split(':').collect();
-    // createFromURNPart tries the authority without its version first, and proj.db has no versioned authority
     let (object_type, authority, code) = match tokens.as_slice() {
         [first, _, _, object_type, authority, _, code] if first.eq_ignore_ascii_case("urn") => {
-            (*object_type, *authority, *code)
+            // createFromUserInput reads the object type CRS as crs in this form only
+            let object_type = if *object_type == "CRS" {
+                "crs"
+            } else {
+                *object_type
+            };
+            (object_type, *authority, *code)
         }
         ["urn", _, object_type, authority, _, code] if *object_type != "def" => {
             (*object_type, *authority, *code)
         }
         ["urn", _, "def", object_type, authority, code] => (*object_type, *authority, *code),
-        _ => return Err(invalid("it is not an OGC URN".to_string())),
+        _ => return None,
     };
-    if object_type != "coordinateOperation" {
-        return Err(invalid(format!(
-            "a {object_type} URN names no coordinate operation"
-        )));
+    Some(OgcUrnPart {
+        object_type,
+        authority,
+        code,
+    })
+}
+
+fn invalid_urn(urn: &str, reason: String) -> Error {
+    // c_api.cpp proj_create sets this error code for the ParsingException createFromUserInput throws
+    Error::Proj {
+        code: ProjErrorCode::InvalidOpWrongSyntax,
+        reason: format!("{urn}: {reason}"),
     }
+}
+
+fn combined_urn_objects<'a, T>(
+    urn: &'a str,
+    object_type: &str,
+    create: impl Fn(&'a str, &'a str) -> Result<T, Error>,
+) -> Result<Vec<T>, Error> {
+    // io.cpp createFromUserInput reads each part after the first comma as type:authority:version:code, OGC 07-092r2 7.5.2 and 7.5.3
+    urn.split(',')
+        .skip(1)
+        .map(|part| {
+            let tokens: Vec<&'a str> = part.split(':').collect();
+            let [part_type, authority, _, code] = tokens.as_slice() else {
+                return Err(invalid_urn(
+                    urn,
+                    format!("invalid {object_type} component: {part}"),
+                ));
+            };
+            if *part_type != object_type {
+                return Err(invalid_urn(
+                    urn,
+                    format!("unexpected object type: {part_type}"),
+                ));
+            }
+            create(authority, code)
+        })
+        .collect()
+}
+
+fn operation_code<'a>(authority: &str, code: &'a str) -> Result<OperationCode<'a>, Error> {
     let not_found = || Error::NoSuchAuthorityCode {
         kind: "coordinate operation",
         code: format!("{authority}:{code}"),
     };
-    let operation_code = match authority {
-        "EPSG" => OperationCode::Epsg(code.parse().map_err(|_| not_found())?),
-        "PROJ" => OperationCode::Proj(code),
-        "NKG" => OperationCode::Nkg(code),
-        _ => return Err(not_found()),
+    match authority {
+        "EPSG" => code
+            .parse()
+            .map(OperationCode::Epsg)
+            .map_err(|_| not_found()),
+        "PROJ" => Ok(OperationCode::Proj(code)),
+        "NKG" => Ok(OperationCode::Nkg(code)),
+        _ => Err(not_found()),
+    }
+}
+
+fn crs_code<'a>(authority: &str, code: &'a str) -> Result<CrsCode<'a>, Error> {
+    let not_found = || Error::NoSuchAuthorityCode {
+        kind: "CRS",
+        code: format!("{authority}:{code}"),
     };
-    create_coordinate_operation(operation_code)
+    match authority {
+        "EPSG" => code.parse().map(CrsCode::Epsg).map_err(|_| not_found()),
+        "PROJ" => Ok(CrsCode::Proj(code)),
+        "NKG" => Ok(CrsCode::Nkg(code)),
+        _ => Err(not_found()),
+    }
+}
+
+fn combined_urn_operation(
+    authority: &str,
+    code: &str,
+) -> Result<Option<CoordinateOperation>, Error> {
+    let operation_code = operation_code(authority, code)?;
+    let is_conversion =
+        matches!(operation_code, OperationCode::Epsg(code) if registry::conversion(code).is_some());
+    match create_coordinate_operation(operation_code) {
+        Ok(operation) => Ok(Some(operation)),
+        // factory.cpp createCoordinateOperation builds the code of a conversion as a conversion with no CRS
+        Err(Error::NoSuchAuthorityCode { .. }) if is_conversion => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn concatenated_operation_from_combined_urn(urn: &str) -> Result<CoordinateOperation, Error> {
+    // io.cpp createFromUserInput builds each part, then ConcatenatedOperation::createComputeMetadata with checkExtent
+    let invalid_operation =
+        |reason: &str| cannot_build("concatenated operation", urn, reason.to_string());
+    let components = combined_urn_objects(urn, "coordinateOperation", combined_urn_operation)?;
+    let component_count = components.len();
+    let Some(components) = components.into_iter().collect::<Option<Vec<_>>>() else {
+        if component_count == 1 {
+            return Err(cannot_build(
+                "coordinate operation",
+                urn,
+                "a conversion with no source and target CRS is not ported".to_string(),
+            ));
+        }
+        return Err(invalid_operation(
+            "At least one of the operation lacks a source and/or target CRS",
+        ));
+    };
+    let Some(concatenated) = concatenate(
+        components
+            .into_iter()
+            .map(CandidateOperation::new)
+            .collect(),
+        true,
+    )?
+    else {
+        return Err(invalid_operation(
+            "empty intersection of area of validity of concatenated operations",
+        ));
+    };
+    let operation = concatenated.operation;
+    // ConcatenatedOperation::create
+    if let CoordinateOperation::Concatenated(concatenated) = &operation {
+        let chained = concatenated
+            .steps
+            .windows(2)
+            .all(|pair| crs_more_or_less_equivalent(pair[1].source_crs(), pair[0].target_crs()));
+        if !chained {
+            return Err(invalid_operation(
+                "Inconsistent chaining of CRS in operations",
+            ));
+        }
+    }
+    Ok(operation)
+}
+
+pub fn create_coordinate_operation_from_urn(text: &str) -> Result<CoordinateOperation, Error> {
+    // io.cpp createFromUserInput and createFromURNPart for the URN of a coordinate operation
+    let urn = text.trim_start_matches([' ', '\t', '\r', '\n']);
+    if urn.starts_with("urn:ogc:def:coordinateOperation,") {
+        return concatenated_operation_from_combined_urn(urn);
+    }
+    let invalid = |reason: String| cannot_build("coordinate operation", urn, reason);
+    let Some(part) = ogc_urn_part(urn) else {
+        return Err(invalid("it is not an OGC URN".to_string()));
+    };
+    if part.object_type != "coordinateOperation" {
+        return Err(invalid(format!(
+            "a {} URN names no coordinate operation",
+            part.object_type
+        )));
+    }
+    create_coordinate_operation(operation_code(part.authority, part.code)?)
+}
+
+fn compound_crs_from_combined_urn(urn: &str) -> Result<Crs, Error> {
+    // io.cpp createFromUserInput, OGC 07-092r2 7.5.2, then CompoundCRS::create
+    let derived_crs_parts = matches!(
+        urn.split(',').collect::<Vec<_>>().as_slice(),
+        [_, crs, cs, operation]
+            if crs.starts_with("crs:")
+                && cs.starts_with("cs:")
+                && operation.starts_with("coordinateOperation:")
+    );
+    if derived_crs_parts {
+        return Err(Error::UnsupportedCrs(format!(
+            "{urn}: the URN combined reference of a derived CRS, OGC 07-092r2 7.5.4, is not ported"
+        )));
+    }
+    let components = combined_urn_objects(urn, "crs", |authority, code| {
+        create_coordinate_reference_system_of(crs_code(authority, code)?)
+    })?;
+    CompoundCrs::check_components(&components)?;
+    let name = components
+        .iter()
+        .map(Crs::name)
+        .collect::<Vec<_>>()
+        .join(" + ");
+    Ok(Crs::Compound(CompoundCrs {
+        name,
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        components,
+    }))
+}
+
+pub fn create_coordinate_reference_system_from_urn(text: &str) -> Result<Crs, Error> {
+    // io.cpp createFromUserInput and createFromURNPart for the URN of a CRS
+    let urn = text.trim_start_matches([' ', '\t', '\r', '\n']);
+    if urn.starts_with("urn:ogc:def:crs,") {
+        return compound_crs_from_combined_urn(urn);
+    }
+    let tokens: Vec<&str> = urn.split(':').collect();
+    let is_wms_auto = tokens.len() > 7
+        && tokens[0] == "urn"
+        && tokens[4] == "OGC"
+        && tokens[6]
+            .get(..4)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("AUTO"));
+    if is_wms_auto {
+        return Err(Error::UnsupportedCrs(format!(
+            "{urn}: the WMS AUTO projections of io.cpp importFromWMSAUTO are not ported"
+        )));
+    }
+    let invalid = |reason: String| cannot_build("CRS", urn, reason);
+    let Some(part) = ogc_urn_part(urn) else {
+        return Err(invalid("it is not an OGC URN".to_string()));
+    };
+    if part.object_type != "crs" {
+        return Err(invalid(format!("a {} URN names no CRS", part.object_type)));
+    }
+    create_coordinate_reference_system_of(crs_code(part.authority, part.code)?)
 }
 
 const METHOD_NADCON5_3D: i32 = 1075;

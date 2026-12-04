@@ -4,7 +4,9 @@ use std::cell::Cell;
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, PI};
 
 use super::{ProjNamedProjection, ProjectionParameters, ProjectionSetup, SetupError};
-use crate::projection::epsg_method::math::{aacos, aasin, generic_inverse_2d, outside_domain};
+use crate::projection::epsg_method::math::{
+    aacos, aasin, generic_inverse_2d, no_inverse_operation, outside_domain,
+};
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -286,6 +288,14 @@ impl Adams {
 }
 
 impl ClassicProjection for Adams {
+    fn has_inverse(&self) -> bool {
+        matches!(
+            self.mode,
+            Mode::AdamsWorldInASquare2
+                | Mode::PeirceQuincuncial(PeirceShape::Square | PeirceShape::Diamond)
+        )
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         self.domain_check(lp)?;
         let at_pole = (lp.phi.abs() - FRAC_PI_2).abs() < TOL;
@@ -320,9 +330,11 @@ impl ClassicProjection for Adams {
             }
             Mode::PeirceQuincuncial(PeirceShape::Square) => self.peirce_square_inverse(xy),
             Mode::PeirceQuincuncial(PeirceShape::Diamond) => self.peirce_diamond_inverse(xy),
-            _ => Err(Error::ProjectionError(
-                "adams.cpp gives guyou, adams_hemi, adams_ws1 and the hemisphere and rectangle shapes of peirce_q no inverse".into(),
-            )),
+            // adams.cpp sets inv only for adams_ws2 and the square and diamond shapes of peirce_q
+            Mode::PeirceQuincuncial(_) => Err(no_inverse_operation("peirce_q")),
+            Mode::Guyou => Err(no_inverse_operation("guyou")),
+            Mode::AdamsHemisphere => Err(no_inverse_operation("adams_hemi")),
+            Mode::AdamsWorldInASquare1 => Err(no_inverse_operation("adams_ws1")),
         }
     }
 }

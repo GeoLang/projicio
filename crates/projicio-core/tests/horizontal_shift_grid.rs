@@ -1,7 +1,8 @@
 use projicio_core::horizontal_shift_grid::InterpolationCrs;
+use projicio_core::operation_factory::ProjPipeline;
 use projicio_core::{
-    DatumTransformation, Ellipsoid, Error, GeodeticCoord, grid_transformation_from_epsg_method,
-    horizontal_shift_grid, transformation_from_epsg_method,
+    DatumTransformation, Ellipsoid, Error, GeodeticCoord, ProjErrorCode,
+    grid_transformation_from_epsg_method, horizontal_shift_grid, transformation_from_epsg_method,
 };
 
 const NADCON: u32 = 9613;
@@ -30,11 +31,15 @@ fn grid_shift(
     )
 }
 
+const FIXTURE_DIRECTORY: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/data/horizontal_shift_grid"
+);
+const PROJ_TEST_FILE_DIRECTORY: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/proj-gie/tests");
+
 fn data_path(file_name: &str) -> String {
-    format!(
-        "{}/tests/data/horizontal_shift_grid/{file_name}",
-        env!("CARGO_MANIFEST_DIR")
-    )
+    format!("{FIXTURE_DIRECTORY}/{file_name}")
 }
 
 fn rows(fixture: &str, kind: &str) -> Vec<Option<[f64; 4]>> {
@@ -99,13 +104,18 @@ struct CctCase<'a> {
     input: &'a str,
     fixture: &'a str,
     grid_file: &'a str,
+    grid_directory: &'a str,
     method_code: u32,
     parameter_code: u32,
     inverse: CctInverse,
 }
 
 fn check_against_cct(case: CctCase) {
-    horizontal_shift_grid::register_file(case.grid_file, data_path(case.grid_file)).unwrap();
+    horizontal_shift_grid::register_file(
+        case.grid_file,
+        format!("{}/{}", case.grid_directory, case.grid_file),
+    )
+    .unwrap();
     let transformation =
         grid_shift(case.method_code, &[(case.parameter_code, case.grid_file)]).unwrap();
     let input = rows(case.input, "input");
@@ -137,6 +147,7 @@ fn ntv2_with_a_subgrid_matches_cct_both_ways() {
         input: "nonlinear_with_subgrid",
         fixture: "nonlinear_with_subgrid",
         grid_file: "nonlinear_with_subgrid.gsb",
+        grid_directory: FIXTURE_DIRECTORY,
         method_code: NTV2,
         parameter_code: LATITUDE_AND_LONGITUDE_DIFFERENCE_FILE,
         inverse: CctInverse::OfForwardOutput,
@@ -149,6 +160,7 @@ fn ntv1_matches_cct_both_ways() {
         input: "nonlinear_ntv1",
         fixture: "nonlinear_ntv1",
         grid_file: "nonlinear_ntv1.dat",
+        grid_directory: FIXTURE_DIRECTORY,
         method_code: NTV1,
         parameter_code: LATITUDE_AND_LONGITUDE_DIFFERENCE_FILE,
         inverse: CctInverse::OfForwardOutput,
@@ -162,6 +174,7 @@ fn big_endian_ntv2_matches_cct() {
         input: "test_hgrid_big_endian",
         fixture: "test_hgrid_big_endian",
         grid_file: "test_hgrid_big_endian.gsb",
+        grid_directory: PROJ_TEST_FILE_DIRECTORY,
         method_code: NTV2,
         parameter_code: LATITUDE_AND_LONGITUDE_DIFFERENCE_FILE,
         inverse: CctInverse::Absent,
@@ -175,6 +188,7 @@ fn ctable2_matches_cct() {
         input: "nkgrf03vel_realigned_xy_extract",
         fixture: "nkgrf03vel_realigned_xy_extract",
         grid_file: "nkgrf03vel_realigned_xy_extract.ct2",
+        grid_directory: PROJ_TEST_FILE_DIRECTORY,
         method_code: NADCON,
         parameter_code: LATITUDE_DIFFERENCE_FILE,
         inverse: CctInverse::Absent,
@@ -186,6 +200,7 @@ fn check_geotiff_hgridshift_against_cct(fixture: &str) {
         input: "geotiff_parent_area",
         fixture,
         grid_file: &format!("{fixture}.tif"),
+        grid_directory: FIXTURE_DIRECTORY,
         method_code: NTV2,
         parameter_code: LATITUDE_AND_LONGITUDE_DIFFERENCE_FILE,
         inverse: CctInverse::OfForwardOutput,
@@ -253,6 +268,7 @@ fn hgridshift_geotiff_nan_shift_gives_nan_both_ways_as_cct_does() {
         input: "geotiff_nan_in_strips",
         fixture: "geotiff_nan_in_strips",
         grid_file: "geotiff_nan_in_strips.tif",
+        grid_directory: FIXTURE_DIRECTORY,
         method_code: NTV2,
         parameter_code: LATITUDE_AND_LONGITUDE_DIFFERENCE_FILE,
         inverse: CctInverse::OfInput,
@@ -265,6 +281,7 @@ fn gridshift_nodata_and_nan_nodes_in_strips_put_points_outside_as_cct_does() {
         input: "gridshift_nodata",
         fixture: "gridshift_nodata",
         grid_file: "gridshift_nodata.tif",
+        grid_directory: FIXTURE_DIRECTORY,
         method_code: NADCON5_2D,
         parameter_code: LATITUDE_DIFFERENCE_FILE,
         inverse: CctInverse::OfInput,
@@ -277,6 +294,7 @@ fn gridshift_nan_node_in_a_256_tile_gives_nan_as_cct_does() {
         input: "gridshift_nan_in_256_tile",
         fixture: "gridshift_nan_in_256_tile",
         grid_file: "gridshift_nan_in_256_tile.tif",
+        grid_directory: FIXTURE_DIRECTORY,
         method_code: NADCON5_2D,
         parameter_code: LATITUDE_DIFFERENCE_FILE,
         inverse: CctInverse::OfInput,
@@ -321,6 +339,47 @@ fn gridshift_mixing_grid_types_sticks_to_horizontal_offset_grids_as_cct_does() {
             );
         }
     }
+}
+
+#[test]
+fn gridshift_fails_each_point_in_a_grid_whose_offsets_it_cannot_read_as_cct_does() {
+    let grid_file = "gridshift_degree_offsets.tif";
+    horizontal_shift_grid::register_file(grid_file, data_path(grid_file)).unwrap();
+    // printf '2 46 0\n10 10 0\n' | cct +proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=gridshift +grids=$PWD/gridshift_degree_offsets.tif +step +proj=unitconvert +xy_in=rad +xy_out=deg logs "gridshift: Only unit=arc-second currently handled" and fails both points as outside the grid
+    let pipeline = ProjPipeline::new(&format!("+proj=gridshift +grids={grid_file}")).unwrap();
+    for (longitude, latitude, reason) in [
+        (2.0_f64, 46.0_f64, "Only unit=arc-second"),
+        (10.0, 10.0, "outside grid"),
+    ] {
+        let point = [longitude.to_radians(), latitude.to_radians(), 0.0, 0.0];
+        for result in [pipeline.forward(point), pipeline.inverse(point)] {
+            match result {
+                Err(Error::Proj {
+                    code: ProjErrorCode::CoordTransfmOutsideGrid,
+                    reason: message,
+                }) => assert!(message.contains(reason), "{message}"),
+                other => panic!("{longitude} {latitude}: {other:?}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn xyzgridshift_fails_each_point_in_a_grid_whose_unit_it_cannot_read_as_cct_does() {
+    let grid_file = "nkgrf03vel_realigned_extract.tif";
+    horizontal_shift_grid::register_file(
+        grid_file,
+        format!("{PROJ_TEST_FILE_DIRECTORY}/{grid_file}"),
+    )
+    .unwrap();
+    // printf '21.5 63 0\n' | cct +proj=pipeline +step +proj=cart +ellps=GRS80 +step +proj=xyzgridshift +grids=$PWD/nkgrf03vel_realigned_extract.tif +ellps=GRS80 +step +inv +proj=cart +ellps=GRS80 logs "xyzgridshift: Only unit=metre currently handled" and fails the point
+    let pipeline = ProjPipeline::new(&format!(
+        "+proj=pipeline +step +proj=cart +ellps=GRS80 +step +proj=xyzgridshift +grids={grid_file} +ellps=GRS80 +step +inv +proj=cart +ellps=GRS80"
+    ))
+    .unwrap();
+    let point = [21.5_f64.to_radians(), 63.0_f64.to_radians(), 0.0, 0.0];
+    let error = pipeline.forward(point).unwrap_err().to_string();
+    assert!(error.contains("Only unit=metre"), "{error}");
 }
 
 const ARC_SECONDS_PER_DEGREE: f64 = 3600.0;

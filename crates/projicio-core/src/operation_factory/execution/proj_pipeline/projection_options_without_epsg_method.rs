@@ -4,16 +4,17 @@ use std::f64::consts::{FRAC_PI_2, PI};
 
 use super::{
     CoordinateUnits, NotExecutable, StepOperation, StepOperator, degrees_in_radians, number,
-    refused, step_ellipsoid,
+    refused, step_ellipsoid, with_over_of_step,
 };
+use crate::iso19111::dmstor;
 use crate::iso19111::proj_pipeline::PipelineStep;
 use crate::projection::epsg_method::math::adjlon;
 use crate::projection::epsg_method::options_without_epsg_method::{
     CentralLine, ObliqueMercatorDefinition, TransverseMercatorAlgorithm, oblique_mercator,
     oblique_mercator_classic, stereographic, transverse_mercator, transverse_mercator_classic,
 };
-use crate::projection::epsg_method::{ClassicProjection, LambdaPhi, Origin};
-use crate::{Ellipsoid, Error, Projection};
+use crate::projection::epsg_method::{ClassicProjection, EpsgMethodProjection, LambdaPhi, Origin};
+use crate::{Ellipsoid, Error};
 
 // init.cpp's lam0, phi0, x0, y0 and k0, which every projection reads
 struct OriginAndScale {
@@ -60,12 +61,12 @@ fn origin_and_scale(step: &PipelineStep) -> Result<OriginAndScale, NotExecutable
 
 fn projection_step(
     step: &PipelineStep,
-    projection: Result<Box<dyn Projection + Send + Sync>, Error>,
+    projection: Result<EpsgMethodProjection, Error>,
 ) -> Result<StepOperator, NotExecutable> {
     // PROJ's setup of these projections refuses the same parameters
     let projection = projection.map_err(|error| refused(step, &error.to_string()))?;
     Ok(StepOperator {
-        operation: StepOperation::Projection(projection),
+        operation: StepOperation::Projection(Box::new(with_over_of_step(step, projection)?)),
         left: CoordinateUnits::Radians,
         right: CoordinateUnits::Projected,
     })
@@ -181,8 +182,8 @@ pub(super) fn transverse_mercator_link(
 pub(super) fn is_polar_stereographic(step: &PipelineStep) -> bool {
     // io.cpp buildProjectedCRS reads stere as an EPSG polar stereographic only with lat_0 on a pole, and as a Stereographic with no EPSG code otherwise
     step.value("lat_0")
-        .and_then(|text| text.parse::<f64>().ok())
-        .is_some_and(|degrees| (degrees.abs() - 90.0).abs() < 1e-10)
+        .and_then(dmstor)
+        .is_some_and(|(radians, _)| (radians.to_degrees().abs() - 90.0).abs() < 1e-10)
 }
 
 pub(super) fn stereographic_step(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {

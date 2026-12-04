@@ -13,6 +13,10 @@ candidate operations using the port of PROJ 9.9.0's `proj_create_crs_to_crs`, se
 - WKT1 (GDAL or ESRI) or WKT2, such as the content of a `.prj` file
 - PROJJSON
 - a PROJ string, legacy input read as PROJ's `PROJStringParser` reads it
+- an OGC URN, `"urn:ogc:def:crs:EPSG::4326"`, or the combined URN of a compound CRS,
+  `"urn:ogc:def:crs,crs:EPSG::4326,crs:EPSG::5773"`, read as PROJ's `createFromUserInput`
+  reads them. The combined URN of a derived CRS, with `cs:` and `coordinateOperation:` parts,
+  raises
 
 `convert(Coord3d { x, y, z })` converts three coordinates as `proj_trans` does, and
 `convert_batch` a slice of them. It swaps the first two axes of a CRS whose first axis points
@@ -48,7 +52,12 @@ let point = t.convert(Coord3d::new(0.5, 50.5, 0.0)).unwrap();
 A PROJ string reads into the same model and is never produced. `+proj=longlat` makes a
 geographic CRS, `+proj=geocent` a geocentric one, and any projection whose PROJ name maps to
 an EPSG method `from_epsg_method` implements makes a projected CRS, with `+proj=utm`,
-`etmerc` and `somerc` as PROJ reads them. `+datum=WGS84`, `NAD83` and `NAD27` are the EPSG
+`etmerc` and `somerc` as PROJ reads them. `+proj=stere` with `+lat_0` off a pole reads as the
+method "Stereographic", `+proj=omerc` with `+lat_1`, `+lon_1`, `+lat_2` and `+lon_2` as
+"Hotine Oblique Mercator Two Point Natural Origin" and `+proj=ortho +f=0` as "Orthographic
+(Spherical)", none of which has an EPSG code, and `+proj=omerc +no_rot` as a method named
+"PROJ omerc no_rot" with its parameters by PROJ name. These read and write as `projinfo` does,
+and operations through them raise `OperationNotExecutable`. `+datum=WGS84`, `NAD83` and `NAD27` are the EPSG
 datums, the other `+datum` names those of PROJ's table, `+ellps` PROJ's ellipsoids, and
 `+a`, `+b`, `+rf`, `+f`, `+e`, `+es` and `+R` an ellipsoid of those values. `+towgs84` makes a
 BoundCRS to WGS 84 with three geocentric translations or a seven parameter position vector
@@ -56,13 +65,20 @@ Helmert, and `+nadgrids` a BoundCRS with an NTv2 transformation over the listed 
 leading `@` marking a grid that may be missing and `null` a zero shift. `+pm`, `+units`,
 `+to_meter`, `+axis` and `+vunits` read as PROJ reads them.
 
-Refused, naming what is refused: a projection with no EPSG method projicio implements
-(`robin`, `sinu` and the rest), pipelines, `+init`, `+inv`, `+geoc`, `+geoidgrids`,
-`+approx`, `+lon_0` on a geographic CRS, and any parameter PROJ reads but the CRS does not
-consume, such as `+lon_wrap`, `+over` or `+k` on `utm`, which PROJ keeps in a PROJ string
-extension projicio does not have. A parameter PROJ never reads, such as `+lat_ts` on `utm`,
-is dropped as PROJ drops it. `+type=crs` is not required. Non-Earth radii are read as Earth
-ellipsoids. A seven-value `+towgs84` is read with the signs given: `projinfo` flips the
+A projected CRS keeps a parameter PROJ reads but the CRS does not consume, such as `+algo`
+on `tmerc`, `+over` or `+k` on `utm`, as PROJ's PROJ string extension: the remarks hold
+"PROJ CRS string: " and the string, which WKT2 and PROJJSON write as remarks and WKT1 as
+`EXTENSION["PROJ4",...]`. Operations through such a CRS raise `OperationNotExecutable`, since
+PROJ runs the extension in place of the conversion. A parameter PROJ never reads, such as
+`+lat_ts` on `utm`, is dropped as PROJ drops it.
+
+Refused, naming what is refused: a projection with a method projicio does not read (`robin`,
+`sinu` and the rest), pipelines, `+init`, `+inv`, `+geoc`, `+geoidgrids`, `+approx` on
+`tmerc` and `utm`, whose `tmerc approx` mark `OperationMethod` does not hold, `+lon_0` on a
+geographic CRS, and any parameter a geographic or geocentric CRS does not consume, such as
+`+lon_wrap`. `|lat_0|` over 90 degrees and a `+k` that is not positive are refused with
+`PROJ_ERR_INVALID_OP_ILLEGAL_ARG_VALUE`, as `init.cpp` refuses them when `projinfo` builds the
+PJ. `+type=crs` is not required. Non-Earth radii are read as Earth ellipsoids. A seven-value `+towgs84` is read with the signs given: `projinfo` flips the
 rotation signs of one that equals an EPSG Coordinate Frame transformation, and `cs2cs`, like
 projicio, does not.
 
@@ -335,14 +351,20 @@ The accepted height goes into the conversion. As in gie, the height is compared 
 accepted time, since `Coord3d` has no time, and must be within 1e-4 years of the expected time.
 Any other `operation` runs through `operation_factory::ProjPipeline`, forward or inverse as
 `direction` says, with angles in radians where the operation takes or gives them, as gie converts
-them. A step `+init=epsg:<code>` takes the parameters of the registry CRS's PROJ.4 string after
-its own, as PROJ 9.9.0 expands it with `use_proj4_init_rules true`. A step
-`+init=<file>:<section>` takes the section of PROJ 9.9.0's init file of that name, such as
-`nad27`, bundled in `crates/projicio-core/data/proj-init`. An operator projicio has not
+them. After `use_proj4_init_rules true` the operation runs through
+`ProjPipeline::new_with_proj4_init_rules`, where a step `+init=epsg:<code>` takes the
+parameters of the registry CRS's PROJ.4 string after its own, as PROJ 9.9.0 expands it.
+Otherwise it runs through `ProjPipeline::new`, which refuses `+init=epsg:` and `+init=IGNF:`
+with `InvalidOpWrongSyntax`, as `proj_create` does by default, so the nine GIGS `.failing`
+files without that command fail every case, as in PROJ. A step `+init=<file>:<section>`
+takes the section of PROJ 9.9.0's init file of that name, such as `nad27`, bundled in
+`crates/projicio-core/data/proj-init`, inside a pipeline or outside one. An operator projicio has not
 ported raises `OperationNotExecutable` naming it, and the case fails. An `operation` given by
 an OGC URN, such as `urn:ogc:def:coordinateOperation:NKG::ITRF2014_TO_NO`, builds that registry
 operation and runs the PROJ string `proj_string_text` writes for it, as `ProjPipeline::new` does
-for any URN, following PROJ's `proj_create`. `gie_report` and the manifest tests first register the grids, deformation models and
+for any URN, following PROJ's `proj_create`. A combined URN,
+`urn:ogc:def:coordinateOperation,coordinateOperation:EPSG::3895,coordinateOperation:EPSG::1618`,
+concatenates its operations as PROJ's `createComputeMetadata` does. `gie_report` and the manifest tests first register the grids, deformation models and
 triangulations from PROJ's `data/tests` that the suites name, kept in `tests/data/proj-gie/tests`,
 under the names the suites give them, `tests/<file>` and the bare names of PROJ's test data
 directory such as `egm96_15.gtx`. A file projicio cannot read stays unregistered, its cases
@@ -458,14 +480,18 @@ them on the `ProjNamedProjection` it returns, and one that sets `P->from_greenwi
 `fwd3d` and `inv3d`, which map the height too, implements `ThreeDimensionalProjection` and passes
 `ForwardAndInverse::ThreeDimensional(p)`. Return `SetupError::Refused` where PROJ's setup fails and `SetupError::Unported` for an option
 not ported. In `forward` and `inverse`, return `outside_domain()` where PROJ sets
-`PROJ_ERR_COORD_TRANSFM_OUTSIDE_PROJECTION_DOMAIN` or leaves an iteration unconverged, and an
-error from the `inverse` of a projection PROJ gives no inverse.
+`PROJ_ERR_COORD_TRANSFM_OUTSIDE_PROJECTION_DOMAIN` or leaves an iteration unconverged. For a
+projection PROJ gives no inverse, return `no_inverse_operation(name)` from `inverse` and
+`false` from `has_inverse`, which `ProjPipeline` reads to refuse the projection as an
+inverted pipeline step, as `pipeline.cpp` does. A setup that sets `P->es` to zero adds its
+name to `SETUPS_SETTING_ES_TO_ZERO`, which leaves `+geoc` without effect on it.
 
-The executor does what `fwd.cpp` and `inv.cpp` do around the projection: input range checks,
-`+lon_0` and `+pm` with `adjlon` unless `+over`, the semi-major axis, `+x_0`, `+y_0`,
-`+units` and `+to_meter`, and a HUGE_VAL x or longitude as an error. `+geoc` runs on steps
-other than projections, and `+over` on every step but the EPSG method projections, which
-raise `OperationNotExecutable` for them.
+The executor does what `init.cpp`, `fwd.cpp` and `inv.cpp` do around every step: the
+`|lat_0| <= 90` and `k > 0` checks, input range checks, `+lon_0` and `+pm` with `adjlon` unless
+`+over`, the semi-major axis, `+x_0`, `+y_0`, `+units` and `+to_meter`, `+geoc` with the
+squared eccentricity the step's setup leaves, and a HUGE_VAL x or longitude as an error.
+Angles read with `dmstor`, so `+lat_0=45d30'N` is 45.5 degrees. A `+proj=` that names no
+operation of PROJ's `pj_list.h` is refused with `PROJ_ERR_INVALID_OP_ILLEGAL_ARG_VALUE`.
 
 PROJ's shared helpers are in `projection/epsg_method/math.rs`: `MeridianDistance` for
 `pj_enfn`, `pj_mlfn` and `pj_inv_mlfn`, `msfn`, `tsfn`, `phi2`, `authalic_q` and
@@ -502,7 +528,10 @@ rotation (9601) and geographic 2D offsets (9619). These are all the non-grid met
 current EPSG operations between geodetic CRSs except the time-specific Helmert methods
 1065 and 1066, which PROJ 9.9.0 cannot run either and which return an error. A longitude
 rotation uses PROJ's value of a named prime meridian when the offset is within 1e-10
-radians of it, as `cs2cs` does. The `datum_transformation` tests compare one operation per
+radians of it, as `cs2cs` does. A method with no EPSG code is a Helmert when its name holds
+"Coordinate Frame" or "CF", "Position Vector" or "PV", with 7 parameters, or 15 and "Time
+dependent", or "Geocentric translations" with 3, as `exportToPROJStringGeneric` matches it,
+and such a Helmert runs forward even when its name starts with "Inverse of". The `datum_transformation` tests compare one operation per
 method against `cct` running the pipeline `projinfo` prints, to 1 mm and 1e-9 degrees in
 both directions.
 
@@ -520,7 +549,8 @@ reads and geotiff-reader cannot parse, or a grid in projected coordinates. Readi
 the first later IFD PROJ cannot read and keeps the grids before it, as PROJ does. Pixels are read a block at a time when a point first needs them,
 and each decoded block is kept for the life of the grid, where PROJ keeps the last 12. A
 block that fails to decode raises from `forward` or `inverse`. Band roles and units are checked when a method builds its
-transformation. A name registers once and stays for the life of the process.
+transformation, except by the gridshift, deformation and xyzgridshift steps, which fail each
+point that falls in a grid whose bands they cannot read, as PROJ does. A name registers once and stays for the life of the process.
 
 `grid_transformation_from_epsg_method(method_code, grid_files, source_ellipsoid,
 target_ellipsoid, interpolation_crs)` takes an EPSG method code, the operation's
@@ -635,7 +665,10 @@ vertical CRS reads, and a Geographic3D to GravityRelatedHeight method in it beco
 GravityRelatedHeight to Geographic3D as PROJ makes it. A BOUNDCRS's `EPSG code for
 Interpolation CRS` parameter becomes its interpolation CRS and writes back as that
 parameter. A DerivedProjectedCRS reads from WKT2 and PROJJSON and writes to WKT2:2019 and
-PROJJSON, and operations to or from it raise. An engineering CRS reads and writes an ordinal
+PROJJSON. Operations from it run the inverse of its deriving conversion, then the operations
+from its base projected CRS, as PROJ's `createOperationsDerivedTo` builds them, and
+operations to it run those inverted. A 3D Affine parametric deriving conversion converts the
+units and axes of the base and derived CRSs around its affine step, as PROJ 9.9.0 does. An engineering CRS reads and writes an ordinal
 coordinate system, whose axes have no unit. A vertical datum with a PROJ4_GRIDS extension,
 other derived CRSs, temporal and parametric CRSs raise. EPSG identifiers give a WKT1 geographic CRS its EPSG axes, ESRI
 names map to and from EPSG names, and a WKT1 datum name takes the name of the first datum
@@ -869,7 +902,11 @@ units and adds the offsets to the easting and northing. The New Zealand Deformat
 method raises on such a model, as PROJ's pipeline.cpp raises for its radian unitconvert step
 beside a defmodel step in projected units. A PROJ string deformation step also reads `+xy_grids` and
 `+z_grids`, the horizontal velocities from a CTable2, NTv1, NTv2 or GeoTIFF horizontal shift
-grid and the vertical ones from a GTX or GeoTIFF vertical grid.
+grid and the vertical ones from a GTX or GeoTIFF vertical grid. Its `+grids`, like an
+xyzgridshift step's, is a list read as `grids.cpp` reads it: each point takes the first grid
+that covers it, a leading `@` skips a grid that is not registered, and `null` gives no shift.
+A deformation step whose list registers no grid fails every point as outside the grid, and an
+hgridshift step whose list registers no grid passes every point through, as PROJ does.
 
 Point motion operations (1141 NTv2_Vel, 1139 Gravsoft) run between two coordinate epochs:
 `CandidateOperations::between_epochs(source, source_epoch, target, target_epoch)` searches as

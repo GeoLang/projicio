@@ -3,12 +3,17 @@
 use std::f64::consts::{FRAC_2_PI, FRAC_PI_2};
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::projection::epsg_method::math::no_inverse_operation;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
 struct VanDerGrintenIV;
 
 impl ClassicProjection for VanDerGrintenIV {
+    fn has_inverse(&self) -> bool {
+        false
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         const TOL: f64 = 1e-10;
         if lp.phi.abs() < TOL {
@@ -46,9 +51,7 @@ impl ClassicProjection for VanDerGrintenIV {
 
     fn inverse(&self, _xy: Coord) -> Result<LambdaPhi, Error> {
         // vandg4.cpp has no inverse, and pj_inv fails with PROJ_ERR_OTHER_NO_INVERSE_OP
-        Err(Error::ProjectionError(
-            "vandg4 has no inverse operation".to_string(),
-        ))
+        Err(no_inverse_operation("vandg4"))
     }
 }
 

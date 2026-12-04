@@ -37,9 +37,18 @@ const DEFAULT_TOLERANCE: f64 = 0.0005;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Setup {
-    CrsPair { source: u32, target: u32 },
-    ProjString { operation: String },
-    OperationUrn { urn: String },
+    CrsPair {
+        source: u32,
+        target: u32,
+    },
+    ProjString {
+        operation: String,
+        // the value of gie.cpp's use_proj4_init_rules command, given to proj_context_use_proj4_init_rules before proj_create
+        proj4_init_rules: bool,
+    },
+    OperationUrn {
+        urn: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -485,7 +494,7 @@ fn epsg_code(spec: &str) -> Option<u32> {
     code.parse().ok()
 }
 
-fn operation_setup(operation: &str) -> Setup {
+fn operation_setup(operation: &str, proj4_init_rules: bool) -> Setup {
     if operation.starts_with("urn:") {
         return Setup::OperationUrn {
             urn: operation.to_string(),
@@ -493,6 +502,7 @@ fn operation_setup(operation: &str) -> Setup {
     }
     Setup::ProjString {
         operation: operation.to_string(),
+        proj4_init_rules,
     }
 }
 
@@ -592,6 +602,8 @@ pub fn parse(text: &str) -> Result<Vec<Case>, String> {
     let mut crs_source = None;
     let mut crs_target = None;
     let mut settings = Settings::default();
+    // gie.cpp keeps use_proj4_init_rules from the command to the end of the run, starting false
+    let mut proj4_init_rules = false;
     let mut accept = Coordinate {
         values: [0.0; 4],
         dimensions: 0,
@@ -599,7 +611,7 @@ pub fn parse(text: &str) -> Result<Vec<Case>, String> {
     for Command { tag, args, line } in read_commands(text)? {
         match tag {
             "operation" => {
-                setup = Some(operation_setup(&args));
+                setup = Some(operation_setup(&args, proj4_init_rules));
                 block += 1;
                 settings = Settings::default();
             }
@@ -654,6 +666,7 @@ pub fn parse(text: &str) -> Result<Vec<Case>, String> {
                     settings.required_grids.push(grid.to_string());
                 }
             }
+            "use_proj4_init_rules" => proj4_init_rules = args == "true",
             "skip" => break,
             _ => {}
         }
@@ -979,7 +992,14 @@ fn expected_failure(errno: Option<ProjErrorCode>, error: Error) -> Outcome {
 
 type BlockPipeline = Option<(usize, ProjPipeline)>;
 
-fn run_proj_string(case: &Case, operation: &str, block_pipeline: &mut BlockPipeline) -> Outcome {
+type PipelineCreation = fn(&str) -> Result<ProjPipeline, Error>;
+
+fn run_proj_string(
+    case: &Case,
+    operation: &str,
+    create: PipelineCreation,
+    block_pipeline: &mut BlockPipeline,
+) -> Outcome {
     if block_pipeline
         .as_ref()
         .is_some_and(|(block, _)| *block != case.block)
@@ -988,7 +1008,7 @@ fn run_proj_string(case: &Case, operation: &str, block_pipeline: &mut BlockPipel
     }
     let pipeline = match block_pipeline {
         Some((_, pipeline)) => pipeline,
-        None => match ProjPipeline::new(operation) {
+        None => match create(operation) {
             Ok(pipeline) => &block_pipeline.insert((case.block, pipeline)).1,
             Err(error) => {
                 // gie counts an operation proj_create refuses as the expected failure, and an operator projicio has not ported is no such refusal
@@ -1057,13 +1077,23 @@ fn run_in_block(case: &Case, axes: &AxisTable, block_pipeline: &mut BlockPipelin
     }
     let (source, target) = match &case.setup {
         Setup::CrsPair { source, target } => (axes.crs_side(*source), axes.crs_side(*target)),
-        Setup::ProjString { operation } => {
-            return run_proj_string(case, operation, block_pipeline);
+        Setup::ProjString {
+            operation,
+            proj4_init_rules,
+        } => {
+            let create: PipelineCreation = if *proj4_init_rules {
+                ProjPipeline::new_with_proj4_init_rules
+            } else {
+                ProjPipeline::new
+            };
+            return run_proj_string(case, operation, create, block_pipeline);
         }
         Setup::OperationUrn { urn } if !operation_grids_registered(urn) => {
             return Outcome::Skipped(SkipReason::RequiredGridNotRegistered);
         }
-        Setup::OperationUrn { urn } => return run_proj_string(case, urn, block_pipeline),
+        Setup::OperationUrn { urn } => {
+            return run_proj_string(case, urn, ProjPipeline::new, block_pipeline);
+        }
     };
     let (source, target) = match case.direction {
         Direction::Forward => (source, target),

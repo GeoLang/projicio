@@ -3,6 +3,7 @@
 use std::f64::consts::{FRAC_PI_2, PI, SQRT_2};
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::projection::epsg_method::math::no_inverse_operation;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -14,6 +15,10 @@ const FYC: f64 = 0.49931;
 struct BoggsEumorphic;
 
 impl ClassicProjection for BoggsEumorphic {
+    fn has_inverse(&self) -> bool {
+        false
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         const ITERATIONS: usize = 20;
         if (lp.phi.abs() - FRAC_PI_2).abs() < EPS {
@@ -38,9 +43,7 @@ impl ClassicProjection for BoggsEumorphic {
 
     fn inverse(&self, _xy: Coord) -> Result<LambdaPhi, Error> {
         // boggs.cpp has no inverse, and pj_inv fails with PROJ_ERR_OTHER_NO_INVERSE_OP
-        Err(Error::ProjectionError(
-            "boggs has no inverse operation".to_string(),
-        ))
+        Err(no_inverse_operation("boggs"))
     }
 }
 

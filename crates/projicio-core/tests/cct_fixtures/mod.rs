@@ -1,15 +1,12 @@
 use projicio_core::horizontal_shift_grid::{self, epsg_grid_operation};
 use projicio_core::{DatumTransformation, GeodeticCoord};
 
-pub fn data_path(file_name: &str) -> String {
-    format!(
-        "{}/tests/data/horizontal_shift_grid/{file_name}",
-        env!("CARGO_MANIFEST_DIR")
-    )
-}
-
 fn rows(code: u32, kind: &str) -> Vec<[f64; 4]> {
-    let text = std::fs::read_to_string(data_path(&format!("epsg_{code}.{kind}.txt"))).unwrap();
+    let text = std::fs::read_to_string(format!(
+        "{}/tests/data/horizontal_shift_grid/epsg_{code}.{kind}.txt",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap();
     text.lines()
         .map(|line| {
             let numbers: Vec<f64> = line

@@ -32,3 +32,7 @@ sterea_bessel	+proj=sterea +lat_0=52.1561605555556 +lon_0=5.38763888888889 +k=0.
 eqearth	+proj=eqearth +lon_0=0 +datum=WGS84 +units=m +type=crs
 poly_aust_sa	+proj=poly +lat_0=0 +lon_0=-54 +x_0=5000000 +y_0=10000000 +ellps=aust_SA +units=m +type=crs
 aeqd_wgs84	+proj=aeqd +lat_0=40 +lon_0=-100 +x_0=0 +y_0=0 +datum=WGS84 +units=m +type=crs
+stere_oblique	+proj=stere +lat_0=45 +lon_0=10 +k=0.9 +x_0=100 +y_0=200 +ellps=GRS80 +units=m +type=crs
+omerc_two_point	+proj=omerc +lat_0=45 +lat_1=40 +lon_1=-10 +lat_2=50 +lon_2=10 +k=0.9996 +x_0=100 +y_0=200 +ellps=GRS80 +units=m +type=crs
+omerc_no_rot	+proj=omerc +no_rot +lat_0=45 +lonc=10 +alpha=30 +k=0.9996 +ellps=GRS80 +type=crs
+tmerc_algo	+proj=tmerc +algo=evenden_snyder +lat_0=0 +lon_0=9 +k=0.9996 +x_0=500000 +ellps=GRS80 +units=m +type=crs

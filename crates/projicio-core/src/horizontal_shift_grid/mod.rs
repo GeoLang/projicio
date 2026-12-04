@@ -29,8 +29,10 @@ use crate::registry::{OperationCode, OperationKind};
 use crate::{DatumTransformation, Ellipsoid, Error, GeodeticCoord, ProjErrorCode, registry};
 pub(crate) use defmodel::DeformationModel;
 use defmodel::MasterFile;
+use deformation::velocity_grid_set;
 pub(crate) use deformation::{
-    DeformationTime, VelocityGridShift, VelocityGrids, horizontal_and_vertical_velocity_grids,
+    DeformationTime, VelocityGridShift, VelocityGrids, east_north_up_velocity_grids,
+    horizontal_and_vertical_velocity_grids,
 };
 use geotiff::{
     GenericShiftGridSet, GeoTiffRaster, generic_shift_grids, horizontal_shift_grids,
@@ -49,6 +51,7 @@ pub use vgridshift::{
     VerticalGridShift, is_vertical_grid_method, vertical_grid_transformation_from_epsg_method,
 };
 pub(crate) use xyzgridshift::GeocentricTranslationGrids;
+use xyzgridshift::{ThreeBandGridList, translation_grid_set};
 
 #[derive(Clone)]
 enum GridFile {
@@ -266,7 +269,7 @@ pub(crate) fn grid_list_entries(list: &str) -> impl Iterator<Item = GridListEntr
     })
 }
 
-pub(crate) fn is_grid_list(file_name: &str) -> bool {
+fn is_grid_list(file_name: &str) -> bool {
     file_name.contains(',') || file_name.starts_with('@') || file_name == NULL_GRID
 }
 
@@ -362,6 +365,10 @@ impl HorizontalGridShiftList {
 
 impl DatumTransformation for HorizontalGridShiftList {
     fn forward(&self, point: GeodeticCoord, _epoch: Option<f64>) -> Result<GeodeticCoord, Error> {
+        // hgridshift.cpp passes every point through unchanged when +grids opened no grid
+        if self.members.is_empty() {
+            return Ok(point);
+        }
         let prepared = prepare_angular_input(point.longitude, point.latitude)?;
         match self.member_at(prepared)? {
             GridListMember::Null => Ok(point),
@@ -372,6 +379,9 @@ impl DatumTransformation for HorizontalGridShiftList {
     }
 
     fn inverse(&self, point: GeodeticCoord, _epoch: Option<f64>) -> Result<GeodeticCoord, Error> {
+        if self.members.is_empty() {
+            return Ok(point);
+        }
         let input = finite_input(point)?;
         match self.member_at(input)? {
             GridListMember::Null => Ok(point),
@@ -415,14 +425,8 @@ fn grid_list<Grids>(
 fn horizontal_grid_shift_list(
     list: &str,
 ) -> Result<Box<dyn DatumTransformation + Send + Sync>, Error> {
-    let members = grid_list(list, GridFile::horizontal_shift_grids)?;
-    if members.is_empty() {
-        return Err(Error::GridError(format!(
-            "none of the grids {list} is registered"
-        )));
-    }
     Ok(Box::new(HorizontalGridShiftList {
-        members,
+        members: grid_list(list, GridFile::horizontal_shift_grids)?,
         list: list.to_string(),
     }))
 }
@@ -551,12 +555,9 @@ pub fn grid_transformation_from_epsg_method(
                     "EPSG method {method_code} needs an interpolation CRS, the source or the target CRS"
                 ))
             })?;
-            let grids = grid
-                .file
-                .generic_shift_grids(&grid.name)
-                .map_err(unusable)?;
+            let grids = translation_grid_set(&grid.file, &grid.name).map_err(unusable)?;
             Box::new(GeocentricTranslationGrids::new(
-                grids,
+                ThreeBandGridList::single(grids),
                 source_ellipsoid,
                 target_ellipsoid,
                 interpolation_crs,
@@ -670,54 +671,56 @@ fn usable_in_its_own_direction(grid: RegisteredGrid, user: &str) -> Result<Regis
     Ok(grid)
 }
 
-pub(crate) fn velocity_grids(file_name: &str) -> Result<VelocityGrids, Error> {
-    // singleoperation.cpp writes the velocity grid methods as a deformation step with +grids
-    let grid = usable_in_its_own_direction(required_grid(file_name)?, "deformation")?;
-    let grids = grid
-        .file
-        .generic_shift_grids(&grid.name)
-        .map_err(|reason| {
-            Error::GridError(format!(
-                "grid {} cannot serve deformation: {reason}",
-                grid.name
-            ))
-        })?;
-    Ok(VelocityGrids::east_north_up(grids))
-}
-
 pub(crate) fn velocity_grid_shift(
     file_name: &str,
     ellipsoid: &Ellipsoid,
     time: DeformationTime,
 ) -> Result<VelocityGridShift, Error> {
-    VelocityGridShift::new(velocity_grids(file_name)?, ellipsoid, time)
+    // singleoperation.cpp writes the velocity grid methods as a deformation step with +grids
+    let grid = usable_in_its_own_direction(required_grid(file_name)?, "deformation")?;
+    let grids = velocity_grid_set(&grid.file, &grid.name).map_err(|reason| {
+        Error::GridError(format!(
+            "grid {} cannot serve deformation: {reason}",
+            grid.name
+        ))
+    })?;
+    VelocityGridShift::new(VelocityGrids::east_north_up(grids), ellipsoid, time)
 }
 
 pub(crate) fn geocentric_translation_grid(
     file_name: &str,
 ) -> Result<GeocentricTranslationGrids, Error> {
+    let grid = usable_in_its_own_direction(required_grid(file_name)?, "xyzgridshift")?;
+    let grids = translation_grid_set(&grid.file, &grid.name).map_err(|reason| {
+        Error::GridError(format!(
+            "grid {} cannot serve xyzgridshift: {reason}",
+            grid.name
+        ))
+    })?;
     // singleoperation.cpp writes this xyzgridshift step with no ellipsoid, grid_ref or multiplier, which leaves pj_init's GRS80, the input CRS and 1
-    proj_geocentric_translation_grid(file_name, &Ellipsoid::GRS80, InterpolationCrs::Source, 1.0)
+    GeocentricTranslationGrids::new(
+        ThreeBandGridList::single(grids),
+        &Ellipsoid::GRS80,
+        &Ellipsoid::GRS80,
+        InterpolationCrs::Source,
+        1.0,
+    )
 }
 
 pub(crate) fn proj_geocentric_translation_grid(
-    file_name: &str,
+    list: &str,
     ellipsoid: &Ellipsoid,
     grid_reference: InterpolationCrs,
     multiplier: f64,
 ) -> Result<GeocentricTranslationGrids, Error> {
-    let grid = usable_in_its_own_direction(required_grid(file_name)?, "xyzgridshift")?;
-    let grids = grid
-        .file
-        .generic_shift_grids(&grid.name)
-        .map_err(|reason| {
-            Error::GridError(format!(
-                "grid {} cannot serve xyzgridshift: {reason}",
-                grid.name
-            ))
-        })?;
-    // xyzgridshift.cpp's cart step, on the step's ellipsoid, places the point in the grid
-    GeocentricTranslationGrids::new(grids, ellipsoid, ellipsoid, grid_reference, multiplier)
+    // xyzgridshift.cpp opens +grids with pj_generic_grid_init, and its cart step, on the step's ellipsoid, places the point in the grid
+    GeocentricTranslationGrids::new(
+        ThreeBandGridList::opened(list, translation_grid_set)?,
+        ellipsoid,
+        ellipsoid,
+        grid_reference,
+        multiplier,
+    )
 }
 
 pub(crate) fn deformation_model(

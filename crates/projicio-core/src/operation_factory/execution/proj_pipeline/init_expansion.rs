@@ -1,8 +1,7 @@
 // adapted from PROJ src/init.cpp (get_init, get_init_string), src/internal.cpp (pj_chomp), src/iso19111/io.cpp (PROJStringParser::createFromPROJString, IPROJStringExportable::exportToPROJString), src/iso19111/crs.cpp (GeodeticCRS::_exportToPROJString, GeodeticCRS::addDatumInfoToPROJString, GeographicCRS::_exportToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap) and src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString, createPROJ4WebMercator) (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::super::METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR;
-use super::{NotExecutable, refused, unported};
-use crate::Ellipsoid;
+use super::{NotExecutable, Proj4InitRules, refused, refused_with, unported};
 use crate::iso19111::authority_factory::create_coordinate_reference_system;
 use crate::iso19111::common::UnitOfMeasure;
 use crate::iso19111::datum::{GeodeticDatum, GeodeticReferenceFrame};
@@ -13,6 +12,7 @@ use crate::iso19111::{
     web_mercator_extension,
 };
 use crate::operation_factory::synthesized::prime_meridian;
+use crate::{Ellipsoid, Error, ProjErrorCode};
 
 // datum.cpp's EPSG_6326, EPSG_6267 and EPSG_6269, which crs.cpp GeodeticCRS::addDatumInfoToPROJString writes by these names
 const PROJ_NAMED_DATUMS: [&str; 3] = ["WGS84", "NAD27", "NAD83"];
@@ -158,22 +158,21 @@ fn chomped(line: &str) -> &str {
     uncommented.trim_matches(|character: char| character.is_ascii_whitespace() || character == ';')
 }
 
-fn init_file_section(
-    step: &PipelineStep,
-    file_name: &str,
-    section: &str,
-) -> Result<String, NotExecutable> {
-    // init.cpp get_init_string
+pub(super) fn init_file_section(init: &str) -> Result<String, String> {
+    // init.cpp get_init_string splits the file name from the section at the last colon
+    let (file_name, section) = init
+        .rsplit_once(':')
+        .ok_or_else(|| "Missing colon in +init".to_string())?;
     let (_, text) = INIT_FILES
         .iter()
         .find(|(name, _)| *name == file_name)
-        .ok_or_else(|| refused(step, &format!("Cannot open {file_name}")))?;
+        .ok_or_else(|| format!("Cannot open {file_name}"))?;
     let mut lines = text.lines().map(chomped);
     // a section starts at a line beginning with <section>, and runs to the next '<'
     let header = format!("<{section}>");
     let first_line = lines
         .find_map(|line| line.strip_prefix(header.as_str()))
-        .ok_or_else(|| refused(step, &format!("Invalid content for {file_name}")))?;
+        .ok_or_else(|| format!("Invalid content for {file_name}"))?;
     let mut definition = first_line.to_string();
     loop {
         if let Some(end) = definition.find('<') {
@@ -188,35 +187,45 @@ fn init_file_section(
     }
 }
 
-pub(super) fn init_expansion(step: &PipelineStep, init: &str) -> Result<String, NotExecutable> {
-    // init.cpp get_init_string splits the file name from the section at the last colon
-    let Some((file, section)) = init.rsplit_once(':') else {
-        return Err(refused(step, "Missing colon in +init"));
+pub(super) fn init_expansion(
+    step: &PipelineStep,
+    init: &str,
+    rules: Proj4InitRules,
+) -> Result<String, NotExecutable> {
+    // init.cpp pj_init_ctx_with_allow_init_epsg refuses a step whose +init= it cannot expand with this error code
+    let cannot_expand =
+        |reason: &str| refused_with(step, ProjErrorCode::InvalidOpWrongSyntax, reason);
+    // init.cpp get_init expands epsg: and IGNF: from proj.db, as PROJ 9.9.0 installs no init file of those names, and only under PROJ.4 init rules
+    let registry_code = init
+        .strip_prefix("epsg:")
+        .map(|code| ("epsg", code))
+        .or_else(|| init.strip_prefix("IGNF:").map(|code| ("IGNF", code)));
+    let Some((authority, code)) = registry_code else {
+        return init_file_section(init).map_err(|reason| cannot_expand(&reason));
     };
-    // init.cpp get_init expands epsg: and IGNF: from proj.db when there is no init file of that name, as in a PROJ 9.9.0 install
-    match file {
-        "epsg" => {}
-        "IGNF" => {
-            return Err(unported(
-                step,
-                &format!(
-                    "+init={init} reads proj.db's IGNF objects, which the registry does not hold"
-                ),
-            ));
-        }
-        _ => return init_file_section(step, file, section),
+    if rules == Proj4InitRules::Disabled {
+        return Err(cannot_expand(&format!("{init} expansion disallowed")));
     }
-    let code: u32 = section
-        .parse()
-        .map_err(|_| refused(step, &format!("crs not found: EPSG:{section}")))?;
-    let crs = create_coordinate_reference_system(code)
-        .map_err(|error| unported(step, &format!("+init={init}: {error}")))?;
+    if authority == "IGNF" {
+        return Err(unported(
+            step,
+            &format!("+init={init} reads proj.db's IGNF objects, which the registry does not hold"),
+        ));
+    }
+    let not_found = || cannot_expand(&format!("crs not found: EPSG:{code}"));
+    let code: u32 = code.parse().map_err(|_| not_found())?;
+    let crs = match create_coordinate_reference_system(code) {
+        Ok(crs) => crs,
+        Err(Error::NoSuchAuthorityCode { .. }) => return Err(not_found()),
+        Err(error) => return Err(unported(step, &format!("+init={init}: {error}"))),
+    };
     crs_proj_string(step, &crs)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operation_factory::ProjPipeline;
 
     fn expansion(code: &str) -> String {
         let init = format!("epsg:{code}");
@@ -225,7 +234,7 @@ mod tests {
             inverted: false,
             parameters: Vec::new(),
         };
-        init_expansion(&step, &init).unwrap()
+        init_expansion(&step, &init, Proj4InitRules::Enabled).unwrap()
     }
 
     #[test]
@@ -247,5 +256,89 @@ mod tests {
         ] {
             assert_eq!(expansion(code), expected, "EPSG:{code}");
         }
+    }
+
+    const NEAR_METRES: f64 = 1e-4;
+
+    fn projected(definition: &str) -> [f64; 3] {
+        let pipeline =
+            ProjPipeline::new(definition).unwrap_or_else(|error| panic!("{definition}: {error}"));
+        let [x, y, z, _] = pipeline
+            .forward([
+                (-104.0_f64).to_radians(),
+                32.0_f64.to_radians(),
+                0.0,
+                f64::INFINITY,
+            ])
+            .unwrap_or_else(|error| panic!("{definition}: {error}"));
+        [x, y, z]
+    }
+
+    fn assert_projected(definition: &str, expected: [f64; 3]) {
+        let actual = projected(definition);
+        let close = actual
+            .iter()
+            .zip(&expected)
+            .all(|(actual, expected)| (actual - expected).abs() <= NEAR_METRES);
+        assert!(close, "{definition}: {actual:?} is not {expected:?}");
+    }
+
+    #[test]
+    fn init_outside_a_pipeline_runs_the_expansion_followed_by_the_step_words() {
+        // proj990.sh cct -d 9 at -104 32 0 with each definition, the +proj=merc after the expansion's +proj=tmerc being unread
+        let tmerc = [196494.929015006, 110916.579922783, 0.000029365];
+        assert_projected("+init=nad83:3001", tmerc);
+        assert_projected("+proj=merc +init=nad83:3001", tmerc);
+        assert_projected(
+            "+init=nad83:3001 +units=us-ft",
+            [644667.112943399, 363898.812629998, 0.000096340],
+        );
+    }
+
+    #[test]
+    fn init_beside_a_proj_or_before_the_first_step_expands_into_that_step() {
+        // proj990.sh cct -d 9 at -104 32 0 prints the same merc point for both
+        let merc = [202103.123613188, 3740330.052662643, 0.000029365];
+        assert_projected("+proj=pipeline +step +proj=merc +init=nad83:3001", merc);
+        assert_projected("+proj=pipeline +init=nad83:3001 +step +proj=merc", merc);
+    }
+
+    #[test]
+    fn init_epsg_is_refused_without_proj4_init_rules_and_reads_the_registry_with_them() {
+        // proj990.sh cct refuses both definitions with error 1025, and with PROJ_USE_PROJ4_INIT_RULES=YES runs +init=epsg:2154 +inv, printing 3 46.5 0 at 700000 6600000 0
+        for definition in [
+            "+init=epsg:2154",
+            "+proj=pipeline +step +init=epsg:2154 +inv +step +proj=affine +s11=2",
+        ] {
+            assert!(
+                matches!(
+                    ProjPipeline::new(definition),
+                    Err(Error::Proj {
+                        code: ProjErrorCode::InvalidOpWrongSyntax,
+                        ..
+                    })
+                ),
+                "{definition}"
+            );
+        }
+        let inverse = ProjPipeline::new_with_proj4_init_rules("+init=epsg:2154 +inv").unwrap();
+        let [longitude, latitude, _, _] = inverse
+            .forward([700000.0, 6600000.0, 0.0, f64::INFINITY])
+            .unwrap();
+        assert!((longitude.to_degrees() - 3.0).abs() < 1e-9, "{longitude}");
+        assert!((latitude.to_degrees() - 46.5).abs() < 1e-9, "{latitude}");
+    }
+
+    #[test]
+    fn init_epsg_definition_under_proj4_init_rules_is_a_crs_that_fails_every_point() {
+        // PROJ_USE_PROJ4_INIT_RULES=YES proj990.sh cct +init=epsg:2154 prints "Object is not a coordinate operation" with error 1027 at 2 49 0
+        let crs = ProjPipeline::new_with_proj4_init_rules("+init=epsg:2154").unwrap();
+        assert!(matches!(
+            crs.forward([2.0, 49.0, 0.0, f64::INFINITY]),
+            Err(Error::Proj {
+                code: ProjErrorCode::InvalidOpIllegalArgValue,
+                ..
+            })
+        ));
     }
 }

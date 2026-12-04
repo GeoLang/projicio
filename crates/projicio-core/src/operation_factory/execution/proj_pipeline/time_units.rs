@@ -44,18 +44,9 @@ fn day_number_in_year(year: i64, month: u64, day: u64) -> u64 {
 
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub(super) fn decimal_year_now() -> Result<f64, String> {
-    // param.cpp pj_parse_t_final counts the day of the year in local time, one day off from the UTC day below for the hours around midnight
-    let seconds = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| format!("+t_final=now: the clock is before 1970: {error}"))?
-        .as_secs();
-    let mut day_in_year = (seconds / 86_400) as i64;
-    let mut year = 1970;
-    while day_in_year >= days_in_year(year) {
-        day_in_year -= days_in_year(year);
-        year += 1;
-    }
-    Ok(year as f64 + day_in_year as f64 / days_in_year(year) as f64)
+    // param.cpp pj_parse_t_final divides localtime_r's zero-based day of the year by the days in the year
+    let now = jiff::ZonedDateTime::now();
+    Ok(f64::from(now.year()) + f64::from(now.day_of_year() - 1) / f64::from(now.days_in_year()))
 }
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]

@@ -5,8 +5,10 @@ use super::nzmg::NewZealandMapGrid;
 use super::omerc::ObliqueMercator;
 use super::stere::Stereographic;
 use super::tmerc::TransverseMercator;
-use super::{ClassicProjection, EllipsoidConstants, Origin, Parameters, boxed, krovak, nzmg};
-use crate::{Ellipsoid, Error, Projection};
+use super::{
+    ClassicProjection, EllipsoidConstants, EpsgMethodProjection, Origin, Parameters, krovak, nzmg,
+};
+use crate::{Ellipsoid, Error};
 
 pub(crate) use super::krovak::KrovakAxes;
 pub(crate) use super::omerc::{CentralLine, ObliqueMercatorDefinition};
@@ -16,7 +18,7 @@ pub(crate) fn czech_krovak(
     method_code: u32,
     parameters: &[(u32, f64)],
     ellipsoid: &Ellipsoid,
-) -> Result<Box<dyn Projection + Send + Sync>, Error> {
+) -> Result<EpsgMethodProjection, Error> {
     // krovak.cpp's +czech keeps the westing and southing that io.cpp reads as the axes of EPSG's Krovak
     let parameters = Parameters {
         method_code,
@@ -31,10 +33,10 @@ pub(crate) fn transverse_mercator(
     origin: Origin,
     algorithm: TransverseMercatorAlgorithm,
     ellipsoid: &Ellipsoid,
-) -> Result<Box<dyn Projection + Send + Sync>, Error> {
+) -> Result<EpsgMethodProjection, Error> {
     let shape = EllipsoidConstants::from_ellipsoid(ellipsoid)?;
     let tmerc = TransverseMercator::new(&shape, phi0, k0, algorithm);
-    Ok(boxed(ellipsoid, shape.a, origin, tmerc))
+    Ok(EpsgMethodProjection::new(ellipsoid, shape.a, origin, tmerc))
 }
 
 pub(crate) fn stereographic(
@@ -43,10 +45,10 @@ pub(crate) fn stereographic(
     k0: f64,
     origin: Origin,
     ellipsoid: &Ellipsoid,
-) -> Result<Box<dyn Projection + Send + Sync>, Error> {
+) -> Result<EpsgMethodProjection, Error> {
     let shape = EllipsoidConstants::from_ellipsoid(ellipsoid)?;
     let stere = Stereographic::new(&shape, phi0, latitude_of_true_scale, k0);
-    Ok(boxed(ellipsoid, shape.a, origin, stere))
+    Ok(EpsgMethodProjection::new(ellipsoid, shape.a, origin, stere))
 }
 
 pub(crate) fn oblique_mercator(
@@ -54,7 +56,7 @@ pub(crate) fn oblique_mercator(
     x0: f64,
     y0: f64,
     ellipsoid: &Ellipsoid,
-) -> Result<Box<dyn Projection + Send + Sync>, Error> {
+) -> Result<EpsgMethodProjection, Error> {
     let shape = EllipsoidConstants::from_ellipsoid(ellipsoid)?;
     let omerc = ObliqueMercator::new(&shape, definition)?;
     // omerc.cpp sets lam0 from its central line and ignores +lon_0
@@ -63,17 +65,17 @@ pub(crate) fn oblique_mercator(
         x0,
         y0,
     };
-    Ok(boxed(ellipsoid, shape.a, origin, omerc))
+    Ok(EpsgMethodProjection::new(ellipsoid, shape.a, origin, omerc))
 }
 
-pub(crate) fn new_zealand_map_grid(ellipsoid: &Ellipsoid) -> Box<dyn Projection + Send + Sync> {
+pub(crate) fn new_zealand_map_grid(ellipsoid: &Ellipsoid) -> EpsgMethodProjection {
     // nzmg.cpp forces the International 1924 major axis and the grid's own origin whatever the definition gives
     let origin = Origin {
         lam0: nzmg::LONGITUDE_OF_ORIGIN_DEGREES.to_radians(),
         x0: nzmg::FALSE_EASTING,
         y0: nzmg::FALSE_NORTHING,
     };
-    boxed(
+    EpsgMethodProjection::new(
         ellipsoid,
         nzmg::SEMI_MAJOR_AXIS,
         origin,

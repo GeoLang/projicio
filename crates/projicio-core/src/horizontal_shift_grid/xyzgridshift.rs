@@ -1,17 +1,86 @@
 // adapted from PROJ src/transformations/xyzgridshift.cpp and src/grids.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::f64::consts::PI;
+use std::sync::Arc;
 
-use super::InterpolationCrs;
-use super::geotiff::GenericShiftGridSet;
+use super::geotiff::{GenericShiftGrid, GenericShiftGridSet};
 use super::grid::outside_grid;
+use super::{GridFile, GridListMember, InterpolationCrs, grid_list};
 use crate::datum_transformation::{DatumTransformation, GeocentricConversion, GeodeticCoord};
 use crate::projection::epsg_method::LambdaPhi;
 use crate::{Ellipsoid, Error, GeocentricCoord};
 
-fn translation_bands(grids: &GenericShiftGridSet, index: usize) -> Result<[usize; 3], String> {
+pub(super) struct ThreeBandGridSet {
+    grids: GenericShiftGridSet,
+    // by grid index, failing only when a point falls in that grid
+    bands: Vec<Result<[usize; 3], String>>,
+}
+
+impl ThreeBandGridSet {
+    pub(super) fn new(
+        grids: GenericShiftGridSet,
+        bands_of: fn(&GenericShiftGrid) -> Result<[usize; 3], String>,
+    ) -> Self {
+        let bands = grids.grids.iter().map(bands_of).collect();
+        Self { grids, bands }
+    }
+}
+
+// grids.cpp's ListOfGenericGrids as deformation.cpp's +grids and xyzgridshift.cpp read it, three values a node
+pub(super) struct ThreeBandGridList {
+    members: Vec<GridListMember<ThreeBandGridSet>>,
+    list: String,
+}
+
+impl ThreeBandGridList {
+    pub(super) fn single(set: Arc<ThreeBandGridSet>) -> Self {
+        Self {
+            list: set.grids.name.clone(),
+            members: vec![GridListMember::Grids(set)],
+        }
+    }
+
+    pub(super) fn opened(
+        list: &str,
+        open: fn(&GridFile, &str) -> Result<Arc<ThreeBandGridSet>, String>,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            members: grid_list(list, open)?,
+            list: list.to_string(),
+        })
+    }
+
+    pub(super) fn values_at(&self, location: LambdaPhi) -> Result<[f64; 3], Error> {
+        // grids.cpp pj_find_generic_grid takes the first set with a grid at the point, and the null grid's values are 0
+        for member in &self.members {
+            let set = match member {
+                GridListMember::Null => return Ok([0.0; 3]),
+                GridListMember::Grids(set) => set,
+            };
+            let Some(index) = set.grids.grid_at(None, location) else {
+                continue;
+            };
+            let bands = set.bands[index]
+                .as_ref()
+                .map_err(|reason| Error::GridError(format!("grid {}: {reason}", set.grids.name)))?;
+            return bilinear_three_bands(&set.grids, index, location, *bands);
+        }
+        Err(outside_grid(&self.list, location))
+    }
+}
+
+pub(super) fn translation_grid_set(
+    file: &GridFile,
+    name: &str,
+) -> Result<Arc<ThreeBandGridSet>, String> {
+    Ok(Arc::new(ThreeBandGridSet::new(
+        file.generic_shift_grids(name)?,
+        translation_bands,
+    )))
+}
+
+fn translation_bands(grid: &GenericShiftGrid) -> Result<[usize; 3], String> {
     // xyzgridshift.cpp get_grid_values
-    let grid = &grids.grids[index];
     let band_count = grid.raster.band_count();
     if band_count < 3 {
         return Err("xyzgridshift: grid has not enough samples".into());
@@ -32,7 +101,7 @@ fn translation_bands(grids: &GenericShiftGridSet, index: usize) -> Result<[usize
     Ok(bands)
 }
 
-pub(super) fn bilinear_three_bands(
+fn bilinear_three_bands(
     grids: &GenericShiftGridSet,
     index: usize,
     location: LambdaPhi,
@@ -82,9 +151,7 @@ pub(super) fn bilinear_three_bands(
 }
 
 pub(crate) struct GeocentricTranslationGrids {
-    grids: GenericShiftGridSet,
-    // one per grid of grids, by index
-    translation_bands: Vec<[usize; 3]>,
+    grids: ThreeBandGridList,
     source: GeocentricConversion,
     target: GeocentricConversion,
     // xyzgridshift.cpp's own cart step, on the ellipsoid of the interpolation CRS
@@ -96,23 +163,18 @@ pub(crate) struct GeocentricTranslationGrids {
 
 impl GeocentricTranslationGrids {
     pub(super) fn new(
-        grids: GenericShiftGridSet,
+        grids: ThreeBandGridList,
         source_ellipsoid: &Ellipsoid,
         target_ellipsoid: &Ellipsoid,
         interpolation_crs: InterpolationCrs,
         multiplier: f64,
     ) -> Result<Self, Error> {
-        let translation_bands = (0..grids.grids.len())
-            .map(|index| translation_bands(&grids, index))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|reason| Error::GridError(format!("grid {}: {reason}", grids.name)))?;
         let grid_ellipsoid = match interpolation_crs {
             InterpolationCrs::Source => source_ellipsoid,
             InterpolationCrs::Target => target_ellipsoid,
         };
         Ok(Self {
             grids,
-            translation_bands,
             source: GeocentricConversion::new(source_ellipsoid)?,
             target: GeocentricConversion::new(target_ellipsoid)?,
             grid_frame: GeocentricConversion::new(grid_ellipsoid)?,
@@ -128,12 +190,7 @@ impl GeocentricTranslationGrids {
             lambda: geodetic.longitude,
             phi: geodetic.latitude,
         };
-        let index = self
-            .grids
-            .grid_at(None, location)
-            .ok_or_else(|| outside_grid(&self.grids.name, location))?;
-        let translation =
-            bilinear_three_bands(&self.grids, index, location, self.translation_bands[index])?;
+        let translation = self.grids.values_at(location)?;
         Ok(translation.map(|component| component * self.multiplier))
     }
 

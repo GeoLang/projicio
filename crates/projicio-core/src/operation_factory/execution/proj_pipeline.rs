@@ -29,23 +29,25 @@ use crate::datum_transformation::{
 };
 use crate::horizontal_shift_grid::{
     DeformationModel, DeformationTime, GeocentricTranslationGrids, GridInterpolation, HeightOffset,
-    InterpolationCrs, TinShift, VelocityGridShift, VerticalGridShift,
-    grid_transformation_from_epsg_method, horizontal_and_vertical_velocity_grids, is_grid_list,
-    proj_geocentric_translation_grid, proj_grid_shift, proj_vertical_grid_shift, velocity_grids,
+    InterpolationCrs, TinShift, VelocityGridShift, VerticalGridShift, east_north_up_velocity_grids,
+    grid_transformation_from_epsg_method, horizontal_and_vertical_velocity_grids,
+    proj_geocentric_translation_grid, proj_grid_shift, proj_vertical_grid_shift,
 };
-use crate::iso19111::authority_factory::create_coordinate_operation_from_urn;
-use crate::iso19111::proj_name_has_epsg_method;
+use crate::iso19111::authority_factory::{
+    create_coordinate_operation_from_urn, create_coordinate_reference_system,
+};
 use crate::iso19111::proj_pipeline::{PipelineStep, StepParameter, parse_pipeline, written};
 use crate::iso19111::{Crs, proj_named_ellipsoid, words};
+use crate::iso19111::{proj_name_has_epsg_method, proj_string_extension};
 use crate::projection::by_proj_name::{
-    ProjNamedProjection, ProjectionParameters, SetupError, latitude_of_origin_and_scale,
-    proj_named_projection,
+    ProjNamedProjection, ProjectionParameters, SETUPS_SETTING_ES_TO_ZERO, SetupError,
+    latitude_of_origin_and_scale, proj_named_projection,
 };
-use crate::projection::epsg_method::Origin;
 use crate::projection::epsg_method::math::{adjlon, prepare_angular_input};
+use crate::projection::epsg_method::{EpsgMethodProjection, Origin, epsg_method_projection};
 use crate::{
     Coord, Coord3d, DatumTransformation, Ellipsoid, Error, GeocentricCoord, GeodeticCoord,
-    Geographic, ProjErrorCode, Projection, from_epsg_method,
+    Geographic, ProjErrorCode, Projection,
 };
 
 mod ellipsoid_set;
@@ -181,6 +183,21 @@ impl StepOperation {
         // axisswap.cpp alone also sets skip_fwd_finalize and skip_inv_finalize
         matches!(self, StepOperation::AxisSwap(_))
     }
+
+    fn has_forward(&self) -> bool {
+        match self {
+            StepOperation::ProjNamedProjection(projection) => projection.has_forward(),
+            _ => true,
+        }
+    }
+
+    fn has_inverse(&self) -> bool {
+        match self {
+            StepOperation::Affine(affine) => affine.has_inverse(),
+            StepOperation::ProjNamedProjection(projection) => projection.has_inverse(),
+            _ => true,
+        }
+    }
 }
 
 struct StepOperator {
@@ -203,6 +220,7 @@ struct CommonParameters {
     over: bool,
     // init.cpp's +geoc on an ellipsoid
     geocentric_latitude: Option<GeocentricLatitude>,
+    datum_shift: Cs2csDatumShift,
 }
 
 fn has_huge_value(point: &[f64; 4]) -> bool {
@@ -247,7 +265,7 @@ impl CommonParameters {
             return Err(Error::ProjectionError("HUGE_VAL coordinate".to_string()));
         }
         if input != Radians {
-            return Ok(point);
+            return self.datum_shift.cartesian_prepared(point, input);
         }
         let [longitude, latitude, z, t] = point;
         let prepared = prepare_angular_input(longitude, latitude)?;
@@ -256,9 +274,16 @@ impl CommonParameters {
         } else {
             prepared.lambda
         };
+        // fwd.cpp fwd_prepare converts a geocentric latitude before the datum shift, and takes off +pm and +lon_0 after it
+        let [longitude, latitude, z, t] = self.datum_shift.shifted_from_wgs84([
+            longitude,
+            self.geographic_latitude(prepared.phi),
+            z,
+            t,
+        ])?;
         Ok([
             self.adjusted_longitude(longitude - self.prime_meridian - self.longitude_origin),
-            self.geographic_latitude(prepared.phi),
+            latitude,
             z,
             t,
         ])
@@ -328,6 +353,7 @@ impl CommonParameters {
                 reason: "HUGE_VAL coordinate".to_string(),
             });
         }
+        let point = self.datum_shift.time_for_helmert(point);
         let point = match &self.axis_swap {
             Some(axis_swap) => axis_swap.inverse(point),
             None => point,
@@ -348,18 +374,23 @@ impl CommonParameters {
         })
     }
 
-    fn inverse_finalized(&self, point: [f64; 4], output: CoordinateUnits) -> [f64; 4] {
-        // inv.cpp inv_finalize
+    fn inverse_finalized(
+        &self,
+        point: [f64; 4],
+        output: CoordinateUnits,
+    ) -> Result<[f64; 4], Error> {
+        // inv.cpp inv_finalize adds back +pm and +lon_0 before the datum shift, and converts to a geocentric latitude after it
         if output != Radians {
-            return point;
+            return Ok(point);
         }
         let [longitude, latitude, z, t] = point;
-        [
+        let [longitude, latitude, z, t] = self.datum_shift.shifted_to_wgs84([
             self.adjusted_longitude(longitude + self.prime_meridian + self.longitude_origin),
-            self.geocentric_latitude(latitude),
+            latitude,
             z,
             t,
-        ]
+        ])?;
+        Ok([longitude, self.geocentric_latitude(latitude), z, t])
     }
 }
 
@@ -371,7 +402,6 @@ struct CompiledStep {
     left: CoordinateUnits,
     right: CoordinateUnits,
     common: CommonParameters,
-    datum_shift: Cs2csDatumShift,
 }
 
 impl CompiledStep {
@@ -390,7 +420,6 @@ impl CompiledStep {
         let point = if self.operation.skips_prepare() {
             point
         } else {
-            let point = self.datum_shift.forward_prepared(point, self.left)?;
             self.common.forward_prepared(point, self.left)?
         };
         let point = self.operation.apply(point, true, stacks)?;
@@ -405,20 +434,19 @@ impl CompiledStep {
         let point = if self.operation.skips_prepare() {
             point
         } else {
-            let point = self.datum_shift.time_for_helmert(point);
             self.common.inverse_prepared(point, self.right)?
         };
         let point = self.operation.apply(point, false, stacks)?;
         if self.operation.skips_finalize() {
             return Ok(point);
         }
-        let point = self.common.inverse_finalized(point, self.left);
-        self.datum_shift.inverse_finalized(point, self.left)
+        self.common.inverse_finalized(point, self.left)
     }
 }
 
 pub struct ProjPipeline {
-    steps: Vec<CompiledStep>,
+    // None for the PJ c_api.cpp pj_obj_create gives a CRS
+    steps: Option<Vec<CompiledStep>>,
     ellipsoid: Ellipsoid,
 }
 
@@ -450,7 +478,13 @@ fn number(step: &PipelineStep, key: &str) -> Result<Option<f64>, NotExecutable> 
 }
 
 fn degrees_in_radians(step: &PipelineStep, key: &str) -> Result<Option<f64>, NotExecutable> {
-    Ok(number(step, key)?.map(f64::to_radians))
+    if !step.has(key) {
+        return Ok(None);
+    }
+    ProjectionParameters::new(&step.parameters)
+        .radians(key)
+        .map(Some)
+        .map_err(|error| setup_failure(step, error))
 }
 
 fn append_parameter(definition: &mut String, parameter: &StepParameter) {
@@ -539,29 +573,20 @@ fn step_flag(step: &PipelineStep, key: &str) -> Result<bool, NotExecutable> {
 fn common_parameters(
     step: &PipelineStep,
     operation: &StepOperation,
+    datum_shift: Cs2csDatumShift,
 ) -> Result<CommonParameters, NotExecutable> {
+    // init.cpp refuses these for every step, before the setup function of the step
+    latitude_of_origin_and_scale(&ProjectionParameters::new(&step.parameters))
+        .map_err(|error| setup_failure(step, error))?;
     let over = match operation {
         // calcofi.cpp sets over in its setup function, after init.cpp reads +over
         StepOperation::ProjNamedProjection(projection) => projection.over,
         _ => step_flag(step, "over")?,
     };
-    // the EPSG method projections wrap longitudes themselves
-    if over && matches!(operation, StepOperation::Projection(_)) {
-        return Err(unported(
-            step,
-            "+over on a projection with an EPSG method is not ported",
-        ));
-    }
-    let geocentric = step_flag(step, "geoc")?;
-    let projection_step = matches!(
-        operation,
-        StepOperation::Projection(_) | StepOperation::ProjNamedProjection(_)
-    );
-    // pj_geocentric_latitude reads es after the projection's setup function, which sets it to zero for spherical projections
-    if geocentric && projection_step {
-        return Err(unported(step, "+geoc on a projection is not ported"));
-    }
-    let geocentric_latitude = if geocentric {
+    // pj_geocentric_latitude reads es after the projection's setup function, and leaves the latitude as it is where the setup sets es to zero
+    let setup_sets_es_to_zero = matches!(operation, StepOperation::ProjNamedProjection(_))
+        && SETUPS_SETTING_ES_TO_ZERO.contains(&step.name.as_str());
+    let geocentric_latitude = if step_flag(step, "geoc")? && !setup_sets_es_to_zero {
         Some(GeocentricLatitude {
             es: step_ellipsoid(step)?.e2(),
         })
@@ -602,6 +627,7 @@ fn common_parameters(
             .transpose()?,
         over,
         geocentric_latitude,
+        datum_shift,
     })
 }
 
@@ -839,7 +865,7 @@ struct KrovakSetup {
 
 fn krovak_setup(step: &PipelineStep) -> Result<KrovakSetup, NotExecutable> {
     let degrees = |key: &str, default: f64| -> Result<f64, NotExecutable> {
-        Ok(number(step, key)?.map_or(default, f64::to_radians))
+        Ok(degrees_in_radians(step, key)?.unwrap_or(default))
     };
     let scale_factor = match number(step, "k_0")? {
         Some(scale) => scale,
@@ -864,13 +890,19 @@ fn krovak_axes(step: &PipelineStep) -> KrovakAxes {
     }
 }
 
+fn with_over_of_step(
+    step: &PipelineStep,
+    mut projection: EpsgMethodProjection,
+) -> Result<EpsgMethodProjection, NotExecutable> {
+    projection.over = step_flag(step, "over")?;
+    Ok(projection)
+}
+
 fn krovak(step: &PipelineStep, method_code: u32) -> Result<StepOperator, NotExecutable> {
     // krovak.cpp krovak_setup: Bessel always, and a pseudo standard parallel of 78.5 degrees whatever the string gives
     let setup = krovak_setup(step)?;
-    let colatitude_of_cone_axis = number(step, "alpha")?.map_or(
-        KROVAK_COLATITUDE_OF_CONE_AXIS_DEGREES.to_radians(),
-        f64::to_radians,
-    );
+    let colatitude_of_cone_axis = degrees_in_radians(step, "alpha")?
+        .unwrap_or(KROVAK_COLATITUDE_OF_CONE_AXIS_DEGREES.to_radians());
     let parameters = [
         (
             PARAMETER_LATITUDE_OF_PROJECTION_CENTRE,
@@ -893,14 +925,14 @@ fn krovak(step: &PipelineStep, method_code: u32) -> Result<StepOperator, NotExec
         .ok_or_else(|| unported(step, "ellps.cpp has no bessel ellipsoid"))?;
     let projection = match krovak_axes(step) {
         KrovakAxes::WestingSouthing => czech_krovak(method_code, &parameters, &bessel),
-        KrovakAxes::EastingNorthing => from_epsg_method(method_code, &parameters, &bessel),
+        KrovakAxes::EastingNorthing => epsg_method_projection(method_code, &parameters, &bessel),
     }
     .map_err(|error| match error {
         Error::Proj { code, reason } => refused_with(step, code, &reason),
         other => unported(step, &other.to_string()),
     })?;
     let projection = KrovakFromProjString {
-        projection,
+        projection: Box::new(with_over_of_step(step, projection)?),
         x0: setup.origin.x0,
         y0: setup.origin.y0,
         bessel_over_string_semi_major_axis: bessel.a / step_ellipsoid(step)?.a,
@@ -913,7 +945,7 @@ fn krovak(step: &PipelineStep, method_code: u32) -> Result<StepOperator, NotExec
 }
 
 // init.cpp, fwd.cpp and inv.cpp handle these around the projection, so the projection's own definition leaves them out
-const PARAMETERS_OUTSIDE_THE_CONVERSION: [&str; 9] = [
+const PARAMETERS_OUTSIDE_THE_CONVERSION: [&str; 11] = [
     "units",
     "to_meter",
     "vunits",
@@ -923,6 +955,8 @@ const PARAMETERS_OUTSIDE_THE_CONVERSION: [&str; 9] = [
     "lon_wrap",
     "z_0",
     "t_0",
+    "over",
+    "geoc",
 ];
 
 // the setups of these never read the phi0 init.cpp sets from +lat_0, which io.cpp's PROJ string reader refuses for their EPSG methods
@@ -940,8 +974,6 @@ fn projection(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
             operation: StepOperation::ProjNamedProjection(projection),
         });
     }
-    latitude_of_origin_and_scale(&ProjectionParameters::new(&step.parameters))
-        .map_err(|error| setup_failure(step, error))?;
     // io.cpp's PROJ string reader maps the projection and its parameters to an EPSG conversion, which from_epsg_method runs on the ellipsoid ell_set.cpp gives, spherification included
     let mut definition = format!("+proj={}", step.name);
     let ignores_latitude_of_origin =
@@ -961,8 +993,10 @@ fn projection(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
     if !suppressed {
         definition.push_str(" +ellps=GRS80");
     }
-    let crs =
-        Crs::from_proj_string(&definition).map_err(|error| unported(step, &error.to_string()))?;
+    let crs = Crs::from_proj_string(&definition).map_err(|error| match error {
+        Error::Proj { code, reason } => refused_with(step, code, &reason),
+        other => unported(step, &other.to_string()),
+    })?;
     let projected = match crs {
         Crs::Projected(projected) => projected,
         other => {
@@ -972,12 +1006,19 @@ fn projection(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
             ));
         }
     };
+    // the projection's setup reads parameters the EPSG conversion leaves out
+    if let Some(extension) = proj_string_extension(&projected.remarks) {
+        return Err(unported(
+            step,
+            &format!("{extension} has parameters its EPSG conversion leaves out"),
+        ));
+    }
     let method = method_code(&projected.conversion.method)?;
     // the PROJ setups of these methods refuse the definitions from_epsg_method refuses
     let projection = conversion_projection(&projected.conversion, &method, &ellipsoid)
         .map_err(|error| refused(step, &error.reason))?;
     Ok(StepOperator {
-        operation: StepOperation::Projection(projection),
+        operation: StepOperation::Projection(Box::new(with_over_of_step(step, projection)?)),
         left: Radians,
         right: Projected,
     })
@@ -1218,14 +1259,6 @@ fn grids_parameter(step: &PipelineStep) -> Result<&str, NotExecutable> {
     })
 }
 
-fn single_grid(step: &PipelineStep) -> Result<&str, NotExecutable> {
-    let grids = grids_parameter(step)?;
-    if is_grid_list(grids) {
-        return Err(unported(step, "a list of grids is not ported"));
-    }
-    Ok(grids)
-}
-
 fn grid_shift(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
     let grids = grids_parameter(step)?;
     let interpolation = match step.value("interpolation") {
@@ -1341,7 +1374,7 @@ fn deformation(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
         step.value("xy_grids"),
         step.value("z_grids"),
     ) {
-        (true, _, _) => velocity_grids(single_grid(step)?),
+        (true, _, _) => east_north_up_velocity_grids(grids_parameter(step)?),
         (false, Some(horizontal), Some(vertical)) => {
             horizontal_and_vertical_velocity_grids(horizontal, vertical)
         }
@@ -1393,15 +1426,11 @@ fn geocentric_translation(step: &PipelineStep) -> Result<StepOperator, NotExecut
         Some("output_crs") => InterpolationCrs::Target,
         Some(_) => return Err(refused(step, "unusupported value for grid_ref")),
     };
-    let file_name = single_grid(step)?;
+    let list = grids_parameter(step)?;
     let multiplier = number(step, "multiplier")?.unwrap_or(1.0);
-    let grids = proj_geocentric_translation_grid(
-        file_name,
-        &step_ellipsoid(step)?,
-        grid_reference,
-        multiplier,
-    )
-    .map_err(grid_not_executable)?;
+    let grids =
+        proj_geocentric_translation_grid(list, &step_ellipsoid(step)?, grid_reference, multiplier)
+            .map_err(grid_not_executable)?;
     Ok(StepOperator {
         operation: StepOperation::GeocentricTranslationGrid(grids),
         left: Cartesian,
@@ -1528,7 +1557,10 @@ fn step_operator(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
         "krovak" => krovak(step, METHOD_KROVAK_NORTH_ORIENTATED)?,
         "mod_krovak" => krovak(step, METHOD_KROVAK_MODIFIED_NORTH_ORIENTATED)?,
         "nzmg" => StepOperator {
-            operation: StepOperation::Projection(new_zealand_map_grid(&step_ellipsoid(step)?)),
+            operation: StepOperation::Projection(Box::new(with_over_of_step(
+                step,
+                new_zealand_map_grid(&step_ellipsoid(step)?),
+            )?)),
             left: Radians,
             right: Projected,
         },
@@ -1553,8 +1585,8 @@ fn compiled(step: &PipelineStep) -> Result<CompiledStep, NotExecutable> {
     let step = with_datum_parameters(step)?;
     let datum_shift = Cs2csDatumShift::new(&step)?;
     let without_datum = without_datum_parameters(&step);
-    // helmert.cpp reads +towgs84 as its own terms as well
-    let operator_step = if step.name == "helmert" {
+    // helmert.cpp reads +towgs84 as helmert's own terms, and refuses it beside convention=coordinate_frame for helmert and molobadekas
+    let operator_step = if step.name == "helmert" || step.name == "molobadekas" {
         &step
     } else {
         &without_datum
@@ -1564,7 +1596,7 @@ fn compiled(step: &PipelineStep) -> Result<CompiledStep, NotExecutable> {
         left,
         right,
     } = step_operator(operator_step)?;
-    let common = common_parameters(&without_datum, &operation)?;
+    let common = common_parameters(&without_datum, &operation, datum_shift)?;
     Ok(CompiledStep {
         operation,
         inverted: step.inverted,
@@ -1573,7 +1605,6 @@ fn compiled(step: &PipelineStep) -> Result<CompiledStep, NotExecutable> {
         left,
         right,
         common,
-        datum_shift,
     })
 }
 
@@ -1616,24 +1647,69 @@ fn with_resolved_units(mut steps: Vec<CompiledStep>) -> Result<Vec<CompiledStep>
     Ok(steps)
 }
 
+// ell_set.cpp ellps_size fails pj_ellipsoid when none of these gives the size of the ellipsoid
+const ELLIPSOID_SIZE_PARAMETERS: [&str; 3] = ["R", "a", "ellps"];
+
 fn top_level_ellipsoid(
     is_pipeline: bool,
     steps: &[PipelineStep],
     global_parameters: &[StepParameter],
 ) -> Result<Ellipsoid, NotExecutable> {
-    // dist.cpp proj_lp_dist measures on the PJ's ellipsoid, which pipeline.cpp set_ellipsoid reads from the parameters before the first +step
-    let pipeline = PipelineStep {
-        name: "pipeline".to_string(),
-        inverted: false,
-        parameters: global_parameters.to_vec(),
-    };
+    // dist.cpp proj_lp_dist measures on the PJ's ellipsoid
     let step = match steps {
-        [single] if !is_pipeline => single,
-        _ => &pipeline,
+        [single] if !is_pipeline => single.clone(),
+        // pipeline.cpp set_ellipsoid reads the parameters before the first +step over the ellipsoid pj_init read from every parameter, where a pipeline gets no +datum
+        _ => PipelineStep {
+            name: "pipeline".to_string(),
+            inverted: false,
+            parameters: global_parameters
+                .iter()
+                .chain(steps.iter().flat_map(|step| &step.parameters))
+                .filter(|parameter| parameter.key != "datum")
+                .cloned()
+                .collect(),
+        },
     };
-    let ellipsoid = step_ellipsoid(step)?;
-    GeocentricConversion::new(&ellipsoid).map_err(|error| refused(step, &error.to_string()))?;
+    // init.cpp gives a PJ without an ellipsoid size WGS 84, where it appends ellps=GRS80 to a single step
+    let without_size = !ELLIPSOID_SIZE_PARAMETERS.iter().any(|key| step.has(key));
+    if is_pipeline && without_size {
+        return Ok(Ellipsoid::WGS84);
+    }
+    let ellipsoid = step_ellipsoid(&step)?;
+    GeocentricConversion::new(&ellipsoid).map_err(|error| refused(&step, &error.to_string()))?;
     Ok(ellipsoid)
+}
+
+fn check_forward_path(
+    executed: &[PipelineStep],
+    steps: &[CompiledStep],
+) -> Result<(), NotExecutable> {
+    // pipeline.cpp refuses a step that runs forward or inverted through a fwd or inv its setup leaves unset, unless omit_fwd skips it
+    for (step, compiled) in executed
+        .iter()
+        .zip(steps)
+        .filter(|(_, compiled)| !compiled.omit_forward)
+    {
+        if compiled.inverted && !compiled.operation.has_inverse() {
+            return Err(NotExecutable {
+                kind: NotExecutableKind::Refused(ProjErrorCode::OtherNoInverseOp),
+                reason: format!(
+                    "Pipeline: Inverse operation for {} is not available",
+                    step.name
+                ),
+            });
+        }
+        if !compiled.inverted && !compiled.operation.has_forward() {
+            return Err(NotExecutable {
+                kind: NotExecutableKind::Refused(ProjErrorCode::InvalidOpWrongSyntax),
+                reason: format!(
+                    "Pipeline: Forward operation for {} is not available",
+                    step.name
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 struct GlobalParameters {
@@ -1693,74 +1769,165 @@ mod init_expansion;
 // io.cpp PROJStringSyntaxParser names a step by its +init= as by a +proj=
 const INIT_STEP_NAME_PREFIX: &str = "init=";
 
-fn init_steps_named_as_proj_steps(words: Vec<String>) -> Result<Vec<String>, NotExecutable> {
-    // io.cpp PROJStringFormatter::toString writes a step named by its +init= as one step, which pipeline.cpp expands when it builds the step
-    if !words
-        .iter()
-        .any(|word| word.starts_with(INIT_STEP_NAME_PREFIX))
-    {
-        return Ok(words);
-    }
-    if !words.iter().any(|word| word == "proj=pipeline") {
-        return Err(NotExecutable::unported(
-            "+init= outside a pipeline reads as a CRS, which is not ported".to_string(),
-        ));
-    }
-    for (index, step_words) in words.split(|word| word == "step").enumerate() {
-        let init_count = step_words
-            .iter()
-            .filter(|word| word.starts_with(INIT_STEP_NAME_PREFIX))
-            .count();
-        let name_count = init_count
-            + step_words
-                .iter()
-                .filter(|word| word.starts_with("proj="))
-                .count();
-        if init_count > 0 && (index == 0 || name_count > 1) {
-            return Err(NotExecutable::unported(
-                "+init= before the first +step or beside another +init= or +proj= is not ported"
-                    .to_string(),
-            ));
-        }
-    }
-    Ok(words
-        .into_iter()
-        .map(|word| {
-            if word.starts_with(INIT_STEP_NAME_PREFIX) {
-                format!("proj={word}")
-            } else {
-                word
-            }
-        })
-        .collect())
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Proj4InitRules {
+    // proj_create's default, which refuses +init=epsg: and +init=IGNF:
+    Disabled,
+    // proj_context_use_proj4_init_rules, under which init.cpp get_init expands +init=epsg: from proj.db
+    Enabled,
 }
 
-fn expanded_init_step(step: PipelineStep) -> Result<PipelineStep, NotExecutable> {
-    let Some(init) = step
-        .name
-        .strip_prefix(INIT_STEP_NAME_PREFIX)
-        .map(str::to_string)
-    else {
+fn is_init(word: &str) -> bool {
+    word.starts_with(INIT_STEP_NAME_PREFIX)
+}
+
+fn named_by_init(step_words: &[String], naming_init: Option<&String>) -> Vec<String> {
+    let Some(init) = naming_init else {
+        return step_words.to_vec();
+    };
+    // init.cpp pj_init_ctx_with_allow_init_epsg expands only the first +init= and takes the step's own +proj= over the expansion's, so a +proj= beside the +init= reads the same as a parameter
+    std::iter::once(format!("proj={init}"))
+        .chain(step_words.iter().filter(|word| !is_init(word)).cloned())
+        .collect()
+}
+
+fn init_steps_named_as_proj_steps(words: Vec<String>) -> Vec<String> {
+    // io.cpp PROJStringSyntaxParser names a step outside a pipeline by its last +init=, and a pipeline step by its first +proj= or +init=
+    if !words.iter().any(|word| word == "proj=pipeline") {
+        let step_words: Vec<String> = words.into_iter().filter(|word| word != "step").collect();
+        let Some(naming_init) = step_words.iter().rev().find(|word| is_init(word)).cloned() else {
+            return step_words;
+        };
+        // io.cpp PROJStringFormatter::toString writes an inverted step as a pipeline, and an +init= step outside a pipeline only reaches it inverted
+        return ["proj=pipeline", "step"]
+            .map(String::from)
+            .into_iter()
+            .chain(named_by_init(&step_words, Some(&naming_init)))
+            .collect();
+    }
+    let mut named = Vec::with_capacity(words.len());
+    for (index, step_words) in words.split(|word| word == "step").enumerate() {
+        // pipeline.cpp gives an +init= before the first +step to every step, which pj_init expands when the step has none
+        if index == 0 {
+            named.extend(step_words.iter().cloned());
+            continue;
+        }
+        named.push("step".to_string());
+        named.extend(named_by_init(
+            step_words,
+            step_words.iter().find(|word| is_init(word)),
+        ));
+    }
+    named
+}
+
+struct InitDefinition {
+    init: String,
+    // the words of the step other than its +init= and +inv, which io.cpp appends to the expansion
+    parameters: Vec<String>,
+}
+
+fn init_definition(words: &[String]) -> Option<InitDefinition> {
+    // io.cpp createFromPROJString expands a definition of one step that an +init= names and that is not inverted, and builds what the expanded string defines
+    let inverts = |words: &[String]| words.iter().any(|word| word == "inv");
+    let (step_words, naming_word, inverted) = if words.iter().any(|word| word == "proj=pipeline") {
+        let mut steps = words.split(|word| word == "step");
+        let global_words = steps.next()?;
+        let step_words = steps.next()?;
+        if steps.next().is_some() {
+            return None;
+        }
+        let naming_word = step_words
+            .iter()
+            .find(|word| word.starts_with("proj=") || is_init(word))?;
+        // PROJStringSyntaxParser inverts every step of a pipeline with an +inv before its first +step
+        let inverted = inverts(step_words) != inverts(global_words);
+        (step_words, naming_word, inverted)
+    } else {
+        let naming_word = words.iter().rev().find(|word| is_init(word))?;
+        (words, naming_word, inverts(words))
+    };
+    let init = naming_word.strip_prefix(INIT_STEP_NAME_PREFIX)?;
+    if inverted {
+        return None;
+    }
+    Some(InitDefinition {
+        init: init.to_string(),
+        parameters: step_words
+            .iter()
+            .filter(|word| !is_init(word) && *word != "inv" && *word != "step")
+            .filter(|word| !word.starts_with("title="))
+            .cloned()
+            .collect(),
+    })
+}
+
+fn expanded_init_step(
+    step: PipelineStep,
+    rules: Proj4InitRules,
+) -> Result<PipelineStep, NotExecutable> {
+    // init.cpp pj_init_ctx_with_allow_init_epsg expands the step's own +init= before one the pipeline gives every step
+    let naming_init = step.name.strip_prefix(INIT_STEP_NAME_PREFIX);
+    let Some(init) = naming_init.or(step.value("init")).map(str::to_string) else {
         return Ok(step);
     };
-    let expansion = init_expansion::init_expansion(&step, &init)?;
+    let expansion = init_expansion::init_expansion(&step, &init, rules)?;
     let crs_steps =
         parse_pipeline(&expansion).map_err(|error| unported(&step, &error.to_string()))?;
     let [crs_step]: [PipelineStep; 1] = crs_steps
         .try_into()
         .map_err(|_| unported(&step, &format!("{expansion} is not one step")))?;
+    // pj_init takes the first +proj= of the step's own parameters before the expansion's
+    let name = match (naming_init, step.value("proj")) {
+        (Some(_), Some(own_name)) => own_name.to_string(),
+        (Some(_), None) => crs_step.name,
+        (None, _) => step.name.clone(),
+    };
     // init.cpp pj_expand_init_internal appends the expansion after the step's own parameters and the pipeline's, so pj_param finds those first
-    let mut parameters = step.parameters;
+    let mut parameters: Vec<StepParameter> = step
+        .parameters
+        .into_iter()
+        .filter(|parameter| parameter.key != "proj" && parameter.key != "init")
+        .collect();
     parameters.extend(crs_step.parameters);
     Ok(PipelineStep {
-        name: crs_step.name,
+        name,
         inverted: step.inverted,
         parameters,
     })
 }
 
+fn creation_error(text: &str, error: NotExecutable) -> Error {
+    // projicio's own unported operators raise OperationNotExecutable, and definitions PROJ refuses raise its error code
+    match error.kind {
+        NotExecutableKind::Refused(code) => Error::Proj {
+            code,
+            reason: format!("{text}: {}", error.reason),
+        },
+        // grids.cpp sets this error code for a grid it cannot open or read
+        NotExecutableKind::MissingGrid => Error::Proj {
+            code: ProjErrorCode::InvalidOpFileNotFoundOrInvalid,
+            reason: format!("{text}: {}", error.reason),
+        },
+        NotExecutableKind::NoProjImplementation => Error::Factory {
+            kind: "PROJ string operation",
+            code: text.to_string(),
+            reason: error.reason,
+        },
+        NotExecutableKind::Unported => error.into_error(text),
+    }
+}
+
 impl ProjPipeline {
     pub fn new(text: &str) -> Result<Self, Error> {
+        Self::created(text, Proj4InitRules::Disabled)
+    }
+
+    pub fn new_with_proj4_init_rules(text: &str) -> Result<Self, Error> {
+        Self::created(text, Proj4InitRules::Enabled)
+    }
+
+    fn created(text: &str, rules: Proj4InitRules) -> Result<Self, Error> {
         // c_api.cpp proj_create builds the operation an OGC URN names, and pj_obj_create runs the PROJ string exportToPROJString writes for it
         let is_urn = text
             .trim_start()
@@ -1768,27 +1935,14 @@ impl ProjPipeline {
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("urn:"));
         if is_urn {
             let operation = create_coordinate_operation_from_urn(text)?;
-            return Self::new(&super::proj_string_text(&operation)?);
+            return Self::created(&super::proj_string_text(&operation)?, rules);
         }
-        // projicio's own unported operators raise OperationNotExecutable, and definitions PROJ refuses raise its error code
-        let not_executable = |error: NotExecutable| match error.kind {
-            NotExecutableKind::Refused(code) => Error::Proj {
-                code,
-                reason: format!("{text}: {}", error.reason),
-            },
-            // grids.cpp sets this error code for a grid it cannot open or read
-            NotExecutableKind::MissingGrid => Error::Proj {
-                code: ProjErrorCode::InvalidOpFileNotFoundOrInvalid,
-                reason: format!("{text}: {}", error.reason),
-            },
-            NotExecutableKind::NoProjImplementation => Error::Factory {
-                kind: "PROJ string operation",
-                code: text.to_string(),
-                reason: error.reason,
-            },
-            NotExecutableKind::Unported => error.into_error(text),
-        };
-        let words = init_steps_named_as_proj_steps(words(text)?).map_err(not_executable)?;
+        let not_executable = |error: NotExecutable| creation_error(text, error);
+        let words = words(text)?;
+        if let Some(definition) = init_definition(&words) {
+            return Self::from_init_definition(text, &definition, rules);
+        }
+        let words = init_steps_named_as_proj_steps(words);
         let globals = global_parameters(text, &words).map_err(not_executable)?;
         let parsed = parse_pipeline(&globals.text_without_them)?;
         if parsed.is_empty() {
@@ -1797,42 +1951,138 @@ impl ProjPipeline {
                 reason: format!("{text}: a pipeline needs a +step"),
             });
         }
-        // c_api.cpp pj_obj_create runs the PROJ string io.cpp PROJStringFormatter::toString writes
+        // c_api.cpp pj_obj_create runs the PROJ string io.cpp PROJStringFormatter::toString writes, which keeps a pipeline with parameters before its first +step
         let executed_text = written(parsed);
+        let is_pipeline =
+            executed_text.starts_with("+proj=pipeline") || !globals.parameters.is_empty();
         let mut executed = parse_pipeline(&executed_text)?;
         for step in &mut executed {
             step.parameters.extend(globals.parameters.iter().cloned());
         }
-        let executed = executed
-            .into_iter()
-            .map(expanded_init_step)
+        let expanded = executed
+            .iter()
+            .cloned()
+            .map(|step| expanded_init_step(step, rules))
             .collect::<Result<Vec<_>, _>>()
             .map_err(not_executable)?;
-        let steps = executed
+        let steps = expanded
             .iter()
             .map(compiled)
             .collect::<Result<Vec<_>, _>>()
             .map_err(not_executable)?;
-        let ellipsoid = top_level_ellipsoid(
-            executed_text.starts_with("+proj=pipeline"),
-            &executed,
-            &globals.parameters,
-        )
-        .map_err(not_executable)?;
+        if is_pipeline {
+            check_forward_path(&expanded, &steps).map_err(not_executable)?;
+        }
+        // pipeline.cpp reads the ellipsoid of a pipeline from parameters it has not expanded any +init= into, and init.cpp that of a single step after the expansion
+        let ellipsoid_steps = if is_pipeline { &executed } else { &expanded };
+        let ellipsoid = top_level_ellipsoid(is_pipeline, ellipsoid_steps, &globals.parameters)
+            .map_err(not_executable)?;
         Ok(Self {
-            steps: with_resolved_units(steps).map_err(not_executable)?,
+            steps: Some(with_resolved_units(steps).map_err(not_executable)?),
             ellipsoid,
+        })
+    }
+
+    fn from_init_definition(
+        text: &str,
+        definition: &InitDefinition,
+        rules: Proj4InitRules,
+    ) -> Result<Self, Error> {
+        let init = &definition.init;
+        // io.cpp matches epsg: and IGNF: in any case here, where init.cpp get_init matches them exactly
+        let names_a_registry_crs = init.get(..5).is_some_and(|prefix| {
+            prefix.eq_ignore_ascii_case("epsg:") || prefix.eq_ignore_ascii_case("IGNF:")
+        });
+        if names_a_registry_crs {
+            return Self::coordinate_reference_system(text, init, rules);
+        }
+        let mut expanded = init_expansion::init_file_section(init).map_err(|reason| {
+            // init.cpp get_init_string sets this error code, which io.cpp createFromPROJString keeps
+            Error::Proj {
+                code: ProjErrorCode::InvalidOpIllegalArgValue,
+                reason: format!("{text}: cannot expand init={init}: {reason}"),
+            }
+        })?;
+        // io.cpp appends the step's words after the expansion, whose +proj= names the step, so pj_param never reads a +proj= among them
+        let expansion_names_the_step = words(&expanded)?
+            .iter()
+            .any(|word| word.starts_with("proj="));
+        for word in &definition.parameters {
+            if expansion_names_the_step && word.starts_with("proj=") {
+                continue;
+            }
+            expanded.push_str(" +");
+            expanded.push_str(word);
+        }
+        Self::created(&expanded, rules)
+    }
+
+    fn coordinate_reference_system(
+        text: &str,
+        init: &str,
+        rules: Proj4InitRules,
+    ) -> Result<Self, Error> {
+        if rules == Proj4InitRules::Disabled {
+            return Err(Error::Proj {
+                code: ProjErrorCode::InvalidOpWrongSyntax,
+                reason: format!(
+                    "{text}: init=epsg:/init=IGNF: syntax not supported in non-PROJ4 emulation mode"
+                ),
+            });
+        }
+        let (authority, code) = init.split_at(5);
+        if authority.eq_ignore_ascii_case("IGNF:") {
+            return Err(NotExecutable::unported(format!(
+                "+init={init} reads proj.db's IGNF objects, which the registry does not hold"
+            ))
+            .into_error(text));
+        }
+        let code: u32 = code.parse().map_err(|_| Error::NoSuchAuthorityCode {
+            kind: "CRS",
+            code: format!("EPSG:{code}"),
+        })?;
+        // PROJ 9.9.0 installs no epsg init file, so io.cpp builds proj.db's CRS, and c_api.cpp pj_obj_create gives it a PJ on the ellipsoid of its extractGeodeticCRS
+        let crs = create_coordinate_reference_system(code)?;
+        let datum = match &crs {
+            Crs::Geodetic(geodetic) => Some(&geodetic.datum),
+            other => other
+                .extract_geographic_crs()
+                .map(|geographic| &geographic.datum),
+        };
+        let Some(datum) = datum else {
+            return Err(NotExecutable::unported(format!(
+                "+init={init} names {}, which has no geodetic CRS for the PJ's ellipsoid",
+                crs.name()
+            ))
+            .into_error(text));
+        };
+        Ok(Self {
+            steps: None,
+            ellipsoid: Ellipsoid::from(datum.ellipsoid()),
         })
     }
 
     pub(super) fn compile(proj_string: &str) -> Result<Self, NotExecutable> {
         let steps = parse_pipeline(proj_string)
             .map_err(|error| NotExecutable::unported(error.to_string()))?;
-        let ellipsoid = top_level_ellipsoid(proj_string.contains("proj=pipeline"), &steps, &[])?;
-        let compiled_steps = steps.iter().map(compiled).collect::<Result<_, _>>()?;
+        let is_pipeline = proj_string.contains("proj=pipeline");
+        let compiled_steps: Vec<CompiledStep> =
+            steps.iter().map(compiled).collect::<Result<_, _>>()?;
+        if is_pipeline {
+            check_forward_path(&steps, &compiled_steps)?;
+        }
+        let ellipsoid = top_level_ellipsoid(is_pipeline, &steps, &[])?;
         Ok(Self {
-            steps: with_resolved_units(compiled_steps)?,
+            steps: Some(with_resolved_units(compiled_steps)?),
             ellipsoid,
+        })
+    }
+
+    fn operation_steps(&self) -> Result<&[CompiledStep], Error> {
+        // trans.cpp proj_trans fails every point of a PJ that holds a CRS
+        self.steps.as_deref().ok_or_else(|| Error::Proj {
+            code: ProjErrorCode::InvalidOpIllegalArgValue,
+            reason: "Object is not a coordinate operation".to_string(),
         })
     }
 
@@ -1847,6 +2097,7 @@ impl ProjPipeline {
     }
 
     pub fn forward(&self, point: [f64; 4]) -> Result<[f64; 4], Error> {
+        let steps = self.operation_steps()?;
         // trans.cpp proj_trans answers NaN in every coordinate of a point with a NaN, without running the operation
         if has_nan(&point) {
             return Ok([f64::NAN; 4]);
@@ -1854,7 +2105,7 @@ impl ProjPipeline {
         // pipeline.cpp pipeline_forward_4d, with its four stacks of the push and pop steps
         let mut stacks: [Vec<f64>; 4] = Default::default();
         let mut point = point;
-        for step in self.steps.iter().filter(|step| !step.omit_forward) {
+        for step in steps.iter().filter(|step| !step.omit_forward) {
             point = if step.inverted {
                 step.inverse(point, &mut stacks)?
             } else {
@@ -1865,13 +2116,14 @@ impl ProjPipeline {
     }
 
     pub fn inverse(&self, point: [f64; 4]) -> Result<[f64; 4], Error> {
+        let steps = self.operation_steps()?;
         if has_nan(&point) {
             return Ok([f64::NAN; 4]);
         }
         // pipeline.cpp pipeline_reverse_4d
         let mut stacks: [Vec<f64>; 4] = Default::default();
         let mut point = point;
-        for step in self.steps.iter().rev().filter(|step| !step.omit_inverse) {
+        for step in steps.iter().rev().filter(|step| !step.omit_inverse) {
             point = if step.inverted {
                 step.forward(point, &mut stacks)?
             } else {
@@ -1882,14 +2134,17 @@ impl ProjPipeline {
     }
 
     pub fn input_units(&self) -> CoordinateUnits {
+        // a PJ that holds a CRS leaves its units at PJ_IO_UNITS_WHATEVER
         self.steps
-            .first()
+            .as_deref()
+            .and_then(<[CompiledStep]>::first)
             .map_or(Whatever, CompiledStep::input_units)
     }
 
     pub fn output_units(&self) -> CoordinateUnits {
         self.steps
-            .last()
+            .as_deref()
+            .and_then(<[CompiledStep]>::last)
             .map_or(Whatever, CompiledStep::output_units)
     }
 

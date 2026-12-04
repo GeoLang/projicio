@@ -6,6 +6,32 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-03: The PROJ string deformation and xyzgridshift steps take a `+grids` list, as
+  PROJ 9.9.0's deformation.cpp and xyzgridshift.cpp do: each point uses the first grid that
+  covers it, `@` marks a grid that may be missing and `null` gives no shift.
+- 2026-12-03: `Transform::new` and `create_coordinate_reference_system_from_urn` read a CRS
+  OGC URN, `urn:ogc:def:crs:EPSG::4326`, and the combined one of a compound CRS,
+  `urn:ogc:def:crs,crs:EPSG::4326,crs:EPSG::5773`, and `ProjPipeline::new` and
+  `create_coordinate_operation_from_urn` the combined one of a concatenated operation,
+  `urn:ogc:def:coordinateOperation,coordinateOperation:EPSG::3895,coordinateOperation:EPSG::1618`,
+  as PROJ 9.9.0's `createFromUserInput` builds them, with its refusals. The combined URN of a
+  derived CRS raises.
+- 2026-12-03: Operations run from and to a DerivedProjectedCRS, as PROJ 9.9.0's
+  `createOperationsDerivedTo` builds them: the inverse of its deriving conversion, then the
+  operations from its base projected CRS. `CandidateOperations` places a DerivedProjectedCRS's
+  candidates by area through its base CRS and deriving conversion. A 3D Affine parametric
+  conversion converts the units and axes of a projected source CRS and a derived projected
+  target CRS around its affine step, as conversion.cpp writes them, where it raised.
+- 2026-12-03: `Crs::from_proj_string` reads `+proj=stere` off a pole, two-point `+proj=omerc`
+  and `+proj=ortho +f=0` into PROJ 9.9.0's methods with no EPSG code, and `+proj=omerc
+  +no_rot` into a method named after the PROJ string, as io.cpp does, where it raised.
+  Operations through them raise.
+- 2026-12-03: a projected CRS read from a PROJ string keeps the parameters PROJ reads and its
+  conversion leaves out, `+algo` included, as PROJ's PROJ string extension in its remarks, which
+  WKT1 writes as `EXTENSION["PROJ4",...]`, where reading raised. Operations through a CRS with
+  that extension raise, since PROJ runs the extension in place of the conversion.
+- 2026-12-03: `ProjPipeline` runs `+over` on the EPSG method projections and `+geoc` on every
+  projection, as fwd.cpp and inv.cpp do, where they raised.
 - 2026-12-03: the `gridshift` step runs in radians on a geographic grid and in projected units
   on a projected one, as PROJ 9.9.0 does, and takes `+interpolation`, `+no_z_transform`,
   `+coord_type`, a list of grids with `@` optional grids, and the height only grid types
@@ -592,6 +618,62 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-03: An hgridshift step or `+nadgrids` whose grids are all `@` and unregistered passes
+  every point through, as PROJ 9.9.0's hgridshift.cpp does, where it raised at creation.
+- 2026-12-03: `+t_final=now` reads the date in local time, as PROJ 9.9.0's `pj_parse_t_final`
+  does through `localtime_r`, where it read the UTC date. projicio-core depends on `jiff`
+  outside wasm32-unknown-unknown for the system time zone.
+- 2026-12-03: gridshift and xyzgridshift steps fail each point in a grid whose bands or units
+  they cannot read, as PROJ 9.9.0's gridshift.cpp and xyzgridshift.cpp do, where they raised
+  at creation. gridshift fails it as outside the grid.
+- 2026-12-03: A Helmert method matched by name runs and writes forward as PROJ 9.9.0's
+  `exportToPROJStringGeneric` does, with its "CF" and "PV" names and the 15 parameter
+  time-dependent form, where a parsed "Inverse of" one of these ran inverted.
+- 2026-12-03: The duplicate-removal key writes a geoid model's and a VERTCON's step as the same
+  vgridshift PROJ writes, keys an affine step by the PROJ string, whatever its method, and
+  gives no key to a parsed "Inverse of" Change of Vertical Unit, Height Depth Reversal or
+  affine method, whose PROJ string PROJ cannot write.
+- 2026-12-03: The EPSG affine and 3D affine steps run through the PROJ string executor's
+  affine.cpp port, where each had its own copy of the matrix arithmetic.
+- 2026-12-03: `ProjPipeline` runs the `+towgs84` and `+nadgrids` shift of a step inside
+  fwd.cpp's `fwd_prepare` and inv.cpp's `inv_finalize`, as PROJ 9.9.0 does, so `+geoc`
+  converts the latitude on the WGS 84 side of the shift and `+over` keeps the longitude
+  unwrapped through it. A forward shift leaves a missing time unset, as 9.9.0's
+  `fwd_prepare` does, where it gave the point the time 0.
+- 2026-12-03: a `+nadgrids` list of `@` grids none of which is registered passes points
+  through unchanged, as hgridshift.cpp does with no grid found, where `ProjPipeline::new`
+  raised.
+- 2026-12-03: `+towgs84` on `geocent` runs its helmert on the angles, as PROJ 9.9.0 does
+  without a WGS 84 cart step, where it raised `OperationNotExecutable`. molobadekas refuses
+  `+towgs84` with `convention=coordinate_frame`, as helmert.cpp does, where it ran.
+- 2026-12-03: the ellipsoid `ProjPipeline::ellipsoid` gives a pipeline is that of its
+  parameters before the first `+step`, then of the first ellipsoid parameter of its steps,
+  and WGS 84 without one, as pipeline.cpp `set_ellipsoid` reads it, where a `+datum` before
+  the first `+step` gave that datum's ellipsoid and no ellipsoid parameter gave GRS80. A
+  pipeline with parameters before its first `+step` stays a pipeline, as PROJ's
+  `PROJStringFormatter::toString` keeps it.
+- 2026-12-03: `ProjPipeline::new` refuses `+init=epsg:` and `+init=IGNF:` with
+  `InvalidOpWrongSyntax`, as `proj_create` does by default, and the new
+  `ProjPipeline::new_with_proj4_init_rules` expands `+init=epsg:` from the registry as
+  `ProjPipeline::new` did. The gie runner follows `use_proj4_init_rules`, so the nine GIGS
+  `.failing` files without it fail every case, as in PROJ, and their 280 cases leave
+  `gie_passing.txt`.
+- 2026-12-03: `ProjPipeline` runs an `+init=` outside a pipeline as io.cpp
+  `createFromPROJString` does: the init file's section followed by the step's own words,
+  or under PROJ.4 init rules the `+init=epsg:` CRS, whose every point fails with
+  `InvalidOpIllegalArgValue`. An `+init=` beside a `+proj=` or before the first `+step`
+  expands into the step after the step's own parameters. These raised
+  `OperationNotExecutable`. `+init=IGNF:` under PROJ.4 init rules still does, the registry
+  holding no IGNF objects.
+- 2026-12-03: `ProjPipeline` refuses an inverted pipeline step whose PROJ setup leaves no
+  inverse, such as urm5, a singular affine or an ob_tran of one, with `OtherNoInverseOp`,
+  and a forward step without a forward, an ob_tran of a step without a 2D fwd, with
+  `InvalidOpWrongSyntax`, as pipeline.cpp does at creation, where the first point raised.
+  `ClassicProjection` has `has_inverse` and `has_forward`, false for a projection without
+  that direction.
+- 2026-12-03: ob_tran with `+o_proj=pipeline` is refused with `InvalidOpIllegalArgValue`,
+  as ob_tran.cpp refuses the pipeline without steps it builds, where it raised
+  `OperationNotExecutable`.
 - 2026-12-03: `Transform::new` keeps time-dependent operations as candidates when no epoch is
   given, as `proj_create_crs_to_crs` does, and a time-dependent Helmert without an epoch runs
   at its reference epoch, as helmert.cpp does, where it raised. EPSG:4979 to EPSG:4938 runs
@@ -960,6 +1042,16 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-12-03: `ProjPipeline` reads the angles of tmerc, utm, stere, omerc and krovak options
+  with dmstor, so `+lat_0=45d30'N` is 45.5 degrees, as pj_param does, where it raised.
+- 2026-12-03: `ProjPipeline` and `Crs::from_proj_string` refuse `|lat_0|` over 90 degrees and a
+  scale factor that is not positive with PROJ_ERR_INVALID_OP_ILLEGAL_ARG_VALUE on every step and
+  CRS, krovak, nzmg, webmerc and steps that are not projections included, as init.cpp does.
+- 2026-12-03: a `+proj=` naming no operation of PROJ's pj_list.h fails with
+  PROJ_ERR_INVALID_OP_ILLEGAL_ARG_VALUE, as init.cpp refuses it, where it raised
+  `OperationNotExecutable`.
+- 2026-12-03: the inverse of a projection PROJ gives no inverse fails with
+  PROJ_ERR_OTHER_NO_INVERSE_OP, as pj_inv4d does, where it raised `ProjectionError`.
 - 2026-12-03: krovak and mod_krovak in a PROJ string with an ellipsoid other than Bessel
   divide the inverse's input by that ellipsoid's semi-major axis, as PROJ does, where they
   divided by Bessel's. builtins.gie 3333 to 3339 pass.

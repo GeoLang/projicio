@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use crate::horizontal_shift_grid::{NULL_GRID, accepted_names, grid_list_entries, is_available};
 use crate::iso19111::authority_factory::{
-    create_coordinate_reference_system, shared_coordinate_reference_system_of,
+    create_coordinate_reference_system, create_coordinate_reference_system_from_urn,
+    shared_coordinate_reference_system_of,
 };
 use crate::iso19111::common::UnitOfMeasure;
 use crate::iso19111::coordinate_system::{
@@ -329,6 +330,12 @@ fn crs_from_spec(spec: &str) -> Result<Arc<Crs>, Error> {
     if is_wkt(trimmed) {
         return Crs::from_wkt(trimmed).map(Arc::new);
     }
+    let is_urn = trimmed
+        .get(..4)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("urn:"));
+    if is_urn {
+        return create_coordinate_reference_system_from_urn(trimmed).map(Arc::new);
+    }
     shared_coordinate_reference_system_of(CrsCode::Epsg(parse_epsg(trimmed)?))
 }
 
@@ -365,6 +372,29 @@ mod tests {
         let Coord3d { x, y, .. } = t.convert(Coord3d::new(-74.006, 40.7128, 0.0)).unwrap();
         assert!((x - (-8_238_310.24)).abs() < 1.0, "{x}");
         assert!((y - 4_970_071.58).abs() < 1.0, "{y}");
+    }
+
+    #[test]
+    fn crs_urns_convert_as_cs2cs_converts_them() {
+        // cs2cs -d 9 "urn:ogc:def:crs,crs:EPSG::27700,crs:EPSG::5701" EPSG:4277 at 530000 180000 10 with PROJ_DATA holding proj.db and proj.ini
+        let combined = Transform::new(
+            "urn:ogc:def:crs,crs:EPSG::27700,crs:EPSG::5701",
+            "EPSG:4277",
+        )
+        .unwrap();
+        let Coord3d { x, y, z } = combined
+            .convert(Coord3d::new(530_000.0, 180_000.0, 10.0))
+            .unwrap();
+        assert!((y - 51.503_480_037).abs() < 1e-9, "{y}");
+        assert!((x - (-0.126_747_680)).abs() < 1e-9, "{x}");
+        assert!((z - 10.0).abs() < 1e-6, "{z}");
+        let single = Transform::new("urn:ogc:def:crs:EPSG::4326", "EPSG:3857").unwrap();
+        let by_code = Transform::new("EPSG:4326", "EPSG:3857").unwrap();
+        let point = Coord3d::new(-74.006, 40.7128, 0.0);
+        assert_eq!(
+            single.convert(point).unwrap(),
+            by_code.convert(point).unwrap()
+        );
     }
 
     // the content of a typical ESRI .prj: NAD83 UTM zone 18N

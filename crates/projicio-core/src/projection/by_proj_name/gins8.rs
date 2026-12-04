@@ -1,6 +1,7 @@
 // adapted from PROJ src/projections/gins8.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::projection::epsg_method::math::no_inverse_operation;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -11,6 +12,10 @@ const C12: f64 = 0.08333333333333333;
 struct GinsburgVIII;
 
 impl ClassicProjection for GinsburgVIII {
+    fn has_inverse(&self) -> bool {
+        false
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let t = lp.phi * lp.phi;
         let y = lp.phi * (1.0 + t * C12);
@@ -21,9 +26,7 @@ impl ClassicProjection for GinsburgVIII {
 
     fn inverse(&self, _xy: Coord) -> Result<LambdaPhi, Error> {
         // gins8.cpp has no inverse, and pj_inv fails with PROJ_ERR_OTHER_NO_INVERSE_OP
-        Err(Error::ProjectionError(
-            "gins8 has no inverse operation".to_string(),
-        ))
+        Err(no_inverse_operation("gins8"))
     }
 }
 

@@ -3,6 +3,7 @@
 use std::f64::consts::FRAC_PI_2;
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::projection::epsg_method::math::no_inverse_operation;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -16,6 +17,10 @@ struct Globular {
 }
 
 impl ClassicProjection for Globular {
+    fn has_inverse(&self) -> bool {
+        false
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let y = if self.y_from_sine_of_latitude {
             FRAC_PI_2 * lp.phi.sin()
@@ -37,10 +42,7 @@ impl ClassicProjection for Globular {
 
     fn inverse(&self, _xy: Coord) -> Result<LambdaPhi, Error> {
         // bacon.cpp has no inverse, and pj_inv fails with PROJ_ERR_OTHER_NO_INVERSE_OP
-        Err(Error::ProjectionError(format!(
-            "{} has no inverse operation",
-            self.name
-        )))
+        Err(no_inverse_operation(self.name))
     }
 }
 

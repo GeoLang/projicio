@@ -1,17 +1,18 @@
-use projicio_core::Error;
 use projicio_core::iso19111::authority_factory::{
     create_coordinate_operation, create_coordinate_operation_from_urn,
-    create_coordinate_reference_system, create_coordinate_reference_system_of,
-    create_coordinate_system, create_datum_ensemble, create_ellipsoid, create_engineering_datum,
-    create_geodetic_datum, create_prime_meridian, create_unit_of_measure, create_vertical_datum,
-    create_vertical_datum_ensemble,
+    create_coordinate_reference_system, create_coordinate_reference_system_from_urn,
+    create_coordinate_reference_system_of, create_coordinate_system, create_datum_ensemble,
+    create_ellipsoid, create_engineering_datum, create_geodetic_datum, create_prime_meridian,
+    create_unit_of_measure, create_vertical_datum, create_vertical_datum_ensemble,
 };
 use projicio_core::iso19111::common::UnitType;
 use projicio_core::iso19111::coordinate_system::{AxisDirection, CoordinateSystem};
 use projicio_core::iso19111::datum::{EllipsoidShape, GeodeticDatum, VerticalDatum};
 use projicio_core::iso19111::operation::ParameterValue;
 use projicio_core::iso19111::{CoordinateOperation, Crs};
+use projicio_core::operation_factory::ProjPipeline;
 use projicio_core::registry::{self, CrsCode, OperationCode};
+use projicio_core::{Error, ProjErrorCode};
 
 // projinfo -q -o PROJJSON EPSG:<code>, with the code in the file name
 const CRS_FIXTURES: [(u32, &str); 23] = [
@@ -886,5 +887,177 @@ fn urn_names_the_operation_its_authority_code_names() {
     assert!(matches!(
         create_coordinate_operation_from_urn("urn:ogc:def:crs:EPSG::4326"),
         Err(Error::Factory { .. })
+    ));
+}
+
+#[test]
+fn combined_crs_urn_builds_the_compound_crs_projinfo_writes() {
+    // projinfo "urn:ogc:def:crs,crs:EPSG::4326,crs:EPSG::5773" -o PROJJSON -q
+    let projjson = include_str!("data/projjson/urn_crs_epsg_4326_epsg_5773.json");
+    let crs = create_coordinate_reference_system_from_urn(
+        "urn:ogc:def:crs,crs:EPSG::4326,crs:EPSG::5773",
+    )
+    .unwrap();
+    let Crs::Compound(compound) = &crs else {
+        panic!("the combined URN reads as a compound CRS");
+    };
+    assert_eq!(compound.name, "WGS 84 + EGM96 height");
+    assert!(compound.identifiers.is_empty());
+    assert_eq!(
+        compound.components,
+        vec![
+            create_coordinate_reference_system(4326).unwrap(),
+            create_coordinate_reference_system(5773).unwrap(),
+        ]
+    );
+    assert_eq!(
+        without_unstored_text(&crs.to_projjson()),
+        without_unstored_text(projjson)
+    );
+}
+
+#[test]
+fn crs_urn_names_the_crs_its_authority_code_names() {
+    // projinfo -o PROJJSON -q reads each of these as EPSG:4326, and the last as NKG:ETRF14
+    let urns = [
+        ("urn:ogc:def:crs:EPSG::4326", CrsCode::Epsg(4326)),
+        ("urn:ogc:def:CRS:EPSG:9.5:4326", CrsCode::Epsg(4326)),
+        ("urn:x-ogc:def:crs:EPSG:4326", CrsCode::Epsg(4326)),
+        ("urn:opengis:crs:EPSG:0:4326", CrsCode::Epsg(4326)),
+        ("urn:ogc:def:crs:NKG::ETRF14", CrsCode::Nkg("ETRF14")),
+    ];
+    for (urn, code) in urns {
+        assert_eq!(
+            create_coordinate_reference_system_from_urn(urn).unwrap(),
+            create_coordinate_reference_system_of(code).unwrap(),
+            "{urn}"
+        );
+    }
+}
+
+fn wrong_syntax(result: Result<Crs, Error>) -> bool {
+    matches!(
+        result,
+        Err(Error::Proj {
+            code: ProjErrorCode::InvalidOpWrongSyntax,
+            ..
+        })
+    )
+}
+
+#[test]
+fn combined_crs_urn_refuses_what_projinfo_refuses() {
+    // projinfo -o PROJ -q: "components of the compound CRS do not belong to one of the allowed combinations of http://docs.opengeospatial.org/as/18-005r5/18-005r5.html#34"
+    assert!(matches!(
+        create_coordinate_reference_system_from_urn(
+            "urn:ogc:def:crs,crs:EPSG::4326,crs:EPSG::4326"
+        ),
+        Err(Error::InvalidCompoundCrs(_))
+    ));
+    // projinfo -o PROJ -q: "compound CRS should have at least 2 components"
+    assert!(matches!(
+        create_coordinate_reference_system_from_urn("urn:ogc:def:crs,crs:EPSG::4326"),
+        Err(Error::InvalidCompoundCrs(_))
+    ));
+    // projinfo -o PROJ -q: "invalid crs component: crs:EPSG:4326"
+    assert!(wrong_syntax(create_coordinate_reference_system_from_urn(
+        "urn:ogc:def:crs,crs:EPSG:4326,crs:EPSG::5773"
+    )));
+    // projinfo -o PROJ -q: "invalid crs component: "
+    assert!(wrong_syntax(create_coordinate_reference_system_from_urn(
+        "urn:ogc:def:crs,"
+    )));
+    // projinfo -o PROJ -q: "unexpected object type: cs"
+    assert!(wrong_syntax(create_coordinate_reference_system_from_urn(
+        "urn:ogc:def:crs,cs:EPSG::6422,crs:EPSG::5773"
+    )));
+    // projinfo -o PROJ -q: "crs not found"
+    for urn in [
+        "urn:ogc:def:crs,crs:EPSG::4326,crs:EPSG::99999",
+        "urn:ogc:def:crs,crs:FOO::4326,crs:EPSG::5773",
+    ] {
+        assert!(
+            matches!(
+                create_coordinate_reference_system_from_urn(urn),
+                Err(Error::NoSuchAuthorityCode { .. })
+            ),
+            "{urn}"
+        );
+    }
+}
+
+const MGI_FERRO_TO_WGS84_URN: &str =
+    "urn:ogc:def:coordinateOperation,coordinateOperation:EPSG::3895,coordinateOperation:EPSG::1618";
+
+#[test]
+fn combined_operation_urn_concatenates_its_operations_as_projinfo() {
+    // projinfo <MGI_FERRO_TO_WGS84_URN> -o PROJJSON names it "MGI (Ferro) to MGI (1) + MGI to WGS 84 (3)" with accuracy 1.5 and no id
+    let CoordinateOperation::Concatenated(concatenated) =
+        create_coordinate_operation_from_urn(MGI_FERRO_TO_WGS84_URN).unwrap()
+    else {
+        panic!("the combined URN reads as a concatenated operation");
+    };
+    assert_eq!(
+        concatenated.name,
+        "MGI (Ferro) to MGI (1) + MGI to WGS 84 (3)"
+    );
+    assert!(concatenated.identifiers.is_empty());
+    assert_eq!(concatenated.accuracies, ["1.5"]);
+    assert_eq!(
+        concatenated.steps,
+        vec![
+            create_coordinate_operation(OperationCode::Epsg(3895)).unwrap(),
+            create_coordinate_operation(OperationCode::Epsg(1618)).unwrap(),
+        ]
+    );
+    // projinfo with one part gives that operation itself
+    assert_eq!(
+        create_coordinate_operation_from_urn(
+            "urn:ogc:def:coordinateOperation,coordinateOperation:EPSG::1618"
+        )
+        .unwrap(),
+        create_coordinate_operation(OperationCode::Epsg(1618)).unwrap()
+    );
+}
+
+#[test]
+fn combined_operation_urn_runs_as_cct_runs_it() {
+    // cct -d 9 <MGI_FERRO_TO_WGS84_URN> at 48 33.5 0, and with -I at 47.998876 15.834 0
+    let pipeline = ProjPipeline::new(MGI_FERRO_TO_WGS84_URN).unwrap();
+    let [latitude, longitude, height, _] =
+        pipeline.forward([48.0, 33.5, 0.0, f64::INFINITY]).unwrap();
+    assert!((latitude - 47.999_505_173).abs() < 1e-9, "{latitude}");
+    assert!((longitude - 15.832_218_192).abs() < 1e-9, "{longitude}");
+    assert!(height.abs() < 1e-6, "{height}");
+    let [latitude, longitude, _, _] = pipeline
+        .inverse([47.998_876, 15.834, 0.0, f64::INFINITY])
+        .unwrap();
+    assert!((latitude - 47.999_370_700).abs() < 1e-9, "{latitude}");
+    assert!((longitude - 33.501_782_009).abs() < 1e-9, "{longitude}");
+}
+
+#[test]
+fn combined_operation_urn_refuses_what_projinfo_refuses() {
+    // projinfo -o PROJ -q: "Inconsistent chaining of CRS in operations"
+    assert!(matches!(
+        create_coordinate_operation_from_urn(
+            "urn:ogc:def:coordinateOperation,coordinateOperation:EPSG::1618,coordinateOperation:EPSG::3895"
+        ),
+        Err(Error::Factory { reason, .. }) if reason == "Inconsistent chaining of CRS in operations"
+    ));
+    // projinfo -o PROJ -q: "At least one of the operation lacks a source and/or target CRS", EPSG:16031 being the UTM zone 31N conversion
+    assert!(matches!(
+        create_coordinate_operation_from_urn(
+            "urn:ogc:def:coordinateOperation,coordinateOperation:EPSG::16031,coordinateOperation:EPSG::1618"
+        ),
+        Err(Error::Factory { reason, .. }) if reason == "At least one of the operation lacks a source and/or target CRS"
+    ));
+    // projinfo -o PROJ -q: "unexpected object type: crs"
+    assert!(matches!(
+        create_coordinate_operation_from_urn("urn:ogc:def:coordinateOperation,crs:EPSG::4326"),
+        Err(Error::Proj {
+            code: ProjErrorCode::InvalidOpWrongSyntax,
+            ..
+        })
     ));
 }

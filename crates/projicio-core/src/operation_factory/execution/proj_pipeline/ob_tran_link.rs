@@ -100,6 +100,10 @@ impl OperationLink {
 }
 
 impl ClassicProjection for OperationLink {
+    fn has_inverse(&self) -> bool {
+        self.operation.has_inverse()
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let [x, y] = self.planar(lp.lambda, lp.phi, true)?;
         Ok(Coord::new(x, y))
@@ -116,6 +120,14 @@ struct WithoutForwardAndInverse {
 }
 
 impl ClassicProjection for WithoutForwardAndInverse {
+    fn has_forward(&self) -> bool {
+        false
+    }
+
+    fn has_inverse(&self) -> bool {
+        false
+    }
+
     fn forward(&self, _lp: LambdaPhi) -> Result<Coord, Error> {
         // ob_tran.cpp leaves its fwd unset over a PJ without one, and pj_fwd then fails with PROJ_ERR_OTHER_NO_INVERSE_OP
         Err(Error::Proj {
@@ -225,6 +237,12 @@ pub(crate) fn rotated_projection(
     if name == "ob_tran" {
         return Err(SetupError::MissingArgument(
             "Failed to find projection to be rotated".to_string(),
+        ));
+    }
+    // pipeline.cpp refuses a pipeline without a +step, and io.cpp keeps every +step out of the parameters of an ob_tran step
+    if name == "pipeline" {
+        return Err(SetupError::Refused(
+            "Projection to be rotated is unknown".to_string(),
         ));
     }
     let mut rotated = PipelineStep {

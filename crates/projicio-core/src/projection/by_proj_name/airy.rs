@@ -3,7 +3,7 @@
 use std::f64::consts::FRAC_PI_2;
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
-use crate::projection::epsg_method::math::outside_domain;
+use crate::projection::epsg_method::math::{no_inverse_operation, outside_domain};
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -27,6 +27,10 @@ struct Airy {
 }
 
 impl ClassicProjection for Airy {
+    fn has_inverse(&self) -> bool {
+        false
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let (sin_lambda, cos_lambda) = lp.lambda.sin_cos();
         if matches!(self.mode, Mode::NorthPole | Mode::SouthPole) {
@@ -74,9 +78,7 @@ impl ClassicProjection for Airy {
 
     fn inverse(&self, _xy: Coord) -> Result<LambdaPhi, Error> {
         // airy.cpp has no inverse, and pj_inv fails with PROJ_ERR_OTHER_NO_INVERSE_OP
-        Err(Error::ProjectionError(
-            "airy has no inverse operation".to_string(),
-        ))
+        Err(no_inverse_operation("airy"))
     }
 }
 

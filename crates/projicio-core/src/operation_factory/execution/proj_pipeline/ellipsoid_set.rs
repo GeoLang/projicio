@@ -303,4 +303,34 @@ mod tests {
         );
         assert_eq!(ellipsoid_of("+proj=cart +datum=unknown"), None);
     }
+
+    #[test]
+    fn pipeline_ellipsoid_comes_from_before_the_first_step_then_from_the_steps_then_wgs84() {
+        // proj990.sh gie measures the deviation of 10 51 from 10 50 on clrk66, intl, WGS 84 and clrk66 for these, 111238981.661, 111242712.052, 111238680.860 and 111238981.661 mm
+        let ellipsoid = |text: &str| {
+            crate::operation_factory::ProjPipeline::new(text)
+                .unwrap()
+                .ellipsoid()
+        };
+        assert_eq!(
+            Some(ellipsoid(
+                "+proj=pipeline +ellps=clrk66 +step +proj=latlong +ellps=intl"
+            )),
+            proj_named_ellipsoid("clrk66")
+        );
+        assert_eq!(
+            Some(ellipsoid(
+                "+proj=pipeline +datum=NAD27 +step +proj=latlong +ellps=intl +step +proj=noop"
+            )),
+            proj_named_ellipsoid("intl")
+        );
+        assert_eq!(
+            ellipsoid("+proj=pipeline +datum=NAD27 +step +proj=latlong +step +proj=noop"),
+            Ellipsoid::WGS84
+        );
+        assert_eq!(
+            Some(ellipsoid("+proj=latlong +datum=NAD27")),
+            proj_named_ellipsoid("clrk66")
+        );
+    }
 }

@@ -3,6 +3,7 @@
 use std::f64::consts::FRAC_PI_2;
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::projection::epsg_method::math::no_inverse_operation;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -11,6 +12,10 @@ const EPS: f64 = 1e-10;
 struct NicolosiGlobular;
 
 impl ClassicProjection for NicolosiGlobular {
+    fn has_inverse(&self) -> bool {
+        false
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         if lp.lambda.abs() < EPS {
             return Ok(Coord::new(0.0, lp.phi));
@@ -46,9 +51,7 @@ impl ClassicProjection for NicolosiGlobular {
 
     fn inverse(&self, _xy: Coord) -> Result<LambdaPhi, Error> {
         // nicol.cpp has no inverse, and pj_inv fails with PROJ_ERR_OTHER_NO_INVERSE_OP
-        Err(Error::ProjectionError(
-            "nicol has no inverse operation".to_string(),
-        ))
+        Err(no_inverse_operation("nicol"))
     }
 }
 

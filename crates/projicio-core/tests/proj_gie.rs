@@ -199,7 +199,8 @@ fn strict_continuation_lines_join_into_one_init_pipeline() {
     assert_eq!(
         case.setup,
         Setup::ProjString {
-            operation: "proj=pipeline step init=epsg:4978 inv step init=epsg:4326".to_string()
+            operation: "proj=pipeline step init=epsg:4978 inv step init=epsg:4326".to_string(),
+            proj4_init_rules: true,
         }
     );
     assert_eq!(case.tolerance, 0.01);
@@ -230,12 +231,29 @@ fn loose_block_operation_runs_until_the_decoration_line() {
     assert_eq!(
         case.setup,
         Setup::ProjString {
-            operation: "proj=pipeline step init=epsg:4313 inv step init=epsg:4326".to_string()
+            operation: "proj=pipeline step init=epsg:4313 inv step init=epsg:4326".to_string(),
+            proj4_init_rules: false,
         }
     );
     assert_eq!(case.tolerance, 2.77777777778e-07);
     assert_eq!(case.accept, coordinate(&[149.99825389, 80.00155167]));
     assert_eq!(case.check, Check::Coordinate(coordinate(&[150.0, 80.0])));
+}
+
+#[test]
+fn init_epsg_steps_are_refused_without_use_proj4_init_rules() {
+    // proj990.sh gie gigs/5204.1.gie.failing fails all 42 cases, the file having no use_proj4_init_rules
+    let outcome = outcome_of(&cases_of("gigs/5204.1.gie.failing"), 16);
+    assert!(
+        matches!(
+            outcome,
+            Outcome::Failed(Failure::Raised(Error::Proj {
+                code: ProjErrorCode::InvalidOpWrongSyntax,
+                ..
+            }))
+        ),
+        "{outcome:?}"
+    );
 }
 
 #[test]
@@ -405,11 +423,12 @@ fn operation_proj_create_refuses_counts_as_the_expected_failure() {
     }
 }
 
-const UNPORTED_DEFORMATION_GRID_LIST: &str = "\
+// cct -d 6 on this operation prints 3565110.450874 855910.061780 5201164.076552 at 3565285 855949 5201383
+const UNPORTED_MOLODENSKY_BADEKAS_EXACT: &str = "\
 <gie>
-operation +proj=deformation +grids=tests/a.tif,tests/b.tif +dt=1
+operation +proj=molobadekas +convention=coordinate_frame +exact +x=-270.933 +y=115.599 +z=-360.226 +rx=-5.266 +ry=-1.238 +rz=2.381 +s=-5.109 +px=2464351.59 +py=-5783466.61 +pz=974809.81
 accept 3565285.0 855949.0 5201383.0
-expect 3565285.0 855949.0 5201383.0
+expect 3565110.450874 855910.061780 5201164.076552
 </gie>
 ";
 
@@ -459,12 +478,55 @@ fn unknown_error_code_name_does_not_parse() {
 
 #[test]
 fn option_projicio_has_not_ported_fails_naming_it() {
-    let cases = parse(UNPORTED_DEFORMATION_GRID_LIST).unwrap();
+    let cases = parse(UNPORTED_MOLODENSKY_BADEKAS_EXACT).unwrap();
     match outcome_of(&cases, cases[0].line) {
         Outcome::Failed(Failure::Raised(Error::OperationNotExecutable { reason, .. })) => {
-            assert!(reason.contains("a list of grids is not ported"), "{reason}");
+            assert!(reason.contains("+exact is not ported"), "{reason}");
         }
         other => panic!("{other:?}"),
+    }
+}
+
+// PROJ_DATA=tests/data/proj-gie:<PROJ 9.9.0>/share/proj gie on this text passes all six cases
+const GRID_LISTS: &str = "\
+<gie>
+operation +proj=pipeline +step +proj=cart +ellps=GRS80 +step +proj=deformation +grids=@tests/missing.tif,tests/nkgrf03vel_realigned_extract.tif,null +ellps=GRS80 +dt=1 +step +proj=cart +ellps=GRS80 +inv
+tolerance 0.05 mm
+accept 21.5 63 0
+expect 21.5000000049 62.9999999937 0.0083
+accept 2 49 0
+expect 2 49 0
+operation +proj=deformation +grids=@tests/missing_a.tif,@tests/missing_b.tif +dt=1
+accept 3565285.0 855949.0 5201383.0
+expect failure errno coord_transfm_outside_grid
+operation +proj=hgridshift +grids=@tests/missing_a.gsb,@tests/missing_b.gsb
+tolerance 0.1 mm
+accept 2 49 0
+expect 2 49 0
+operation +proj=pipeline +step +inv +proj=lcc +lat_1=46.8 +lat_0=46.8 +lon_0=0 +k_0=0.99987742 +x_0=600000 +y_0=2200000 +ellps=clrk80ign +pm=paris +step +proj=push +v_3 +step +proj=cart +ellps=clrk80ign +step +proj=xyzgridshift +grids=@tests/missing.tif,tests/subset_of_gr3df97a.tif,null +grid_ref=output_crs +ellps=GRS80 +step +proj=cart +ellps=GRS80 +inv +step +proj=pop +v_3 +step +proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80
+tolerance 1 mm
+accept 814149.529 1887019.768 0
+expect 860690.804 6319036.849 0
+operation +proj=xyzgridshift +grids=tests/subset_of_gr3df97a.tif,null +ellps=GRS80
+tolerance 0.1 mm
+accept 3565285.0 855949.0 5201383.0
+expect 3565285.0 855949.0 5201383.0
+</gie>
+";
+
+#[test]
+fn grid_lists_skip_missing_optional_grids_and_fall_back_to_the_null_grid() {
+    // deformation and xyzgridshift take the first grid covering the point, deformation fails each point when no grid opened, and hgridshift passes it through
+    register_proj_test_files(&data()).unwrap();
+    let cases = parse(GRID_LISTS).unwrap();
+    let outcomes = run_file(&cases, &axes());
+    assert_eq!(outcomes.len(), 6);
+    for (case, outcome) in cases.iter().zip(&outcomes) {
+        assert!(
+            matches!(outcome, Outcome::Passed),
+            "line {}: {outcome:?}",
+            case.line
+        );
     }
 }
 

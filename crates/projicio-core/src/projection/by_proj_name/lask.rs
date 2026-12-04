@@ -1,6 +1,7 @@
 // adapted from PROJ src/projections/lask.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::projection::epsg_method::math::no_inverse_operation;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -18,6 +19,10 @@ const B05: f64 = -0.0491032;
 struct Laskowski;
 
 impl ClassicProjection for Laskowski {
+    fn has_inverse(&self) -> bool {
+        false
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let l2 = lp.lambda * lp.lambda;
         let p2 = lp.phi * lp.phi;
@@ -29,9 +34,7 @@ impl ClassicProjection for Laskowski {
 
     fn inverse(&self, _xy: Coord) -> Result<LambdaPhi, Error> {
         // lask.cpp has no inverse, and pj_inv fails with PROJ_ERR_OTHER_NO_INVERSE_OP
-        Err(Error::ProjectionError(
-            "lask has no inverse operation".to_string(),
-        ))
+        Err(no_inverse_operation("lask"))
     }
 }
 

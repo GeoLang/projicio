@@ -149,7 +149,7 @@ impl<'a> ProjectionParameters<'a> {
             .map_err(|_| SetupError::Unported(format!("+{key}={text} is not a number")))
     }
 
-    fn radians(&self, key: &str) -> Result<f64, SetupError> {
+    pub(crate) fn radians(&self, key: &str) -> Result<f64, SetupError> {
         // pj_param reads an angle in degrees, minutes and seconds with dmstor.cpp
         let Some(text) = self.value(key) else {
             return Ok(0.0);
@@ -260,6 +260,24 @@ impl ProjNamedProjection {
                 Some(projection)
             }
             ForwardAndInverse::ThreeDimensional(_) => None,
+        }
+    }
+
+    pub(crate) fn has_forward(&self) -> bool {
+        match &self.projection {
+            ForwardAndInverse::Classic(projection) | ForwardAndInverse::Projected(projection) => {
+                projection.has_forward()
+            }
+            ForwardAndInverse::ThreeDimensional(_) => true,
+        }
+    }
+
+    pub(crate) fn has_inverse(&self) -> bool {
+        match &self.projection {
+            ForwardAndInverse::Classic(projection) | ForwardAndInverse::Projected(projection) => {
+                projection.has_inverse()
+            }
+            ForwardAndInverse::ThreeDimensional(_) => true,
         }
     }
 
@@ -476,6 +494,115 @@ const PROJ_NAMED_PROJECTIONS: [(&str, Constructor); 138] = [
     ("wintri", aitoff::wintri),
 ];
 
+// pj_list.h names whose setup in PROJ's src/projections sets P->es to zero whatever the ellipsoid
+pub(crate) const SETUPS_SETTING_ES_TO_ZERO: [&str; 105] = [
+    "adams_hemi",
+    "adams_ws1",
+    "adams_ws2",
+    "airy",
+    "aitoff",
+    "apian",
+    "august",
+    "bacon",
+    "bertin1953",
+    "bipc",
+    "boggs",
+    "cc",
+    "chamb",
+    "collg",
+    "comill",
+    "crast",
+    "denoy",
+    "eck1",
+    "eck2",
+    "eck3",
+    "eck4",
+    "eck5",
+    "eck6",
+    "euler",
+    "fahey",
+    "fouc",
+    "fouc_s",
+    "gall",
+    "gins8",
+    "gn_sinu",
+    "gnom",
+    "goode",
+    "gs48",
+    "guyou",
+    "hammer",
+    "hatano",
+    "igh",
+    "igh_o",
+    "imoll",
+    "imoll_o",
+    "kav5",
+    "kav7",
+    "lagrng",
+    "larr",
+    "lask",
+    "lee_os",
+    "loxim",
+    "mbt_fps",
+    "mbt_s",
+    "mbtfpp",
+    "mbtfpq",
+    "mbtfps",
+    "mil_os",
+    "mill",
+    "moll",
+    "murd1",
+    "murd2",
+    "murd3",
+    "natearth",
+    "natearth2",
+    "nell",
+    "nell_h",
+    "nicol",
+    "nsper",
+    "ocea",
+    "oea",
+    "ortel",
+    "patterson",
+    "pconic",
+    "peirce_q",
+    "putp1",
+    "putp2",
+    "putp3",
+    "putp3p",
+    "putp4p",
+    "putp5",
+    "putp5p",
+    "putp6",
+    "putp6p",
+    "qua_aut",
+    "robin",
+    "rpoly",
+    "tcc",
+    "tcea",
+    "times",
+    "tissot",
+    "tpeqd",
+    "tpers",
+    "urm5",
+    "urmfps",
+    "vandg",
+    "vandg3",
+    "vandg4",
+    "vitk1",
+    "wag1",
+    "wag2",
+    "wag3",
+    "wag4",
+    "wag5",
+    "wag6",
+    "wag7",
+    "weren",
+    "wink1",
+    "wink2",
+    "wintri",
+];
+
 pub(crate) struct LatitudeOfOriginAndScale {
     phi0: f64,
     k0: f64,
@@ -506,15 +633,26 @@ pub(crate) fn latitude_of_origin_and_scale(
     Ok(LatitudeOfOriginAndScale { phi0, k0 })
 }
 
+// pj_list.h names that neither PROJ_NAMED_PROJECTIONS nor a step of ProjPipeline runs
+const PROJ_OPERATIONS_NOT_PORTED: [&str; 1] = ["horner"];
+
 pub(crate) fn proj_named_projection(
     name: &str,
     parameters: &[StepParameter],
     ellipsoid: &Ellipsoid,
 ) -> Result<ProjNamedProjection, SetupError> {
-    let (_, constructor) = PROJ_NAMED_PROJECTIONS
+    let Some((_, constructor)) = PROJ_NAMED_PROJECTIONS
         .iter()
         .find(|(proj_name, _)| *proj_name == name)
-        .ok_or_else(|| SetupError::Unported(format!("projection {name} is not ported")))?;
+    else {
+        if PROJ_OPERATIONS_NOT_PORTED.contains(&name) {
+            return Err(SetupError::Unported(format!(
+                "projection {name} is not ported"
+            )));
+        }
+        // init.cpp refuses a +proj= that names no operation of pj_list.h
+        return Err(SetupError::Refused("Unknown projection".to_string()));
+    };
     let parameters = ProjectionParameters::new(parameters);
     let LatitudeOfOriginAndScale { phi0, k0 } = latitude_of_origin_and_scale(&parameters)?;
     let ellipsoid = EllipsoidConstants::from_ellipsoid(ellipsoid)

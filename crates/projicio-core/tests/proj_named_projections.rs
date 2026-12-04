@@ -1,4 +1,5 @@
 use projicio_core::operation_factory::ProjPipeline;
+use projicio_core::{Error, ProjErrorCode};
 
 const TOLERANCE: f64 = 1e-9;
 
@@ -224,5 +225,151 @@ fn isea_on_an_ellipsoid_orients_by_the_authalic_latitude_as_cct() {
         let back = isea.inverse(projected).unwrap();
         assert!((back[0] - point[0]).abs() < 1e-12, "{text}: {back:?}");
         assert!((back[1] - point[1]).abs() < 1e-12, "{text}: {back:?}");
+    }
+}
+
+#[test]
+fn inverted_projection_without_inverse_is_refused_as_a_pipeline_step() {
+    // proj990.sh cct +proj=pipeline +step +proj=urm5 +n=0.5 +inv fails with error 4098, "Pipeline: Inverse operation for urm5 is not available"
+    assert!(matches!(
+        ProjPipeline::new("+proj=pipeline +step +proj=urm5 +n=0.5 +inv"),
+        Err(Error::Proj {
+            code: ProjErrorCode::OtherNoInverseOp,
+            ..
+        })
+    ));
+    assert!(ProjPipeline::new("+proj=pipeline +step +proj=urm5 +n=0.5").is_ok());
+}
+
+fn assert_metres(text: &str, xy: [f64; 4], expected: [f64; 2]) {
+    assert!((xy[0] - expected[0]).abs() < 1e-6, "{text}: {xy:?}");
+    assert!((xy[1] - expected[1]).abs() < 1e-6, "{text}: {xy:?}");
+}
+
+fn assert_degrees(text: &str, lp: [f64; 4], expected: [f64; 2]) {
+    assert!(
+        (lp[0].to_degrees() - expected[0]).abs() < 1e-9,
+        "{text}: {lp:?}"
+    );
+    assert!(
+        (lp[1].to_degrees() - expected[1]).abs() < 1e-9,
+        "{text}: {lp:?}"
+    );
+}
+
+fn degrees(longitude: f64, latitude: f64) -> [f64; 4] {
+    [longitude.to_radians(), latitude.to_radians(), 0.0, 0.0]
+}
+
+fn error_code(text: &str, error: Error) -> ProjErrorCode {
+    match error {
+        Error::Proj { code, .. } => code,
+        other => panic!("{text}: {other}"),
+    }
+}
+
+#[test]
+fn angles_of_projection_options_read_in_degrees_minutes_and_seconds_as_cct() {
+    // echo "10 50 0 0" | proj990.sh cct -d 9 +proj=stere "+lat_0=45d30'N" "+lon_0=10d15'E" +ellps=GRS80
+    let text = "+proj=stere +lat_0=45d30'N +lon_0=10d15'E +ellps=GRS80";
+    let stere = pipeline(text);
+    let projected = stere.forward(degrees(10.0, 50.0)).unwrap();
+    assert_metres(text, projected, [-17956.326305461, 500686.654653579]);
+    assert_degrees(text, stere.inverse(projected).unwrap(), [10.0, 50.0]);
+}
+
+#[test]
+fn over_leaves_the_longitude_of_an_epsg_method_projection_unwrapped_as_cct() {
+    // echo "270 10 0 0" | proj990.sh cct -d 9 +proj=merc +ellps=GRS80 +over, then without +over, then +over with +lon_0=-100
+    let over = "+proj=merc +ellps=GRS80 +over";
+    let projected = pipeline(over).forward(degrees(270.0, 10.0)).unwrap();
+    assert_metres(over, projected, [30056262.514183864, 1111475.102815937]);
+    assert_degrees(
+        over,
+        pipeline(over).inverse(projected).unwrap(),
+        [270.0, 10.0],
+    );
+    let wrapped = "+proj=merc +ellps=GRS80";
+    let projected = pipeline(wrapped).forward(degrees(270.0, 10.0)).unwrap();
+    assert_metres(wrapped, projected, [-10018754.171394622, 1111475.102815937]);
+    let shifted = "+proj=merc +lon_0=-100 +ellps=GRS80 +over";
+    let projected = pipeline(shifted).forward(degrees(270.0, 10.0)).unwrap();
+    assert_metres(
+        shifted,
+        projected,
+        [41_188_211.593_511_22, 1111475.102815937],
+    );
+    assert_degrees(
+        shifted,
+        pipeline(shifted).inverse(projected).unwrap(),
+        [270.0, 10.0],
+    );
+}
+
+#[test]
+fn geoc_reads_geocentric_latitudes_unless_the_setup_sets_es_to_zero_as_cct() {
+    // echo "10 50 0 0" | proj990.sh cct -d 9 on each string, robin giving the same with and without +geoc, then cct -d 12 -I on the result
+    let cases = [
+        (
+            "+proj=tmerc +lon_0=9 +ellps=GRS80 +geoc",
+            [71413.062489514, 5562391.738185115],
+            [10.0, 50.0],
+        ),
+        (
+            "+proj=sinu +ellps=GRS80 +geoc",
+            [714137.117373531, 5561912.998225834],
+            [10.0, 50.0],
+        ),
+        (
+            "+proj=robin +ellps=GRS80 +geoc",
+            [819964.610241446, 5326895.725982913],
+            [10.000_000_420_192, 50.000_001_120_518],
+        ),
+    ];
+    for (text, expected, expected_back) in cases {
+        let geocentric = pipeline(text);
+        let projected = geocentric.forward(degrees(10.0, 50.0)).unwrap();
+        assert_metres(text, projected, expected);
+        assert_degrees(text, geocentric.inverse(projected).unwrap(), expected_back);
+    }
+}
+
+#[test]
+fn every_step_refuses_lat_0_past_a_pole_and_unknown_names_as_gie() {
+    // proj990.sh gie: each operation, expect failure errno invalid_op_illegal_arg_value
+    let refused = [
+        "+proj=krovak +lat_0=100 +ellps=bessel",
+        "+proj=nzmg +k=-1 +ellps=intl",
+        "+proj=cart +lat_0=100 +ellps=GRS80",
+        "+proj=webmerc +lat_0=100 +ellps=GRS80",
+        "+proj=foobar +ellps=GRS80",
+        "+proj=pipeline +step +proj=foobar +step +proj=noop",
+    ];
+    for text in refused {
+        let error = ProjPipeline::new(text)
+            .err()
+            .unwrap_or_else(|| panic!("{text} runs"));
+        assert_eq!(
+            error_code(text, error),
+            ProjErrorCode::InvalidOpIllegalArgValue,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn inverse_of_a_projection_without_one_fails_with_no_inverse_op_as_gie() {
+    // proj990.sh gie: each operation, direction inverse, accept 0.5 0.5, expect failure errno no_inverse_op
+    for text in [
+        "+proj=august +R=1",
+        "+proj=guyou +R=1",
+        "+proj=peirce_q +R=1 +shape=nhemisphere",
+    ] {
+        let error = pipeline(text).inverse([0.5, 0.5, 0.0, 0.0]).unwrap_err();
+        assert_eq!(
+            error_code(text, error),
+            ProjErrorCode::OtherNoInverseOp,
+            "{text}"
+        );
     }
 }

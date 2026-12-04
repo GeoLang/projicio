@@ -1,0 +1,88 @@
+{
+  "type": "Transformation",
+  "name": "Inverse of Poolbeg height (ft(Br36)) to Poolbeg height (m)",
+  "method": {
+    "name": "Inverse of Change of Vertical Unit",
+    "id": {
+      "authority": "INVERSE(EPSG)",
+      "code": 1069
+    }
+  },
+  "parameters": [
+    {
+      "name": "Unit conversion scalar",
+      "value": 0.3048007491,
+      "unit": "unity",
+      "id": {
+        "authority": "EPSG",
+        "code": 1051
+      }
+    }
+  ],
+  "source_crs": {
+    "type": "VerticalCRS",
+    "name": "Poolbeg height (m)",
+    "datum": {
+      "type": "VerticalReferenceFrame",
+      "name": "Poolbeg"
+    },
+    "coordinate_system": {
+      "subtype": "vertical",
+      "axis": [
+        {
+          "name": "Gravity-related height",
+          "abbreviation": "H",
+          "direction": "up",
+          "unit": "metre"
+        }
+      ]
+    },
+    "scope": "Intermediate stage in transformations - not used otherwise.",
+    "area": "Ireland - onshore. United Kingdom (UK) - Northern Ireland (Ulster) - onshore.",
+    "bbox": {
+      "south_latitude": 51.39,
+      "west_longitude": -10.56,
+      "north_latitude": 55.43,
+      "east_longitude": -5.34
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 7962
+    }
+  },
+  "target_crs": {
+    "type": "VerticalCRS",
+    "name": "Poolbeg height (ft(Br36))",
+    "datum": {
+      "type": "VerticalReferenceFrame",
+      "name": "Poolbeg"
+    },
+    "coordinate_system": {
+      "subtype": "vertical",
+      "axis": [
+        {
+          "name": "Gravity-related height",
+          "abbreviation": "H",
+          "direction": "up",
+          "unit": {
+            "type": "LinearUnit",
+            "name": "British foot (1936)",
+            "conversion_factor": 0.3048007491
+          }
+        }
+      ]
+    },
+    "scope": "Topographic mapping.",
+    "area": "Ireland - onshore. United Kingdom (UK) - Northern Ireland (Ulster) - onshore.",
+    "bbox": {
+      "south_latitude": 51.39,
+      "west_longitude": -10.56,
+      "north_latitude": 55.43,
+      "east_longitude": -5.34
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 5754
+    }
+  }
+}

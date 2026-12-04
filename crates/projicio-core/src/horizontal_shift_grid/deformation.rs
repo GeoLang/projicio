@@ -1,9 +1,11 @@
 // adapted from PROJ src/transformations/deformation.cpp and src/grids.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
-use super::geotiff::GenericShiftGridSet;
+use std::sync::Arc;
+
+use super::geotiff::GenericShiftGrid;
 use super::grid::{HorizontalShiftGridSet, outside_grid};
 use super::vertical::VerticalShiftGridSet;
-use super::xyzgridshift::bilinear_three_bands;
+use super::xyzgridshift::{ThreeBandGridList, ThreeBandGridSet};
 use super::{GridFile, GridListMember, grid_list};
 use crate::datum_transformation::GeocentricConversion;
 use crate::projection::epsg_method::LambdaPhi;
@@ -37,9 +39,18 @@ impl DeformationTime {
     }
 }
 
-fn velocity_bands(grids: &GenericShiftGridSet, index: usize) -> Result<[usize; 3], String> {
+pub(super) fn velocity_grid_set(
+    file: &GridFile,
+    name: &str,
+) -> Result<Arc<ThreeBandGridSet>, String> {
+    Ok(Arc::new(ThreeBandGridSet::new(
+        file.generic_shift_grids(name)?,
+        velocity_bands,
+    )))
+}
+
+fn velocity_bands(grid: &GenericShiftGrid) -> Result<[usize; 3], String> {
     // deformation.cpp pj_deformation_get_grid_values
-    let grid = &grids.grids[index];
     let band_count = grid.raster.band_count();
     if band_count < 3 {
         return Err("grid has not enough samples".into());
@@ -61,12 +72,8 @@ fn velocity_bands(grids: &GenericShiftGridSet, index: usize) -> Result<[usize; 3
 }
 
 enum VelocityGridFiles {
-    // deformation.cpp's +grids, one GeoTIFF with east, north and up velocities
-    EastNorthUp {
-        grids: GenericShiftGridSet,
-        // one per grid of grids, by index, failing only when a point falls in that grid
-        velocity_bands: Vec<Result<[usize; 3], String>>,
-    },
+    // deformation.cpp's +grids, GeoTIFFs with east, north and up velocities
+    EastNorthUp(ThreeBandGridList),
     // deformation.cpp's +xy_grids and +z_grids, east and north velocities in horizontal shift grids and up velocities in vertical shift grids
     EastNorthAndUp {
         horizontal: Vec<GridListMember<HorizontalShiftGridSet>>,
@@ -120,30 +127,15 @@ fn up_velocity(
 }
 
 impl VelocityGrids {
-    pub(super) fn east_north_up(grids: GenericShiftGridSet) -> Self {
-        let velocity_bands = (0..grids.grids.len())
-            .map(|index| velocity_bands(&grids, index))
-            .collect();
-        Self(VelocityGridFiles::EastNorthUp {
+    pub(super) fn east_north_up(grids: Arc<ThreeBandGridSet>) -> Self {
+        Self(VelocityGridFiles::EastNorthUp(ThreeBandGridList::single(
             grids,
-            velocity_bands,
-        })
+        )))
     }
 
     fn millimetres_per_year(&self, location: LambdaPhi) -> Result<[f64; 3], Error> {
         match &self.0 {
-            VelocityGridFiles::EastNorthUp {
-                grids,
-                velocity_bands,
-            } => {
-                let index = grids
-                    .grid_at(None, location)
-                    .ok_or_else(|| outside_grid(&grids.name, location))?;
-                let bands = velocity_bands[index]
-                    .clone()
-                    .map_err(|reason| Error::GridError(format!("grid {}: {reason}", grids.name)))?;
-                bilinear_three_bands(grids, index, location, bands)
-            }
+            VelocityGridFiles::EastNorthUp(grids) => grids.values_at(location),
             VelocityGridFiles::EastNorthAndUp {
                 horizontal,
                 vertical,
@@ -157,6 +149,13 @@ impl VelocityGrids {
             }
         }
     }
+}
+
+pub(crate) fn east_north_up_velocity_grids(list: &str) -> Result<VelocityGrids, Error> {
+    // deformation.cpp opens +grids with pj_generic_grid_init
+    Ok(VelocityGrids(VelocityGridFiles::EastNorthUp(
+        ThreeBandGridList::opened(list, velocity_grid_set)?,
+    )))
 }
 
 pub(crate) fn horizontal_and_vertical_velocity_grids(

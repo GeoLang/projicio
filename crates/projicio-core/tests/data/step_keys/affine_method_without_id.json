@@ -1,0 +1,322 @@
+{
+  "type": "Transformation",
+  "name": "IGN Astro 1960 / UTM zone 28N to Mauritania 1999 / UTM zone 28N (1)",
+  "source_crs": {
+    "type": "ProjectedCRS",
+    "name": "IGN Astro 1960 / UTM zone 28N",
+    "base_crs": {
+      "type": "GeographicCRS",
+      "name": "IGN Astro 1960",
+      "datum": {
+        "type": "GeodeticReferenceFrame",
+        "name": "IGN Astro 1960",
+        "ellipsoid": {
+          "name": "Clarke 1880 (RGS)",
+          "semi_major_axis": 6378249.145,
+          "inverse_flattening": 293.465
+        }
+      },
+      "coordinate_system": {
+        "subtype": "ellipsoidal",
+        "axis": [
+          {
+            "name": "Geodetic latitude",
+            "abbreviation": "Lat",
+            "direction": "north",
+            "unit": "degree"
+          },
+          {
+            "name": "Geodetic longitude",
+            "abbreviation": "Lon",
+            "direction": "east",
+            "unit": "degree"
+          }
+        ]
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 4700
+      },
+      "remarks": "Mining title descriptions referring only to \"Clarke 1880 ellipsoid\" should be assumed to be referenced to this CRS. Oil industry considers Mining Cadastre 1999 to be exactly defined through tfm codes 15857-9. Replaced by Mauritania 1999 (code 4702)."
+    },
+    "conversion": {
+      "name": "UTM zone 28N",
+      "method": {
+        "name": "Transverse Mercator",
+        "id": {
+          "authority": "EPSG",
+          "code": 9807
+        }
+      },
+      "parameters": [
+        {
+          "name": "Latitude of natural origin",
+          "value": 0,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8801
+          }
+        },
+        {
+          "name": "Longitude of natural origin",
+          "value": -15,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8802
+          }
+        },
+        {
+          "name": "Scale factor at natural origin",
+          "value": 0.9996,
+          "unit": "unity",
+          "id": {
+            "authority": "EPSG",
+            "code": 8805
+          }
+        },
+        {
+          "name": "False easting",
+          "value": 500000,
+          "unit": "metre",
+          "id": {
+            "authority": "EPSG",
+            "code": 8806
+          }
+        },
+        {
+          "name": "False northing",
+          "value": 0,
+          "unit": "metre",
+          "id": {
+            "authority": "EPSG",
+            "code": 8807
+          }
+        }
+      ]
+    },
+    "coordinate_system": {
+      "subtype": "Cartesian",
+      "axis": [
+        {
+          "name": "Easting",
+          "abbreviation": "E",
+          "direction": "east",
+          "unit": "metre"
+        },
+        {
+          "name": "Northing",
+          "abbreviation": "N",
+          "direction": "north",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 3367
+    }
+  },
+  "target_crs": {
+    "type": "ProjectedCRS",
+    "name": "Mauritania 1999 / UTM zone 28N",
+    "base_crs": {
+      "type": "GeographicCRS",
+      "name": "Mauritania 1999",
+      "datum": {
+        "type": "GeodeticReferenceFrame",
+        "name": "Mauritania 1999",
+        "ellipsoid": {
+          "name": "GRS 1980",
+          "semi_major_axis": 6378137,
+          "inverse_flattening": 298.257222101
+        }
+      },
+      "coordinate_system": {
+        "subtype": "ellipsoidal",
+        "axis": [
+          {
+            "name": "Geodetic latitude",
+            "abbreviation": "Lat",
+            "direction": "north",
+            "unit": "degree"
+          },
+          {
+            "name": "Geodetic longitude",
+            "abbreviation": "Lon",
+            "direction": "east",
+            "unit": "degree"
+          }
+        ]
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 4702
+      },
+      "remarks": "Replaces all earlier CRSs."
+    },
+    "conversion": {
+      "name": "UTM zone 28N",
+      "method": {
+        "name": "Transverse Mercator",
+        "id": {
+          "authority": "EPSG",
+          "code": 9807
+        }
+      },
+      "parameters": [
+        {
+          "name": "Latitude of natural origin",
+          "value": 0,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8801
+          }
+        },
+        {
+          "name": "Longitude of natural origin",
+          "value": -15,
+          "unit": "degree",
+          "id": {
+            "authority": "EPSG",
+            "code": 8802
+          }
+        },
+        {
+          "name": "Scale factor at natural origin",
+          "value": 0.9996,
+          "unit": "unity",
+          "id": {
+            "authority": "EPSG",
+            "code": 8805
+          }
+        },
+        {
+          "name": "False easting",
+          "value": 500000,
+          "unit": "metre",
+          "id": {
+            "authority": "EPSG",
+            "code": 8806
+          }
+        },
+        {
+          "name": "False northing",
+          "value": 0,
+          "unit": "metre",
+          "id": {
+            "authority": "EPSG",
+            "code": 8807
+          }
+        }
+      ]
+    },
+    "coordinate_system": {
+      "subtype": "Cartesian",
+      "axis": [
+        {
+          "name": "Easting",
+          "abbreviation": "E",
+          "direction": "east",
+          "unit": "metre"
+        },
+        {
+          "name": "Northing",
+          "abbreviation": "N",
+          "direction": "north",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 3343
+    }
+  },
+  "method": {
+    "name": "Affine parametric transformation"
+  },
+  "parameters": [
+    {
+      "name": "A0",
+      "value": -532.876,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8623
+      }
+    },
+    {
+      "name": "A1",
+      "value": 1.00017216658401,
+      "unit": {
+        "type": "ScaleUnit",
+        "name": "coefficient",
+        "conversion_factor": 1
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8624
+      }
+    },
+    {
+      "name": "A2",
+      "value": 9.029305555e-05,
+      "unit": {
+        "type": "ScaleUnit",
+        "name": "coefficient",
+        "conversion_factor": 1
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8625
+      }
+    },
+    {
+      "name": "B0",
+      "value": -34.015,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8639
+      }
+    },
+    {
+      "name": "B1",
+      "value": -9.029305555e-05,
+      "unit": {
+        "type": "ScaleUnit",
+        "name": "coefficient",
+        "conversion_factor": 1
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8640
+      }
+    },
+    {
+      "name": "B2",
+      "value": 1.00017216658401,
+      "unit": {
+        "type": "ScaleUnit",
+        "name": "coefficient",
+        "conversion_factor": 1
+      },
+      "id": {
+        "authority": "EPSG",
+        "code": 8641
+      }
+    }
+  ],
+  "accuracy": "40.0",
+  "scope": "Minerals management (including oil and gas exploration and production).",
+  "area": "Mauritania - onshore west of 12\u00b0W.",
+  "bbox": {
+    "south_latitude": 14.72,
+    "west_longitude": -17.08,
+    "north_latitude": 23.46,
+    "east_longitude": -12
+  }
+}

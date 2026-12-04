@@ -1,0 +1,85 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "ProjectedCRS",
+  "name": "unknown",
+  "base_crs": {
+    "type": "GeographicCRS",
+    "name": "unknown",
+    "datum": {
+      "type": "GeodeticReferenceFrame",
+      "name": "Unknown based on GRS 1980 ellipsoid",
+      "ellipsoid": {
+        "name": "GRS 1980",
+        "semi_major_axis": 6378137,
+        "inverse_flattening": 298.257222101,
+        "id": {
+          "authority": "EPSG",
+          "code": 7019
+        }
+      }
+    },
+    "coordinate_system": {
+      "subtype": "ellipsoidal",
+      "axis": [
+        {
+          "name": "Longitude",
+          "abbreviation": "lon",
+          "direction": "east",
+          "unit": "degree"
+        },
+        {
+          "name": "Latitude",
+          "abbreviation": "lat",
+          "direction": "north",
+          "unit": "degree"
+        }
+      ]
+    }
+  },
+  "conversion": {
+    "name": "unknown",
+    "method": {
+      "name": "PROJ omerc no_rot"
+    },
+    "parameters": [
+      {
+        "name": "lat_0",
+        "value": 45,
+        "unit": "degree"
+      },
+      {
+        "name": "lonc",
+        "value": 10,
+        "unit": "degree"
+      },
+      {
+        "name": "alpha",
+        "value": 30,
+        "unit": "degree"
+      },
+      {
+        "name": "k",
+        "value": 0.9996,
+        "unit": "unity"
+      }
+    ]
+  },
+  "coordinate_system": {
+    "subtype": "Cartesian",
+    "axis": [
+      {
+        "name": "Easting",
+        "abbreviation": "E",
+        "direction": "east",
+        "unit": "metre"
+      },
+      {
+        "name": "Northing",
+        "abbreviation": "N",
+        "direction": "north",
+        "unit": "metre"
+      }
+    ]
+  },
+  "remarks": "PROJ CRS string: +proj=omerc +no_rot +lat_0=45 +lonc=10 +alpha=30 +k=0.9996 +ellps=GRS80"
+}

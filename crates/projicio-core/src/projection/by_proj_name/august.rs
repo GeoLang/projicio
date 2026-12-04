@@ -1,6 +1,7 @@
 // adapted from PROJ src/projections/august.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::projection::epsg_method::math::no_inverse_operation;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -9,6 +10,10 @@ const M: f64 = 1.333333333333333;
 struct AugustEpicycloidal;
 
 impl ClassicProjection for AugustEpicycloidal {
+    fn has_inverse(&self) -> bool {
+        false
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let t = (0.5 * lp.phi).tan();
         let c1 = (1.0 - t * t).sqrt();
@@ -26,9 +31,7 @@ impl ClassicProjection for AugustEpicycloidal {
 
     fn inverse(&self, _xy: Coord) -> Result<LambdaPhi, Error> {
         // august.cpp has no inverse, and pj_inv fails with PROJ_ERR_OTHER_NO_INVERSE_OP
-        Err(Error::ProjectionError(
-            "august has no inverse operation".to_string(),
-        ))
+        Err(no_inverse_operation("august"))
     }
 }
 

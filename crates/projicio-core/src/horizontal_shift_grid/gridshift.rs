@@ -8,9 +8,9 @@ use super::grid::{
     MAX_ITERATIONS, cell_and_fraction, cell_position_fits_int32, converged, outside_grid,
 };
 use super::reader::ARC_SECOND_TO_RADIAN;
-use crate::Error;
 use crate::projection::epsg_method::LambdaPhi;
 use crate::projection::epsg_method::math::adjlon;
+use crate::{Error, ProjErrorCode};
 
 const HORIZONTAL_OFFSET: &str = "HORIZONTAL_OFFSET";
 const GEOGRAPHIC_3D_OFFSET: &str = "GEOGRAPHIC_3D_OFFSET";
@@ -164,8 +164,8 @@ pub(super) struct HorizontalOffsetGrids {
     shifts_height_only: bool,
     // gridshift.cpp's apply overwrites m_mainGridType with HORIZONTAL_OFFSET through a reference
     searches_horizontal_offset_only: AtomicBool,
-    // by set, then by grid index within the set
-    offset_bands: Vec<Vec<OffsetBands>>,
+    // by set, then by grid index within the set, failing only when a point falls in that grid
+    offset_bands: Vec<Vec<Result<OffsetBands, String>>>,
     // gridshift.cpp m_offsetX and m_offsetY, from a projected grid's constant_offset
     constant_offset: [f64; 2],
     // gridshift.cpp checkGridTypes's isProjectedCoord, from the last top level grid it reads
@@ -311,14 +311,15 @@ impl HorizontalOffsetGrids {
         } else {
             height_only_grid_type
         };
-        let mut bands_by_set: Vec<Vec<OffsetBands>> = Vec::with_capacity(grid_sets.len());
+        let mut bands_by_set: Vec<Vec<Result<OffsetBands, String>>> =
+            Vec::with_capacity(grid_sets.len());
         for (grids, typed_subtrees) in grid_sets.iter().zip(typed_subtrees_by_set) {
             let mut bands_by_index = Vec::with_capacity(grids.grids.len());
             for (grid_type, subtree) in typed_subtrees {
                 for index in subtree {
                     bands_by_index.push((
                         index,
-                        offset_bands(&grids.grids[index], grid_type, height_offset, interpolation)?,
+                        offset_bands(&grids.grids[index], grid_type, height_offset, interpolation),
                     ));
                 }
             }
@@ -390,9 +391,11 @@ impl HorizontalOffsetGrids {
     }
 
     fn interpolate(&self, index: GridIndex, point: LambdaPhi) -> Result<Option<Shift>, Error> {
-        // gridshift.cpp gridshiftData::grid_interpolate
+        // gridshift.cpp gridshiftData::grid_interpolate, which returns no shift from a grid whose bands it cannot read
+        let Ok(bands) = &self.offset_bands[index.set][index.grid] else {
+            return Ok(None);
+        };
         let raster = &self.grid(index).raster;
-        let bands = &self.offset_bands[index.set][index.grid];
         let extent = &raster.extent;
         let x = (point.lambda - extent.west) / extent.resolution_x;
         let y = (point.phi - extent.south) / extent.resolution_y;
@@ -532,14 +535,28 @@ impl HorizontalOffsetGrids {
         }
     }
 
+    fn no_shift_error(&self, index: GridIndex, point: LambdaPhi) -> Error {
+        // gridshift.cpp gridshiftData::apply sets PROJ_ERR_COORD_TRANSFM_OUTSIDE_GRID when grid_interpolate gives no shift, unreadable bands included
+        match &self.offset_bands[index.set][index.grid] {
+            Err(reason) => Error::Proj {
+                code: ProjErrorCode::CoordTransfmOutsideGrid,
+                reason: format!("grid {}: {reason}", self.name),
+            },
+            Ok(_) => outside_grid(&self.name, point),
+        }
+    }
+
     fn first_shift(&self, point: LambdaPhi) -> Result<FirstShift, Error> {
-        let outside = || outside_grid(&self.name, point);
         let FoundGrid {
             index,
             skips_auxiliary_pass,
-        } = self.grid_for(point).ok_or_else(outside)?;
+        } = self
+            .grid_for(point)
+            .ok_or_else(|| outside_grid(&self.name, point))?;
         let normalized = self.normalized(index, point);
-        let shift = self.interpolate(index, normalized)?.ok_or_else(outside)?;
+        let shift = self
+            .interpolate(index, normalized)?
+            .ok_or_else(|| self.no_shift_error(index, point))?;
         Ok(FirstShift {
             index,
             normalized,
@@ -596,13 +613,12 @@ impl HorizontalOffsetGrids {
         let Some(auxiliary_grid_type) = self.auxiliary_grid_type else {
             return Ok(None);
         };
-        let outside = || outside_grid(&self.name, point);
         let index = self
             .grid_at(auxiliary_grid_type, point)
-            .ok_or_else(outside)?;
+            .ok_or_else(|| outside_grid(&self.name, point))?;
         let shift = self
             .interpolate(index, self.normalized(index, point))?
-            .ok_or_else(outside)?;
+            .ok_or_else(|| self.no_shift_error(index, point))?;
         Ok(Some(shift))
     }
 
@@ -634,7 +650,10 @@ impl HorizontalOffsetGrids {
             phi: normalized.phi - shift.phi,
         };
         // gridshift.cpp follows NOAA's NCAT and takes the first estimate of a biquadratic grid
-        if !self.offset_bands[index.set][index.grid].biquadratic {
+        let biquadratic = self.offset_bands[index.set][index.grid]
+            .as_ref()
+            .is_ok_and(|bands| bands.biquadratic);
+        if !biquadratic {
             let mut iterations_left = MAX_ITERATIONS;
             loop {
                 let extent = &self.grid(index).raster.extent;

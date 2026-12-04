@@ -3,6 +3,7 @@
 use std::f64::consts::{FRAC_2_PI, PI};
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::projection::epsg_method::math::no_inverse_operation;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -14,6 +15,10 @@ struct VanDerGrintenIIOrIII {
 }
 
 impl ClassicProjection for VanDerGrintenIIOrIII {
+    fn has_inverse(&self) -> bool {
+        false
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let bt = (FRAC_2_PI * lp.phi).abs();
         let ct = 1.0 - bt * bt;
@@ -38,10 +43,7 @@ impl ClassicProjection for VanDerGrintenIIOrIII {
 
     fn inverse(&self, _xy: Coord) -> Result<LambdaPhi, Error> {
         // vandg2.cpp has no inverse, and pj_inv fails with PROJ_ERR_OTHER_NO_INVERSE_OP
-        Err(Error::ProjectionError(format!(
-            "{} has no inverse operation",
-            self.name
-        )))
+        Err(no_inverse_operation(self.name))
     }
 }
 

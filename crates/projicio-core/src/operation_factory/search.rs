@@ -120,14 +120,6 @@ fn registered_code_by_name(
         })
 }
 
-fn is_crs_build_error(error: &Error) -> bool {
-    // PROJ factory calls raise NoSuchAuthorityCodeException, FactoryException and InvalidCompoundCRSException, all inside its catch (const std::exception &)
-    matches!(
-        error,
-        Error::NoSuchAuthorityCode { .. } | Error::Factory { .. } | Error::InvalidCompoundCrs(_)
-    )
-}
-
 fn registered_by_first_identifier(crs: &Crs) -> Result<Option<Arc<Crs>>, Error> {
     // getResolvedCRS builds the CRS of the first identifier through createGeographicCRS, createProjectedCRS or createCompoundCRS
     let Some(identifier) = crs.identifiers().first() else {
@@ -137,12 +129,7 @@ fn registered_by_first_identifier(crs: &Crs) -> Result<Option<Arc<Crs>>, Error> 
     let Some(code) = registered_crs_code(&identifier.code_space, &identifier.code) else {
         return Ok(None);
     };
-    let registered = match shared_coordinate_reference_system_of(code) {
-        Ok(registered) => registered,
-        // getResolvedCRS builds the CRS of the identifier inside a catch (const std::exception &), a code proj.db does not hold included
-        Err(error) if is_crs_build_error(&error) => return Ok(None),
-        Err(error) => return Err(error),
-    };
+    let registered = shared_coordinate_reference_system_of(code)?;
     // createGeographicCRS, createProjectedCRS and createCompoundCRS raise for a code of another kind
     let same_kind = matches!(
         (crs, registered.as_ref()),
@@ -1087,14 +1074,12 @@ impl<'a> Search<'a> {
             return Ok(*cached);
         }
         let code = match registered_code_by_name(crs, table, self.context.authority)? {
-            Some(code) => match create_coordinate_reference_system_of(code) {
-                Ok(registered) => crs
-                    .is_equivalent_to(&registered, Criterion::Equivalent)
-                    .then_some(code),
-                // buildCRSIds builds the CRS the name finds inside a catch (const std::exception &), and the name gives no code
-                Err(error) if is_crs_build_error(&error) => None,
-                Err(error) => return Err(error),
-            },
+            Some(code) => crs
+                .is_equivalent_to(
+                    &create_coordinate_reference_system_of(code)?,
+                    Criterion::Equivalent,
+                )
+                .then_some(code),
             None => None,
         };
         self.crs_code_by_name.insert(key, code);
@@ -1831,12 +1816,7 @@ impl<'a> Search<'a> {
         };
         if let Some((base_crs_code, conversion_authority)) = projected_target {
             if base_crs_code == source_code && authority.issues(conversion_authority) {
-                match self.projected_conversion(target_code) {
-                    Ok(conversion) => return Ok(vec![conversion]),
-                    // createFromCoordinateReferenceSystemCodes builds the projected CRS inside a catch (const std::exception &), and the operations table is searched next
-                    Err(error) if is_crs_build_error(&error) => {}
-                    Err(error) => return Err(error),
-                }
+                return Ok(vec![self.projected_conversion(target_code)?]);
             }
         }
 

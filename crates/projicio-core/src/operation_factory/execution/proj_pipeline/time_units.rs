@@ -286,4 +286,47 @@ mod tests {
     fn unknown_time_unit_is_refused() {
         assert!(ProjPipeline::new("+proj=unitconvert +t_in=fortnight").is_err());
     }
+
+    #[test]
+    fn decimal_year_now_reads_the_date_in_local_time() {
+        const UTC_OFFSET_HOURS_VARIABLE: &str = "PROJICIO_TEST_UTC_OFFSET_HOURS";
+        let Ok(offset_hours) = std::env::var(UTC_OFFSET_HOURS_VARIABLE) else {
+            let test_name = format!(
+                "{}::decimal_year_now_reads_the_date_in_local_time",
+                module_path!().split_once("::").unwrap().1
+            );
+            // posix TZ rules count hours west of UTC, so <+14>-14 is UTC+14
+            // at every instant UTC+14 or UTC-12 is on another date than UTC
+            for (time_zone, offset_hours) in [("<+14>-14", 14), ("<-12>12", -12)] {
+                let output = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args([test_name.as_str(), "--exact"])
+                    .env("TZ", time_zone)
+                    .env(UTC_OFFSET_HOURS_VARIABLE, offset_hours.to_string())
+                    .output()
+                    .unwrap();
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                assert!(
+                    output.status.success() && stdout.contains("1 passed"),
+                    "TZ={time_zone}: {stdout}"
+                );
+            }
+            return;
+        };
+        let offset_seconds = offset_hours.parse::<i64>().unwrap() * 3600;
+        let local_modified_julian_date = || {
+            let unix_seconds = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64;
+            // 1970-01-01 is modified Julian date 40587
+            40587 + (unix_seconds + offset_seconds).div_euclid(86_400)
+        };
+        let before = local_modified_julian_date();
+        let decimal_year = super::decimal_year_now().unwrap();
+        let after = local_modified_julian_date();
+        let modified_julian_date = super::TimeUnit::DecimalYear
+            .modified_julian_date_of(decimal_year)
+            .round() as i64;
+        assert!(
+            (before..=after).contains(&modified_julian_date),
+            "{decimal_year} is modified Julian date {modified_julian_date}, local dates from the clock are {before} to {after}"
+        );
+    }
 }

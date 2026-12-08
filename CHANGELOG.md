@@ -699,6 +699,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-08: The operation search raises where building a registry CRS it matched fails,
+  where it skipped the CRS as PROJ's catch does. Every registry CRS builds, and a test holds
+  that.
 - 2026-12-08: `Crs::identify()` is `Crs::identify_in(authority)`. `OperationAuthority::Any`
   searches the geodetic, projected, vertical and compound CRSs of every proj.db authority,
   as `projinfo --identify` does, so `+proj=longlat +ellps=GRS80` finds projinfo's 287 EPSG,

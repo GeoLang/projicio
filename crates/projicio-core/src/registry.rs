@@ -2270,4 +2270,35 @@ mod tests {
             Some("us_nga_egm08_25.tif")
         );
     }
+
+    #[test]
+    fn every_registry_crs_builds() {
+        let registry = registry();
+        let codes = registry
+            .crs_definitions
+            .iter()
+            .map(|definition| CrsCode::Epsg(definition.code))
+            .chain(
+                registry
+                    .proj_compound_crs
+                    .iter()
+                    .map(|definition| CrsCode::Proj(definition.code)),
+            )
+            .chain(
+                registry
+                    .nkg_geodetic_crs
+                    .iter()
+                    .map(|definition| CrsCode::Nkg(definition.code)),
+            )
+            .chain(
+                registry
+                    .authority_crs
+                    .iter()
+                    .map(|definition| CrsCode::Authority(definition.code)),
+            );
+        for code in codes {
+            crate::iso19111::authority_factory::create_coordinate_reference_system_of(code)
+                .unwrap_or_else(|error| panic!("{code:?}: {error}"));
+        }
+    }
 }

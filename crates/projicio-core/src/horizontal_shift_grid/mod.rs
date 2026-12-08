@@ -392,12 +392,28 @@ impl DatumTransformation for HorizontalGridShiftList {
     }
 }
 
-fn list_member_grid(entry: &GridListEntry) -> Result<Option<RegisteredGrid>, Error> {
-    // grids.cpp getListOfGridSets, pj_vgrid_init and pj_generic_grid_init leave out a missing grid marked optional, and any other missing grid fails the list
-    if entry.optional {
-        return Ok(registered_grid(entry.name));
+fn opened_list_member<Grids>(
+    entry: &GridListEntry,
+    open: fn(&GridFile, &str) -> Result<Grids, String>,
+    served: &str,
+) -> Result<Option<Grids>, Error> {
+    // grids.cpp getListOfGridSets, pj_vgrid_init and pj_generic_grid_init leave out a grid marked optional that is missing or that they cannot open, and any other such grid fails the list
+    let grid = if entry.optional {
+        let Some(grid) = registered_grid(entry.name) else {
+            return Ok(None);
+        };
+        grid
+    } else {
+        required_grid(entry.name)?
+    };
+    match open(&grid.file, &grid.name) {
+        Ok(grids) => Ok(Some(grids)),
+        Err(_) if entry.optional => Ok(None),
+        Err(reason) => Err(Error::GridError(format!(
+            "grid {} cannot serve {served}: {reason}",
+            grid.name
+        ))),
     }
-    required_grid(entry.name).map(Some)
 }
 
 fn grid_list<Grids>(
@@ -410,14 +426,9 @@ fn grid_list<Grids>(
             members.push(GridListMember::Null);
             continue;
         }
-        let Some(grid) = list_member_grid(&entry)? else {
-            continue;
-        };
-        members.push(GridListMember::Grids(
-            open(&grid.file, &grid.name).map_err(|reason| {
-                Error::GridError(format!("grid {} cannot serve {list}: {reason}", grid.name))
-            })?,
-        ));
+        if let Some(grids) = opened_list_member(&entry, open, list)? {
+            members.push(GridListMember::Grids(grids));
+        }
     }
     Ok(members)
 }
@@ -614,19 +625,10 @@ pub(crate) fn proj_grid_shift(
                 "grids {list} cannot serve gridshift: Missing TYPE metadata item in grid(s)."
             )));
         }
-        let Some(grid) = list_member_grid(&entry)? else {
-            continue;
-        };
-        grid_sets.push(
-            grid.file
-                .generic_shift_grids(&grid.name)
-                .map_err(|reason| {
-                    Error::GridError(format!(
-                        "grid {} cannot serve gridshift: {reason}",
-                        grid.name
-                    ))
-                })?,
-        );
+        if let Some(grids) = opened_list_member(&entry, GridFile::generic_shift_grids, "gridshift")?
+        {
+            grid_sets.push(grids);
+        }
     }
     let grids =
         HorizontalOffsetGrids::new(grid_sets, height_offset, interpolation).map_err(|reason| {

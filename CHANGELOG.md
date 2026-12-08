@@ -673,6 +673,15 @@ All notable changes to this project will be documented in this file.
   as `projinfo --identify` does, so `+proj=longlat +ellps=GRS80` finds projinfo's 287 EPSG,
   ESRI, IGNF and OGC CRSs in its order. `OperationAuthority::Epsg` searches EPSG CRSs only,
   as before. The search through ESRI's text definitions is not ported.
+- 2026-12-08: PROJ string pipelines follow PROJ 9.9.0 in more cases. A deformation `+grids`
+  step outside every grid shifts by HUGE_VAL as deformation.cpp does, and xyzgridshift fails
+  the point. An optional `@` grid of the wrong format is left out of a grid list. A pipeline
+  refuses a step its simplified string drops, as `createFromPROJString` builds the string as
+  given first. A pipeline reads its ellipsoid from every parameter and then from those before
+  the first `+step`, as init.cpp and pipeline.cpp do, falling back to WGS 84 and GRS80 where
+  each read fails. An affine step beside its inverse has the `+proj=noop` operation key.
+- 2026-12-08: unitconvert raises for a modified Julian date past year 2147483647 to
+  decimalyear, where PROJ's year count wraps or never returns.
 - 2026-12-08: `Crs::from_proj_string` raises `Error::Proj` with PROJ's error code where the
   projection's setup refuses the string, an unknown `+proj=` included, as pj_init does.
 - 2026-12-03: A PROJ string step reads `+pm=paris` as 2d20'14.025"E from PROJ 9.9.0's

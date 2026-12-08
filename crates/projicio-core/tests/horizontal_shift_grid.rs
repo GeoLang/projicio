@@ -382,6 +382,172 @@ fn xyzgridshift_fails_each_point_in_a_grid_whose_unit_it_cannot_read_as_cct_does
     assert!(error.contains("Only unit=metre"), "{error}");
 }
 
+fn proj_test_file_under(name: &str, file_name: &str) -> String {
+    horizontal_shift_grid::register_file(name, format!("{PROJ_TEST_FILE_DIRECTORY}/{file_name}"))
+        .unwrap();
+    name.to_string()
+}
+
+fn assert_fails_without_error_code(result: Result<[f64; 4], Error>) {
+    assert!(
+        matches!(result, Err(Error::ProjectionError(_))),
+        "{result:?}"
+    );
+}
+
+fn assert_fails_outside_grid(result: Result<[f64; 4], Error>) {
+    assert!(
+        matches!(
+            result,
+            Err(Error::Proj {
+                code: ProjErrorCode::CoordTransfmOutsideGrid,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+}
+
+fn assert_close(got: [f64; 4], want: [f64; 4], tolerance: f64) {
+    let close = got
+        .iter()
+        .zip(&want)
+        .all(|(got, want)| got == want || (got - want).abs() < tolerance);
+    assert!(close, "got {got:?}, want {want:?}");
+}
+
+#[test]
+fn deformation_grids_outside_every_grid_shift_by_huge_val_as_cct_does() {
+    let grids = proj_test_file_under(
+        "huge_val_shift_nkgrf03vel_realigned_extract.tif",
+        "nkgrf03vel_realigned_extract.tif",
+    );
+    let pipeline = |epoch: &str| {
+        ProjPipeline::new(&format!(
+            "+proj=deformation +grids={grids} +t_epoch={epoch} +ellps=GRS80"
+        ))
+        .unwrap()
+    };
+    let point = [6_378_137.0, 0.0, 0.0, 2000.0];
+    // proj990.sh cct +proj=deformation +grids=tests/nkgrf03vel_realigned_extract.tif +ellps=GRS80 at 6378137 0 0 2000 prints -inf -inf -inf 2000 with +t_epoch=2010, -nan with +t_epoch=2000, and fails with (null) with +t_epoch=1990 and with -I +t_epoch=2010
+    assert_eq!(
+        pipeline("2010").forward(point).unwrap(),
+        [
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+            2000.0
+        ]
+    );
+    let unshifted = pipeline("2000").forward(point).unwrap();
+    assert!(
+        unshifted[..3].iter().all(|value| value.is_nan()),
+        "{unshifted:?}"
+    );
+    assert_fails_without_error_code(pipeline("1990").forward(point));
+    assert_fails_without_error_code(pipeline("2010").inverse(point));
+}
+
+#[test]
+fn deformation_xy_and_z_grids_fail_outside_every_grid_with_its_error_code_as_cct_does() {
+    let horizontal = proj_test_file_under(
+        "outside_nkgrf03vel_realigned_xy_extract.ct2",
+        "nkgrf03vel_realigned_xy_extract.ct2",
+    );
+    let vertical = proj_test_file_under(
+        "outside_nkgrf03vel_realigned_z_extract.gtx",
+        "nkgrf03vel_realigned_z_extract.gtx",
+    );
+    // proj990.sh cct +proj=deformation +xy_grids=tests/nkgrf03vel_realigned_xy_extract.ct2 +z_grids=tests/nkgrf03vel_realigned_z_extract.gtx +t_epoch=2010 +ellps=GRS80 fails with "Coordinate to transform falls outside grid" at 6378137 0 0 2000, forward and with -I
+    let pipeline = ProjPipeline::new(&format!(
+        "+proj=deformation +xy_grids={horizontal} +z_grids={vertical} +t_epoch=2010 +ellps=GRS80"
+    ))
+    .unwrap();
+    let point = [6_378_137.0, 0.0, 0.0, 2000.0];
+    assert_fails_outside_grid(pipeline.forward(point));
+    assert_fails_outside_grid(pipeline.inverse(point));
+}
+
+#[test]
+fn xyzgridshift_fails_outside_every_grid_without_an_error_code_as_cct_does() {
+    let grids = proj_test_file_under(
+        "outside_xyzgridshift_nkgrf03vel_realigned_extract.tif",
+        "nkgrf03vel_realigned_extract.tif",
+    );
+    // proj990.sh cct +proj=xyzgridshift +grids=tests/nkgrf03vel_realigned_extract.tif +ellps=GRS80 fails with (null) at 0 0 0 2000 and 6378137 0 0 2000, forward and with -I, with and without +grid_ref=output_crs
+    for grid_reference in ["", "+grid_ref=output_crs"] {
+        let pipeline = ProjPipeline::new(&format!(
+            "+proj=xyzgridshift +grids={grids} +ellps=GRS80 {grid_reference}"
+        ))
+        .unwrap();
+        for point in [[0.0, 0.0, 0.0, 2000.0], [6_378_137.0, 0.0, 0.0, 2000.0]] {
+            assert_fails_without_error_code(pipeline.forward(point));
+            assert_fails_without_error_code(pipeline.inverse(point));
+        }
+    }
+}
+
+#[test]
+fn optional_deformation_grid_of_the_wrong_format_is_left_out_as_cct_does() {
+    let ntv1 = proj_test_file_under("optional_deformation_ntv1_can.dat", "ntv1_can.dat");
+    let velocities = proj_test_file_under(
+        "optional_list_nkgrf03vel_realigned_extract.tif",
+        "nkgrf03vel_realigned_extract.tif",
+    );
+    let inside = [
+        2_701_317.566_857_673_7,
+        1_064_077.287_547_616_5,
+        5_659_978.124_154_041_5,
+        2000.0,
+    ];
+    // proj990.sh cct -d 10 +proj=deformation +grids=@tests/ntv1_can.dat,tests/nkgrf03vel_realigned_extract.tif +t_epoch=2010 +ellps=GRS80 prints 2701317.5268277046 1064077.2691371725 5659978.0532027595 2000 at 2701317.5668576737 1064077.2875476165 5659978.1241540415 2000
+    let deformation = ProjPipeline::new(&format!(
+        "+proj=deformation +grids=@{ntv1},{velocities} +t_epoch=2010 +ellps=GRS80"
+    ))
+    .unwrap();
+    assert_close(
+        deformation.forward(inside).unwrap(),
+        [
+            2_701_317.526_827_704_6,
+            1_064_077.269_137_172_5,
+            5_659_978.053_202_759_5,
+            2000.0,
+        ],
+        1e-6,
+    );
+    // proj990.sh cct +proj=deformation +grids=@tests/ntv1_can.dat +t_epoch=2010 +ellps=GRS80 fails with "Coordinate to transform falls outside grid" at the same point
+    let without_grids = ProjPipeline::new(&format!(
+        "+proj=deformation +grids=@{ntv1} +t_epoch=2010 +ellps=GRS80"
+    ))
+    .unwrap();
+    assert_fails_outside_grid(without_grids.forward(inside));
+}
+
+#[test]
+fn optional_horizontal_and_vertical_grids_of_the_wrong_format_are_left_out_as_cct_does() {
+    let ntv1 = proj_test_file_under("optional_shift_ntv1_can.dat", "ntv1_can.dat");
+    let gtx = proj_test_file_under(
+        "optional_egm96_15_downsampled.gtx",
+        "egm96_15_downsampled.gtx",
+    );
+    let point = [(-80.0_f64).to_radians(), 50.0_f64.to_radians(), 0.0, 0.0];
+    // proj990.sh cct -d 10 +proj=hgridshift +grids=@tests/egm96_15_downsampled.gtx,tests/ntv1_can.dat prints -79.9997612250 50.0000858528 0 at -80 50 0
+    let horizontal = ProjPipeline::new(&format!("+proj=hgridshift +grids=@{gtx},{ntv1}")).unwrap();
+    let [longitude, latitude, height, _] = horizontal.forward(point).unwrap();
+    assert_close(
+        [longitude.to_degrees(), latitude.to_degrees(), height, 0.0],
+        [-79.999_761_225_0, 50.000_085_852_8, 0.0, 0.0],
+        1e-9,
+    );
+    // proj990.sh cct -d 10 +proj=vgridshift +grids=@tests/ntv1_can.dat,tests/egm96_15_downsampled.gtx prints -80 50 39.9350150435 at -80 50 0
+    let vertical = ProjPipeline::new(&format!("+proj=vgridshift +grids=@{ntv1},{gtx}")).unwrap();
+    assert_close(
+        vertical.forward(point).unwrap(),
+        [point[0], point[1], 39.935_015_043_5, 0.0],
+        1e-9,
+    );
+}
+
 const ARC_SECONDS_PER_DEGREE: f64 = 3600.0;
 
 struct GeneratedGrid {

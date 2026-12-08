@@ -133,8 +133,12 @@ impl VelocityGrids {
         )))
     }
 
-    fn millimetres_per_year(&self, location: LambdaPhi) -> Result<[f64; 3], Error> {
+    fn millimetres_per_year(&self, location: LambdaPhi) -> Result<Option<[f64; 3]>, Error> {
         match &self.0 {
+            // deformation.cpp reads +grids that opened no grid as empty +xy_grids and +z_grids, whose pj_hgrid_value sets PROJ_ERR_COORD_TRANSFM_OUTSIDE_GRID
+            VelocityGridFiles::EastNorthUp(grids) if grids.members.is_empty() => {
+                Err(outside_grid(&grids.list, location))
+            }
             VelocityGridFiles::EastNorthUp(grids) => grids.values_at(location),
             VelocityGridFiles::EastNorthAndUp {
                 horizontal,
@@ -145,7 +149,7 @@ impl VelocityGrids {
                 // deformation.cpp takes the east velocity from pj_hgrid_value's longitude shift and the north velocity from its latitude shift
                 let east_north = east_north_velocity(horizontal, horizontal_list, location)?;
                 let up = up_velocity(vertical, vertical_list, location)?;
-                Ok([east_north.lambda, east_north.phi, up])
+                Ok(Some([east_north.lambda, east_north.phi, up]))
             }
         }
     }
@@ -200,10 +204,15 @@ impl VelocityGridShift {
             lambda: geodetic.longitude,
             phi: geodetic.latitude,
         };
-        let [east, north, up] = self
-            .grids
-            .millimetres_per_year(location)?
-            .map(|millimetres_per_year| millimetres_per_year / 1000.0);
+        // pj_deformation_get_grid_shift gives HUGE_VAL shifts without an error code for a point outside every +grids grid
+        let Some(millimetres_per_year) = self.grids.millimetres_per_year(location)? else {
+            return Ok(GeocentricCoord {
+                x: f64::INFINITY,
+                y: f64::INFINITY,
+                z: f64::INFINITY,
+            });
+        };
+        let [east, north, up] = millimetres_per_year.map(|velocity| velocity / 1000.0);
         let (sin_phi, cos_phi) = geodetic.latitude.sin_cos();
         let (sin_lambda, cos_lambda) = geodetic.longitude.sin_cos();
         Ok(GeocentricCoord {
@@ -221,11 +230,18 @@ impl VelocityGridShift {
         // deformation.cpp pj_deformation_forward_4d
         let years = self.time.years(epoch)?;
         let shift = self.shift(point)?;
-        Ok(GeocentricCoord {
+        let shifted = GeocentricCoord {
             x: point.x + years * shift.x,
             y: point.y + years * shift.y,
             z: point.z + years * shift.z,
-        })
+        };
+        // fwd.cpp pj_fwd4d fails a HUGE_VAL x without an error code, and passes on minus infinity and NaN
+        if shifted.x == f64::INFINITY {
+            return Err(Error::ProjectionError(
+                "the deformation step shifts the point to HUGE_VAL".to_string(),
+            ));
+        }
+        Ok(shifted)
     }
 
     pub fn inverse(
@@ -236,16 +252,23 @@ impl VelocityGridShift {
         // deformation.cpp pj_deformation_reverse_shift, which adds the vertical shift in the loop and takes it off at the end
         let years = self.time.years(epoch)?;
         let first = self.shift(point)?;
+        // inv.cpp pj_inv4d fails the HUGE_VAL point pj_deformation_reverse_shift returns without an error code
+        if first.x == f64::INFINITY {
+            return Err(Error::ProjectionError(
+                "the deformation step has no velocity at the point".to_string(),
+            ));
+        }
         let mut out = GeocentricCoord {
             x: point.x - years * first.x,
             y: point.y - years * first.y,
             z: point.z + years * first.z,
         };
         for _ in 0..REVERSE_ITERATIONS {
-            // pj_deformation_reverse_shift keeps its estimate when a later lookup falls outside the grid
-            let Ok(delta) = self.shift(out) else {
+            // pj_deformation_reverse_shift keeps its estimate when a later lookup falls outside every +grids grid
+            let delta = self.shift(out)?;
+            if delta.x == f64::INFINITY {
                 break;
-            };
+            }
             let difference = GeocentricCoord {
                 x: out.x + years * delta.x - point.x,
                 y: out.y + years * delta.y - point.y,

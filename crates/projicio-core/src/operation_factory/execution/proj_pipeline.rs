@@ -53,7 +53,7 @@ use crate::{
 
 mod ellipsoid_set;
 
-use ellipsoid_set::{SPHERIFICATION_PARAMETERS, step_ellipsoid};
+use ellipsoid_set::{SPHERIFICATION_PARAMETERS, pipeline_ellipsoid, step_ellipsoid};
 
 // helmert.cpp ARCSEC_TO_RAD
 const ARC_SECOND_TO_RADIAN: f64 = PI / 180.0 / 3600.0;
@@ -1666,37 +1666,35 @@ fn with_resolved_units(mut steps: Vec<CompiledStep>) -> Result<Vec<CompiledStep>
     Ok(steps)
 }
 
-// ell_set.cpp ellps_size fails pj_ellipsoid when none of these gives the size of the ellipsoid
-const ELLIPSOID_SIZE_PARAMETERS: [&str; 3] = ["R", "a", "ellps"];
-
 fn top_level_ellipsoid(
     is_pipeline: bool,
     steps: &[PipelineStep],
     global_parameters: &[StepParameter],
 ) -> Result<Ellipsoid, NotExecutable> {
     // dist.cpp proj_lp_dist measures on the PJ's ellipsoid
-    let step = match steps {
-        [single] if !is_pipeline => single.clone(),
-        // pipeline.cpp set_ellipsoid reads the parameters before the first +step over the ellipsoid pj_init read from every parameter, where a pipeline gets no +datum
-        _ => PipelineStep {
-            name: "pipeline".to_string(),
-            inverted: false,
-            parameters: global_parameters
+    if let [single] = steps
+        && !is_pipeline
+    {
+        let ellipsoid = step_ellipsoid(single)?;
+        GeocentricConversion::new(&ellipsoid)
+            .map_err(|error| refused(single, &error.to_string()))?;
+        return Ok(ellipsoid);
+    }
+    let pipeline_step = |parameters: Vec<StepParameter>| PipelineStep {
+        name: "pipeline".to_string(),
+        inverted: false,
+        parameters,
+    };
+    pipeline_ellipsoid(
+        &pipeline_step(
+            global_parameters
                 .iter()
                 .chain(steps.iter().flat_map(|step| &step.parameters))
-                .filter(|parameter| parameter.key != "datum")
                 .cloned()
                 .collect(),
-        },
-    };
-    // init.cpp gives a PJ without an ellipsoid size WGS 84, where it appends ellps=GRS80 to a single step
-    let without_size = !ELLIPSOID_SIZE_PARAMETERS.iter().any(|key| step.has(key));
-    if is_pipeline && without_size {
-        return Ok(Ellipsoid::WGS84);
-    }
-    let ellipsoid = step_ellipsoid(&step)?;
-    GeocentricConversion::new(&ellipsoid).map_err(|error| refused(&step, &error.to_string()))?;
-    Ok(ellipsoid)
+        ),
+        &pipeline_step(global_parameters.to_vec()),
+    )
 }
 
 fn check_forward_path(
@@ -1962,34 +1960,54 @@ impl ProjPipeline {
                 reason: format!("{text}: a pipeline needs a +step"),
             });
         }
+        // io.cpp createFromPROJString creates a PJ from the string as given, which refuses the steps PROJStringFormatter::toString later removes
+        let input_is_pipeline = words.iter().any(|word| word == "proj=pipeline");
+        Self::from_steps(
+            parsed.clone(),
+            input_is_pipeline,
+            &globals.parameters,
+            rules,
+        )
+        .map_err(not_executable)?;
         // c_api.cpp pj_obj_create runs the PROJ string io.cpp PROJStringFormatter::toString writes, which keeps a pipeline with parameters before its first +step
         let executed_text = written(parsed);
         let is_pipeline =
             executed_text.starts_with("+proj=pipeline") || !globals.parameters.is_empty();
-        let mut executed = parse_pipeline(&executed_text)?;
-        for step in &mut executed {
-            step.parameters.extend(globals.parameters.iter().cloned());
+        Self::from_steps(
+            parse_pipeline(&executed_text)?,
+            is_pipeline,
+            &globals.parameters,
+            rules,
+        )
+        .map_err(not_executable)
+    }
+
+    fn from_steps(
+        mut steps: Vec<PipelineStep>,
+        is_pipeline: bool,
+        global_parameters: &[StepParameter],
+        rules: Proj4InitRules,
+    ) -> Result<Self, NotExecutable> {
+        for step in &mut steps {
+            step.parameters.extend(global_parameters.iter().cloned());
         }
-        let expanded = executed
+        let expanded = steps
             .iter()
             .cloned()
             .map(|step| expanded_init_step(step, rules))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(not_executable)?;
-        let steps = expanded
+            .collect::<Result<Vec<_>, _>>()?;
+        let compiled_steps = expanded
             .iter()
             .map(compiled)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(not_executable)?;
+            .collect::<Result<Vec<_>, _>>()?;
         if is_pipeline {
-            check_forward_path(&expanded, &steps).map_err(not_executable)?;
+            check_forward_path(&expanded, &compiled_steps)?;
         }
         // pipeline.cpp reads the ellipsoid of a pipeline from parameters it has not expanded any +init= into, and init.cpp that of a single step after the expansion
-        let ellipsoid_steps = if is_pipeline { &executed } else { &expanded };
-        let ellipsoid = top_level_ellipsoid(is_pipeline, ellipsoid_steps, &globals.parameters)
-            .map_err(not_executable)?;
+        let ellipsoid_steps = if is_pipeline { &steps } else { &expanded };
+        let ellipsoid = top_level_ellipsoid(is_pipeline, ellipsoid_steps, global_parameters)?;
         Ok(Self {
-            steps: Some(with_resolved_units(steps).map_err(not_executable)?),
+            steps: Some(with_resolved_units(compiled_steps)?),
             ellipsoid,
         })
     }
@@ -2369,5 +2387,33 @@ impl StepOperation {
             StepOperation::Topocentric(topocentric) if forward => Ok(topocentric.forward(point)),
             StepOperation::Topocentric(topocentric) => Ok(topocentric.inverse(point)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ProjPipeline;
+    use crate::{Error, ProjErrorCode};
+
+    fn refusal_code(text: &str) -> Option<ProjErrorCode> {
+        match ProjPipeline::new(text) {
+            Err(Error::Proj { code, .. }) => Some(code),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn steps_the_written_string_drops_are_refused_as_given() {
+        // proj990.sh cct +proj=pipeline +step +proj=affine +xoff=1 +s11=0 +step +inv +proj=affine +xoff=1 +s11=0 fails with error 4098, and +proj=pipeline +step +proj=noop +units=foo +step +proj=affine +xoff=1 with error 1027
+        assert_eq!(
+            refusal_code(
+                "+proj=pipeline +step +proj=affine +xoff=1 +s11=0 +step +inv +proj=affine +xoff=1 +s11=0"
+            ),
+            Some(ProjErrorCode::OtherNoInverseOp)
+        );
+        assert_eq!(
+            refusal_code("+proj=pipeline +step +proj=noop +units=foo +step +proj=affine +xoff=1"),
+            Some(ProjErrorCode::InvalidOpIllegalArgValue)
+        );
     }
 }

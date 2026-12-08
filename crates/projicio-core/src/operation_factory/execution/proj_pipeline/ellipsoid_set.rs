@@ -3,8 +3,8 @@
 use std::f64::consts::FRAC_PI_2;
 
 use super::{
-    NotExecutable, PARAMETERS_SUPPRESSING_DEFAULT_ELLIPSOID, PipelineStep, parsed_number, refused,
-    refused_with,
+    NotExecutable, NotExecutableKind, PARAMETERS_SUPPRESSING_DEFAULT_ELLIPSOID, PipelineStep,
+    parsed_number, refused, refused_with,
 };
 use crate::iso19111::{dmstor, proj_named_ellipsoid};
 use crate::{Ellipsoid, ProjErrorCode};
@@ -47,7 +47,7 @@ fn major_axis(step: &PipelineStep, key: &str, text: &str) -> Result<f64, NotExec
     Ok(a)
 }
 
-fn named_ellipsoid(step: &PipelineStep) -> Result<Option<Ellipsoid>, NotExecutable> {
+fn ellipsoid_name(step: &PipelineStep) -> Result<Option<&str>, NotExecutable> {
     let datum_ellipsoid = match step.value("datum") {
         Some(datum) => {
             let (_, name) = DATUM_ELLIPSOIDS
@@ -62,15 +62,10 @@ fn named_ellipsoid(step: &PipelineStep) -> Result<Option<Ellipsoid>, NotExecutab
         .iter()
         .any(|key| step.has(key));
     // datum_set.cpp appends the datum's ellps= after the step's own parameters, and init.cpp appends ellps=GRS80 to a step without ellipsoid parameters
-    let name = step
+    Ok(step
         .value("ellps")
         .or(datum_ellipsoid)
-        .or(defaulted.then_some("GRS80"));
-    name.map(|name| {
-        proj_named_ellipsoid(name)
-            .ok_or_else(|| refused(step, &format!("Unrecognized value for +ellps: {name}")))
-    })
-    .transpose()
+        .or(defaulted.then_some("GRS80")))
 }
 
 fn shaped(step: &PipelineStep, fields: EllipsoidFields) -> Result<EllipsoidFields, NotExecutable> {
@@ -253,15 +248,26 @@ fn spherified(step: &PipelineStep, fields: EllipsoidFields) -> Result<Ellipsoid,
     Ok(Ellipsoid::new(radius, 0.0))
 }
 
-pub(super) fn step_ellipsoid(step: &PipelineStep) -> Result<Ellipsoid, NotExecutable> {
-    // ell_set.cpp pj_ellipsoid, where +R overrules every other ellipsoid parameter
+fn replaced_ellipsoid(
+    step: &PipelineStep,
+    name: Option<&str>,
+    held: Option<Ellipsoid>,
+) -> Result<Ellipsoid, NotExecutable> {
+    // ell_set.cpp pj_ellipsoid on a PJ holding the ellipsoid of an earlier call, where +R overrules every other ellipsoid parameter
     if let Some(text) = step.value("R") {
         return Ok(Ellipsoid::new(major_axis(step, "R", text)?, 0.0));
     }
-    let named = named_ellipsoid(step)?;
+    let named = name
+        .map(|name| {
+            proj_named_ellipsoid(name)
+                .ok_or_else(|| refused(step, &format!("Unrecognized value for +ellps: {name}")))
+        })
+        .transpose()?;
+    // ell_set.cpp ellps_ellps replaces the held ellipsoid with the named one, and ellps_size and ellps_shape keep what neither parameter changes
+    let start = named.or(held);
     let a = match step.value("a") {
         Some(text) => major_axis(step, "a", text)?,
-        None => named.map(|named| named.a).ok_or_else(|| {
+        None => start.map(|start| start.a).ok_or_else(|| {
             refused_with(
                 step,
                 ProjErrorCode::InvalidOpMissingArg,
@@ -269,7 +275,7 @@ pub(super) fn step_ellipsoid(step: &PipelineStep) -> Result<Ellipsoid, NotExecut
             )
         })?,
     };
-    let f = named.map_or(0.0, |named| named.f);
+    let f = start.map_or(0.0, |start| start.f);
     let fields = EllipsoidFields {
         a,
         es: 2.0 * f - f * f,
@@ -279,6 +285,43 @@ pub(super) fn step_ellipsoid(step: &PipelineStep) -> Result<Ellipsoid, NotExecut
     };
     let fields = calculated(step, shaped(step, fields)?)?;
     spherified(step, fields)
+}
+
+pub(super) fn step_ellipsoid(step: &PipelineStep) -> Result<Ellipsoid, NotExecutable> {
+    replaced_ellipsoid(step, ellipsoid_name(step)?, None)
+}
+
+fn unless_refused(
+    ellipsoid: Result<Ellipsoid, NotExecutable>,
+    fallback: Ellipsoid,
+) -> Result<Ellipsoid, NotExecutable> {
+    match ellipsoid {
+        Err(NotExecutable {
+            kind: NotExecutableKind::Refused(_),
+            ..
+        }) => Ok(fallback),
+        other => other,
+    }
+}
+
+pub(super) fn pipeline_ellipsoid(
+    every_parameter: &PipelineStep,
+    global_parameters: &PipelineStep,
+) -> Result<Ellipsoid, NotExecutable> {
+    // init.cpp reads a pipeline's ellipsoid from every parameter, without a datum or a default ellps=GRS80, and gives WGS 84 where pj_ellipsoid fails
+    let initial = unless_refused(
+        replaced_ellipsoid(every_parameter, every_parameter.value("ellps"), None),
+        Ellipsoid::WGS84,
+    )?;
+    // pipeline.cpp set_ellipsoid runs pj_ellipsoid again over the parameters before the first +step, and gives GRS80 where it fails
+    unless_refused(
+        replaced_ellipsoid(
+            global_parameters,
+            global_parameters.value("ellps"),
+            Some(initial),
+        ),
+        Ellipsoid::GRS80,
+    )
 }
 
 #[cfg(test)]
@@ -332,5 +375,45 @@ mod tests {
             Some(ellipsoid("+proj=latlong +datum=NAD27")),
             proj_named_ellipsoid("clrk66")
         );
+    }
+
+    fn pipeline_ellipsoid_of(text: &str) -> Ellipsoid {
+        crate::operation_factory::ProjPipeline::new(text)
+            .unwrap()
+            .ellipsoid()
+    }
+
+    #[test]
+    fn pipeline_parameters_before_the_first_step_reshape_the_ellipsoid_of_every_parameter() {
+        // proj990.sh gie measures the deviation of 10 51 from 10 50 as 111242712.052 mm for +proj=pipeline +ellps=intl +step +proj=latlong +R=6400000, 111195051.978 mm for +proj=pipeline +R_A +step +proj=latlong and 111620462.132 mm for +proj=pipeline +rf=300 +step +proj=latlong +R=6400000
+        assert_eq!(
+            Some(pipeline_ellipsoid_of(
+                "+proj=pipeline +ellps=intl +step +proj=latlong +R=6400000"
+            )),
+            proj_named_ellipsoid("intl")
+        );
+        let authalic = pipeline_ellipsoid_of("+proj=pipeline +R_A +step +proj=latlong");
+        assert_eq!(authalic.f, 0.0);
+        let one_degree_millimetres = authalic.a * 1.0_f64.to_radians() * 1000.0;
+        assert!(
+            (one_degree_millimetres - 111_195_051.978).abs() < 1e-3,
+            "{authalic:?}"
+        );
+        assert_eq!(
+            pipeline_ellipsoid_of("+proj=pipeline +rf=300 +step +proj=latlong +R=6400000"),
+            Ellipsoid::new(6_400_000.0, 1.0 / 300.0)
+        );
+    }
+
+    #[test]
+    fn invalid_ellipsoid_across_pipeline_steps_runs_on_wgs84() {
+        // proj990.sh gie measures the deviation of 10 51 from 10 50 as 111238680.860 mm, WGS 84's, for +proj=pipeline +step +proj=latlong +ellps=intl +step +proj=affine +rf=0.5, and cct prints 10 50 0 at 10 50 0
+        let pipeline = crate::operation_factory::ProjPipeline::new(
+            "+proj=pipeline +step +proj=latlong +ellps=intl +step +proj=affine +rf=0.5",
+        )
+        .unwrap();
+        assert_eq!(pipeline.ellipsoid(), Ellipsoid::WGS84);
+        let point = [10.0_f64.to_radians(), 50.0_f64.to_radians(), 0.0, 0.0];
+        assert_eq!(pipeline.forward(point).unwrap(), point);
     }
 }

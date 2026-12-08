@@ -70,20 +70,32 @@ fn decimal_year_to_modified_julian_date(decimal_year: f64) -> f64 {
         + leap_days as f64
 }
 
+const DAYS_IN_400_GREGORIAN_YEARS: f64 = 146_097.0;
+
 fn modified_julian_date_to_decimal_year(modified_julian_date: f64) -> Result<f64, Error> {
-    // unitconvert.cpp counts years up to the date, a count that never ends for an infinite date
-    if modified_julian_date == f64::INFINITY {
-        return Err(Error::ProjectionError(
-            "unitconvert: an infinite time has no decimal year".to_string(),
-        ));
-    }
+    let past_year_count = || {
+        Error::ProjectionError(format!(
+            "unitconvert: modified Julian date {modified_julian_date} is past year 2147483647, where PROJ's year count wraps"
+        ))
+    };
     let mut year_start = 14.0 + 31.0;
-    let mut year: i64 = 1859;
+    let skipped_cycles = ((modified_julian_date - year_start) / DAYS_IN_400_GREGORIAN_YEARS)
+        .floor()
+        .max(0.0);
+    // unitconvert.cpp mjd_to_decimalyear counts years in an int, which wraps to negative years past 2147483647, and never returns for an infinite date
+    if 1859.0 + 400.0 * skipped_cycles > f64::from(i32::MAX) {
+        return Err(past_year_count());
+    }
+    year_start += skipped_cycles * DAYS_IN_400_GREGORIAN_YEARS;
+    let mut year = 1859 + 400 * skipped_cycles as i64;
     while modified_julian_date >= year_start {
         year_start += days_in_year(year) as f64;
         year += 1;
     }
     year -= 1;
+    if year > i64::from(i32::MAX) {
+        return Err(past_year_count());
+    }
     year_start -= days_in_year(year) as f64;
     Ok(year as f64 + (modified_julian_date - year_start) / days_in_year(year) as f64)
 }
@@ -251,6 +263,22 @@ mod tests {
         ] {
             let converted = time_forward(to_decimal_year, time);
             assert!((converted - expected).abs() < 1e-6, "{time}: {converted}");
+        }
+    }
+
+    #[test]
+    fn unitconvert_refuses_dates_proj_wraps_or_never_converts() {
+        // proj990.sh cct -d 4 +proj=unitconvert +t_in=mjd +t_out=decimalyear prints 2739765.8822 at 0 0 0 1e9 and the wrapped year -2104639831.5328 at 0 0 0 8e11, and never returns at 0 0 0 inf
+        let to_decimal_year = "+proj=unitconvert +t_in=mjd +t_out=decimalyear";
+        assert!((time_forward(to_decimal_year, 1e9) - 2_739_765.882_2).abs() < 1e-4);
+        let pipeline = ProjPipeline::new(to_decimal_year).unwrap();
+        for time in [8e11, 1e300, f64::INFINITY] {
+            assert!(pipeline.forward([0.0, 0.0, 0.0, time]).is_err(), "{time}");
+        }
+        // proj990.sh cct -d 4 +proj=unitconvert +t_in=mjd +t_out=yyyymmdd prints the wrapped date 117610781207 at 0 0 0 -365, and never returns at 0 0 0 -1
+        let pipeline = ProjPipeline::new("+proj=unitconvert +t_in=mjd +t_out=yyyymmdd").unwrap();
+        for time in [-365.0, -1.0, f64::INFINITY] {
+            assert!(pipeline.forward([0.0, 0.0, 0.0, time]).is_err(), "{time}");
         }
     }
 

@@ -727,12 +727,14 @@ fn south_west_and_east_north_projection(
     removed_previous(steps, current)
 }
 
-fn step_and_its_inverse(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
-    let (previous, step) = (&steps[current - 1], &steps[current]);
-    if previous.inverted != step.inverted
+pub(crate) fn is_inverse_step(previous: &PipelineStep, step: &PipelineStep) -> bool {
+    previous.inverted != step.inverted
         && previous.name == step.name
         && previous.parameters == step.parameters
-    {
+}
+
+fn step_and_its_inverse(steps: &mut Vec<PipelineStep>, current: usize) -> PairRewrite {
+    if is_inverse_step(&steps[current - 1], &steps[current]) {
         return removed_previous_and_current(steps, current);
     }
     PairRewrite::Unchanged

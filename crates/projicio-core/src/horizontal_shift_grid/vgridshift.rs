@@ -3,7 +3,7 @@
 use super::grid::outside_grid;
 use super::vertical::VerticalShiftGridSet;
 use super::{
-    GridFile, GridListMember, NULL_GRID, finite_input, grid_list_entries, list_member_grid,
+    GridFile, GridListMember, NULL_GRID, finite_input, grid_list_entries, opened_list_member,
     registered_grid, required_grid,
 };
 use crate::iso19111::method_and_parameter_codes::{
@@ -102,19 +102,11 @@ pub(crate) fn proj_vertical_grid_shift(
             grids.push(GridListMember::Null);
             continue;
         }
-        let Some(grid) = list_member_grid(&entry)? else {
-            continue;
-        };
-        let grid_set = grid
-            .file
-            .vertical_shift_grids(&grid.name)
-            .map_err(|reason| {
-                Error::GridError(format!(
-                    "grid {} cannot serve vgridshift: {reason}",
-                    grid.name
-                ))
-            })?;
-        grids.push(GridListMember::Grids(grid_set));
+        if let Some(grid_set) =
+            opened_list_member(&entry, GridFile::vertical_shift_grids, "vgridshift")?
+        {
+            grids.push(GridListMember::Grids(grid_set));
+        }
     }
     // vgridshift.cpp deal_with_vertcon_gtx_hack: vertcon .gtx files store millimetres, and the .tif files that replace them metres
     let opens_vertcon_tif = multiplier == 0.001

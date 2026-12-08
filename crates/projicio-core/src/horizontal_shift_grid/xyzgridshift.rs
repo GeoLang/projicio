@@ -4,7 +4,6 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 use super::geotiff::{GenericShiftGrid, GenericShiftGridSet};
-use super::grid::outside_grid;
 use super::{GridFile, GridListMember, InterpolationCrs, grid_list};
 use crate::datum_transformation::{DatumTransformation, GeocentricConversion, GeodeticCoord};
 use crate::projection::epsg_method::LambdaPhi;
@@ -28,8 +27,8 @@ impl ThreeBandGridSet {
 
 // grids.cpp's ListOfGenericGrids as deformation.cpp's +grids and xyzgridshift.cpp read it, three values a node
 pub(super) struct ThreeBandGridList {
-    members: Vec<GridListMember<ThreeBandGridSet>>,
-    list: String,
+    pub(super) members: Vec<GridListMember<ThreeBandGridSet>>,
+    pub(super) list: String,
 }
 
 impl ThreeBandGridList {
@@ -50,11 +49,11 @@ impl ThreeBandGridList {
         })
     }
 
-    pub(super) fn values_at(&self, location: LambdaPhi) -> Result<[f64; 3], Error> {
+    pub(super) fn values_at(&self, location: LambdaPhi) -> Result<Option<[f64; 3]>, Error> {
         // grids.cpp pj_find_generic_grid takes the first set with a grid at the point, and the null grid's values are 0
         for member in &self.members {
             let set = match member {
-                GridListMember::Null => return Ok([0.0; 3]),
+                GridListMember::Null => return Ok(Some([0.0; 3])),
                 GridListMember::Grids(set) => set,
             };
             let Some(index) = set.grids.grid_at(None, location) else {
@@ -65,7 +64,7 @@ impl ThreeBandGridList {
                 .map_err(|reason| Error::GridError(format!("grid {}: {reason}", set.grids.name)))?;
             return bilinear_three_bands(&set.grids, index, location, *bands);
         }
-        Err(outside_grid(&self.list, location))
+        Ok(None)
     }
 }
 
@@ -106,9 +105,8 @@ fn bilinear_three_bands(
     index: usize,
     location: LambdaPhi,
     bands: [usize; 3],
-) -> Result<[f64; 3], Error> {
+) -> Result<Option<[f64; 3]>, Error> {
     // grids.cpp pj_bilinear_interpolation_three_samples, shared by xyzgridshift and deformation
-    let outside = || outside_grid(&grids.name, location);
     let raster = &grids.grids[index].raster;
     let extent = &raster.extent;
     let inverse_resolution_x = 1.0 / extent.resolution_x;
@@ -126,7 +124,7 @@ fn bilinear_three_bands(
     let row = grid_y.trunc();
     if !(column >= 0.0 && row >= 0.0 && column < raster.width as f64 && row < raster.height as f64)
     {
-        return Err(outside());
+        return Ok(None);
     }
     let (column, row) = (column as usize, row as usize);
     let next_column = (column + 1).min(raster.width - 1);
@@ -142,12 +140,12 @@ fn bilinear_three_bands(
     let south_east = reader.values(bands, next_column, row)?;
     let north_west = reader.values(bands, column, next_row)?;
     let north_east = reader.values(bands, next_column, next_row)?;
-    Ok([0, 1, 2].map(|axis| {
+    Ok(Some([0, 1, 2].map(|axis| {
         weight_south_west * f64::from(south_west[axis])
             + weight_south_east * f64::from(south_east[axis])
             + weight_north_west * f64::from(north_west[axis])
             + weight_north_east * f64::from(north_east[axis])
-    }))
+    })))
 }
 
 pub(crate) struct GeocentricTranslationGrids {
@@ -190,7 +188,15 @@ impl GeocentricTranslationGrids {
             lambda: geodetic.longitude,
             phi: geodetic.latitude,
         };
-        let translation = self.grids.values_at(location)?;
+        // xyzgridshift.cpp fails a point outside every grid without an error code
+        let translation = self.grids.values_at(location)?.ok_or_else(|| {
+            Error::ProjectionError(format!(
+                "longitude {} latitude {} is outside grid {}",
+                location.lambda.to_degrees(),
+                location.phi.to_degrees(),
+                self.grids.list
+            ))
+        })?;
         Ok(translation.map(|component| component * self.multiplier))
     }
 

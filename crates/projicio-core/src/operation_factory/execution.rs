@@ -50,7 +50,9 @@ use crate::iso19111::method_and_parameter_codes::{
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
 };
-use crate::iso19111::proj_pipeline::inverted_pipeline_text;
+use crate::iso19111::proj_pipeline::{
+    PipelineStep, inverted_pipeline_text, is_inverse_step, parse_pipeline,
+};
 use crate::iso19111::{
     CoordinateOperation, Crs, ProjBasedOperation, ProjectedCrs, ProjectionByName,
     VerticalHorizontalCrs, mapping_for_method, method_epsg_code, proj_string_extension,
@@ -2094,6 +2096,11 @@ enum StepKey {
         factor: f64,
     },
     Written(String),
+    // io.cpp PROJStringFormatter::toString removes this affine step beside its inverse
+    Affine {
+        step: PipelineStep,
+        written: String,
+    },
     GeographicGeocentric {
         written: String,
         ellipsoid: Ellipsoid,
@@ -2112,6 +2119,7 @@ fn steps_key(step_keys: Vec<StepKey>) -> String {
     let mut key = String::new();
     let mut conversions: Vec<AxisAndUnitConversion> = Vec::new();
     let mut inverse_cart_to_cancel: Option<(usize, Ellipsoid)> = None;
+    let mut previous_affine: Option<(usize, PipelineStep)> = None;
     for step_key in step_keys {
         let written = match step_key {
             StepKey::Unchanged { source, target } => {
@@ -2130,6 +2138,23 @@ fn steps_key(step_keys: Vec<StepKey>) -> String {
             StepKey::Written(written) => {
                 inverse_cart_to_cancel = None;
                 written
+            }
+            StepKey::Affine { step, written } => {
+                let between = proj_string_steps::axis_and_unit_conversions_key(&std::mem::take(
+                    &mut conversions,
+                ));
+                let cancelled = previous_affine
+                    .take()
+                    .filter(|(_, previous)| between.is_empty() && is_inverse_step(previous, &step));
+                if let Some((length_before_previous, _)) = cancelled {
+                    key.truncate(length_before_previous);
+                    continue;
+                }
+                inverse_cart_to_cancel = None;
+                key.push_str(&between);
+                previous_affine = Some((key.len(), step));
+                key.push_str(&written);
+                continue;
             }
             StepKey::GeographicGeocentric {
                 written,
@@ -2161,6 +2186,7 @@ fn steps_key(step_keys: Vec<StepKey>) -> String {
                 written
             }
         };
+        previous_affine = None;
         key.push_str(&proj_string_steps::axis_and_unit_conversions_key(
             &std::mem::take(&mut conversions),
         ));
@@ -2450,7 +2476,12 @@ fn single_operation_key(
     if writes_affine_step {
         // singleoperation.cpp writes the affine step from the parameters alone, whatever the method
         let written = proj_string_text(operation).ok()?;
-        return Some(StepKey::Written(format!("{written};")));
+        let steps = parse_pipeline(&written).ok()?;
+        let written = format!("{written};");
+        return Some(match <[PipelineStep; 1]>::try_from(steps) {
+            Ok([step]) => StepKey::Affine { step, written },
+            Err(_) => StepKey::Written(written),
+        });
     }
     if let Some(MethodCode {
         code: METHOD_CHANGE_VERTICAL_UNIT,
@@ -2972,6 +3003,21 @@ mod tests {
         let apart = CandidateOperation::new(step_keys_fixture("affine_pair_printed_apart.json"));
         assert_eq!(ExecutionPlan::new(&apart).unwrap().steps.len(), 2);
         assert_eq!(proj_string_export(&apart).step_count, 2);
+    }
+
+    #[test]
+    fn affine_beside_its_inverse_printed_alike_has_the_noop_step_key() {
+        // from crates/projicio-core, projinfo @tests/data/step_keys/affine_pair_printed_alike.json -o PROJ --single-line -q writes +proj=noop as for zero_offsets_2d_to_2d.json, and affine_pair_printed_apart.json keeps both affine steps
+        let noop = step_keys_fixture_key("zero_offsets_2d_to_2d.json");
+        assert!(noop.is_some());
+        assert_eq!(
+            step_keys_fixture_key("affine_pair_printed_alike.json"),
+            noop
+        );
+        assert_ne!(
+            step_keys_fixture_key("affine_pair_printed_apart.json"),
+            noop
+        );
     }
 
     #[test]

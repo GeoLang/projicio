@@ -24,6 +24,16 @@ All notable changes to this project will be documented in this file.
   the DerivedGeographicCRS GDAL builds, where it raised.
 - 2026-12-08: The per point operation selection places the areas of use of a DerivedGeodeticCRS
   on geocentric axes in longitude and latitude, as crs_to_crs.cpp does, where it raised.
+- 2026-12-08: `missing_grids_at(spec, points)` lists the missing grids of the operations from
+  the CRS to WGS 84 whose area of use holds one of the points, given in the order
+  `Transform::convert` takes them, in the order `missing_grids` lists them. NAD27(76)
+  (EPSG:4608) lists `ca_nrc_MAY76V20.tif` and `MAY76V20.gsb` at Toronto and nothing at
+  Vancouver, as `projinfo --bbox --grid-check known_available` shows. A lone operation is
+  listed wherever the points are, as it runs without an area check.
+  `operation_factory::operations_with_known_grids_available_at` lists those operations.
+- 2026-12-08: projicio-wasm exports `transform_coordinates_without_ballpark`, which converts
+  as `cs2cs --no-ballpark` does, and `missing_grids_at`, which takes the points as a flat
+  list of x,y pairs.
 - 2026-12-08: `create_coordinate_operation_from_urn` returns `OperationOrConversion`, and a URN
   naming a conversion, `urn:ogc:def:coordinateOperation:EPSG::16031` or a combined URN with
   that one part, builds `OperationOrConversion::Conversion`, a conversion with no source or
@@ -1477,6 +1487,8 @@ All notable changes to this project will be documented in this file.
 
 ### Removed
 
+- 2026-12-08: projicio-wasm's `missing_grids` export, which listed grids wherever the
+  points are. `missing_grids_at` replaces it. projicio-core's `missing_grids` stays.
 - 2026-11-28: crs-definitions, proj4rs and proj4wkt, and with them the fallback engine,
   `projstring`, the hand-written projections (`WebMercator`, `TransverseMercator`,
   `Mercator`, `LambertConformalConic`, `AlbersEqualArea`, `PolarStereographic`,

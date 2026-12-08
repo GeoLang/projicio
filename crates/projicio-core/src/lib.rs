@@ -20,7 +20,7 @@ pub use error::{Error, ProjErrorCode};
 pub use horizontal_shift_grid::grid_transformation_from_epsg_method;
 pub use operation_factory::CrsToCrsOptions;
 pub use projection::{Projection, from_epsg_method};
-pub use transform::{Transform, missing_grids, visualization_order_swaps_axes};
+pub use transform::{Transform, missing_grids, missing_grids_at, visualization_order_swaps_axes};
 
 /// A 2D coordinate.
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -6,6 +6,7 @@
 
 use projicio_core::{
     Coord3d, CrsToCrsOptions, Error, Transform, horizontal_shift_grid, missing_grids,
+    missing_grids_at,
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -306,6 +307,52 @@ fn test_nad27_codes_before_and_after_registering_conus() {
     );
     assert!(
         (lon - (-100.0 - 2.0 * SEC)).abs() < GRID_SHIFT_TOLERANCE_DEGREES,
+        "lon {lon}"
+    );
+}
+
+#[test]
+fn nad27_76_in_ontario_needs_its_grid_without_ballpark_and_shifts_once_registered() {
+    let toronto = Coord3d::new(-79.38, 43.65, 0.0);
+    let without_ballpark = || {
+        Transform::with_options(
+            "EPSG:4608",
+            "EPSG:4326",
+            CrsToCrsOptions {
+                allow_ballpark: false,
+                ..CrsToCrsOptions::default()
+            },
+        )
+        .and_then(|transform| transform.convert(toronto))
+    };
+    // echo 43.65 -79.38 | cs2cs --no-ballpark EPSG:4608 EPSG:4326 with PROJ_DATA holding proj.db and proj.ini exits 3 with "cannot initialize transformation"
+    let error = without_ballpark().unwrap_err();
+    assert!(matches!(error, Error::NoOperation { .. }), "{error}");
+    assert_eq!(
+        missing_grids_at("EPSG:4608", &[toronto]).unwrap(),
+        ["ca_nrc_MAY76V20.tif", "MAY76V20.gsb"]
+    );
+
+    // 40N to 50N and 75W to 85W, 2 arc seconds north and 3 arc seconds west
+    horizontal_shift_grid::register_bytes(
+        "MAY76V20.gsb",
+        &synthetic_ntv2(40.0, 50.0, 75.0, 85.0, 1.0, 2.0, 3.0),
+    )
+    .unwrap();
+
+    assert!(
+        missing_grids_at("EPSG:4608", &[toronto])
+            .unwrap()
+            .is_empty()
+    );
+    // echo 43.65 -79.38 | cs2cs -d 12 --no-ballpark EPSG:4608 EPSG:4326 with PROJ_DATA holding proj.db, proj.ini and this grid as MAY76V20.gsb prints 43.650555555577 -79.380833333313
+    let Coord3d { x: lon, y: lat, .. } = without_ballpark().unwrap();
+    assert!(
+        (lat - 43.650_555_555_577).abs() < GRID_SHIFT_TOLERANCE_DEGREES,
+        "lat {lat}"
+    );
+    assert!(
+        (lon + 79.380_833_333_313).abs() < GRID_SHIFT_TOLERANCE_DEGREES,
         "lon {lon}"
     );
 }

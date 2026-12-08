@@ -417,21 +417,16 @@ impl CandidateOperations {
         }
         Ok(candidate_operations(
             candidates,
-            Some(PreparedAreas {
-                areas,
-                source_is_longitude_first_degree: source_to_bounds.is_longitude_first_degree(),
-                source_is_latitude_first_degree: source_to_bounds.is_latitude_first_degree(),
-                source_to_bounds,
-            }),
+            Some(PreparedAreas::new(areas, source_to_bounds)),
         ))
     }
 }
 
-pub fn operations_with_known_grids_available(
+fn candidates_with_known_grids_available(
     source: &Crs,
     target: &Crs,
     epoch: Option<f64>,
-) -> Result<Vec<CandidateOperation>, Error> {
+) -> Result<(Vec<PreparedCandidate>, Option<PreparedAreas>), Error> {
     // proj_create_crs_to_crs_from_pj prepares this list under warn or error for a missing best grid, before its second search
     let mut candidates: Vec<PreparedCandidate> = crs_to_crs_operations(
         source,
@@ -448,7 +443,7 @@ pub fn operations_with_known_grids_available(
         return Err(no_operation(source, target));
     }
     if candidates.len() == 1 && candidates[0].plan.is_ok() {
-        return Ok(vec![candidates.swap_remove(0).operation]);
+        return Ok((candidates, None));
     }
     let source_to_bounds =
         GeographicToCrs::new(source).map_err(|error| error.into_error(source.name()))?;
@@ -457,15 +452,65 @@ pub fn operations_with_known_grids_available(
     let areas = prepare_areas(&candidates, &source_to_bounds, &target_to_bounds);
     match areas.as_slice() {
         [] => Err(no_operation(source, target)),
-        [only] => Ok(vec![candidates.swap_remove(only.candidate).operation]),
-        _ => Ok(candidates
-            .into_iter()
-            .map(|candidate| candidate.operation)
-            .collect()),
+        [only] => Ok((vec![candidates.swap_remove(only.candidate)], None)),
+        _ => Ok((
+            candidates,
+            Some(PreparedAreas::new(areas, source_to_bounds)),
+        )),
     }
 }
 
+pub fn operations_with_known_grids_available(
+    source: &Crs,
+    target: &Crs,
+    epoch: Option<f64>,
+) -> Result<Vec<CandidateOperation>, Error> {
+    let (candidates, _) = candidates_with_known_grids_available(source, target, epoch)?;
+    Ok(candidates
+        .into_iter()
+        .map(|candidate| candidate.operation)
+        .collect())
+}
+
+pub fn operations_with_known_grids_available_at(
+    source: &Crs,
+    target: &Crs,
+    points: &[[f64; 3]],
+) -> Result<Vec<CandidateOperation>, Error> {
+    let (candidates, prepared_areas) = candidates_with_known_grids_available(source, target, None)?;
+    let Some(prepared_areas) = prepared_areas else {
+        // proj_create_crs_to_crs hands back a lone operation, which runs without an area check
+        return Ok(candidates
+            .into_iter()
+            .map(|candidate| candidate.operation)
+            .collect());
+    };
+    let covers_a_point = |index: usize| {
+        prepared_areas.areas.iter().any(|area| {
+            area.candidate == index
+                && points
+                    .iter()
+                    .any(|&point| prepared_areas.area_contains(area, point))
+        })
+    };
+    Ok(candidates
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| covers_a_point(*index))
+        .map(|(_, candidate)| candidate.operation)
+        .collect())
+}
+
 impl PreparedAreas {
+    fn new(areas: Vec<PreparedArea>, source_to_bounds: GeographicToCrs) -> Self {
+        Self {
+            areas,
+            source_is_longitude_first_degree: source_to_bounds.is_longitude_first_degree(),
+            source_is_latitude_first_degree: source_to_bounds.is_latitude_first_degree(),
+            source_to_bounds,
+        }
+    }
+
     fn area_contains(&self, area: &PreparedArea, point: [f64; 3]) -> bool {
         let bounds = &area.source_bounds;
         if self.source_to_bounds.is_geocentric() {

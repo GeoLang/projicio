@@ -1,5 +1,5 @@
 use projicio_core::iso19111::Crs;
-use projicio_core::{Coord3d, Transform, horizontal_shift_grid};
+use projicio_core::{Coord3d, CrsToCrsOptions, Transform, horizontal_shift_grid};
 use wasm_bindgen::prelude::*;
 
 fn is_geocentric_or_vertical(crs: &Crs) -> bool {
@@ -17,16 +17,25 @@ fn is_geocentric_or_vertical(crs: &Crs) -> bool {
     }
 }
 
-#[wasm_bindgen]
-pub fn transform_coordinates(
-    from: &str,
-    to: &str,
-    coordinates: &[f64],
-) -> Result<Vec<f64>, JsError> {
+fn coordinate_pairs(coordinates: &[f64]) -> Result<Vec<Coord3d>, JsError> {
     if !coordinates.len().is_multiple_of(2) {
         return Err(JsError::new("coordinates must be a flat list of x,y pairs"));
     }
-    let transform = Transform::new(from, to).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(coordinates
+        .chunks_exact(2)
+        .map(|pair| Coord3d::new(pair[0], pair[1], 0.0))
+        .collect())
+}
+
+fn converted_pairs(
+    from: &str,
+    to: &str,
+    coordinates: &[f64],
+    options: CrsToCrsOptions,
+) -> Result<Vec<f64>, JsError> {
+    let points = coordinate_pairs(coordinates)?;
+    let transform =
+        Transform::with_options(from, to, options).map_err(|e| JsError::new(&e.to_string()))?;
     let target = transform.target_crs();
     if is_geocentric_or_vertical(target) {
         return Err(JsError::new(&format!(
@@ -35,14 +44,37 @@ pub fn transform_coordinates(
         )));
     }
     let mut result = Vec::with_capacity(coordinates.len());
-    for pair in coordinates.chunks_exact(2) {
+    for point in points {
         let converted = transform
-            .convert(Coord3d::new(pair[0], pair[1], 0.0))
+            .convert(point)
             .map_err(|e| JsError::new(&e.to_string()))?;
         result.push(converted.x);
         result.push(converted.y);
     }
     Ok(result)
+}
+
+#[wasm_bindgen]
+pub fn transform_coordinates(
+    from: &str,
+    to: &str,
+    coordinates: &[f64],
+) -> Result<Vec<f64>, JsError> {
+    converted_pairs(from, to, coordinates, CrsToCrsOptions::default())
+}
+
+#[wasm_bindgen]
+pub fn transform_coordinates_without_ballpark(
+    from: &str,
+    to: &str,
+    coordinates: &[f64],
+) -> Result<Vec<f64>, JsError> {
+    // cs2cs --no-ballpark
+    let options = CrsToCrsOptions {
+        allow_ballpark: false,
+        ..CrsToCrsOptions::default()
+    };
+    converted_pairs(from, to, coordinates, options)
 }
 
 #[wasm_bindgen]
@@ -56,8 +88,9 @@ pub fn registered_grids() -> Vec<String> {
 }
 
 #[wasm_bindgen]
-pub fn missing_grids(spec: &str) -> Result<Vec<String>, JsError> {
-    projicio_core::missing_grids(spec).map_err(|e| JsError::new(&e.to_string()))
+pub fn missing_grids_at(spec: &str, coordinates: &[f64]) -> Result<Vec<String>, JsError> {
+    let points = coordinate_pairs(coordinates)?;
+    projicio_core::missing_grids_at(spec, &points).map_err(|e| JsError::new(&e.to_string()))
 }
 
 #[cfg(test)]

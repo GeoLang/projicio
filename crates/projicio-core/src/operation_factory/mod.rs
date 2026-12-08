@@ -23,6 +23,6 @@ pub(crate) use search::{
 };
 pub use selection::{
     CandidateOperations, CrsToCrsOptions, crs_to_crs_operations,
-    operations_with_known_grids_available,
+    operations_with_known_grids_available, operations_with_known_grids_available_at,
 };
 pub(crate) use synthesized::normalized_for_visualization;

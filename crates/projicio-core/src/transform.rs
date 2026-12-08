@@ -13,9 +13,16 @@ use crate::iso19111::{
     BoundCrs, CompoundCrs, Crs, DerivedProjectedCrs, GeographicCrs, ProjectedCrs,
 };
 use crate::operation_factory::{
-    CandidateOperations, CrsToCrsOptions, operations_with_known_grids_available,
+    CandidateOperation, CandidateOperations, CrsToCrsOptions,
+    operations_with_known_grids_available, operations_with_known_grids_available_at,
 };
 use crate::{Coord3d, Error};
+
+fn in_native_order(point: Coord3d, swap_axes: bool) -> [f64; 3] {
+    // CoordinateOperation::normalizeForVisualization swaps the first two axes and never the height
+    let Coord3d { x, y, z } = point;
+    if swap_axes { [y, x, z] } else { [x, y, z] }
+}
 
 pub struct Transform {
     operations: CandidateOperations,
@@ -79,14 +86,9 @@ impl Transform {
     }
 
     pub fn convert(&self, point: Coord3d) -> Result<Coord3d, Error> {
-        // CoordinateOperation::normalizeForVisualization swaps the first two axes and never the height
-        let Coord3d { x, y, z } = point;
-        let native = if self.swap_source_axes {
-            [y, x, z]
-        } else {
-            [x, y, z]
-        };
-        let [first, second, third] = self.operations.convert(native)?;
+        let [first, second, third] = self
+            .operations
+            .convert(in_native_order(point, self.swap_source_axes))?;
         let (x, y) = if self.swap_target_axes {
             (second, first)
         } else {
@@ -308,11 +310,9 @@ pub fn visualization_order_swaps_axes(crs: &Crs) -> bool {
 
 const WGS84_GEOGRAPHIC: u32 = 4326;
 
-pub fn missing_grids(spec: &str) -> Result<Vec<String>, Error> {
-    let crs = Crs::from_user_input(spec)?;
-    let wgs84 = create_coordinate_reference_system(WGS84_GEOGRAPHIC)?;
+fn missing_grid_names(operations: &[CandidateOperation]) -> Vec<String> {
     let mut missing: Vec<String> = Vec::new();
-    for operation in operations_with_known_grids_available(&crs, &wgs84, None)? {
+    for operation in operations {
         for grid in operation.operation().grids_needed() {
             for entry in grid_list_entries(grid.file_name) {
                 if entry.name == NULL_GRID || is_available(entry.name) {
@@ -326,7 +326,28 @@ pub fn missing_grids(spec: &str) -> Result<Vec<String>, Error> {
             }
         }
     }
-    Ok(missing)
+    missing
+}
+
+pub fn missing_grids(spec: &str) -> Result<Vec<String>, Error> {
+    let crs = Crs::from_user_input(spec)?;
+    let wgs84 = create_coordinate_reference_system(WGS84_GEOGRAPHIC)?;
+    Ok(missing_grid_names(&operations_with_known_grids_available(
+        &crs, &wgs84, None,
+    )?))
+}
+
+pub fn missing_grids_at(spec: &str, points: &[Coord3d]) -> Result<Vec<String>, Error> {
+    let crs = Crs::from_user_input(spec)?;
+    let wgs84 = create_coordinate_reference_system(WGS84_GEOGRAPHIC)?;
+    let swap_axes = visualization_order_swaps_axes(&crs);
+    let native_points: Vec<[f64; 3]> = points
+        .iter()
+        .map(|&point| in_native_order(point, swap_axes))
+        .collect();
+    Ok(missing_grid_names(
+        &operations_with_known_grids_available_at(&crs, &wgs84, &native_points)?,
+    ))
 }
 
 #[cfg(test)]
@@ -662,5 +683,71 @@ mod tests {
         .unwrap();
         assert_eq!(missing, ["projicio-unit-a.gsb", "projicio-unit-b.gsb"]);
         assert!(missing_grids("EPSG:32618").unwrap().is_empty());
+    }
+
+    #[test]
+    fn missing_grids_at_lists_the_grids_of_operations_whose_area_holds_a_point() {
+        // projinfo -s EPSG:4608 -t EPSG:4326 --spatial-test intersects --grid-check known_available lists ca_nrc_MAY76V20.tif for --bbox -79.4,43.6,-79.3,43.7 and only the ballpark operation for --bbox -123.2,49.2,-123.1,49.3
+        let toronto = Coord3d::new(-79.38, 43.65, 0.0);
+        let vancouver = Coord3d::new(-123.12, 49.28, 0.0);
+        assert_eq!(
+            missing_grids_at("EPSG:4608", &[toronto]).unwrap(),
+            ["ca_nrc_MAY76V20.tif", "MAY76V20.gsb"]
+        );
+        assert!(
+            missing_grids_at("EPSG:4608", &[vancouver])
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            missing_grids_at("EPSG:4608", &[vancouver, toronto]).unwrap(),
+            ["ca_nrc_MAY76V20.tif", "MAY76V20.gsb"]
+        );
+        // echo 43.65 -79.38 | cs2cs EPSG:4608 EPSG:2029, NAD27(76) / UTM zone 17N, prints 630647.726 4834059.575
+        assert_eq!(
+            missing_grids_at(
+                "EPSG:2029",
+                &[Coord3d::new(630_647.726, 4_834_059.575, 0.0)]
+            )
+            .unwrap(),
+            ["ca_nrc_MAY76V20.tif", "MAY76V20.gsb"]
+        );
+    }
+
+    #[test]
+    fn missing_grids_at_keeps_the_order_of_missing_grids() {
+        // projinfo -s EPSG:4267 -t EPSG:4326 --spatial-test intersects --grid-check known_available lists us_noaa_conus.tif and us_noaa_okhpgn.tif for --bbox -99.5001,34.9999,-99.4999,35.0001, and us_noaa_conus.tif, us_noaa_nyhpgn.tif and ca_nrc_ntv2_0.tif for --bbox -79.3801,43.6499,-79.3799,43.6501
+        let cases = [
+            (
+                Coord3d::new(-99.5, 35.0, 0.0),
+                vec![
+                    "us_noaa_conus.tif",
+                    "conus",
+                    "us_noaa_okhpgn.tif",
+                    "okhpgn.gsb",
+                ],
+            ),
+            (
+                Coord3d::new(-79.38, 43.65, 0.0),
+                vec![
+                    "us_noaa_conus.tif",
+                    "conus",
+                    "us_noaa_nyhpgn.tif",
+                    "nyhpgn.gsb",
+                    "ca_nrc_ntv2_0.tif",
+                    "ntv2_0.gsb",
+                ],
+            ),
+        ];
+        let everywhere = missing_grids("EPSG:4267").unwrap();
+        for (point, names) in cases {
+            let expected: Vec<&String> = everywhere
+                .iter()
+                .filter(|name| names.contains(&name.as_str()))
+                .collect();
+            assert_eq!(expected.len(), names.len(), "{names:?} in {everywhere:?}");
+            let at_point = missing_grids_at("EPSG:4267", &[point]).unwrap();
+            assert_eq!(at_point.iter().collect::<Vec<_>>(), expected, "{point:?}");
+        }
     }
 }

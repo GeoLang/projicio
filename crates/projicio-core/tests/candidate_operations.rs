@@ -402,19 +402,13 @@ fn compound_crs_named_as_an_ignf_compound_crs_it_differs_from_lists_as_projinfo(
 }
 
 #[test]
-fn projected_crs_whose_name_finds_a_spherical_iau_crs_raises_naming_it() {
-    let mut source =
-        Crs::from_projjson(&read("ed50_utm_30n_without_identifiers_or_usage.json")).unwrap();
-    let Crs::Projected(projected) = &mut source else {
-        panic!("EPSG:23030 reads as a projected CRS");
-    };
-    // proj.db gives this name to IAU_2015:49912 alone, a projected CRS on the spherical IAU_2015:49902
-    projected.name = "Mars (2015) / Ocentric / Equirectangular, clon = 0".to_string();
-    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
-    let error = create_operations(&source, &crs(4326), &context).unwrap_err();
-    assert!(
-        matches!(&error, Error::UnsupportedCrs(message) if message.contains("its name finds IAU_2015:49912")),
-        "{error}"
+fn projected_crs_whose_name_finds_a_spherical_iau_crs_lists_as_projinfo() {
+    // EPSG:23030 without ids or usage, renamed to the name proj.db gives IAU_2015:49912 alone, a projected CRS on the spherical IAU_2015:49902
+    let source =
+        Crs::from_projjson(&read("ed50_utm_30n_renamed_mars_equirectangular.json")).unwrap();
+    assert_lists_to_wgs84_as_projinfo(
+        &source,
+        "projinfo/ed50_utm_30n_renamed_mars_equirectangular_to_epsg_4326.txt",
     );
 }
 
@@ -458,7 +452,7 @@ fn base_crs_without_identifiers_is_looked_up_by_name_in_the_search_as_projinfo_d
     let Crs::Projected(projected) = &source else {
         panic!("EPSG:5879 reads as a projected CRS");
     };
-    assert!(projected.base_crs.identifiers.is_empty());
+    assert!(projected.base_crs.identifiers().is_empty());
     assert_lists_to_wgs84_as_projinfo(
         &source,
         "projinfo/cadastre_1997_utm_38s_renamed_without_identifiers_or_usage_to_epsg_4326.txt",

@@ -1349,15 +1349,34 @@ mod tests {
     }
 
     #[test]
-    fn spherical_iau_crs_and_the_projected_crs_on_them_are_left_out() {
-        // sqlite3 proj.db "SELECT type FROM geodetic_crs WHERE auth_name = 'IAU_2015' AND code = '49902'" is "other", the planetocentric sphere projected by IAU_2015:49912
+    fn spherical_iau_crs_and_the_projected_crs_on_them_are_held() {
         let iau = |code| AuthorityCode {
             authority: Authority::Iau2015,
             code,
         };
-        assert!(authority_crs(iau("49902")).is_none());
-        assert!(authority_crs(iau("49912")).is_none());
-        assert!(authority_crs(iau("49910")).is_some());
+        let ocentric = ObjectCode::Proj("OCENTRIC_LAT_LON");
+        // sqlite3 proj.db "SELECT type, coordinate_system_auth_name, coordinate_system_code FROM geodetic_crs WHERE auth_name = 'IAU_2015' AND code = '49902'" is other|PROJ|OCENTRIC_LAT_LON
+        assert!(matches!(
+            authority_crs(iau("49902")).unwrap().kind,
+            AuthorityCrsKind::Geodetic {
+                geodetic_type: GeodeticCrsType::Other,
+                coordinate_system_code,
+                ..
+            } if coordinate_system_code == ocentric
+        ));
+        // sqlite3 proj.db "SELECT type FROM coordinate_system WHERE auth_name = 'PROJ' AND code = 'OCENTRIC_LAT_LON'" is spherical
+        assert_eq!(
+            authority_coordinate_system(ocentric).unwrap().kind,
+            CoordinateSystemKind::Spherical
+        );
+        // sqlite3 proj.db "SELECT geodetic_crs_auth_name, geodetic_crs_code FROM projected_crs WHERE auth_name = 'IAU_2015' AND code = '49912'" is IAU_2015|49902
+        assert!(matches!(
+            authority_crs(iau("49912")).unwrap().kind,
+            AuthorityCrsKind::Projected {
+                base_crs_code: CrsCode::Authority(base),
+                ..
+            } if base == iau("49902")
+        ));
     }
 
     #[test]

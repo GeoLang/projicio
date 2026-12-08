@@ -185,6 +185,7 @@ fn record(kind: &str, key: &str) -> Value {
                 CoordinateSystemKind::Cartesian => "Cartesian",
                 CoordinateSystemKind::Ellipsoidal => "ellipsoidal",
                 CoordinateSystemKind::Vertical => "vertical",
+                CoordinateSystemKind::Spherical => "spherical",
             };
             json!({
                 "kind": system_kind,
@@ -215,6 +216,7 @@ fn record(kind: &str, key: &str) -> Value {
                         GeodeticCrsType::Geographic2D => "geographic 2D",
                         GeodeticCrsType::Geographic3D => "geographic 3D",
                         GeodeticCrsType::Geocentric => "geocentric",
+                        GeodeticCrsType::Other => "other",
                     };
                     json!({"type": geodetic_type, "datum_code": datum_code})
                 }

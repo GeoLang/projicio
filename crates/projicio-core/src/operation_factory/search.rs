@@ -22,9 +22,9 @@ use super::filter::{
 };
 use super::synthesized::{
     axis_count, axis_order_reversal, ballpark_geocentric_translation, ballpark_geographic_offset,
-    datum_name, geodetic_datum, geographic_geocentric_conversion, intermediate_geographic_crs,
-    is_same_geodetic_datum, longitude_rotation, null_geocentric_translation, transformation_name,
-    unnamed_datum,
+    datum_name, geodetic_datum, geographic_geocentric_conversion,
+    geographic_geocentric_latitude_conversion, intermediate_geographic_crs, is_same_geodetic_datum,
+    longitude_rotation, null_geocentric_translation, transformation_name, unnamed_datum,
 };
 use crate::Error;
 use crate::iso19111::authority_factory::{
@@ -40,8 +40,8 @@ use crate::iso19111::datum::{
 use crate::iso19111::metadata::Extent;
 use crate::iso19111::operation::Conversion;
 use crate::iso19111::{
-    BoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs, GeographicCrs, NameSearch,
-    NameTable, PointMotionOperation, objects_named,
+    BoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs, GeodeticCrs, GeographicCrs,
+    NameSearch, NameTable, PointMotionOperation, objects_named,
 };
 use crate::registry::{
     self, Authority, AuthorityCode, AuthorityCrsKind, CrsCode, CrsDefinitionKind,
@@ -109,7 +109,6 @@ fn registered_code_by_name(
     let [found] = matches.as_slice() else {
         return Ok(None);
     };
-    // the registry leaves out the IAU_2015 CRSs on a spherical coordinate system and the projected CRSs on them, which proj builds
     registered_crs_code(found.code_space, found.code)
         .map(Some)
         .ok_or_else(|| {
@@ -267,8 +266,8 @@ pub fn create_operations(
 fn extracted_geodetic_datum(crs: &Crs) -> Option<&GeodeticDatum> {
     // proj's CRS::extractGeodeticCRS
     match crs {
-        Crs::Projected(projected) => Some(&projected.base_crs.datum),
-        Crs::DerivedProjected(derived) => Some(&derived.base_crs.base_crs.datum),
+        Crs::Projected(projected) => Some(projected.base_crs.datum()),
+        Crs::DerivedProjected(derived) => Some(derived.base_crs.base_crs.datum()),
         Crs::DerivedGeographic(derived) => Some(derived.base_crs.datum()),
         Crs::DerivedGeodetic(derived) => Some(derived.base_crs.datum()),
         Crs::Bound(bound) => extracted_geodetic_datum(&bound.source_crs),
@@ -431,7 +430,7 @@ fn derived_crs_parts(crs: &Crs) -> Option<DerivedCrsParts<'_>> {
     // proj's ProjectedCRS and DerivedProjectedCRS are both a DerivedCRS
     match crs {
         Crs::Projected(projected) => Some(DerivedCrsParts {
-            base: Crs::Geographic((*projected.base_crs).clone()),
+            base: Crs::from((*projected.base_crs).clone()),
             deriving_conversion: &projected.conversion,
         }),
         Crs::DerivedProjected(derived) => Some(DerivedCrsParts {
@@ -1141,6 +1140,15 @@ impl<'a> Search<'a> {
         {
             return Ok(found);
         }
+        if let Crs::Geodetic(geodetic) = source
+            && geodetic.is_spherical_planetocentric()
+        {
+            self.spherical_planetocentric_to(source, geodetic, target, &mut found)?;
+            return Ok(found);
+        }
+        if matches!(target, Crs::Geodetic(geodetic) if geodetic.is_spherical_planetocentric()) {
+            return inverses(self.operations(target, source)?);
+        }
         if geodetic_datum(source).is_some() && geodetic_datum(target).is_some() {
             self.geodetic_to_geodetic(source, target, &mut found, false)?;
             return Ok(found);
@@ -1776,7 +1784,7 @@ impl<'a> Search<'a> {
                 reason: "it is not a projected CRS".to_string(),
             });
         };
-        let base = Crs::Geographic((*projected_crs.base_crs).clone());
+        let base = Crs::from((*projected_crs.base_crs).clone());
         Ok(CandidateOperation::new(CoordinateOperation::Conversion {
             conversion: projected_crs.conversion.clone(),
             source_crs: Arc::new(base),
@@ -2917,6 +2925,33 @@ impl<'a> Search<'a> {
                 }
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    fn spherical_planetocentric_to(
+        &mut self,
+        source: &Crs,
+        spherical: &GeodeticCrs,
+        target: &Crs,
+        found: &mut Vec<CandidateOperation>,
+    ) -> Result<(), Error> {
+        // proj's createOperationsFromSphericalPlanetocentric
+        if let Crs::Geographic(geographic) = target
+            && spherical.datum.is_equivalent_to(&geographic.datum)
+        {
+            found.push(geographic_geocentric_latitude_conversion(source, target));
+            return Ok(());
+        }
+        let intermediate = intermediate_geographic_crs(
+            format!("{} (geographic)", spherical.name),
+            spherical.domains.clone(),
+            spherical.datum.clone(),
+            EllipsoidalCs::latitude_longitude(&UnitOfMeasure::degree()),
+        );
+        let first = geographic_geocentric_latitude_conversion(source, &intermediate);
+        for second in self.operations(&intermediate, target)? {
+            found.extend(concatenate(vec![first.clone(), second], true)?);
         }
         Ok(())
     }

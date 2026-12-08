@@ -37,11 +37,13 @@ use super::node::{WktNode, as_double, parse_error, strip_quotes};
 use super::other_method::conversion_from_method_code;
 use super::writer::demoted_geographic_crs;
 use crate::Error;
-use crate::iso19111::authority_factory::create_coordinate_reference_system;
+use crate::iso19111::authority_factory::{
+    create_coordinate_reference_system, create_coordinate_reference_system_of, crs_code,
+};
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use crate::iso19111::coordinate_system::{
-    AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, Meridian,
-    OrdinalCs, RangeMeaning, VerticalCs,
+    AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, GeodeticCs,
+    Meridian, OrdinalCs, RangeMeaning, SphericalCs, VerticalCs,
 };
 use crate::iso19111::crs::{
     BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticCrs, DerivedGeographicCrs,
@@ -57,7 +59,7 @@ use crate::iso19111::datum::{
 use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameTable, objects_named};
 use crate::iso19111::metadata::{
     EPSG, Extent, GeographicBoundingBox, Identifier, TemporalExtent, VerticalExtent,
-    is_equivalent_name,
+    is_equivalent_name, versioned_authority_name,
 };
 use crate::iso19111::method_and_parameter_codes::{
     HEIGHT_TO_GEOGRAPHIC_3D, METHOD_COORDINATE_FRAME_FULL_MATRIX_GEOCENTRIC,
@@ -212,7 +214,7 @@ fn wgs84_geocentric_crs() -> GeodeticCrs {
         domains: Vec::new(),
         deprecated: false,
         datum: GeodeticDatum::ReferenceFrame(Arc::new(wgs84_datum())),
-        coordinate_system: geocentric(&UnitOfMeasure::metre()),
+        coordinate_system: GeodeticCs::Cartesian(geocentric(&UnitOfMeasure::metre())),
     }
 }
 
@@ -338,13 +340,20 @@ fn promoted_projected_crs(
     }
     let remarks = promoted_remarks(&crs.identifiers, &crs.remarks);
     let domains = promoted_domains(&crs.domains);
-    let base_name = crs.base_crs.name.clone();
     let base_height = axis(
         "Ellipsoidal height",
         "h",
         AxisDirection::Up,
         &UnitOfMeasure::metre(),
     );
+    // CRS::promoteTo3D returns a GeodeticCRS other than geographic unchanged
+    let base_crs = match *crs.base_crs {
+        GeodeticBaseCrs::Geographic(base) => {
+            let base_name = base.name.clone();
+            GeodeticBaseCrs::Geographic(promoted_geographic_crs(base, base_name, base_height))
+        }
+        base @ GeodeticBaseCrs::Geodetic(_) => base,
+    };
     let mut axes = crs.coordinate_system.axes;
     axes.push(vertical_axis);
     Ok(ProjectedCrs {
@@ -353,11 +362,7 @@ fn promoted_projected_crs(
         remarks,
         domains,
         deprecated: false,
-        base_crs: Box::new(promoted_geographic_crs(
-            *crs.base_crs,
-            base_name,
-            base_height,
-        )),
+        base_crs: Box::new(base_crs),
         conversion: crs.conversion,
         coordinate_system: CartesianCs {
             identifiers: Vec::new(),
@@ -926,12 +931,20 @@ impl Parser {
                 Err(not_enough_children(&node.value))
             };
         }
-        let code_space = strip_quotes(&children[0].value).to_string();
-        let version = children
+        let mut code_space = strip_quotes(&children[0].value).to_string();
+        let mut version = children
             .get(2)
             .filter(|child| child.children.is_empty())
             .map(|child| strip_quotes(&child.value).to_string())
             .filter(|version| !version.is_empty());
+        // WKTParser::Private::buildId reads IAU and 2015 as IAU_2015
+        if let Some(versioned_name) = version
+            .as_deref()
+            .and_then(|version| versioned_authority_name(&code_space, version))
+        {
+            code_space = versioned_name.to_string();
+            version = None;
+        }
         let mut code = strip_quotes(&children[1].value).to_string();
         // PROJ before 9.5 wrote a wrong code for a synthesized "UTM Zone <n>S" conversion
         if parent.value == "CONVERSION" && code_space == EPSG {
@@ -1919,6 +1932,12 @@ impl Parser {
                 axes,
             }));
         }
+        if cs_type.eq_ignore_ascii_case("spherical") && has_two_or_three_axes {
+            return Ok(CoordinateSystem::Spherical(SphericalCs {
+                identifiers: Vec::new(),
+                axes,
+            }));
+        }
         if cs_type.eq_ignore_ascii_case("vertical") && axis_count == 1 {
             return Ok(CoordinateSystem::Vertical(VerticalCs {
                 identifiers: Vec::new(),
@@ -1935,7 +1954,6 @@ impl Parser {
             &cs_type,
             &[
                 "affine",
-                "spherical",
                 "parametric",
                 "temporal",
                 "TemporalDateTime",
@@ -1951,6 +1969,32 @@ impl Parser {
             )));
         }
         Err(parse_error(format!("unhandled CS type: {cs_type}")))
+    }
+
+    fn registered_geodetic_coordinate_system(
+        &mut self,
+        node: &WktNode,
+    ) -> Result<Option<GeodeticCs>, Error> {
+        // buildGeodeticCRS takes the coordinate system of a BASEGEODCRS without CS node from the CRS of its identifiers, here a geocentric or spherical one and in the ellipsoidal branch a geographic one
+        let mut registered = None;
+        for child in &node.children {
+            if !is_keyword(&child.value, &["ID", "AUTHORITY"]) {
+                continue;
+            }
+            let Some(identifier) = self.build_id(node, child, true)? else {
+                continue;
+            };
+            let built = crs_code(&identifier.code_space, &identifier.code)
+                .and_then(create_coordinate_reference_system_of);
+            match built {
+                Ok(Crs::Geodetic(geodetic)) => registered = Some(geodetic.coordinate_system),
+                Ok(_) => {}
+                // buildGeodeticCRS ignores an identifier createGeodeticCRS cannot build
+                Err(Error::NoSuchAuthorityCode { .. } | Error::Factory { .. }) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(registered)
     }
 
     fn build_geodetic_crs(&mut self, node: &WktNode) -> Result<GeodeticBaseCrs, Error> {
@@ -2025,7 +2069,12 @@ impl Parser {
             )),
             (None, None) => return Err(parse_error("Missing DATUM or ENSEMBLE node")),
         };
-        let coordinate_system = self.build_cs(cs_node, node, &angular_unit)?;
+        let mut coordinate_system = self.build_cs(cs_node, node, &angular_unit)?;
+        if cs_node.is_none() && node_name.eq_ignore_ascii_case("BASEGEODCRS") {
+            if let Some(registered) = self.registered_geodetic_coordinate_system(node)? {
+                coordinate_system = CoordinateSystem::from(registered);
+            }
+        }
 
         match coordinate_system {
             CoordinateSystem::Ellipsoidal(mut ellipsoidal) => {
@@ -2068,28 +2117,36 @@ impl Parser {
                     wkt1_compound_form: None,
                 }))
             }
+            other if is_keyword(node_name, &["GEOGCRS", "GEOGRAPHICCRS", "BASEGEOGCRS"]) => {
+                Err(parse_error(format!(
+                    "ellipsoidal CS expected, but found {}",
+                    other.wkt2_type()
+                )))
+            }
             other @ (CoordinateSystem::Vertical(_) | CoordinateSystem::Ordinal(_)) => Err(
                 parse_error(format!("unhandled CS type: {}", other.wkt2_type())),
             ),
-            CoordinateSystem::Cartesian(cartesian) => {
-                if is_keyword(node_name, &["GEOGCRS", "GEOGRAPHICCRS", "BASEGEOGCRS"]) {
-                    return Err(parse_error("ellipsoidal CS expected, but found Cartesian"));
-                }
-                if cartesian.axes.len() != 3 {
-                    return Err(parse_error(
-                        "Cartesian CS for a GeodeticCRS should have 3 axis",
-                    ));
-                }
-                Ok(GeodeticBaseCrs::Geodetic(GeodeticCrs {
-                    name,
-                    identifiers: properties.identifiers,
-                    remarks: properties.remarks,
-                    domains: properties.domains,
-                    deprecated: properties.deprecated,
-                    datum,
-                    coordinate_system: cartesian,
-                }))
-            }
+            CoordinateSystem::Cartesian(cartesian) if cartesian.axes.len() != 3 => Err(
+                parse_error("Cartesian CS for a GeodeticCRS should have 3 axis"),
+            ),
+            CoordinateSystem::Cartesian(cartesian) => Ok(GeodeticBaseCrs::Geodetic(GeodeticCrs {
+                name,
+                identifiers: properties.identifiers,
+                remarks: properties.remarks,
+                domains: properties.domains,
+                deprecated: properties.deprecated,
+                datum,
+                coordinate_system: GeodeticCs::Cartesian(cartesian),
+            })),
+            CoordinateSystem::Spherical(spherical) => Ok(GeodeticBaseCrs::Geodetic(GeodeticCrs {
+                name,
+                identifiers: properties.identifiers,
+                remarks: properties.remarks,
+                domains: properties.domains,
+                deprecated: properties.deprecated,
+                datum,
+                coordinate_system: GeodeticCs::Spherical(spherical),
+            })),
         }
     }
 
@@ -2615,7 +2672,7 @@ impl Parser {
                     domains: geographic.domains,
                     deprecated: geographic.deprecated,
                     datum: geographic.datum,
-                    coordinate_system: geocentric(&UnitOfMeasure::metre()),
+                    coordinate_system: GeodeticCs::Cartesian(geocentric(&UnitOfMeasure::metre())),
                 })
             }
             base_crs => base_crs,
@@ -2714,7 +2771,7 @@ impl Parser {
             .look_for_child(&["DERIVINGCONVERSION"])
             .ok_or_else(|| not_enough_children("DERIVINGCONVERSION"))?;
         let linear_unit = self.build_unit_in_sub_node(node, UnitType::Unknown)?;
-        let angular_unit = base_crs.base_crs.coordinate_system.axes[0].unit.clone();
+        let angular_unit = base_crs.base_crs.axes()[0].unit.clone();
         let deriving_conversion =
             self.build_conversion(conversion_node, &linear_unit, &angular_unit)?;
         let cs_node = node.look_for_child(&["CS"]);
@@ -2753,9 +2810,11 @@ impl Parser {
         let base_node = node
             .look_for_child(&["BASEGEODCRS", "BASEGEOGCRS", "GEOGCS"])
             .ok_or_else(|| parse_error("Missing BASEGEODCRS / BASEGEOGCRS / GEOGCS node"))?;
-        let GeodeticBaseCrs::Geographic(mut base) = self.build_geodetic_crs(base_node)? else {
+        let mut base = self.build_geodetic_crs(base_node)?;
+        if matches!(&base, GeodeticBaseCrs::Geodetic(geodetic) if !geodetic.is_spherical_planetocentric())
+        {
             return Err(unsupported("ProjectedCRS on a geocentric base CRS"));
-        };
+        }
         let mut properties = self.build_properties(node, true)?;
         let cs_node = node.look_for_child(&["CS"]);
         if cs_node.is_none() && !is_keyword(&node.value, &["PROJCS", "BASEPROJCRS"]) {
@@ -2779,42 +2838,52 @@ impl Parser {
         let mut cartesian = match coordinate_system {
             CoordinateSystem::Cartesian(cartesian) => Some(cartesian),
             CoordinateSystem::Ellipsoidal(_)
+            | CoordinateSystem::Spherical(_)
             | CoordinateSystem::Vertical(_)
             | CoordinateSystem::Ordinal(_) => None,
         };
 
         let etrf2000_pl_cs92 = if self.esri_style {
             projected_name == "ETRF2000-PL_CS92"
-                && (base.name == "GCS_ETRF2000-PL" || base.name == "ETRF2000-PL")
+                && (base.name() == "GCS_ETRF2000-PL" || base.name() == "ETRF2000-PL")
         } else {
-            projected_name == "ETRF2000-PL / CS92" && base.name == "ETRF2000-PL"
+            projected_name == "ETRF2000-PL / CS92" && base.name() == "ETRF2000-PL"
         };
         let national_etrs89 = ((projected_name.starts_with("ETRS89 / ")
             || (self.esri_style && projected_name.starts_with("ETRS_1989_")))
-            && base.name == "ETRS89")
+            && base.name() == "ETRS89")
             || projected_name.starts_with("ETRF2000-PL /");
         if etrf2000_pl_cs92 {
             if let Some(epsg_2180) = registered_projected_crs(&epsg_identifier(2180)) {
                 properties.name = epsg_2180.name;
                 base = *epsg_2180.base_crs;
             }
-        } else if national_etrs89 && base.coordinate_system.axes.len() == 2 {
+        } else if national_etrs89
+            && let GeodeticBaseCrs::Geographic(geographic) = &base
+            && geographic.coordinate_system.axes.len() == 2
+        {
             // EPSG v12.025 moved the Norway projected CRSs from ETRS89 to ETRS89-NOR [EUREF89], and later releases other national realizations
             let candidate =
                 objects_named(NameTable::ProjectedCrs, &projected_name, EPSG_NAME_SEARCH)
                     .into_iter()
                     .filter(|row| row.name == projected_name)
                     .filter_map(|row| registered_projected_crs(&Identifier::new(EPSG, row.code)))
-                    .find(|candidate| {
-                        candidate.base_crs.name != base.name
-                            && candidate.base_crs.is_equivalent_to(
-                                &with_datum_alias_resolved(&base, &candidate.base_crs),
+                    .filter_map(|candidate| match *candidate.base_crs {
+                        GeodeticBaseCrs::Geographic(candidate_base) => {
+                            Some((candidate.name, candidate_base))
+                        }
+                        GeodeticBaseCrs::Geodetic(_) => None,
+                    })
+                    .find(|(_, candidate_base)| {
+                        candidate_base.name != geographic.name
+                            && candidate_base.is_equivalent_to(
+                                &with_datum_alias_resolved(geographic, candidate_base),
                                 Criterion::EquivalentExceptAxisOrderGeogcrs,
                             )
                     });
-            if let Some(candidate) = candidate {
-                properties.name = candidate.name;
-                base = *candidate.base_crs;
+            if let Some((candidate_name, candidate_base)) = candidate {
+                properties.name = candidate_name;
+                base = GeodeticBaseCrs::Geographic(candidate_base);
             }
         }
         let mut projected_name = projected_name;
@@ -2856,7 +2925,7 @@ impl Parser {
         } else {
             (
                 self.build_unit_in_sub_node(node, UnitType::Linear)?,
-                base.coordinate_system.axes[0].unit.clone(),
+                base.axes()[0].unit.clone(),
             )
         };
         let conversion = match (conversion_node, projection_node) {
@@ -2864,7 +2933,18 @@ impl Parser {
                 self.build_conversion(conversion_node, &linear_unit, &angular_unit)?
             }
             (None, Some(projection_node)) => {
-                self.build_projection(&base, node, projection_node, &linear_unit, &angular_unit)?
+                let GeodeticBaseCrs::Geographic(geographic) = &base else {
+                    return Err(unsupported(
+                        "PROJECTION on a base CRS other than geographic",
+                    ));
+                };
+                self.build_projection(
+                    geographic,
+                    node,
+                    projection_node,
+                    &linear_unit,
+                    &angular_unit,
+                )?
             }
             (None, None) => return Err(parse_error("missing CONVERSION node")),
         };
@@ -2913,7 +2993,10 @@ impl Parser {
         }
         let cartesian = cartesian.ok_or_else(|| parse_error("CS node is not of type Cartesian"))?;
 
-        if cartesian.axes.len() == 3 && base.coordinate_system.axes.len() == 2 {
+        if let GeodeticBaseCrs::Geographic(base) = &mut base
+            && cartesian.axes.len() == 3
+            && base.coordinate_system.axes.len() == 2
+        {
             // TODO: take the same-named registered 3D CRS as promoteTo3D does with a database, through first_epsg_geographic_crs_named
             base.coordinate_system.axes.push(axis(
                 "Ellipsoidal height",
@@ -3190,7 +3273,7 @@ fn create_compound_crs_lax(properties: Properties, components: Vec<Crs>) -> Resu
         };
         let horizontal_geographic = match horizontal_base {
             Crs::Geographic(crs) => Some(crs),
-            Crs::Projected(crs) => Some(&*crs.base_crs),
+            Crs::Projected(crs) => crs.base_crs.as_geographic(),
             _ => None,
         };
         if let Some(horizontal_geographic) = horizontal_geographic {
@@ -3354,7 +3437,7 @@ fn pseudo_mercator(properties: Properties, coordinate_system: CartesianCs) -> Pr
         remarks: properties.remarks,
         domains: properties.domains,
         deprecated: properties.deprecated,
-        base_crs: Box::new(wgs84_geographic_crs()),
+        base_crs: Box::new(GeodeticBaseCrs::Geographic(wgs84_geographic_crs())),
         conversion: Conversion {
             name: "unknown".to_string(),
             ..conversion
@@ -3731,8 +3814,8 @@ fn geodetic_source_of(crs: &Crs) -> Result<Crs, Error> {
     match crs {
         Crs::Geographic(geographic) => Ok(Crs::Geographic(geographic.clone())),
         Crs::Geodetic(geodetic) => Ok(Crs::Geodetic(geodetic.clone())),
-        Crs::Projected(projected) => Ok(Crs::Geographic((*projected.base_crs).clone())),
-        Crs::DerivedProjected(derived) => Ok(Crs::Geographic((*derived.base_crs.base_crs).clone())),
+        Crs::Projected(projected) => Ok(Crs::from((*projected.base_crs).clone())),
+        Crs::DerivedProjected(derived) => Ok(Crs::from((*derived.base_crs.base_crs).clone())),
         Crs::DerivedGeographic(_) | Crs::DerivedGeodetic(_) => Ok(crs.clone()),
         Crs::Compound(compound) => compound
             .components
@@ -3762,7 +3845,21 @@ pub(in crate::iso19111) fn bound_crs_from_towgs84(
             ));
         }
     };
+    // getTransformationType takes a spherical planetocentric CRS as a geographic 2D one
+    let geographic_2d = match &source {
+        Crs::Geographic(geographic) => geographic.coordinate_system.axes.len() == 2,
+        Crs::Geodetic(geodetic) => geodetic.is_spherical_planetocentric(),
+        _ => false,
+    };
     let (target, method_code) = match (&source, translations_only) {
+        (_, false) if geographic_2d => (
+            Crs::Geographic(wgs84_geographic_crs()),
+            METHOD_POSITION_VECTOR_GEOGRAPHIC_2D,
+        ),
+        (_, true) if geographic_2d => (
+            Crs::Geographic(wgs84_geographic_crs()),
+            METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D,
+        ),
         (Crs::Geodetic(_), false) => (
             Crs::Geodetic(wgs84_geocentric_crs()),
             METHOD_POSITION_VECTOR_GEOCENTRIC,
@@ -3770,14 +3867,6 @@ pub(in crate::iso19111) fn bound_crs_from_towgs84(
         (Crs::Geodetic(_), true) => (
             Crs::Geodetic(wgs84_geocentric_crs()),
             METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC,
-        ),
-        (Crs::Geographic(geographic), false) if geographic.coordinate_system.axes.len() == 2 => (
-            Crs::Geographic(wgs84_geographic_crs()),
-            METHOD_POSITION_VECTOR_GEOGRAPHIC_2D,
-        ),
-        (Crs::Geographic(geographic), true) if geographic.coordinate_system.axes.len() == 2 => (
-            Crs::Geographic(wgs84_geographic_crs()),
-            METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D,
         ),
         (_, false) => (
             Crs::Geographic(wgs84_geographic_crs()),

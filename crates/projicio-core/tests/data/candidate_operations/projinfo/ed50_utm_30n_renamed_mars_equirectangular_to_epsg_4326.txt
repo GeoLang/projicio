@@ -1,0 +1,37 @@
+Candidate operations found: 36
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (1), 10 m, Austria; Belgium; Denmark; Finland; Faroe islands; France; Germany (west); Gibraltar; Greece; Italy; Luxembourg; Netherlands; Norway; Portugal; Spain; Sweden; Switzerland.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (23), 1 m, Norway - offshore north of 62°N. Also Svalbard - onshore and offshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (18), 1 m, Denmark - offshore North Sea; Ireland - offshore; Netherlands - offshore; United Kingdom - UKCS offshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (2), 6 m, Austria; Denmark; France; Germany (west); Netherlands; Switzerland.
+unknown id, Inverse of UTM zone 30N + ED50 to ETRS89 (1) + ETRS89 to WGS 84 (1), 2 m, Norway - offshore north of 65°N. Also Svalbard.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (7), 7 m, Finland and Norway - onshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (17), 2 m, France - onshore and offshore, mainland and Corsica (France métropolitaine including Corsica).
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (30), 2 m, Türkiye (Turkey) - onshore and offshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (38), 10 m, Israel and Palestine - offshore Mediterranean Sea; Türkiye (Turkey) - offshore Black Sea.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (13), 9 m, Portugal; Spain - mainland.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (41), 1 m, Spain - mainland, Balearic Islands and Ceuta - onshore., at least one grid missing
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (6), 6 m, Channel islands - onshore. Ireland - onshore. Isle of Man - onshore. United Kingdom (UK) - onshore - England; Scotland; Wales; Northern Ireland.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (28), 1.5 m, Spain - onshore mainland except northwest (north of 41°30'N and west of 4°30'W).
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (8), 44 m, Greece - onshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (16), 44 m, Tunisia - onshore and offshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (42), 5 m, Portugal - mainland - offshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (24), 1 m, Norway - offshore south of 62°N - North Sea.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (5), 13 m, Egypt - Western Desert.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (31), 15 m, Egypt - Western Desert.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (37), 2.5 m, Jordan.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (4), 26 m, Cyprus - onshore and offshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (34), 1 m, Portugal - mainland - onshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (33), 5 m, Portugal - mainland - onshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (25), 1 m, Denmark - onshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (32), 5 m, Netherlands - offshore North Sea.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (29), 1.5 m, Spain - onshore mainland north of 41°30'N and west of 4°30' W.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (36), 1 m, Germany - offshore North Sea.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (11), 35 m, Italy - Sicily onshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (27), 1.5 m, Spain - Balearic Islands.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (39), 5 m, Ireland - offshore - Corrib and Errigal fields.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (10), 44 m, Italy - Sardinia onshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (12), 44 m, Malta - onshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (26), 1 m, Gibraltar - onshore and offshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (3), unknown accuracy, Iraq, Israel, Jordan, Lebanon, Kuwait, Saudi Arabia and Syria - onshore.
+unknown id, Inverse of UTM zone 30N + ED50 to WGS 84 (19), unknown accuracy, Greece - onshore.
+unknown id, Inverse of UTM zone 30N + Ballpark geographic offset from ED50 to WGS 84, unknown accuracy, World, has ballpark transformation

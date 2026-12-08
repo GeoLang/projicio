@@ -5,7 +5,7 @@ use std::sync::Arc;
 use super::common::ObjectDomain;
 use super::coordinate_system::{
     AxisDirection, AxisOrder, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs,
-    VerticalCs,
+    GeodeticCs, VerticalCs,
 };
 use super::datum::{EngineeringDatum, GeodeticDatum, VerticalDatum};
 use super::metadata::Identifier;
@@ -89,10 +89,27 @@ pub struct GeodeticCrs {
     pub domains: Vec<ObjectDomain>,
     pub deprecated: bool,
     pub datum: GeodeticDatum,
-    pub coordinate_system: CartesianCs,
+    pub coordinate_system: GeodeticCs,
 }
 
 impl GeodeticCrs {
+    pub fn is_spherical_planetocentric(&self) -> bool {
+        // GeodeticCRS::isSphericalPlanetocentric
+        let GeodeticCs::Spherical(cs) = &self.coordinate_system else {
+            return false;
+        };
+        let named = |axis: &CoordinateSystemAxis, name: &str| axis.name.eq_ignore_ascii_case(name);
+        match cs.axes.as_slice() {
+            [first, second] => {
+                (named(first, "planetocentric latitude")
+                    && named(second, "planetocentric longitude"))
+                    || (named(first, "planetocentric longitude")
+                        && named(second, "planetocentric latitude"))
+            }
+            _ => false,
+        }
+    }
+
     pub fn is_equivalent_to(&self, other: &Self) -> bool {
         self.datum.is_equivalent_to(&other.datum)
             && self
@@ -116,7 +133,7 @@ pub struct ProjectedCrs {
     pub remarks: String,
     pub domains: Vec<ObjectDomain>,
     pub deprecated: bool,
-    pub base_crs: Box<GeographicCrs>,
+    pub base_crs: Box<GeodeticBaseCrs>,
     pub conversion: Conversion,
     pub coordinate_system: CartesianCs,
     pub coordinate_system_is_implicit: bool,
@@ -138,8 +155,8 @@ impl ProjectedCrs {
         }
         // PROJ ignores the base axis order when either base CRS has an implicit coordinate system
         let base_criterion = if criterion == Criterion::Equivalent
-            && (self.base_crs.coordinate_system_is_implicit
-                || other.base_crs.coordinate_system_is_implicit)
+            && (self.base_crs.coordinate_system_is_implicit()
+                || other.base_crs.coordinate_system_is_implicit())
         {
             Criterion::EquivalentExceptAxisOrderGeogcrs
         } else {
@@ -152,8 +169,8 @@ impl ProjectedCrs {
                 .is_equivalent_to(&other.base_crs, base_criterion)
             && self.conversion.is_equivalent_to(
                 &other.conversion,
-                self.base_crs.datum.ellipsoid(),
-                other.base_crs.datum.ellipsoid(),
+                self.base_crs.datum().ellipsoid(),
+                other.base_crs.datum().ellipsoid(),
             )
     }
 }
@@ -172,8 +189,8 @@ pub struct DerivedProjectedCrs {
 impl DerivedProjectedCrs {
     pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
         // DerivedCRS::_isEquivalentTo, whose SingleCRS::baseIsEquivalentTo compares the datum of the base geographic CRS
-        let datum = &self.base_crs.base_crs.datum;
-        let other_datum = &other.base_crs.base_crs.datum;
+        let datum = self.base_crs.base_crs.datum();
+        let other_datum = other.base_crs.base_crs.datum();
         let base_equivalent = if criterion == Criterion::Strict {
             self.name.eq_ignore_ascii_case(&other.name)
                 && datum.is_strictly_equivalent_to(other_datum)
@@ -231,6 +248,24 @@ impl GeodeticBaseCrs {
         match self {
             Self::Geographic(crs) => &crs.datum,
             Self::Geodetic(crs) => &crs.datum,
+        }
+    }
+
+    pub fn axes(&self) -> &[CoordinateSystemAxis] {
+        match self {
+            Self::Geographic(crs) => &crs.coordinate_system.axes,
+            Self::Geodetic(crs) => crs.coordinate_system.axes(),
+        }
+    }
+
+    pub fn coordinate_system_is_implicit(&self) -> bool {
+        matches!(self, Self::Geographic(crs) if crs.coordinate_system_is_implicit)
+    }
+
+    pub fn as_geographic(&self) -> Option<&GeographicCrs> {
+        match self {
+            Self::Geographic(crs) => Some(crs),
+            Self::Geodetic(_) => None,
         }
     }
 
@@ -666,8 +701,8 @@ impl Crs {
             | Self::DerivedGeographic(_)
             | Self::DerivedGeodetic(_)
             | Self::DerivedVertical(_) => None,
-            Self::Projected(crs) => Some(&*crs.base_crs),
-            Self::DerivedProjected(crs) => Some(&*crs.base_crs.base_crs),
+            Self::Projected(crs) => crs.base_crs.as_geographic(),
+            Self::DerivedProjected(crs) => crs.base_crs.base_crs.as_geographic(),
             Self::Bound(crs) => crs.source_crs.extract_geographic_crs(),
             Self::Compound(crs) => crs.components.iter().find_map(Crs::extract_geographic_crs),
         }

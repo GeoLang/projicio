@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
-use crate::iso19111::crs::ProjectedCrs;
+use crate::iso19111::crs::{GeodeticBaseCrs, ProjectedCrs};
 use crate::iso19111::datum::ensemble_name_to_non_ensemble_name;
 use crate::iso19111::metadata::{Identifier, is_equivalent_name};
 
@@ -540,21 +540,25 @@ pub(super) fn registered_projected_crs(identifier: &Identifier) -> Option<Projec
     // AuthorityFactory::createProjectedCRS(code)
     let mut projected = registry_objects::projected_crs_without_remarks(identifier)?;
     // AuthorityFactory::createGeodeticCRS takes the remarks from the description in proj.db, which the registry leaves out
-    let remarks = projected.base_crs.identifiers.first().and_then(|base| {
+    let remarks = projected.base_crs.identifiers().first().and_then(|base| {
         esri_names()
             .geodetic_crs_remarks
             .get(code_key(base).as_str())
             .copied()
     });
     if let Some(remarks) = remarks {
-        projected.base_crs.remarks = remarks.to_string();
+        match &mut *projected.base_crs {
+            GeodeticBaseCrs::Geographic(base) => base.remarks = remarks.to_string(),
+            GeodeticBaseCrs::Geodetic(base) => base.remarks = remarks.to_string(),
+        }
     }
     Some(projected)
 }
 
 mod registry_objects {
     use crate::iso19111::authority_factory::{
-        create_coordinate_reference_system, create_geodetic_datum,
+        create_coordinate_reference_system, create_coordinate_reference_system_of,
+        create_geodetic_datum, crs_code,
     };
     use crate::iso19111::coordinate_system::{CoordinateSystemAxis, EllipsoidalCs};
     use crate::iso19111::crs::{Crs, GeographicCrs, ProjectedCrs};
@@ -573,8 +577,10 @@ mod registry_objects {
     pub(in super::super) fn geographic_crs_coordinate_system(
         identifier: &Identifier,
     ) -> Option<EllipsoidalCs> {
-        // AuthorityFactory::createGeographicCRS(code)->coordinateSystem()
-        match create_coordinate_reference_system(epsg_code(identifier)?) {
+        // AuthorityFactory::createGeographicCRS(code)->coordinateSystem(), whose exception buildGeodeticCRS ignores
+        let built = crs_code(&identifier.code_space, &identifier.code)
+            .and_then(create_coordinate_reference_system_of);
+        match built {
             Ok(Crs::Geographic(geographic)) => Some(geographic.coordinate_system),
             _ => None,
         }

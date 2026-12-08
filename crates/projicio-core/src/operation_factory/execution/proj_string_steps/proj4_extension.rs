@@ -155,8 +155,8 @@ fn projected_texts(projected: &ProjectedCrs, shift: &DatumShift) -> Result<Vec<S
         })?;
         return Ok(vec![text]);
     }
-    let datum = datum_info(&projected.base_crs.datum, shift);
-    let source_ellipsoid = Ellipsoid::from(projected.base_crs.datum.ellipsoid());
+    let datum = datum_info(projected.base_crs.datum(), shift);
+    let source_ellipsoid = Ellipsoid::from(projected.base_crs.datum().ellipsoid());
     let mut projection = projection_step_text(
         &projected.conversion,
         Some(ProjectionStepCrs {
@@ -189,7 +189,7 @@ fn legacy_crs_texts(crs: &Crs, shift: &DatumShift) -> Result<Vec<String>, Error>
         Crs::Geographic(geographic) => Ok(vec![longlat_text(&geographic.datum, shift)]),
         Crs::Geodetic(geodetic) => {
             let metre = UnitOfMeasure::metre();
-            if !geodetic.coordinate_system.axes[0]
+            if !geodetic.coordinate_system.axes()[0]
                 .unit
                 .is_equivalent_to(&metre)
             {

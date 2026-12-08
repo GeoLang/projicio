@@ -157,7 +157,8 @@
 //!                  decimal, anchor epoch optional decimal, ensemble accuracy
 //!                  optional decimal, ensemble member codes, extent codes
 //! engineering datum  code, name string, extent codes
-//! coordinate system  code, kind u8 (1 Cartesian 2 ellipsoidal 3 vertical),
+//! coordinate system  code, kind u8 (1 Cartesian 2 ellipsoidal 3 vertical
+//!                  4 spherical),
 //!                  axis count varint, then per axis in axis order: name
 //!                  string, abbreviation string, orientation string, unit code
 //! CRS definition   code, kind u8 (1 geographic 2D 2 geographic 3D
@@ -211,8 +212,9 @@
 //!                  method name string, parameters
 //! authority CRS    authority code, name string, remarks optional string,
 //!                  deprecated u8, kind u8 (1 to 3 geodetic as for a CRS
-//!                  definition: datum object code, coordinate system object
-//!                  code; 4 projected: base CRS code, conversion object code,
+//!                  definition, and 9 geodetic of proj.db's type "other":
+//!                  datum object code, coordinate system object code;
+//!                  4 projected: base CRS code, conversion object code,
 //!                  coordinate system object code; 5 vertical: datum object
 //!                  code, coordinate system object code; 7 compound:
 //!                  horizontal CRS code, vertical CRS code; 8 projected from
@@ -274,7 +276,7 @@ pub mod records;
 /// File magic, the first eight bytes of the container.
 pub const MAGIC: [u8; 8] = *b"EPSGMETA";
 /// Container format version. Bump on any layout or semantic change.
-pub const VERSION: u16 = 11;
+pub const VERSION: u16 = 12;
 /// Magic (8) + format version (2) + section count (2).
 pub const HEADER_SIZE: usize = 12;
 /// Tag (4) + record count (4) + byte offset (4) + byte length (4).

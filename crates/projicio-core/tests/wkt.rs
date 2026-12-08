@@ -305,10 +305,7 @@ fn wkt2_2019_base_crs_takes_the_registry_coordinate_system_as_projjson_gives_it(
         panic!("EPSG:27700 is projected");
     };
     // proj.db names unit 9122 "degree (supplier to define representation)" and PROJ's createUnitOfMeasure calls it "degree"
-    assert_eq!(
-        read.base_crs.coordinate_system.axes,
-        projjson.base_crs.coordinate_system.axes
-    );
+    assert_eq!(read.base_crs.axes(), projjson.base_crs.axes());
 }
 
 #[test]
@@ -322,15 +319,15 @@ fn projected_crs_ignores_the_axis_order_of_an_implicit_base() {
     else {
         panic!("EPSG:2154 is projected");
     };
-    assert!(from_esri.base_crs.coordinate_system_is_implicit);
-    assert_eq!(
-        from_esri.base_crs.coordinate_system.axes[0].direction,
-        AxisDirection::East
-    );
+    assert!(from_esri.base_crs.coordinate_system_is_implicit());
+    assert_eq!(from_esri.base_crs.axes()[0].direction, AxisDirection::East);
     let implicit = Crs::Projected(from_esri.clone());
     assert!(implicit.is_equivalent_to(&projjson, Criterion::Equivalent));
 
-    from_esri.base_crs.coordinate_system_is_implicit = false;
+    let GeodeticBaseCrs::Geographic(base) = &mut *from_esri.base_crs else {
+        panic!("the base of EPSG:2154 is geographic");
+    };
+    base.coordinate_system_is_implicit = false;
     assert!(!Crs::Projected(from_esri).is_equivalent_to(&projjson, Criterion::Equivalent));
 }
 
@@ -345,8 +342,8 @@ fn esri_names_read_back_to_official_names() {
         panic!("EPSG:2154 is projected");
     };
     assert_eq!(projected.name, "ETRS89-FRA [RGF93 v1] / Lambert-93");
-    assert_eq!(projected.base_crs.name, "ETRS89-FRA [RGF93 v1]");
-    let GeodeticDatum::ReferenceFrame(datum) = &projected.base_crs.datum else {
+    assert_eq!(projected.base_crs.name(), "ETRS89-FRA [RGF93 v1]");
+    let GeodeticDatum::ReferenceFrame(datum) = projected.base_crs.datum() else {
         panic!("RGF93 v1 has one datum");
     };
     assert_eq!(datum.name, "Reseau Geodesique Francais 1993 v1");
@@ -581,7 +578,7 @@ fn proj_wkt1_geocentric_axes_take_geocentric_directions() {
     assert_eq!(crs.name, "WGS 84 (geocentric)");
     let names: Vec<(&str, &str, AxisDirection)> = crs
         .coordinate_system
-        .axes
+        .axes()
         .iter()
         .map(|axis| {
             (
@@ -877,7 +874,7 @@ fn derived_projected_crs_with_three_axes_promotes_its_base_crs() {
     let from_projjson = Crs::from_projjson(DERIVED_PROJECTED_3D_PROJJSON).unwrap();
     let derived = derived_projected(name, &from_wkt);
     assert_eq!(derived.base_crs.coordinate_system.axes.len(), 3);
-    assert_eq!(derived.base_crs.base_crs.coordinate_system.axes.len(), 3);
+    assert_eq!(derived.base_crs.base_crs.axes().len(), 3);
     assert!(from_wkt.is_equivalent_to(&from_projjson, Criterion::Equivalent));
     assert_eq!(
         written(name, &from_wkt, WktDialect::Wkt2_2019, WktLayout::MultiLine),
@@ -1082,7 +1079,7 @@ fn esri_etrs89_projected_crs_takes_the_norwegian_base_epsg_moved_it_to() {
         panic!("EPSG:5105 is projected");
     };
     assert_eq!(projected.name, "ETRS89-NOR [EUREF89] / NTM zone 5");
-    assert_eq!(projected.base_crs.name, "ETRS89-NOR [EUREF89]");
+    assert_eq!(projected.base_crs.name(), "ETRS89-NOR [EUREF89]");
     let projjson = Crs::from_projjson(EPSG_5105_PROJJSON).expect("PROJJSON of EPSG:5105");
     let expected = with_axes_wkt1_carries(&projjson, &crs);
     assert!(crs.is_equivalent_to(&expected, Criterion::EquivalentExceptAxisOrderGeogcrs));
@@ -1289,7 +1286,7 @@ fn esri_projcs_and_vertcs_read_as_a_projected_3d_crs() {
         panic!("EPSG:9895 is projected");
     };
     assert_eq!(projected.coordinate_system.axes.len(), 3);
-    assert_eq!(projected.base_crs.coordinate_system.axes.len(), 3);
+    assert_eq!(projected.base_crs.axes().len(), 3);
     // PROJ's _exportToJSON writes measures with 15 significant digits and leaves out CRS::hasImplicitCS
     let read = Crs::from_projjson(&crs.to_projjson()).expect("PROJJSON of the read CRS");
     let expected =
@@ -1325,7 +1322,7 @@ fn wkt1_utm_conversion_takes_the_epsg_utm_name_and_code() {
 fn datum_name(crs: &Crs) -> &str {
     let datum = match crs {
         Crs::Geographic(geographic) => &geographic.datum,
-        Crs::Projected(projected) => &projected.base_crs.datum,
+        Crs::Projected(projected) => projected.base_crs.datum(),
         _ => panic!("geographic or projected"),
     };
     let GeodeticDatum::ReferenceFrame(frame) = datum else {
@@ -1370,8 +1367,11 @@ fn esri_etrs89_projected_crs_takes_the_remarks_of_its_new_base() {
     let Crs::Projected(projected) = &crs else {
         panic!("EPSG:5105 is projected");
     };
+    let GeodeticBaseCrs::Geographic(base) = &*projected.base_crs else {
+        panic!("the base of EPSG:5105 is geographic");
+    };
     assert_eq!(
-        projected.base_crs.remarks,
+        base.remarks,
         "Horizontal component of the national realization of ETRS89 in Norway."
     );
 }
@@ -1397,7 +1397,7 @@ fn etrf2000_pl_cs92_reads_as_etrs89_pl_1992_on_the_base_crs_of_epsg_2180() {
             panic!("{name} is projected");
         };
         assert_eq!(projected.name, "ETRS89 / PL-1992", "{name}");
-        assert_eq!(projected.base_crs.identifiers[0].code, "4258", "{name}");
+        assert_eq!(projected.base_crs.identifiers()[0].code, "4258", "{name}");
     }
 }
 
@@ -1413,7 +1413,7 @@ fn deprecated_etrs89_ntm_zone_takes_the_norwegian_base_through_its_epsg_alias() 
         panic!("EPSG:4855 is projected");
     };
     assert_eq!(projected.name, "ETRS89-NOR [EUREF89] / NTM zone 5");
-    assert_eq!(projected.base_crs.name, "ETRS89-NOR [EUREF89]");
+    assert_eq!(projected.base_crs.name(), "ETRS89-NOR [EUREF89]");
 }
 
 struct VerticalCompoundOrEngineeringFixture {

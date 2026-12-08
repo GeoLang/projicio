@@ -7,3 +7,4 @@ crates/projicio-core/tests/data/celestial_body/** text eol=lf
 crates/projicio-core/tests/data/proj_string/** text eol=lf
 crates/projicio-core/tests/data/vertical_operations/** text eol=lf
 crates/projicio-core/tests/data/normalize_visualization/** text eol=lf
+crates/projicio-core/tests/data/spherical_planetocentric/** text eol=lf

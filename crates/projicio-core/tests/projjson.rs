@@ -2,7 +2,7 @@ use projicio_core::iso19111::common::UnitOfMeasure;
 use projicio_core::iso19111::coordinate_system::{AxisDirection, EllipsoidalCs};
 use projicio_core::iso19111::datum::{GeodeticDatum, VerticalDatum};
 use projicio_core::iso19111::operation::ParameterValue;
-use projicio_core::iso19111::{Criterion, Crs};
+use projicio_core::iso19111::{Criterion, Crs, GeodeticBaseCrs};
 use projicio_core::{Ellipsoid, Error};
 use serde_json::Value;
 
@@ -177,8 +177,10 @@ fn projected_axis_order_matters_under_both_criteria_but_base_axis_order_does_not
     assert!(!krovak.is_equivalent_to(&east_north, Criterion::EquivalentExceptAxisOrderGeogcrs));
 
     let mut base_longitude_latitude = projected.clone();
-    base_longitude_latitude.base_crs.coordinate_system =
-        EllipsoidalCs::longitude_latitude(&UnitOfMeasure::degree());
+    let GeodeticBaseCrs::Geographic(base) = &mut *base_longitude_latitude.base_crs else {
+        panic!("the base of EPSG:5514 is geographic");
+    };
+    base.coordinate_system = EllipsoidalCs::longitude_latitude(&UnitOfMeasure::degree());
     let base_longitude_latitude = Crs::Projected(base_longitude_latitude);
     assert!(!krovak.is_equivalent_to(&base_longitude_latitude, Criterion::Equivalent));
     assert!(krovak.is_equivalent_to(

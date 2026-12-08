@@ -6,7 +6,7 @@
   },
   "registry_format": {
     "magic": "EPSGMETA",
-    "version": 11
+    "version": 12
   },
   "source_database": {
     "kind": "PROJ proj.db",
@@ -17,14 +17,14 @@
   },
   "output": {
     "file_name": "epsg.bin",
-    "byte_len": 2601040,
-    "sha256": "sha256:b8d12f587fd5bf7baf4d3adedba9fa454d0a0244111110e07cc2306152abd585"
+    "byte_len": 2610565,
+    "sha256": "sha256:0b7c352d6733df73a9e48ee98c7b625d0a4af8410710640f0b3c0dda6ad8fdec"
   },
   "counts": {
     "crs": 8004,
     "extents": 3489,
     "datum_aliases": 1975,
-    "strings": 28177,
+    "strings": 28444,
     "units_of_measure": 44,
     "ellipsoids": 53,
     "prime_meridians": 14,
@@ -46,9 +46,9 @@
     "authority_prime_meridians": 98,
     "authority_geodetic_datums": 566,
     "authority_vertical_datums": 289,
-    "authority_coordinate_systems": 9,
+    "authority_coordinate_systems": 10,
     "authority_conversions": 1601,
-    "authority_crs": 5929,
+    "authority_crs": 6060,
     "authority_extents": 506,
     "authority_preferences": 6,
     "celestial_bodies": 176

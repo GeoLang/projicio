@@ -380,12 +380,14 @@ pub enum CoordinateSystemKind {
     Cartesian = 1,
     Ellipsoidal = 2,
     Vertical = 3,
+    Spherical = 4,
 }
 
-const COORDINATE_SYSTEM_KINDS: [CoordinateSystemKind; 3] = [
+const COORDINATE_SYSTEM_KINDS: [CoordinateSystemKind; 4] = [
     CoordinateSystemKind::Cartesian,
     CoordinateSystemKind::Ellipsoidal,
     CoordinateSystemKind::Vertical,
+    CoordinateSystemKind::Spherical,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -441,12 +443,15 @@ pub enum GeodeticCrsType {
     Geographic2D = 1,
     Geographic3D = 2,
     Geocentric = 3,
+    // proj.db's type "other", tagged after the CRS kind tags 4 to 8 it shares a byte with
+    Other = 9,
 }
 
-const GEODETIC_CRS_TYPES: [GeodeticCrsType; 3] = [
+const GEODETIC_CRS_TYPES: [GeodeticCrsType; 4] = [
     GeodeticCrsType::Geographic2D,
     GeodeticCrsType::Geographic3D,
     GeodeticCrsType::Geocentric,
+    GeodeticCrsType::Other,
 ];
 
 const PROJECTED_CRS_TAG: u8 = 4;

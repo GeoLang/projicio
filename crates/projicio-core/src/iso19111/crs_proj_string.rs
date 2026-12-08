@@ -1,6 +1,7 @@
 // adapted from PROJ src/iso19111/crs.cpp (GeodeticCRS::_exportToPROJString, GeodeticCRS::addDatumInfoToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap), src/iso19111/io.cpp (IPROJStringExportable::exportToPROJString) and src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString, createPROJ4WebMercator) (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::common::UnitOfMeasure;
+use super::coordinate_system::GeodeticCs;
 use super::crs::{Crs, ProjectedCrs};
 use super::datum::{GeodeticDatum, GeodeticReferenceFrame};
 use super::{
@@ -102,7 +103,19 @@ pub(crate) fn crs_proj4_definition(crs: &Crs) -> Result<String, Error> {
             )
         }
         Crs::Geodetic(geodetic) => {
-            let unit = &geodetic.coordinate_system.axes[0].unit;
+            // GeodeticCRS::_exportToPROJString in a CRS export
+            if let GeodeticCs::Spherical(_) = geodetic.coordinate_system {
+                let reason = if geodetic.is_spherical_planetocentric() {
+                    "GeodeticCRS::exportToPROJString() not supported on spherical planetocentric coordinate systems"
+                } else {
+                    "GeodeticCRS::exportToPROJString() only supports geocentric or spherical planetocentric coordinate systems"
+                };
+                return Err(Error::Proj {
+                    code: ProjErrorCode::InvalidOpIllegalArgValue,
+                    reason: reason.to_string(),
+                });
+            }
+            let unit = &geodetic.coordinate_system.axes()[0].unit;
             if !unit.is_equivalent_to(&UnitOfMeasure::metre()) {
                 return Err(Error::Proj {
                     code: ProjErrorCode::InvalidOpIllegalArgValue,
@@ -126,8 +139,8 @@ pub(crate) fn crs_proj4_definition(crs: &Crs) -> Result<String, Error> {
             return Ok(format!("{text} +type=crs"));
         }
         Crs::Projected(projected) => {
-            let datum = crs_export_datum_parameters(&projected.base_crs.datum);
-            let source_ellipsoid = crate::Ellipsoid::from(projected.base_crs.datum.ellipsoid());
+            let datum = crs_export_datum_parameters(projected.base_crs.datum());
+            let source_ellipsoid = crate::Ellipsoid::from(projected.base_crs.datum().ellipsoid());
             let projection = projection_step_text(
                 &projected.conversion,
                 Some(ProjectionStepCrs {

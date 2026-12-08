@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::common::leading_integer;
 use super::coordinate_system::AxisDirection;
-use super::crs::{BoundCrs, Crs, GeographicCrs, ProjectedCrs};
+use super::crs::{BoundCrs, Crs, GeodeticBaseCrs, GeographicCrs, ProjectedCrs};
 use super::geokeys::DEGREE_IN_RADIANS;
 use super::wkt::{
     UtmZone, WktDialect, WktNode, as_double, canonicalize_name, demoted_projected_crs,
@@ -230,7 +230,7 @@ fn projection_parameters<'a>(
     crs: &ProjectedCrs,
 ) -> ProjectionParameters<'a> {
     // OGRSpatialReference::GetNormInfo
-    let degrees = crs.base_crs.coordinate_system.axes[0].unit.conversion_to_si / DEGREE_IN_RADIANS;
+    let degrees = crs.base_crs.axes()[0].unit.conversion_to_si / DEGREE_IN_RADIANS;
     ProjectionParameters {
         tree,
         degrees_per_angular_unit: if (degrees - 1.0).abs() < 1e-9 {
@@ -366,9 +366,10 @@ fn identified_projected(crs: &ProjectedCrs) -> Result<ProjectedCrs, Error> {
         tree.authority("GEOGCS").is_some() || tree.node("PROJCRS|BASEGEOGCRS|ID").is_some()
     });
     if !has_geographic_code
-        && let Some(code) = epsg_geographic_crs_code(tree.as_ref(), &crs.base_crs)?
+        && let GeodeticBaseCrs::Geographic(base) = &mut *identified.base_crs
+        && let Some(code) = epsg_geographic_crs_code(tree.as_ref(), base)?
     {
-        identified.base_crs.identifiers = vec![epsg_identifier(code)];
+        base.identifiers = vec![epsg_identifier(code)];
         tree = gdal_node_tree(&Crs::Projected(identified.clone()))?;
     }
     // GetAuthorityCode("PROJCS") of a projected CRS reads its first identifier, and the tree's PROJCS node too for a 3D CRS without one

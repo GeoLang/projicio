@@ -141,7 +141,7 @@ fn axis_count(crs: &Crs) -> usize {
     // OGRSpatialReference::GetAxesCount
     match crs {
         Crs::Geographic(crs) => crs.coordinate_system.axes.len(),
-        Crs::Geodetic(crs) => crs.coordinate_system.axes.len(),
+        Crs::Geodetic(crs) => crs.coordinate_system.axes().len(),
         Crs::Projected(crs) => crs.coordinate_system.axes.len(),
         Crs::Vertical(crs) => crs.coordinate_system.axes.len(),
         Crs::Engineering(crs) => crs.coordinate_system.axes().len(),

@@ -4,7 +4,7 @@ use projicio_core::iso19111::coordinate_system::{AxisDirection, CoordinateSystem
 fn axes(crs: &Crs) -> &[CoordinateSystemAxis] {
     match crs {
         Crs::Geographic(geographic) => &geographic.coordinate_system.axes,
-        Crs::Geodetic(geodetic) => &geodetic.coordinate_system.axes,
+        Crs::Geodetic(geodetic) => geodetic.coordinate_system.axes(),
         Crs::Projected(projected) => &projected.coordinate_system.axes,
         Crs::Bound(bound) => axes(&bound.source_crs),
         Crs::Vertical(vertical) => &vertical.coordinate_system.axes,

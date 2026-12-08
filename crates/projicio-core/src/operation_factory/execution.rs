@@ -32,9 +32,9 @@ use crate::iso19111::coordinate_operation::{PARAMETER_TIN_OFFSET_FILE, inverse_m
 use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystem, CoordinateSystemAxis};
 use crate::iso19111::metadata::is_equivalent_name;
 use crate::iso19111::method_and_parameter_codes::{
-    CTABLE2, GENERAL_SHIFT_GTIFF, HEIGHT_TO_GEOGRAPHIC_3D, HORIZONTAL_SHIFT_GTIFF,
-    LATITUDE_LONGITUDE_ELLIPSOIDAL_HEIGHT_DIFFERENCE_FILE, METHOD_AXIS_ORDER_REVERSAL_2D,
-    METHOD_AXIS_ORDER_REVERSAL_3D, METHOD_CARTESIAN_GRID_OFFSETS,
+    CTABLE2, GENERAL_SHIFT_GTIFF, GEOGRAPHIC_GEOCENTRIC_LATITUDE, HEIGHT_TO_GEOGRAPHIC_3D,
+    HORIZONTAL_SHIFT_GTIFF, LATITUDE_LONGITUDE_ELLIPSOIDAL_HEIGHT_DIFFERENCE_FILE,
+    METHOD_AXIS_ORDER_REVERSAL_2D, METHOD_AXIS_ORDER_REVERSAL_3D, METHOD_CARTESIAN_GRID_OFFSETS,
     METHOD_CARTESIAN_GRID_OFFSETS_BY_TIN_INTERPOLATION_JSON, METHOD_CHANGE_VERTICAL_UNIT,
     METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR, METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC,
     METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D,
@@ -132,9 +132,17 @@ struct GeographicAxes {
     metres_per_height_unit: Option<f64>,
     prime_meridian: f64,
     ellipsoid: Ellipsoid,
+    // the axes of a spherical planetocentric CRS, whose latitude PROJ's geoc step converts
+    geocentric_latitude: bool,
 }
 
 impl GeographicAxes {
+    fn latitude_conversion(&self) -> proj_pipeline::GeocentricLatitude {
+        proj_pipeline::GeocentricLatitude {
+            es: self.ellipsoid.e2(),
+        }
+    }
+
     fn decode(&self, native: [f64; 3]) -> GeodeticCoord {
         let first = native[0] * self.radians_per_unit;
         let second = native[1] * self.radians_per_unit;
@@ -142,6 +150,11 @@ impl GeographicAxes {
             (second, first)
         } else {
             (first, second)
+        };
+        let latitude = if self.geocentric_latitude {
+            self.latitude_conversion().geographic_latitude_of(latitude)
+        } else {
+            latitude
         };
         GeodeticCoord {
             longitude,
@@ -152,7 +165,12 @@ impl GeographicAxes {
 
     fn encode(&self, point: GeodeticCoord) -> [f64; 3] {
         let longitude = point.longitude / self.radians_per_unit;
-        let latitude = point.latitude / self.radians_per_unit;
+        let latitude = if self.geocentric_latitude {
+            self.latitude_conversion()
+                .geocentric_latitude_of(point.latitude)
+        } else {
+            point.latitude
+        } / self.radians_per_unit;
         let height = point.height / self.metres_per_height_unit.unwrap_or(1.0);
         if self.latitude_first {
             [latitude, longitude, height]
@@ -226,10 +244,14 @@ enum CrsCoordinates {
 
 fn geographic_axes(crs: &Crs) -> Result<GeographicAxes, NotExecutable> {
     let (axes, datum) = match crs {
-        Crs::Geographic(geographic) => (&geographic.coordinate_system.axes, &geographic.datum),
-        Crs::DerivedGeographic(derived) => {
-            (&derived.coordinate_system.axes, derived.base_crs.datum())
+        Crs::Geographic(geographic) => (&geographic.coordinate_system.axes[..], &geographic.datum),
+        Crs::Geodetic(geodetic) if geodetic.is_spherical_planetocentric() => {
+            (geodetic.coordinate_system.axes(), &geodetic.datum)
         }
+        Crs::DerivedGeographic(derived) => (
+            &derived.coordinate_system.axes[..],
+            derived.base_crs.datum(),
+        ),
         Crs::Bound(bound) => return geographic_axes(&bound.source_crs),
         // singleoperation.cpp extractGeographicCRSIfGeographicCRSOrEquivalent, where the vertical value passes untouched
         Crs::Compound(compound) => return geographic_axes(&compound.components[0]),
@@ -264,6 +286,7 @@ fn geographic_axes(crs: &Crs) -> Result<GeographicAxes, NotExecutable> {
         metres_per_height_unit: axes.get(2).map(|axis| axis.unit.conversion_to_si),
         prime_meridian: datum.prime_meridian().longitude.si_value(),
         ellipsoid: Ellipsoid::from(datum.ellipsoid()),
+        geocentric_latitude: matches!(crs, Crs::Geodetic(_)),
     })
 }
 
@@ -311,11 +334,14 @@ fn crs_coordinates(crs: &Crs) -> Result<CrsCoordinates, NotExecutable> {
         Crs::Geographic(_) | Crs::DerivedGeographic(_) => {
             Ok(CrsCoordinates::Geographic(geographic_axes(crs)?))
         }
+        Crs::Geodetic(geodetic) if geodetic.is_spherical_planetocentric() => {
+            Ok(CrsCoordinates::Geographic(geographic_axes(crs)?))
+        }
         Crs::Projected(projected) => Ok(CrsCoordinates::Planar(planar_axes(
             &projected.coordinate_system.axes,
         ))),
         Crs::Geodetic(geodetic) => Ok(CrsCoordinates::Geocentric {
-            metres_per_unit: geodetic.coordinate_system.axes[0].unit.conversion_to_si,
+            metres_per_unit: geodetic.coordinate_system.axes()[0].unit.conversion_to_si,
         }),
         Crs::DerivedGeodetic(derived) => Ok(CrsCoordinates::Geocentric {
             metres_per_unit: derived.coordinate_system.axes[0].unit.conversion_to_si,
@@ -400,6 +426,11 @@ impl GeodeticEnd {
 
 enum ExecutableStep {
     AxisOrder {
+        source: GeographicAxes,
+        target: GeographicAxes,
+    },
+    // conversion.cpp's Geographic latitude / Geocentric latitude conversion between a geographic and a spherical planetocentric CRS
+    GeocentricLatitude {
         source: GeographicAxes,
         target: GeographicAxes,
     },
@@ -542,6 +573,10 @@ impl ExecutableStep {
         match self {
             ExecutableStep::AxisOrder { source, target } => {
                 Ok(target.encode(source.decode(native)))
+            }
+            ExecutableStep::GeocentricLatitude { source, target } => {
+                let point = source.relative_to_greenwich(source.decode(native));
+                Ok(target.encode(target.relative_to_prime_meridian(point)))
             }
             ExecutableStep::Projection {
                 geographic,
@@ -1119,6 +1154,12 @@ fn compile_step(
             source_crs,
             target_crs,
         } => {
+            if conversion.method.name == GEOGRAPHIC_GEOCENTRIC_LATITUDE {
+                return Ok(vec![ExecutableStep::GeocentricLatitude {
+                    source: geographic_axes(source_crs)?,
+                    target: geographic_axes(target_crs)?,
+                }]);
+            }
             if let Some(inverse) = affine_3d_inverse(&conversion.method) {
                 return affine_3d_conversion(conversion, source_crs, target_crs, inverse)
                     .map(|step| vec![step]);
@@ -2797,7 +2838,7 @@ impl GeographicToCrs {
             Crs::Geographic(_) => GeographicToCrsKind::Geographic(geographic_axes(crs)?),
             Crs::Projected(projected) => {
                 refuse_proj_string_extension(projected)?;
-                let base = Crs::Geographic((*projected.base_crs).clone());
+                let base = Crs::from((*projected.base_crs).clone());
                 let geographic = geographic_axes(&base)?;
                 let conversion = &projected.conversion;
                 let method = conversion_method_code(&conversion.method)?;
@@ -2815,7 +2856,7 @@ impl GeographicToCrs {
                 }
             }
             Crs::Geodetic(geodetic) => GeographicToCrsKind::Geocentric {
-                metres_per_unit: geodetic.coordinate_system.axes[0].unit.conversion_to_si,
+                metres_per_unit: geodetic.coordinate_system.axes()[0].unit.conversion_to_si,
                 conversion: GeocentricConversion::new(&Ellipsoid::from(geodetic.datum.ellipsoid()))
                     .map_err(|error| NotExecutable::unported(error.to_string()))?,
             },

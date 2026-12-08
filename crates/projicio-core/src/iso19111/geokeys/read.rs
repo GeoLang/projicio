@@ -34,11 +34,11 @@ use crate::iso19111::authority_factory::{
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure, UnitType, epsg_code};
 use crate::iso19111::coordinate_system::{
-    AxisDirection, CartesianCs, CoordinateSystem, EllipsoidalCs, VerticalCs,
+    AxisDirection, CartesianCs, CoordinateSystem, EllipsoidalCs, GeodeticCs, VerticalCs,
 };
 use crate::iso19111::crs::{
-    CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs, ProjectedCrs,
-    VerticalCrs,
+    CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs,
+    ProjectedCrs, VerticalCrs,
 };
 use crate::iso19111::datum::{
     EARTH, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum, GeodeticReferenceFrame,
@@ -211,7 +211,7 @@ fn projected_crs_info(code: i32) -> Result<Option<ProjectedCrsInfo>, Error> {
     Ok(Some(ProjectedCrsInfo {
         projection_code: code_of(&crs.conversion.identifiers),
         length_unit: unit_code(&crs.coordinate_system.axes[0].unit),
-        geographic_crs: code_of(&crs.base_crs.identifiers),
+        geographic_crs: code_of(crs.base_crs.identifiers()),
         name: crs.name,
     }))
 }
@@ -547,7 +547,7 @@ fn geographic_crs_info(code: i32) -> Result<Option<GeographicCrsInfo>, Error> {
         Some(Crs::Geodetic(crs)) => (
             crs.name,
             crs.datum,
-            crs.coordinate_system.axes[0].unit.clone(),
+            crs.coordinate_system.axes()[0].unit.clone(),
         ),
         _ => return Ok(None),
     };
@@ -1712,7 +1712,7 @@ fn is_dynamic(crs: &Crs) -> bool {
     let datum = match crs {
         Crs::Geographic(crs) => &crs.datum,
         Crs::Geodetic(crs) => &crs.datum,
-        Crs::Projected(crs) => &crs.base_crs.datum,
+        Crs::Projected(crs) => crs.base_crs.datum(),
         _ => return false,
     };
     match datum {
@@ -2375,7 +2375,7 @@ fn without_known_towgs84(horizontal: Crs, towgs84: Option<[f64; 7]>) -> Result<C
     };
     let datum = match &horizontal {
         Crs::Geographic(crs) => Some(crs.datum.as_reference_frame()),
-        Crs::Projected(crs) => Some(crs.base_crs.datum.as_reference_frame()),
+        Crs::Projected(crs) => Some(crs.base_crs.datum().as_reference_frame()),
         Crs::Geodetic(crs) => Some(crs.datum.as_reference_frame()),
         _ => None,
     };
@@ -2597,7 +2597,7 @@ impl Crs {
             }
             if geographic_3d {
                 let height_unit = geographic.coordinate_system.axes[2].unit.clone();
-                epsg_projected.base_crs = Box::new(geographic.clone());
+                epsg_projected.base_crs = Box::new(GeodeticBaseCrs::Geographic(geographic.clone()));
                 epsg_projected.coordinate_system.identifiers.clear();
                 epsg_projected.coordinate_system.axes.push(
                     crate::iso19111::coordinate_system::CoordinateSystemAxis::ellipsoidal_height_up(
@@ -2658,7 +2658,7 @@ impl Crs {
                 domains: Vec::new(),
                 deprecated: false,
                 datum: geographic.datum,
-                coordinate_system: geocentric(&unit),
+                coordinate_system: GeodeticCs::Cartesian(geocentric(&unit)),
             }),
             (None, None, None, None) => Crs::Geographic(geographic),
         };
@@ -2787,7 +2787,7 @@ fn projected_crs(state: ProjectedState, base: GeographicCrs) -> Result<Crs, Erro
         remarks: String::new(),
         domains: Vec::new(),
         deprecated: false,
-        base_crs: Box::new(base),
+        base_crs: Box::new(GeodeticBaseCrs::Geographic(base)),
         conversion,
         coordinate_system: state.coordinate_system,
         coordinate_system_is_implicit: false,

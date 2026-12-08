@@ -30,7 +30,7 @@ fn conversion_text(code: u32) -> String {
     };
     let operation = CoordinateOperation::Conversion {
         conversion: projected.conversion.clone(),
-        source_crs: Arc::new(Crs::Geographic((*projected.base_crs).clone())),
+        source_crs: Arc::new(Crs::from((*projected.base_crs).clone())),
         target_crs: Arc::new(Crs::Projected(projected)),
     };
     written(proj_string_text(&operation))

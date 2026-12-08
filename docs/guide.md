@@ -170,8 +170,8 @@ and coordinate systems they reference, the ESRI and IGNF operations and proj.db'
 and `create_coordinate_reference_system_of(CrsCode::Authority(..))` build IGNF:LAMB93. An
 ESRI conversion, which proj.db names unnamed, takes the CRS's name as projinfo writes it,
 and the 173 ESRI projected CRSs that proj.db defines by an ESRI WKT string are read from
-that WKT. Left out, as projicio's model has no spherical coordinate system: the 12 IAU_2015
-planetocentric CRSs of type "other" and the 119 IAU_2015 projected CRSs on them. An
+that WKT. The 12 IAU_2015 planetocentric CRSs of type "other" are geodetic CRSs on a spherical
+coordinate system, and their 119 projected CRSs have them as base CRS. An
 ellipsoid carries the name of its proj.db celestial body in `Ellipsoid::celestial_body`, and
 an ellipsoid read from WKT, PROJJSON or a PROJ string takes the body PROJ's
 `Ellipsoid::guessBodyName` gives it, `Non-Earth body` where no body of proj.db fits. WKT and
@@ -839,8 +839,6 @@ writes `+b`.
 A projected CRS that matches no registry CRS by name is searched for through
 proj.db's ESRI text definitions, as `createProjectedCRSFromExisting` searches them, which
 finds the 146 current ESRI CRSs defined by an ESRI WKT string.
-A name search that reaches one of IAU_2015's 12 geodetic CRSs on a spherical coordinate
-system raises `Error::NoSuchAuthorityCode`, as the registry does not hold them.
 
 ```rust
 use projicio_core::iso19111::Crs;

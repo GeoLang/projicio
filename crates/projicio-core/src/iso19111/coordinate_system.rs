@@ -273,6 +273,80 @@ impl CartesianCs {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct SphericalCs {
+    pub identifiers: Vec<Identifier>,
+    pub axes: Vec<CoordinateSystemAxis>,
+}
+
+impl SphericalCs {
+    pub fn is_equivalent_to(&self, other: &Self) -> bool {
+        axes_are_equivalent(&self.axes, &other.axes)
+    }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        axes_are_strictly_equivalent(&self.axes, &other.axes)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum GeodeticCs {
+    Cartesian(CartesianCs),
+    Spherical(SphericalCs),
+}
+
+impl GeodeticCs {
+    pub fn axes(&self) -> &[CoordinateSystemAxis] {
+        match self {
+            Self::Cartesian(cs) => &cs.axes,
+            Self::Spherical(cs) => &cs.axes,
+        }
+    }
+
+    pub fn identifiers(&self) -> &[Identifier] {
+        match self {
+            Self::Cartesian(cs) => &cs.identifiers,
+            Self::Spherical(cs) => &cs.identifiers,
+        }
+    }
+
+    pub fn wkt2_type(&self) -> &'static str {
+        match self {
+            Self::Cartesian(_) => "Cartesian",
+            Self::Spherical(_) => "spherical",
+        }
+    }
+
+    pub fn is_equivalent_to(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Cartesian(cs), Self::Cartesian(other_cs)) => cs.is_equivalent_to(other_cs),
+            (Self::Spherical(cs), Self::Spherical(other_cs)) => cs.is_equivalent_to(other_cs),
+            _ => false,
+        }
+    }
+
+    pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Cartesian(cs), Self::Cartesian(other_cs)) => {
+                cs.is_strictly_equivalent_to(other_cs)
+            }
+            (Self::Spherical(cs), Self::Spherical(other_cs)) => {
+                cs.is_strictly_equivalent_to(other_cs)
+            }
+            _ => false,
+        }
+    }
+}
+
+impl From<GeodeticCs> for CoordinateSystem {
+    fn from(cs: GeodeticCs) -> Self {
+        match cs {
+            GeodeticCs::Cartesian(cs) => Self::Cartesian(cs),
+            GeodeticCs::Spherical(cs) => Self::Spherical(cs),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct VerticalCs {
     pub identifiers: Vec<Identifier>,
     pub axes: Vec<CoordinateSystemAxis>,
@@ -311,6 +385,7 @@ pub struct OrdinalCs {
 pub enum CoordinateSystem {
     Ellipsoidal(EllipsoidalCs),
     Cartesian(CartesianCs),
+    Spherical(SphericalCs),
     Vertical(VerticalCs),
     Ordinal(OrdinalCs),
 }
@@ -320,6 +395,7 @@ impl CoordinateSystem {
         match self {
             Self::Ellipsoidal(cs) => &cs.axes,
             Self::Cartesian(cs) => &cs.axes,
+            Self::Spherical(cs) => &cs.axes,
             Self::Vertical(cs) => &cs.axes,
             Self::Ordinal(cs) => &cs.axes,
         }
@@ -329,6 +405,7 @@ impl CoordinateSystem {
         match self {
             Self::Ellipsoidal(cs) => &cs.identifiers,
             Self::Cartesian(cs) => &cs.identifiers,
+            Self::Spherical(cs) => &cs.identifiers,
             Self::Vertical(cs) => &cs.identifiers,
             Self::Ordinal(cs) => &cs.identifiers,
         }
@@ -338,6 +415,7 @@ impl CoordinateSystem {
         match self {
             Self::Ellipsoidal(_) => "ellipsoidal",
             Self::Cartesian(_) => "Cartesian",
+            Self::Spherical(_) => "spherical",
             Self::Vertical(_) => "vertical",
             Self::Ordinal(_) => "ordinal",
         }

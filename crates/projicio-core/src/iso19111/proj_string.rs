@@ -4,8 +4,10 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use super::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
-use super::coordinate_system::{AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs};
-use super::crs::{Crs, GeodeticCrs, GeographicCrs, ProjectedCrs};
+use super::coordinate_system::{
+    AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, GeodeticCs,
+};
+use super::crs::{Crs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, ProjectedCrs};
 use super::crs_proj_string::crs_proj4_definition;
 use super::datum::{
     EARTH, Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
@@ -1454,7 +1456,7 @@ fn geocentric_crs(step: &Step, title: &str) -> Result<GeodeticCrs, Error> {
         domains: Vec::new(),
         deprecated: false,
         datum: GeodeticDatum::ReferenceFrame(Arc::new(datum)),
-        coordinate_system: geocentric(&unit),
+        coordinate_system: GeodeticCs::Cartesian(geocentric(&unit)),
     })
 }
 
@@ -2031,7 +2033,7 @@ fn projected_crs(step: &Step, title: &str) -> Result<(ProjectedCrs, bool), Error
             remarks: String::new(),
             domains: Vec::new(),
             deprecated: false,
-            base_crs: Box::new(wgs84_geographic_crs()),
+            base_crs: Box::new(GeodeticBaseCrs::Geographic(wgs84_geographic_crs())),
             conversion: Conversion {
                 name: UNKNOWN.to_string(),
                 ..conversion
@@ -2052,7 +2054,7 @@ fn projected_crs(step: &Step, title: &str) -> Result<(ProjectedCrs, bool), Error
         remarks: String::new(),
         domains: Vec::new(),
         deprecated: false,
-        base_crs: Box::new(base),
+        base_crs: Box::new(GeodeticBaseCrs::Geographic(base)),
         conversion,
         coordinate_system,
         coordinate_system_is_implicit: true,
@@ -2531,7 +2533,7 @@ mod tests {
         assert_eq!(method_code(&crs), 9807);
         assert!((si_parameter(&crs, 8802) - (-75.0f64).to_radians()).abs() < 1e-15);
         assert_eq!(si_parameter(&crs, 8807), 10_000_000.0);
-        let datum = crs.base_crs.datum.ellipsoid();
+        let datum = crs.base_crs.datum().ellipsoid();
         assert_eq!(datum.name, "WGS 84");
     }
 
@@ -2576,7 +2578,7 @@ mod tests {
         let Crs::Projected(source) = &*bound.source_crs else {
             panic!("source not projected");
         };
-        assert_eq!(source.base_crs.datum.ellipsoid().name, "Airy 1830");
+        assert_eq!(source.base_crs.datum().ellipsoid().name, "Airy 1830");
     }
 
     #[test]
@@ -2630,7 +2632,7 @@ mod tests {
         );
         assert_eq!(crs.name, "WGS 84 / Pseudo-Mercator");
         assert_eq!(method_code(&crs), 1024);
-        assert_eq!(crs.base_crs.name, "WGS 84");
+        assert_eq!(crs.base_crs.name(), "WGS 84");
     }
 
     #[test]

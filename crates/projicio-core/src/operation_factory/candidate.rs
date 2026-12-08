@@ -661,8 +661,8 @@ fn source_ellipsoid(crs: &Crs) -> Option<&Ellipsoid> {
         Crs::Geographic(geographic) => Some(geographic.datum.ellipsoid()),
         Crs::Geodetic(geodetic) => Some(geodetic.datum.ellipsoid()),
         // proj compares an InverseConversion through its forward conversion, whose source is the base CRS
-        Crs::Projected(projected) => Some(projected.base_crs.datum.ellipsoid()),
-        Crs::DerivedProjected(derived) => Some(derived.base_crs.base_crs.datum.ellipsoid()),
+        Crs::Projected(projected) => Some(projected.base_crs.datum().ellipsoid()),
+        Crs::DerivedProjected(derived) => Some(derived.base_crs.base_crs.datum().ellipsoid()),
         Crs::DerivedGeographic(derived) => Some(derived.base_crs.datum().ellipsoid()),
         Crs::DerivedGeodetic(derived) => Some(derived.base_crs.datum().ellipsoid()),
         Crs::Bound(bound) => source_ellipsoid(&bound.source_crs),

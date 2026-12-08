@@ -108,6 +108,12 @@ enum ProjStringStep<'a> {
         prime_meridian: f64,
         inverted: bool,
     },
+    // GeodeticCRS::_exportToPROJString of a spherical planetocentric CRS
+    Geoc {
+        ellipsoid: Ellipsoid,
+        prime_meridian: f64,
+        inverted: bool,
+    },
     Push,
     Pop,
     Cart {
@@ -193,7 +199,20 @@ fn proj_prime_meridian(radians: f64) -> f64 {
     proj_well_known_prime_meridian(radians).unwrap_or(radians)
 }
 
+fn geoc_step(axes: &GeographicAxes, inverted: bool) -> ProjStringStep<'static> {
+    ProjStringStep::Geoc {
+        ellipsoid: axes.ellipsoid,
+        prime_meridian: proj_prime_meridian(axes.prime_meridian),
+        inverted,
+    }
+}
+
 fn prime_meridian_step(axes: &GeographicAxes, inverted: bool) -> Option<ProjStringStep<'static>> {
+    // GeodeticCRS::_exportToPROJString leaves out the geoc step of a sphere on Greenwich under setOmitProjLongLatIfPossible
+    if axes.geocentric_latitude {
+        let omitted = axes.prime_meridian == 0.0 && axes.ellipsoid.f == 0.0;
+        return (!omitted).then(|| geoc_step(axes, inverted));
+    }
     // io.cpp PROJStringFormatter::toString removes a longlat step whose only parameter is the ellipsoid
     (axes.prime_meridian != 0.0).then(|| ProjStringStep::LongLat {
         ellipsoid: axes.ellipsoid,
@@ -203,6 +222,9 @@ fn prime_meridian_step(axes: &GeographicAxes, inverted: bool) -> Option<ProjStri
 }
 
 fn longlat_step(axes: &GeographicAxes, inverted: bool) -> Option<ProjStringStep<'static>> {
+    if axes.geocentric_latitude {
+        return Some(geoc_step(axes, inverted));
+    }
     // io.cpp PROJStringFormatter::toString removes an inner longlat step whose only parameter is +ellps=
     let ellipsoid_only = axes.prime_meridian == 0.0
         && proj_ellipsoid_parameters(&axes.ellipsoid, None).starts_with("+ellps=");
@@ -902,6 +924,13 @@ fn proj_string_steps<'a>(
                 steps.extend(to_radians(source));
                 steps.extend(from_radians(target));
             }
+            // conversion.cpp writes the source CRS inverted, then the target CRS, under setOmitProjLongLatIfPossible
+            ExecutableStep::GeocentricLatitude { source, target } => {
+                steps.extend(to_radians(source));
+                steps.extend(prime_meridian_step(source, true));
+                steps.extend(prime_meridian_step(target, false));
+                steps.extend(from_radians(target));
+            }
             ExecutableStep::Projection {
                 geographic,
                 planar,
@@ -1066,6 +1095,22 @@ fn exact_inverse(previous: &ProjStringStep, current: &ProjStringStep) -> bool {
                 inverted: previous_inverted,
             },
             LongLat {
+                ellipsoid: current_ellipsoid,
+                prime_meridian: current_meridian,
+                inverted: current_inverted,
+            },
+        ) => {
+            previous_inverted != current_inverted
+                && previous_ellipsoid == current_ellipsoid
+                && previous_meridian == current_meridian
+        }
+        (
+            ProjStringStep::Geoc {
+                ellipsoid: previous_ellipsoid,
+                prime_meridian: previous_meridian,
+                inverted: previous_inverted,
+            },
+            ProjStringStep::Geoc {
                 ellipsoid: current_ellipsoid,
                 prime_meridian: current_meridian,
                 inverted: current_inverted,
@@ -2045,9 +2090,9 @@ fn ellipsoids_of<'a>(crs: &'a Crs, ellipsoids: &mut Vec<&'a DatumEllipsoid>) {
     match crs {
         Crs::Geographic(geographic) => ellipsoids.push(geographic.datum.ellipsoid()),
         Crs::Geodetic(geodetic) => ellipsoids.push(geodetic.datum.ellipsoid()),
-        Crs::Projected(projected) => ellipsoids.push(projected.base_crs.datum.ellipsoid()),
+        Crs::Projected(projected) => ellipsoids.push(projected.base_crs.datum().ellipsoid()),
         Crs::DerivedProjected(derived) => {
-            ellipsoids.push(derived.base_crs.base_crs.datum.ellipsoid())
+            ellipsoids.push(derived.base_crs.base_crs.datum().ellipsoid())
         }
         Crs::DerivedGeographic(derived) => ellipsoids.push(derived.base_crs.datum().ellipsoid()),
         Crs::DerivedGeodetic(derived) => ellipsoids.push(derived.base_crs.datum().ellipsoid()),
@@ -2129,7 +2174,7 @@ fn projection_text(
     } else {
         Cow::Borrowed(conversion)
     };
-    let datum = &projected.base_crs.datum;
+    let datum = &projected.base_crs.datum();
     let mut target_datum_parameters = proj_datum_ellipsoid_parameters(datum.ellipsoid());
     let prime_meridian = datum.prime_meridian().longitude.si_value();
     // PrimeMeridian::_exportToPROJString writes no pm for Greenwich
@@ -2175,6 +2220,24 @@ fn written_step(
                 *inverted,
                 format!(
                     "+proj=longlat {}{prime_meridian_text}",
+                    ellipsoid_text(ellipsoid, definitions)
+                ),
+            )
+        }
+        ProjStringStep::Geoc {
+            ellipsoid,
+            prime_meridian,
+            inverted,
+        } => {
+            let prime_meridian_text = if *prime_meridian == 0.0 {
+                String::new()
+            } else {
+                format!(" {}", proj_prime_meridian_parameter(*prime_meridian))
+            };
+            (
+                *inverted,
+                format!(
+                    "+proj=geoc {}{prime_meridian_text}",
                     ellipsoid_text(ellipsoid, definitions)
                 ),
             )

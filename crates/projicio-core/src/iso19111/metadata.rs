@@ -3,6 +3,34 @@
 use super::common::UnitOfMeasure;
 use crate::Error;
 
+pub(crate) struct VersionedAuthority {
+    pub(crate) versioned_name: &'static str,
+    pub(crate) name: &'static str,
+    pub(crate) version: &'static str,
+}
+
+// proj.db 9.9.0's versioned_auth_name_mapping, which the DatabaseContext functions on versioned authorities read
+pub(crate) const VERSIONED_AUTHORITIES: [VersionedAuthority; 1] = [VersionedAuthority {
+    versioned_name: "IAU_2015",
+    name: "IAU",
+    version: "2015",
+}];
+
+pub(crate) fn versioned_authority_name(name: &str, version: &str) -> Option<&'static str> {
+    // DatabaseContext::getVersionedAuthority, which the WKT and PROJJSON readers apply to an ID with a version
+    VERSIONED_AUTHORITIES
+        .iter()
+        .find(|authority| authority.name == name && authority.version == version)
+        .map(|authority| authority.versioned_name)
+}
+
+pub(crate) fn authority_and_version(code_space: &str) -> Option<&'static VersionedAuthority> {
+    // DatabaseContext::getAuthorityAndVersion, which Identifier::_exportToWKT and _exportToJSON apply
+    VERSIONED_AUTHORITIES
+        .iter()
+        .find(|authority| authority.versioned_name == code_space)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Identifier {
     pub code_space: String,

@@ -560,7 +560,7 @@ fn geocentric_crs_has_three_geocentric_axes() {
     };
     let directions: Vec<AxisDirection> = wgs84
         .coordinate_system
-        .axes
+        .axes()
         .iter()
         .map(|axis| axis.direction)
         .collect();

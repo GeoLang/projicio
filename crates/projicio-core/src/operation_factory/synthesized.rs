@@ -17,7 +17,7 @@ use crate::iso19111::coordinate_system::EllipsoidalCs;
 use crate::iso19111::datum::{Ellipsoid, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian};
 use crate::iso19111::metadata::Identifier;
 use crate::iso19111::method_and_parameter_codes::{
-    METHOD_AXIS_ORDER_REVERSAL_2D, METHOD_AXIS_ORDER_REVERSAL_3D,
+    GEOGRAPHIC_GEOCENTRIC_LATITUDE, METHOD_AXIS_ORDER_REVERSAL_2D, METHOD_AXIS_ORDER_REVERSAL_3D,
     METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC, METHOD_GEOGRAPHIC_2D_OFFSETS,
     METHOD_GEOGRAPHIC_3D_OFFSETS, METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_LONGITUDE_ROTATION,
     PARAMETER_LATITUDE_OFFSET, PARAMETER_LONGITUDE_OFFSET, PARAMETER_VERTICAL_OFFSET,
@@ -104,7 +104,7 @@ pub(crate) fn is_same_geodetic_datum(datum: &GeodeticDatum, other: &GeodeticDatu
 pub(crate) fn axis_count(crs: &Crs) -> usize {
     match crs {
         Crs::Geographic(geographic) => geographic.coordinate_system.axes.len(),
-        Crs::Geodetic(geodetic) => geodetic.coordinate_system.axes.len(),
+        Crs::Geodetic(geodetic) => geodetic.coordinate_system.axes().len(),
         Crs::Projected(projected) => projected.coordinate_system.axes.len(),
         Crs::Bound(bound) => axis_count(&bound.source_crs),
         Crs::Vertical(vertical) => vertical.coordinate_system.axes.len(),
@@ -335,6 +335,23 @@ pub(crate) fn geographic_geocentric_conversion(source: &Crs, target: &Crs) -> Ca
             METHOD_GEOGRAPHIC_GEOCENTRIC,
             "Geographic/geocentric conversions",
         ),
+        source,
+        target,
+    )
+}
+
+pub(crate) fn geographic_geocentric_latitude_conversion(
+    source: &Crs,
+    target: &Crs,
+) -> CandidateOperation {
+    // proj's Conversion::createGeographicGeocentricLatitude
+    conversion(
+        build_operation_name("Conversion", source, target),
+        OperationMethod {
+            name: GEOGRAPHIC_GEOCENTRIC_LATITUDE.to_string(),
+            identifiers: Vec::new(),
+            approximate_transverse_mercator: false,
+        },
         source,
         target,
     )

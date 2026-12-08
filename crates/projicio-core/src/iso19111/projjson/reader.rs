@@ -11,8 +11,8 @@ use crate::iso19111::coordinate_operation::{
     ConcatenatedOperation, CoordinateOperation, PointMotionOperation,
 };
 use crate::iso19111::coordinate_system::{
-    AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, Meridian,
-    OrdinalCs, RangeMeaning, VerticalCs,
+    AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, GeodeticCs,
+    Meridian, OrdinalCs, RangeMeaning, SphericalCs, VerticalCs,
 };
 use crate::iso19111::crs::{
     BoundCrs, CompoundCrs, Crs, DerivedGeodeticCrs, DerivedGeographicCrs, DerivedProjectedCrs,
@@ -26,6 +26,7 @@ use crate::iso19111::datum::{
 };
 use crate::iso19111::metadata::{
     EPSG, Extent, GeographicBoundingBox, Identifier, TemporalExtent, VerticalExtent,
+    versioned_authority_name,
 };
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
@@ -238,8 +239,8 @@ fn build_object_domain(j: &Object) -> Result<Option<ObjectDomain>, Error> {
 }
 
 fn build_id(parent: &Object, j: &Object) -> Result<Identifier, Error> {
-    let code_space = get_string(j, "authority")?;
-    let version = match j.get("version") {
+    let mut code_space = get_string(j, "authority")?;
+    let mut version = match j.get("version") {
         None => None,
         Some(Value::String(version)) => Some(version.clone()),
         Some(version) => {
@@ -255,6 +256,14 @@ fn build_id(parent: &Object, j: &Object) -> Result<Identifier, Error> {
             })
         }
     };
+    // JSONParser::buildId reads IAU and 2015 as IAU_2015
+    if let Some(versioned_name) = version
+        .as_deref()
+        .and_then(|version| versioned_authority_name(&code_space, version))
+    {
+        code_space = versioned_name.to_string();
+        version = None;
+    }
     let mut code = code_to_string(get(j, "code")?)?;
 
     // PROJ before 9.5 wrote the wrong code for a synthesized "UTM Zone <n>S" conversion
@@ -635,7 +644,11 @@ fn build_coordinate_system(j: &Object) -> Result<CoordinateSystem, Error> {
             identifiers: Vec::new(),
             axes,
         })),
-        "ellipsoidal" | "Cartesian" => Err(parse_error("Expected 2 or 3 axis")),
+        "spherical" if axis_count_is_valid => Ok(CoordinateSystem::Spherical(SphericalCs {
+            identifiers: Vec::new(),
+            axes,
+        })),
+        "ellipsoidal" | "Cartesian" | "spherical" => Err(parse_error("Expected 2 or 3 axis")),
         "vertical" if axes.len() == 1 => Ok(CoordinateSystem::Vertical(VerticalCs {
             identifiers: Vec::new(),
             axes,
@@ -645,10 +658,9 @@ fn build_coordinate_system(j: &Object) -> Result<CoordinateSystem, Error> {
             identifiers: Vec::new(),
             axes,
         })),
-        "affine" | "spherical" | "parametric" | "TemporalDateTime" | "TemporalCount"
-        | "TemporalMeasure" => Err(parse_error(format!(
-            "{subtype} coordinate systems are not supported"
-        ))),
+        "affine" | "parametric" | "TemporalDateTime" | "TemporalCount" | "TemporalMeasure" => Err(
+            parse_error(format!("{subtype} coordinate systems are not supported")),
+        ),
         _ => Err(parse_error("Unhandled value for subtype")),
     }
 }
@@ -675,17 +687,18 @@ fn build_geographic_crs(j: &Object) -> Result<GeographicCrs, Error> {
 }
 
 fn build_geodetic_crs(j: &Object) -> Result<GeodeticCrs, Error> {
+    // JSONParser::buildGeodeticCRS
     let datum = build_geodetic_datum(j)?;
-    let CoordinateSystem::Cartesian(coordinate_system) =
-        build_coordinate_system(get_object(j, "coordinate_system")?)?
-    else {
-        return Err(parse_error("expected a Cartesian CS"));
+    let coordinate_system = match build_coordinate_system(get_object(j, "coordinate_system")?)? {
+        CoordinateSystem::Cartesian(cs) if cs.axes.len() == 3 => GeodeticCs::Cartesian(cs),
+        CoordinateSystem::Cartesian(_) => {
+            return Err(parse_error(
+                "Cartesian CS for a GeodeticCRS should have 3 axis",
+            ));
+        }
+        CoordinateSystem::Spherical(cs) => GeodeticCs::Spherical(cs),
+        _ => return Err(parse_error("expected a Cartesian or spherical CS")),
     };
-    if coordinate_system.axes.len() != 3 {
-        return Err(parse_error(
-            "Cartesian CS for a GeodeticCRS should have 3 axis",
-        ));
-    }
     let usage = build_usage(j)?;
     Ok(GeodeticCrs {
         name: usage.name,
@@ -700,13 +713,18 @@ fn build_geodetic_crs(j: &Object) -> Result<GeodeticCrs, Error> {
 
 fn build_projected_crs(j: &Object) -> Result<ProjectedCrs, Error> {
     let base = get_object(j, "base_crs")?;
-    let base_coordinate_system = build_coordinate_system(get_object(base, "coordinate_system")?)?;
-    if !matches!(base_coordinate_system, CoordinateSystem::Ellipsoidal(_)) {
-        return Err(parse_error(
-            "a ProjectedCRS on a geocentric base CRS is not supported",
-        ));
-    }
-    let base_crs = build_geographic_crs(base)?;
+    // JSONParser::buildProjectedCRS builds a geodetic base CRS for a coordinate system other than ellipsoidal
+    let base_crs = match build_coordinate_system(get_object(base, "coordinate_system")?)? {
+        CoordinateSystem::Ellipsoidal(_) => {
+            GeodeticBaseCrs::Geographic(build_geographic_crs(base)?)
+        }
+        CoordinateSystem::Spherical(_) => GeodeticBaseCrs::Geodetic(build_geodetic_crs(base)?),
+        _ => {
+            return Err(parse_error(
+                "a ProjectedCRS on a geocentric base CRS is not supported",
+            ));
+        }
+    };
     let CoordinateSystem::Cartesian(coordinate_system) =
         build_coordinate_system(get_object(j, "coordinate_system")?)?
     else {

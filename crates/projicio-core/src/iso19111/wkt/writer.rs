@@ -48,7 +48,7 @@ use crate::iso19111::datum::{
     GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
 };
 use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameTable, objects_named};
-use crate::iso19111::metadata::{Identifier, is_equivalent_name};
+use crate::iso19111::metadata::{Identifier, authority_and_version, is_equivalent_name};
 use crate::iso19111::method_and_parameter_codes::{
     METHOD_CHANGE_VERTICAL_UNIT, METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR,
     METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_NADCON, METHOD_NTV2, METHOD_VERTICAL_OFFSET_AND_SLOPE,
@@ -98,7 +98,7 @@ impl Crs {
 fn write_crs(f: &mut Formatter, crs: &Crs) -> Result<(), Error> {
     match crs {
         Crs::Geographic(crs) => write_geographic_crs(f, crs),
-        Crs::Geodetic(crs) => write_geodetic_crs(f, &GeodeticCrsParts::geocentric(crs)),
+        Crs::Geodetic(crs) => write_geodetic_crs(f, &GeodeticCrsParts::geodetic(crs)),
         Crs::Projected(crs) => write_projected_crs(f, crs),
         Crs::Bound(crs) => write_bound_crs(f, crs),
         Crs::Vertical(crs) => write_vertical_crs(f, crs),
@@ -116,26 +116,27 @@ fn write_identifier(f: &mut Formatter, identifier: &Identifier) {
     if identifier.code_space.is_empty() || identifier.code.is_empty() {
         return;
     }
+    let versioned = authority_and_version(&identifier.code_space);
+    let code_space = versioned.map_or(identifier.code_space.as_str(), |authority| authority.name);
     if !f.is_wkt2() {
         f.start_node("AUTHORITY", false);
-        f.add_quoted_string(&identifier.code_space);
+        f.add_quoted_string(code_space);
         f.add_quoted_string(&identifier.code);
         f.end_node();
         return;
     }
     f.start_node("ID", false);
-    f.add_quoted_string(&identifier.code_space);
+    f.add_quoted_string(code_space);
     // std::stoi accepts a code that starts with an integer
     if leading_integer(&identifier.code).is_some() {
         f.add_raw(&identifier.code);
     } else {
         f.add_quoted_string(&identifier.code);
     }
-    if let Some(version) = identifier
-        .version
-        .as_deref()
-        .filter(|version| !version.is_empty())
-    {
+    let version = versioned
+        .map(|authority| authority.version)
+        .or(identifier.version.as_deref());
+    if let Some(version) = version.filter(|version| !version.is_empty()) {
         if super::node::as_double(version).is_ok() {
             f.add_raw(version);
         } else {
@@ -703,7 +704,7 @@ struct GeodeticCrsParts<'a> {
     deprecated: bool,
     datum: &'a GeodeticDatum,
     axes: &'a [CoordinateSystemAxis],
-    is_geographic: bool,
+    wkt2_type: &'static str,
 }
 
 impl<'a> GeodeticCrsParts<'a> {
@@ -716,11 +717,11 @@ impl<'a> GeodeticCrsParts<'a> {
             deprecated: crs.deprecated,
             datum: &crs.datum,
             axes: &crs.coordinate_system.axes,
-            is_geographic: true,
+            wkt2_type: "ellipsoidal",
         }
     }
 
-    fn geocentric(crs: &'a GeodeticCrs) -> Self {
+    fn geodetic(crs: &'a GeodeticCrs) -> Self {
         Self {
             name: &crs.name,
             identifiers: &crs.identifiers,
@@ -728,15 +729,30 @@ impl<'a> GeodeticCrsParts<'a> {
             domains: &crs.domains,
             deprecated: crs.deprecated,
             datum: &crs.datum,
-            axes: &crs.coordinate_system.axes,
-            is_geographic: false,
+            axes: crs.coordinate_system.axes(),
+            wkt2_type: crs.coordinate_system.wkt2_type(),
         }
+    }
+
+    fn of_base(crs: &'a GeodeticBaseCrs) -> Self {
+        match crs {
+            GeodeticBaseCrs::Geographic(crs) => Self::geographic(crs),
+            GeodeticBaseCrs::Geodetic(crs) => Self::geodetic(crs),
+        }
+    }
+
+    fn is_geographic(&self) -> bool {
+        self.wkt2_type == "ellipsoidal"
+    }
+
+    fn is_geocentric(&self) -> bool {
+        self.wkt2_type == "Cartesian"
     }
 }
 
 fn esri_geodetic_crs_name(crs: &GeodeticCrsParts) -> String {
     // the ESRI branch of GeodeticCRS::_exportToWKT
-    let geographic_3d = crs.is_geographic && crs.axes.len() == 3;
+    let geographic_3d = crs.is_geographic() && crs.axes.len() == 3;
     if crs.name == "WGS 84" {
         return if geographic_3d {
             "WGS_1984_3D"
@@ -785,24 +801,24 @@ fn write_geodetic_crs(f: &mut Formatter, crs: &GeodeticCrsParts) -> Result<(), E
     // GeodeticCRS::_exportToWKT
     let wkt2 = f.is_wkt2();
     let axes = crs.axes;
-    let geographic_3d = crs.is_geographic && axes.len() == 3;
+    let geographic_3d = crs.is_geographic() && axes.len() == 3;
     let old_axis_rule = f.output_axis;
     let esri = !wkt2 && f.use_esri_dialect;
-    if esri && axes.len() == 3 && !crs.is_geographic {
+    if esri && axes.len() == 3 && !crs.is_geographic() {
         return Err(formatting_error(
             "Geocentric CRS not supported in WKT1_ESRI",
         ));
     }
     let keyword = if wkt2 {
-        if f.use_2019_keywords && crs.is_geographic {
+        if f.use_2019_keywords && crs.is_geographic() {
             "GEOGCRS"
         } else {
             "GEODCRS"
         }
-    } else if crs.is_geographic {
-        "GEOGCS"
-    } else {
+    } else if crs.is_geocentric() {
         "GEOCCS"
+    } else {
+        "GEOGCS"
     };
     f.start_node(keyword, !crs.identifiers.is_empty());
     let name = if esri {
@@ -824,15 +840,10 @@ fn write_geodetic_crs(f: &mut Formatter, crs: &GeodeticCrsParts) -> Result<(), E
     if geographic_3d && esri {
         write_unit(f, &axes[2].unit, Some("LINUNIT"));
     }
-    if old_axis_rule == OutputAxisRule::Wkt1GdalEpsgStyle && !crs.is_geographic {
+    if old_axis_rule == OutputAxisRule::Wkt1GdalEpsgStyle && crs.is_geocentric() {
         f.output_axis = OutputAxisRule::Yes;
     }
-    let wkt2_type = if crs.is_geographic {
-        "ellipsoidal"
-    } else {
-        "Cartesian"
-    };
-    write_coordinate_system(f, wkt2_type, axes);
+    write_coordinate_system(f, crs.wkt2_type, axes);
     f.output_axis = old_axis_rule;
     write_usage(f, crs.domains, crs.identifiers, crs.remarks);
     if let Some(extension) = proj_string_extension(crs.remarks).filter(|_| !wkt2 && !esri) {
@@ -1331,7 +1342,7 @@ pub(crate) fn web_mercator_extension(crs: &ProjectedCrs) -> Option<String> {
         // TODO: PROJ also writes the PROJ unit name of a non-metre unit
         return None;
     }
-    let a = crs.base_crs.datum.ellipsoid().semi_major_axis.si_value();
+    let a = crs.base_crs.datum().ellipsoid().semi_major_axis.si_value();
     let central_meridian = parameter_value_in_unit(
         values,
         PARAMETER_LONGITUDE_OF_NATURAL_ORIGIN,
@@ -1359,7 +1370,7 @@ fn write_extension_node(f: &mut Formatter, crs: &ProjectedCrs) -> Result<(), Err
     }
     // Conversion::addWKTExtensionNode writes the PROJ string of a tmerc approx conversion in a CRS export
     if crs.conversion.method.approximate_transverse_mercator {
-        let datum = &crs.base_crs.datum;
+        let datum = &crs.base_crs.datum();
         let projection = projection_step_text(
             &crs.conversion,
             Some(ProjectionStepCrs {
@@ -1435,7 +1446,7 @@ fn write_popular_visualisation_crs(f: &mut Formatter, crs: &ProjectedCrs) -> Res
     f.start_node("PROJCS", !crs.identifiers.is_empty());
     f.add_quoted_string(&crs.name);
     f.towgs84_parameters = Some([0.0; 7]);
-    let result = write_geographic_crs(f, &crs.base_crs);
+    let result = write_geodetic_base_crs(f, &crs.base_crs);
     f.towgs84_parameters = None;
     result?;
     f.start_node("PROJECTION", false);
@@ -1490,6 +1501,23 @@ pub(super) fn demoted_geographic_crs(crs: &GeographicCrs) -> GeographicCrs {
     }
 }
 
+fn demoted_geodetic_base_crs(crs: &GeodeticBaseCrs) -> GeodeticBaseCrs {
+    // CRS::demoteTo2D returns a GeodeticCRS other than geographic unchanged
+    match crs {
+        GeodeticBaseCrs::Geographic(crs) => {
+            GeodeticBaseCrs::Geographic(demoted_geographic_crs(crs))
+        }
+        GeodeticBaseCrs::Geodetic(_) => crs.clone(),
+    }
+}
+
+fn write_geodetic_base_crs(f: &mut Formatter, crs: &GeodeticBaseCrs) -> Result<(), Error> {
+    match crs {
+        GeodeticBaseCrs::Geographic(crs) => write_geographic_crs(f, crs),
+        GeodeticBaseCrs::Geodetic(crs) => write_geodetic_crs(f, &GeodeticCrsParts::geodetic(crs)),
+    }
+}
+
 pub(in crate::iso19111) fn demoted_projected_crs(crs: &ProjectedCrs) -> ProjectedCrs {
     // ProjectedCRS::demoteTo2D of a projected 3D CRS
     ProjectedCrs {
@@ -1498,7 +1526,7 @@ pub(in crate::iso19111) fn demoted_projected_crs(crs: &ProjectedCrs) -> Projecte
         remarks: String::new(),
         domains: Vec::new(),
         deprecated: false,
-        base_crs: Box::new(demoted_geographic_crs(&crs.base_crs)),
+        base_crs: Box::new(demoted_geodetic_base_crs(&crs.base_crs)),
         conversion: crs.conversion.clone(),
         coordinate_system: CartesianCs {
             identifiers: Vec::new(),
@@ -1515,7 +1543,7 @@ fn write_esri_projected_crs_with_ellipsoidal_height(
 ) -> Result<(), Error> {
     // exportAsESRIWktCompoundCRSWithEllipsoidalHeight, which ProjectedCRS::_exportToWKT reaches for a projected 3D CRS
     let base = &crs.base_crs;
-    let datum_name = match &base.datum {
+    let datum_name = match &base.datum() {
         GeodeticDatum::ReferenceFrame(frame) => frame.name.clone(),
         GeodeticDatum::Ensemble(ensemble) => ensemble.as_datum().name,
     };
@@ -1533,7 +1561,7 @@ fn write_esri_projected_crs_with_ellipsoidal_height(
         // esri.sql gives every from_geogdatum vertical CRS the ELLPS_HEIGHT_METRE coordinate system
         Some(name) => (name, AxisDirection::Up, UnitOfMeasure::metre()),
         None => {
-            let height = base.coordinate_system.axes.get(2).ok_or_else(|| {
+            let height = base.axes().get(2).ok_or_else(|| {
                 formatting_error("the base CRS of a projected 3D CRS has no ellipsoidal height")
             })?;
             let name = esri_datum_name
@@ -1580,9 +1608,9 @@ fn write_projected_crs(f: &mut Formatter, crs: &ProjectedCrs) -> Result<(), Erro
                 let projected_2d =
                     registry_crs_identified_fully(Crs::Projected(demoted_projected_crs(crs)))?;
                 f.start_node("COMPD_CS", false);
-                f.add_quoted_string(&format!("{} + {}", crs.name, crs.base_crs.name));
+                f.add_quoted_string(&format!("{} + {}", crs.name, crs.base_crs.name()));
                 write_crs(f, &projected_2d)?;
-                write_geographic_crs(f, &demoted_geographic_crs(&crs.base_crs))?;
+                write_geodetic_base_crs(f, &demoted_geodetic_base_crs(&crs.base_crs))?;
                 f.end_node();
                 Ok(())
             }
@@ -1623,31 +1651,34 @@ fn write_projected_crs(f: &mut Formatter, crs: &ProjectedCrs) -> Result<(), Erro
 
     let base = &crs.base_crs;
     if wkt2 {
-        let keyword = if f.use_2019_keywords {
+        let keyword = if f.use_2019_keywords && matches!(**base, GeodeticBaseCrs::Geographic(_)) {
             "BASEGEOGCRS"
         } else {
             "BASEGEODCRS"
         };
-        f.start_node(keyword, f.use_2019_keywords && !base.identifiers.is_empty());
-        f.add_quoted_string(&base.name);
-        write_datum(f, &base.datum);
-        write_prime_meridian(f, prime_meridian_of(&base.datum));
+        f.start_node(
+            keyword,
+            f.use_2019_keywords && !base.identifiers().is_empty(),
+        );
+        f.add_quoted_string(base.name());
+        write_datum(f, base.datum());
+        write_prime_meridian(f, prime_meridian_of(base.datum()));
         if f.use_2019_keywords {
-            write_ids(f, &base.identifiers);
+            write_ids(f, base.identifiers());
         }
         f.end_node();
     } else {
         let old_axis_rule = f.output_axis;
         f.output_axis = OutputAxisRule::No;
-        let result = write_geodetic_crs(f, &GeodeticCrsParts::geographic(base));
+        let result = write_geodetic_crs(f, &GeodeticCrsParts::of_base(base));
         f.output_axis = old_axis_rule;
         result?;
     }
 
     f.push_axis_linear_unit(&axes[0].unit);
-    f.push_axis_angular_unit(&base.coordinate_system.axes[0].unit);
+    f.push_axis_angular_unit(&base.axes()[0].unit);
     let context = ConversionContext {
-        base_ellipsoid: Some(base.datum.ellipsoid()),
+        base_ellipsoid: Some(base.datum().ellipsoid()),
         projected_crs_name: &crs.name,
     };
     let result = write_conversion(f, &crs.conversion, &context);
@@ -1691,15 +1722,19 @@ fn write_derived_projected_crs(f: &mut Formatter, crs: &DerivedProjectedCrs) -> 
     let base = &crs.base_crs;
     f.start_node("BASEPROJCRS", !base.identifiers.is_empty());
     f.add_quoted_string(&base.name);
-    let base_geographic = &base.base_crs;
-    // DerivedProjectedCRS::_exportToWKT writes no identifier on BASEGEOGCRS
-    f.start_node("BASEGEOGCRS", !base_geographic.identifiers.is_empty());
-    f.add_quoted_string(&base_geographic.name);
-    write_datum(f, &base_geographic.datum);
-    write_prime_meridian(f, prime_meridian_of(&base_geographic.datum));
+    let base_geodetic = &base.base_crs;
+    let keyword = match **base_geodetic {
+        GeodeticBaseCrs::Geographic(_) => "BASEGEOGCRS",
+        GeodeticBaseCrs::Geodetic(_) => "BASEGEODCRS",
+    };
+    // DerivedProjectedCRS::_exportToWKT writes no identifier on the base geodetic CRS
+    f.start_node(keyword, !base_geodetic.identifiers().is_empty());
+    f.add_quoted_string(base_geodetic.name());
+    write_datum(f, base_geodetic.datum());
+    write_prime_meridian(f, prime_meridian_of(base_geodetic.datum()));
     f.end_node();
     let context = ConversionContext {
-        base_ellipsoid: Some(base_geographic.datum.ellipsoid()),
+        base_ellipsoid: Some(base_geodetic.datum().ellipsoid()),
         projected_crs_name: &base.name,
     };
     write_conversion(f, &base.conversion, &context)?;
@@ -1722,7 +1757,7 @@ fn write_derived_projected_crs(f: &mut Formatter, crs: &DerivedProjectedCrs) -> 
     f.end_node();
 
     let context = ConversionContext {
-        base_ellipsoid: Some(base_geographic.datum.ellipsoid()),
+        base_ellipsoid: Some(base_geodetic.datum().ellipsoid()),
         projected_crs_name: &crs.name,
     };
     write_deriving_conversion(f, &crs.deriving_conversion, &context)?;

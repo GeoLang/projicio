@@ -15,6 +15,18 @@ All notable changes to this project will be documented in this file.
   +zone=31` with no ellipsoid, raising where projinfo raises. `ProjPipeline::new` runs that
   string for such a URN. The registry holds every EPSG conversion, the 204 that no CRS or
   operation uses included.
+- 2026-12-08: `CoordinateSystem::Spherical` holds PROJ 9.9.0's SphericalCS, and a
+  `GeodeticCrs` has a `GeodeticCs`, Cartesian or spherical. The registry holds IAU_2015's 12
+  spherical planetocentric CRSs and the 119 projected CRSs on them, which it left out, and
+  the authority factory builds them as projinfo writes them in WKT and PROJJSON.
+  `Crs::from_wkt` and `Crs::from_projjson` read `CS[spherical]` and a spherical base CRS, and
+  a BASEGEODCRS without CS takes the coordinate system of the CRS its identifier names, as
+  io.cpp does. Operations from and to a spherical planetocentric CRS go through the
+  geographic CRS on its datum with the `Geographic latitude / Geocentric latitude`
+  conversion, as `createOperationsFromSphericalPlanetocentric` builds them, and run with
+  PROJ's geoc step. `Crs::identify_in` finds IAU_2015 CRSs on a spherical coordinate system
+  and the projected CRSs on them, as `projinfo --identify` does. The registry grows by 9526
+  bytes.
 - 2026-12-08: `Ellipsoid::celestial_body` holds the name of the body an ellipsoid is on:
   proj.db's celestial body for a registry ellipsoid, and for one read from WKT, PROJJSON, a
   PROJ string or GeoTIFF keys the body PROJ 9.9.0's `Ellipsoid::guessBodyName` gives it from
@@ -711,6 +723,15 @@ All notable changes to this project will be documented in this file.
 - 2026-12-08: The operation search raises where building a registry CRS it matched fails,
   where it skipped the CRS as PROJ's catch does. Every registry CRS builds, and a test holds
   that.
+- 2026-12-08: `ProjectedCrs::base_crs` is a `GeodeticBaseCrs`, a geographic CRS or a geodetic
+  CRS as PROJ's `ProjectedCRS::baseCRS` is, and `Crs::extract_geographic_crs` gives `None`
+  for a projected CRS on a spherical planetocentric base.
+- 2026-12-08: WKT and PROJJSON write an IAU_2015 identifier as authority IAU with version
+  2015, `ID["IAU",49900,2015]`, and read that identifier back as IAU_2015, through proj.db's
+  `versioned_auth_name_mapping` as `Identifier::_exportToWKT` and io.cpp's `buildId` do. WKT1
+  writes `AUTHORITY["IAU","49900"]`.
+- 2026-12-08: A WKT base CRS whose identifier names a geographic CRS of any authority takes
+  that CRS's coordinate system, as io.cpp's `buildGeodeticCRS` does, where only EPSG ones did.
 - 2026-12-08: `Crs::identify()` is `Crs::identify_in(authority)`. `OperationAuthority::Any`
   searches the geodetic, projected, vertical and compound CRSs of every proj.db authority,
   as `projinfo --identify` does, so `+proj=longlat +ellps=GRS80` finds projinfo's 287 EPSG,

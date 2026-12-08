@@ -239,8 +239,8 @@ const GEOCENTRIC_LATITUDE_LIMIT: f64 = PI / 2.0 - 1e-9;
 
 // geoc.cpp pj_geocentric_latitude, with the squared eccentricity of the step's ellipsoid
 #[derive(Clone, Copy)]
-struct GeocentricLatitude {
-    es: f64,
+pub(super) struct GeocentricLatitude {
+    pub(super) es: f64,
 }
 
 impl GeocentricLatitude {
@@ -252,11 +252,11 @@ impl GeocentricLatitude {
         (factor * latitude.tan()).atan()
     }
 
-    fn geocentric_latitude_of(&self, geographic_latitude: f64) -> f64 {
+    pub(super) fn geocentric_latitude_of(&self, geographic_latitude: f64) -> f64 {
         self.converted(geographic_latitude, 1.0 - self.es)
     }
 
-    fn geographic_latitude_of(&self, geocentric_latitude: f64) -> f64 {
+    pub(super) fn geographic_latitude_of(&self, geocentric_latitude: f64) -> f64 {
         self.converted(geocentric_latitude, 1.0 / (1.0 - self.es))
     }
 }
@@ -510,7 +510,7 @@ fn linear_unit_metres(step: &PipelineStep, name: &str) -> Result<f64, NotExecuta
     else {
         return Err(refused(step, &format!("Invalid value for units {name}")));
     };
-    Ok(geocentric.coordinate_system.axes[0].unit.conversion_to_si)
+    Ok(geocentric.coordinate_system.axes()[0].unit.conversion_to_si)
 }
 
 fn linear_unit(

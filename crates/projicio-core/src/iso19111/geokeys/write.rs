@@ -680,7 +680,7 @@ fn units_of(crs: &Crs) -> Units {
             (unit.name.clone(), unit.conversion_to_si)
         }
         Crs::Geodetic(geodetic) => {
-            let unit = &geodetic.coordinate_system.axes[0].unit;
+            let unit = &geodetic.coordinate_system.axes()[0].unit;
             (unit.name.clone(), unit.conversion_to_si)
         }
         _ => ("metre".to_string(), 1.0),

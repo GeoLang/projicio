@@ -1139,10 +1139,11 @@ fn load_engineering_datums(
     datums
 }
 
-const COORDINATE_SYSTEM_KINDS_BY_NAME: [(&str, CoordinateSystemKind); 3] = [
+const COORDINATE_SYSTEM_KINDS_BY_NAME: [(&str, CoordinateSystemKind); 4] = [
     ("Cartesian", CoordinateSystemKind::Cartesian),
     ("ellipsoidal", CoordinateSystemKind::Ellipsoidal),
     ("vertical", CoordinateSystemKind::Vertical),
+    ("spherical", CoordinateSystemKind::Spherical),
 ];
 
 fn load_coordinate_systems(
@@ -1200,10 +1201,11 @@ fn load_coordinate_systems(
     coordinate_systems
 }
 
-const GEODETIC_CRS_TYPES_BY_NAME: [(&str, GeodeticCrsType); 3] = [
+const GEODETIC_CRS_TYPES_BY_NAME: [(&str, GeodeticCrsType); 4] = [
     ("geographic 2D", GeodeticCrsType::Geographic2D),
     ("geographic 3D", GeodeticCrsType::Geographic3D),
     ("geocentric", GeodeticCrsType::Geocentric),
+    ("other", GeodeticCrsType::Other),
 ];
 
 fn load_geodetic_crs(connection: &Connection, usages: &Usages) -> Vec<CrsDefinitionRecord> {
@@ -2082,7 +2084,7 @@ fn load_authority_coordinate_systems(
                ON axis.coordinate_system_auth_name = coordinate_system.auth_name
               AND axis.coordinate_system_code = coordinate_system.code
              WHERE coordinate_system.auth_name IN {}
-               AND coordinate_system.type IN ('Cartesian', 'ellipsoidal', 'vertical')
+               AND coordinate_system.type IN ('Cartesian', 'ellipsoidal', 'vertical', 'spherical')
              ORDER BY coordinate_system.auth_name, coordinate_system.code,
                       axis.coordinate_system_order",
             sql_list(&OBJECT_AUTHORITIES)
@@ -2200,14 +2202,6 @@ fn load_authority_crs(
                     row_authority_code(row)
                 ));
             }
-            // TODO: hold proj.db's type "other", IAU_2015's geodetic crs on a spherical coordinate system, which projicio's model has no type for
-            if column_text(row, 4) == "other" {
-                eprintln!(
-                    "leaving out {}: its coordinate system is spherical",
-                    row_authority_code(row)
-                );
-                return;
-            }
             let kind = AuthorityCrsKind::Geodetic {
                 geodetic_type: named(
                     &GEODETIC_CRS_TYPES_BY_NAME,
@@ -2289,21 +2283,6 @@ fn load_authority_crs(
     let mut crs = BTreeMap::new();
     for definition in definitions {
         insert_unique(&mut crs, definition.code, definition, "CRS");
-    }
-    let unheld_bases: Vec<AuthorityCode<'static>> = crs
-        .values()
-        .filter(|definition| {
-            matches!(
-                definition.kind,
-                AuthorityCrsKind::Projected { base_crs_code: CrsCode::Authority(base), .. }
-                    if !crs.contains_key(&base)
-            )
-        })
-        .map(|definition| definition.code)
-        .collect();
-    for code in unheld_bases {
-        eprintln!("leaving out {code}: its base CRS is on a spherical coordinate system");
-        crs.remove(&code);
     }
     let unheld_components: Vec<AuthorityCode<'static>> = crs
         .values()

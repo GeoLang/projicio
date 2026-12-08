@@ -21,8 +21,8 @@ use super::coordinate_operation::{
     modified_identifiers,
 };
 use super::coordinate_system::{
-    AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, Meridian,
-    VerticalCs,
+    AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, GeodeticCs,
+    Meridian, SphericalCs, VerticalCs,
 };
 use super::crs::{
     CompoundCrs, Criterion, Crs, DerivedGeodeticCrs, DerivedGeographicCrs, DerivedProjectedCrs,
@@ -587,11 +587,18 @@ fn coordinate_system_from(
                 axes,
             }))
         }
+        CoordinateSystemKind::Spherical if horizontal_axis_count => {
+            Ok(CoordinateSystem::Spherical(SphericalCs {
+                identifiers,
+                axes,
+            }))
+        }
         CoordinateSystemKind::Vertical if axes.len() == 1 => {
             Ok(CoordinateSystem::Vertical(VerticalCs { identifiers, axes }))
         }
         CoordinateSystemKind::Ellipsoidal => invalid_axis_count("EllipsoidalCS"),
         CoordinateSystemKind::Cartesian => invalid_axis_count("CartesianCS"),
+        CoordinateSystemKind::Spherical => invalid_axis_count("SphericalCS"),
         CoordinateSystemKind::Vertical => invalid_axis_count("VerticalCS"),
     }
 }
@@ -747,7 +754,7 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
             domains,
             deprecated: metadata.deprecated,
             datum: create_geodetic_datum_or_ensemble(datum_code)?,
-            coordinate_system,
+            coordinate_system: GeodeticCs::Cartesian(coordinate_system),
         })),
         (
             CrsDefinitionKind::Projected {
@@ -757,10 +764,9 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
             },
             CoordinateSystem::Cartesian(coordinate_system),
         ) => {
-            let Crs::Geographic(base_crs) = create_coordinate_reference_system(base_crs_code)?
-            else {
-                return Err(unsupported("its base CRS is not geographic"));
-            };
+            let base_crs =
+                GeodeticBaseCrs::from_crs(create_coordinate_reference_system(base_crs_code)?)
+                    .ok_or_else(|| unsupported("its base CRS is not geodetic"))?;
             Ok(Crs::Projected(ProjectedCrs {
                 name,
                 identifiers,
@@ -884,7 +890,7 @@ fn create_nkg_geodetic_crs(code: &str) -> Result<Crs, Error> {
                 domains,
                 deprecated: false,
                 datum,
-                coordinate_system,
+                coordinate_system: GeodeticCs::Cartesian(coordinate_system),
             }))
         }
         _ => Err(cannot_build(
@@ -910,26 +916,15 @@ fn create_authority_crs(code: AuthorityCode<'_>) -> Result<Crs, Error> {
         } => {
             let remarks = record.remarks.unwrap_or_default().to_string();
             let datum = create_geodetic_datum_or_ensemble_of(datum_code)?;
-            match (
+            let coordinate_system = match (
                 geodetic_type,
                 create_coordinate_system_of(coordinate_system_code)?,
             ) {
                 (
                     GeodeticCrsType::Geographic2D | GeodeticCrsType::Geographic3D,
                     CoordinateSystem::Ellipsoidal(coordinate_system),
-                ) => Ok(Crs::Geographic(GeographicCrs {
-                    name,
-                    identifiers,
-                    remarks,
-                    domains,
-                    deprecated: record.deprecated,
-                    datum,
-                    coordinate_system,
-                    coordinate_system_is_implicit: false,
-                    wkt1_compound_form: None,
-                })),
-                (GeodeticCrsType::Geocentric, CoordinateSystem::Cartesian(coordinate_system)) => {
-                    Ok(Crs::Geodetic(GeodeticCrs {
+                ) => {
+                    return Ok(Crs::Geographic(GeographicCrs {
                         name,
                         identifiers,
                         remarks,
@@ -937,12 +932,31 @@ fn create_authority_crs(code: AuthorityCode<'_>) -> Result<Crs, Error> {
                         deprecated: record.deprecated,
                         datum,
                         coordinate_system,
-                    }))
+                        coordinate_system_is_implicit: false,
+                        wkt1_compound_form: None,
+                    }));
                 }
-                _ => Err(unsupported(
-                    "its CRS type and coordinate system type do not match",
-                )),
-            }
+                (GeodeticCrsType::Geocentric, CoordinateSystem::Cartesian(coordinate_system)) => {
+                    GeodeticCs::Cartesian(coordinate_system)
+                }
+                (GeodeticCrsType::Other, CoordinateSystem::Spherical(coordinate_system)) => {
+                    GeodeticCs::Spherical(coordinate_system)
+                }
+                _ => {
+                    return Err(unsupported(
+                        "its CRS type and coordinate system type do not match",
+                    ));
+                }
+            };
+            Ok(Crs::Geodetic(GeodeticCrs {
+                name,
+                identifiers,
+                remarks,
+                domains,
+                deprecated: record.deprecated,
+                datum,
+                coordinate_system,
+            }))
         }
         AuthorityCrsKind::Projected {
             base_crs_code,
@@ -954,10 +968,9 @@ fn create_authority_crs(code: AuthorityCode<'_>) -> Result<Crs, Error> {
             else {
                 return Err(unsupported("its coordinate system is not Cartesian"));
             };
-            let Crs::Geographic(base_crs) = create_coordinate_reference_system_of(base_crs_code)?
-            else {
-                return Err(unsupported("its base CRS is not geographic"));
-            };
+            let base_crs =
+                GeodeticBaseCrs::from_crs(create_coordinate_reference_system_of(base_crs_code)?)
+                    .ok_or_else(|| unsupported("its base CRS is not geodetic"))?;
             let mut conversion = create_conversion_of(conversion_code)?;
             // factory.cpp createProjectedCRS names an unnamed conversion, as every ESRI one is, after the CRS
             if conversion.name == "unnamed" {
@@ -1790,7 +1803,7 @@ fn derived_crs_from_combined_urn(
                 remarks: String::new(),
                 domains: Vec::new(),
                 deprecated: false,
-                base_crs: Box::new(base),
+                base_crs: Box::new(GeodeticBaseCrs::Geographic(base)),
                 conversion,
                 coordinate_system,
                 coordinate_system_is_implicit: false,
@@ -1968,7 +1981,7 @@ pub(in crate::iso19111) fn wms_auto_crs(definition: &str) -> Result<Crs, Error> 
         remarks: String::new(),
         domains: Vec::new(),
         deprecated: false,
-        base_crs: Box::new(wgs84_geographic_crs()),
+        base_crs: Box::new(GeodeticBaseCrs::Geographic(wgs84_geographic_crs())),
         conversion,
         coordinate_system: easting_northing(&unit),
         coordinate_system_is_implicit: false,
@@ -2611,7 +2624,7 @@ fn invert_in_place(chain: &mut Vec<ChainStep>, index: usize) -> Result<(), Error
 fn conversion_matches_projected(conversion: &Conversion, crs: &Crs) -> bool {
     match crs {
         Crs::Projected(projected) => {
-            let ellipsoid = projected.base_crs.datum.ellipsoid();
+            let ellipsoid = projected.base_crs.datum().ellipsoid();
             conversion.is_equivalent_to(&projected.conversion, ellipsoid, ellipsoid)
         }
         Crs::Geographic(_)

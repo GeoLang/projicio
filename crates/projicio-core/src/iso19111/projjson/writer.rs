@@ -15,7 +15,7 @@ use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, EnsembleMember,
     GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
 };
-use crate::iso19111::metadata::Identifier;
+use crate::iso19111::metadata::{Identifier, authority_and_version};
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
 };
@@ -153,14 +153,21 @@ fn write_identifier(f: &mut Formatter, identifier: &Identifier) {
     if identifier.code_space.is_empty() || identifier.code.is_empty() {
         return;
     }
+    let versioned = authority_and_version(&identifier.code_space);
     f.object(None, false, |f| {
-        f.key_string("authority", &identifier.code_space);
+        f.key_string(
+            "authority",
+            versioned.map_or(identifier.code_space.as_str(), |authority| authority.name),
+        );
         f.writer.add_key("code");
         match leading_integer(&identifier.code) {
             Some(code) => f.writer.add_integer(i64::from(code)),
             None => f.writer.add_string(&identifier.code),
         }
-        if let Some(version) = &identifier.version {
+        let version = versioned
+            .map(|authority| authority.version)
+            .or(identifier.version.as_deref());
+        if let Some(version) = version {
             f.writer.add_key("version");
             if version.parse::<f64>().is_ok_and(f64::is_finite) {
                 f.writer.add_unquoted(version);
@@ -595,9 +602,9 @@ fn write_geodetic_crs(f: &mut Formatter, crs: &GeodeticCrs) {
             remarks: &crs.remarks,
             domains: &crs.domains,
             datum: &crs.datum,
-            coordinate_system_subtype: "Cartesian",
-            coordinate_system_identifiers: &crs.coordinate_system.identifiers,
-            axes: &crs.coordinate_system.axes,
+            coordinate_system_subtype: crs.coordinate_system.wkt2_type(),
+            coordinate_system_identifiers: crs.coordinate_system.identifiers(),
+            axes: crs.coordinate_system.axes(),
         },
     );
 }
@@ -685,7 +692,7 @@ fn write_projected_crs(f: &mut Formatter, crs: &ProjectedCrs) {
         f.name_or_unnamed(&crs.name);
         f.writer.add_key("base_crs");
         f.allow_id_in_immediate_child = true;
-        write_geographic_crs(f, &crs.base_crs);
+        write_geodetic_base_crs(f, &crs.base_crs);
         f.writer.add_key("conversion");
         f.omit_type_in_immediate_child = true;
         write_conversion(f, &crs.conversion);
@@ -745,7 +752,7 @@ fn write_bound_crs(f: &mut Formatter, crs: &BoundCrs) {
         let projected_base_differs = match (&*crs.source_crs, &*crs.target_crs) {
             (Crs::Projected(projected), Crs::Geographic(_)) => !matches!(
                 transformation_source,
-                Crs::Geographic(source) if projected.base_crs.is_equivalent_to(source, Criterion::Equivalent)
+                Crs::Geographic(source) if projected.base_crs.as_geographic().is_some_and(|base| base.is_equivalent_to(source, Criterion::Equivalent))
             ),
             (Crs::Projected(_), _) => false,
             _ => true,

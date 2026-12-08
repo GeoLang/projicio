@@ -26,8 +26,8 @@ use crate::iso19111::method_and_parameter_codes::{
 };
 use crate::iso19111::operation::{Conversion, OperationParameterValue, ParameterValue};
 use crate::iso19111::{
-    BoundCrs, CompoundCrs, CoordinateOperation, Criterion, Crs, GeographicCrs, NameTable,
-    ProjBasedOperation, ProjectedCrs, VerticalCrs, VerticalHorizontalCrs,
+    BoundCrs, CompoundCrs, CoordinateOperation, Criterion, Crs, GeodeticBaseCrs, GeographicCrs,
+    NameTable, ProjBasedOperation, ProjectedCrs, VerticalCrs, VerticalHorizontalCrs,
     first_epsg_geographic_crs_named, objects_named, proj_to_string,
 };
 use crate::operation_factory::candidate::{
@@ -165,10 +165,12 @@ fn promote_to_3d_with_axis(crs: &Crs, vertical_axis: &CoordinateSystemAxis) -> C
                 remarks: promoted_remarks(crs, &projected.remarks),
                 domains: promoted_domains(&projected.domains),
                 deprecated: false,
-                base_crs: Box::new(promote_geographic_to_3d(
-                    &projected.base_crs,
-                    &ellipsoidal_height_metre(),
-                )),
+                base_crs: Box::new(match &*projected.base_crs {
+                    GeodeticBaseCrs::Geographic(base) => GeodeticBaseCrs::Geographic(
+                        promote_geographic_to_3d(base, &ellipsoidal_height_metre()),
+                    ),
+                    base @ GeodeticBaseCrs::Geodetic(_) => base.clone(),
+                }),
                 conversion: projected.conversion.clone(),
                 coordinate_system: CartesianCs {
                     identifiers: Vec::new(),
@@ -223,7 +225,12 @@ pub(in crate::operation_factory) fn demote_to_2d(crs: &Crs) -> Crs {
                 remarks: String::new(),
                 domains: Vec::new(),
                 deprecated: false,
-                base_crs: Box::new(demote_geographic_to_2d(&projected.base_crs)),
+                base_crs: Box::new(match &*projected.base_crs {
+                    GeodeticBaseCrs::Geographic(base) => {
+                        GeodeticBaseCrs::Geographic(demote_geographic_to_2d(base))
+                    }
+                    base @ GeodeticBaseCrs::Geodetic(_) => base.clone(),
+                }),
                 conversion: projected.conversion.clone(),
                 coordinate_system: CartesianCs {
                     identifiers: Vec::new(),
@@ -242,8 +249,8 @@ fn geodetic_datum_name(crs: &Crs) -> Option<String> {
     // proj's extractGeodeticCRS followed by datumNonNull()->nameStr()
     match crs {
         Crs::Geographic(_) | Crs::Geodetic(_) => geodetic_datum(crs).map(datum_name),
-        Crs::Projected(projected) => Some(datum_name(&projected.base_crs.datum)),
-        Crs::DerivedProjected(derived) => Some(datum_name(&derived.base_crs.base_crs.datum)),
+        Crs::Projected(projected) => Some(datum_name(projected.base_crs.datum())),
+        Crs::DerivedProjected(derived) => Some(datum_name(derived.base_crs.base_crs.datum())),
         Crs::DerivedGeographic(derived) => Some(datum_name(derived.base_crs.datum())),
         Crs::DerivedGeodetic(derived) => Some(datum_name(derived.base_crs.datum())),
         Crs::Bound(bound) => geodetic_datum_name(&bound.source_crs),
@@ -1692,14 +1699,14 @@ impl Search<'_> {
         if components.len() == 2 {
             // proj puts the geographic base CRS in place of a projected CRS, or of the base of a BoundCRS of one
             let intermediate_horizontal = match &components[0] {
-                Crs::Projected(projected) => Some(Crs::Geographic((*projected.base_crs).clone())),
+                Crs::Projected(projected) => Some(Crs::from((*projected.base_crs).clone())),
                 Crs::Bound(bound) => match &*bound.source_crs {
                     Crs::Projected(projected) => Some(Crs::Bound(BoundCrs {
-                        name: projected.base_crs.name.clone(),
+                        name: projected.base_crs.name().to_string(),
                         identifiers: Vec::new(),
                         remarks: String::new(),
                         domains: Vec::new(),
-                        source_crs: Arc::new(Crs::Geographic((*projected.base_crs).clone())),
+                        source_crs: Arc::new(Crs::from((*projected.base_crs).clone())),
                         target_crs: bound.target_crs.clone(),
                         transformation: bound.transformation.clone(),
                     })),

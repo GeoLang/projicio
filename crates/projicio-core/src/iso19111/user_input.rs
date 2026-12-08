@@ -10,7 +10,10 @@ use super::authority_factory::{
 };
 use super::common::leading_integer;
 use super::identify::{NameRow, NameSearch, NameTable, objects_named};
-use super::metadata::{is_equivalent_name, is_equivalent_name_without_bigger_differences};
+use super::metadata::{
+    VERSIONED_AUTHORITIES, is_equivalent_name, is_equivalent_name_without_bigger_differences,
+    versioned_authority_name,
+};
 use super::proj_init::Proj4InitRules;
 use super::wkt::{
     as_double, create_compound_crs_lax_named_by_components,
@@ -228,19 +231,6 @@ fn authority_crs(authority: &str, code: &str) -> Result<Crs, Error> {
     create_coordinate_reference_system_of(crs_code)
 }
 
-struct VersionedAuthority {
-    versioned_name: &'static str,
-    name: &'static str,
-    version: &'static str,
-}
-
-// proj.db 9.9.0's versioned_auth_name_mapping, which DatabaseContext::getVersionedAuthoritiesFromName and getVersionedAuthority read
-const VERSIONED_AUTHORITIES: [VersionedAuthority; 1] = [VersionedAuthority {
-    versioned_name: "IAU_2015",
-    name: "IAU",
-    version: "2015",
-}];
-
 fn versioned_authorities_named(name: &str) -> impl Iterator<Item = &'static str> {
     VERSIONED_AUTHORITIES
         .iter()
@@ -306,13 +296,10 @@ fn crs_from_crs_url(text: &str) -> Result<Crs, Error> {
         }
         return Err(error);
     }
-    let Some(versioned_authority) = VERSIONED_AUTHORITIES
-        .iter()
-        .find(|versioned| versioned.name == *authority && versioned.version == *version)
-    else {
+    let Some(versioned_name) = versioned_authority_name(authority, version) else {
         return Err(error);
     };
-    authority_crs(versioned_authority.versioned_name, code)
+    authority_crs(versioned_name, code)
 }
 
 // proj.db 9.9.0's authority_list, which DatabaseContext::getAuthorities reads

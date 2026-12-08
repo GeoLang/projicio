@@ -8,9 +8,10 @@ use super::authority_factory::{
 };
 use super::common::UnitOfMeasure;
 use super::coordinate_operation::CoordinateOperation;
-use super::coordinate_system::{AxisDirection, AxisOrder, CartesianCs, EllipsoidalCs};
+use super::coordinate_system::{AxisDirection, AxisOrder, CartesianCs, EllipsoidalCs, GeodeticCs};
 use super::crs::{
-    BoundCrs, CompoundCrs, Criterion, Crs, GeodeticCrs, GeographicCrs, ProjectedCrs, VerticalCrs,
+    BoundCrs, CompoundCrs, Criterion, Crs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs,
+    ProjectedCrs, VerticalCrs,
 };
 use super::datum::{
     Ellipsoid, GeodeticDatum, GeodeticReferenceFrame, ensemble_name_to_non_ensemble_name,
@@ -58,7 +59,7 @@ impl Crs {
                 authority,
             )?)),
             Self::Geodetic(crs) => Ok(identified_geodetic(identify_geodetic(
-                GeodeticCrsView::Geocentric(crs),
+                GeodeticCrsView::Geodetic(crs),
                 authority,
             )?)),
             Self::Projected(crs) => Ok(identify_projected(crs, authority)?
@@ -139,7 +140,7 @@ fn identify_bound(
     let mut with_own_transformation = Vec::new();
     for candidate in &base_candidates {
         let geodetic = match &candidate.crs {
-            Crs::Projected(projected) => Crs::Geographic((*projected.base_crs).clone()),
+            Crs::Projected(projected) => Crs::from((*projected.base_crs).clone()),
             Crs::Geographic(_) | Crs::Geodetic(_) => candidate.crs.clone(),
             Crs::Bound(_)
             | Crs::Vertical(_)
@@ -281,51 +282,63 @@ const WGS_84: CrsCode<'static> = CrsCode::Epsg(4326);
 const NAD27: CrsCode<'static> = CrsCode::Epsg(4267);
 const NAD83: CrsCode<'static> = CrsCode::Epsg(4269);
 
+impl<'a> From<&'a GeodeticBaseCrs> for GeodeticCrsView<'a> {
+    fn from(crs: &'a GeodeticBaseCrs) -> Self {
+        match crs {
+            GeodeticBaseCrs::Geographic(crs) => Self::Geographic(crs),
+            GeodeticBaseCrs::Geodetic(crs) => Self::Geodetic(crs),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum GeodeticCrsView<'a> {
     Geographic(&'a GeographicCrs),
-    Geocentric(&'a GeodeticCrs),
+    Geodetic(&'a GeodeticCrs),
 }
 
 impl<'a> GeodeticCrsView<'a> {
     fn name(self) -> &'a str {
         match self {
             Self::Geographic(crs) => &crs.name,
-            Self::Geocentric(crs) => &crs.name,
+            Self::Geodetic(crs) => &crs.name,
         }
     }
 
     fn identifiers(self) -> &'a [Identifier] {
         match self {
             Self::Geographic(crs) => &crs.identifiers,
-            Self::Geocentric(crs) => &crs.identifiers,
+            Self::Geodetic(crs) => &crs.identifiers,
         }
     }
 
     fn datum(self) -> &'a GeodeticDatum {
         match self {
             Self::Geographic(crs) => &crs.datum,
-            Self::Geocentric(crs) => &crs.datum,
+            Self::Geodetic(crs) => &crs.datum,
         }
     }
 
     fn axis_count(self) -> usize {
         match self {
             Self::Geographic(crs) => crs.coordinate_system.axes.len(),
-            Self::Geocentric(crs) => crs.coordinate_system.axes.len(),
+            Self::Geodetic(crs) => crs.coordinate_system.axes().len(),
         }
     }
 
     fn has_implicit_cs(self) -> bool {
         match self {
             Self::Geographic(crs) => crs.coordinate_system_is_implicit,
-            Self::Geocentric(_) => false,
+            Self::Geodetic(_) => false,
         }
     }
 
     fn geodetic_type(self) -> GeodeticCrsType {
         match self {
-            Self::Geocentric(_) => GeodeticCrsType::Geocentric,
+            Self::Geodetic(crs) => match crs.coordinate_system {
+                GeodeticCs::Cartesian(_) => GeodeticCrsType::Geocentric,
+                GeodeticCs::Spherical(_) => GeodeticCrsType::Other,
+            },
             Self::Geographic(crs) if crs.coordinate_system.axes.len() == 2 => {
                 GeodeticCrsType::Geographic2D
             }
@@ -339,7 +352,7 @@ impl<'a> GeodeticCrsView<'a> {
                 crs.is_equivalent_to(other_crs, criterion)
             }
             // GeodeticCRS::_isEquivalentTo turns EQUIVALENT_EXCEPT_AXIS_ORDER_GEOGCRS into EQUIVALENT
-            (Self::Geocentric(crs), GeodeticCrsView::Geocentric(other_crs)) => {
+            (Self::Geodetic(crs), GeodeticCrsView::Geodetic(other_crs)) => {
                 crs.is_equivalent_to(other_crs)
             }
             _ => false,
@@ -351,7 +364,7 @@ impl<'a> GeodeticCrsView<'a> {
             (Self::Geographic(crs), GeodeticCrsView::Geographic(other_crs)) => crs
                 .coordinate_system
                 .is_equivalent_to(&other_crs.coordinate_system),
-            (Self::Geocentric(crs), GeodeticCrsView::Geocentric(other_crs)) => crs
+            (Self::Geodetic(crs), GeodeticCrsView::Geodetic(other_crs)) => crs
                 .coordinate_system
                 .is_equivalent_to(&other_crs.coordinate_system),
             _ => false,
@@ -361,21 +374,21 @@ impl<'a> GeodeticCrsView<'a> {
 
 enum RegisteredGeodeticCrs {
     Geographic(GeographicCrs),
-    Geocentric(GeodeticCrs),
+    Geodetic(GeodeticCrs),
 }
 
 impl RegisteredGeodeticCrs {
     fn view(&self) -> GeodeticCrsView<'_> {
         match self {
             Self::Geographic(crs) => GeodeticCrsView::Geographic(crs),
-            Self::Geocentric(crs) => GeodeticCrsView::Geocentric(crs),
+            Self::Geodetic(crs) => GeodeticCrsView::Geodetic(crs),
         }
     }
 
     fn into_crs(self) -> Crs {
         match self {
             Self::Geographic(crs) => Crs::Geographic(crs),
-            Self::Geocentric(crs) => Crs::Geodetic(crs),
+            Self::Geodetic(crs) => Crs::Geodetic(crs),
         }
     }
 }
@@ -392,7 +405,7 @@ fn create_geodetic_crs(code: CrsCode<'_>) -> Result<RegisteredGeodeticCrs, Error
     // AuthorityFactory::createGeodeticCRS
     match create_coordinate_reference_system_of(code)? {
         Crs::Geographic(crs) => Ok(RegisteredGeodeticCrs::Geographic(crs)),
-        Crs::Geodetic(crs) => Ok(RegisteredGeodeticCrs::Geocentric(crs)),
+        Crs::Geodetic(crs) => Ok(RegisteredGeodeticCrs::Geodetic(crs)),
         _ => Err(not_of_kind("geodetic CRS", code)),
     }
 }
@@ -1444,7 +1457,7 @@ pub(crate) fn first_epsg_geographic_crs_named(
     let table = match geodetic_type {
         GeodeticCrsType::Geographic2D => NameTable::Geographic2dCrs,
         GeodeticCrsType::Geographic3D => NameTable::Geographic3dCrs,
-        GeodeticCrsType::Geocentric => return None,
+        GeodeticCrsType::Geocentric | GeodeticCrsType::Other => return None,
     };
     let first = objects_named(table, &crs.name, EPSG_NAME_SEARCH)
         .into_iter()
@@ -1462,20 +1475,25 @@ fn identify_projected(
     // ProjectedCRS::identify
     let this_name = this.name.as_str();
     let base = &*this.base_crs;
-    let this_datum = base.datum.as_reference_frame();
+    let this_datum = base.datum().as_reference_frame();
     let starts_with_unknown = this_datum
         .name
         .get(..7)
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("unknown"));
     let significant_name_for_datum = !starts_with_unknown && this_datum.name != "unnamed";
-    let ellipsoid = base.datum.ellipsoid();
-    let base_results = if base.coordinate_system.axis_order() == AxisOrder::LongEastLatNorth {
-        let unit = &base.coordinate_system.axes[0].unit;
-        let latitude_first =
-            geographic_crs_with_coordinate_system(base, EllipsoidalCs::latitude_longitude(unit));
-        identify_geodetic(GeodeticCrsView::Geographic(&latitude_first), authority)?
-    } else {
-        identify_geodetic(GeodeticCrsView::Geographic(base), authority)?
+    let ellipsoid = base.datum().ellipsoid();
+    let base_results = match base {
+        GeodeticBaseCrs::Geographic(base)
+            if base.coordinate_system.axis_order() == AxisOrder::LongEastLatNorth =>
+        {
+            let unit = &base.coordinate_system.axes[0].unit;
+            let latitude_first = geographic_crs_with_coordinate_system(
+                base,
+                EllipsoidalCs::latitude_longitude(unit),
+            );
+            identify_geodetic(GeodeticCrsView::Geographic(&latitude_first), authority)?
+        }
+        base => identify_geodetic(GeodeticCrsView::from(base), authority)?,
     };
 
     let confidence_for_name = |crs_name: &str| {
@@ -1501,7 +1519,7 @@ fn identify_projected(
                     remarks: String::new(),
                     domains: Vec::new(),
                     deprecated: false,
-                    base_crs: Box::new(found.base_crs),
+                    base_crs: Box::new(GeodeticBaseCrs::Geographic(found.base_crs)),
                     conversion: identified(this.conversion.clone()),
                     coordinate_system: this.coordinate_system.clone(),
                     coordinate_system_is_implicit: false,
@@ -1513,7 +1531,7 @@ fn identify_projected(
     }
 
     let datum_is_unknown =
-        |crs: &ProjectedCrs| crs.base_crs.datum.as_reference_frame().name == "unknown";
+        |crs: &ProjectedCrs| crs.base_crs.datum().as_reference_frame().name == "unknown";
     let add_crs = |results: &mut Vec<(ProjectedCrs, u8)>,
                    crs: ProjectedCrs,
                    equivalent_name: bool,
@@ -1522,7 +1540,7 @@ fn identify_projected(
         let conversions_equivalent = this.conversion.is_equivalent_to(
             &crs.conversion,
             ellipsoid,
-            crs.base_crs.datum.ellipsoid(),
+            crs.base_crs.datum().ellipsoid(),
         );
         let implicit_unit_matches = this.coordinate_system_is_implicit
             && this.coordinate_system.axes[0]
@@ -1543,7 +1561,7 @@ fn identify_projected(
             } else {
                 70
             }
-        } else if ellipsoid.is_equivalent_to(crs.base_crs.datum.ellipsoid())
+        } else if ellipsoid.is_equivalent_to(crs.base_crs.datum().ellipsoid())
             && conversions_equivalent
         {
             if !implicit_unit_matches
@@ -1553,7 +1571,7 @@ fn identify_projected(
             {
                 50
             } else if !significant_name_for_datum
-                || this_datum.is_equivalent_to(&crs.base_crs.datum.as_reference_frame())
+                || this_datum.is_equivalent_to(&crs.base_crs.datum().as_reference_frame())
             {
                 70
             } else {
@@ -1597,7 +1615,7 @@ fn identify_projected(
                 let equivalent_name = is_equivalent_name(this_name, row.name);
                 found_equivalent_name |= equivalent_name;
                 let candidate_semi_major_axis =
-                    crs.base_crs.datum.ellipsoid().semi_major_axis.si_value();
+                    crs.base_crs.datum().ellipsoid().semi_major_axis.si_value();
                 let close_ellipsoid =
                     (semi_major_axis - candidate_semi_major_axis).abs() <= 1e-4 * semi_major_axis;
                 if close_ellipsoid && add_crs(&mut results, crs, equivalent_name, false) == 100 {
@@ -1845,18 +1863,28 @@ fn projected_crs_from_existing(
     }
     let base = &*crs.base_crs;
     let mut candidate_bases: HashSet<(String, String)> =
-        identify_geodetic(GeodeticCrsView::Geographic(base), authority)?
+        identify_geodetic(GeodeticCrsView::from(base), authority)?
             .iter()
             .filter_map(|(candidate, _)| first_identifier_key(candidate.view().identifiers()))
             .collect();
-    let axes = &base.coordinate_system.axes;
-    let other_order = match base.coordinate_system.axis_order() {
-        AxisOrder::LongEastLatNorth => Some(EllipsoidalCs::latitude_longitude(&axes[0].unit)),
-        AxisOrder::LatNorthLongEast => Some(EllipsoidalCs::longitude_latitude(&axes[0].unit)),
-        _ => None,
+    let axes = base.axes();
+    let other_order = match base {
+        GeodeticBaseCrs::Geographic(geographic) => {
+            match geographic.coordinate_system.axis_order() {
+                AxisOrder::LongEastLatNorth => {
+                    Some(EllipsoidalCs::latitude_longitude(&axes[0].unit))
+                }
+                AxisOrder::LatNorthLongEast => {
+                    Some(EllipsoidalCs::longitude_latitude(&axes[0].unit))
+                }
+                _ => None,
+            }
+            .map(|coordinate_system| (geographic, coordinate_system))
+        }
+        GeodeticBaseCrs::Geodetic(_) => None,
     };
-    if let Some(coordinate_system) = other_order {
-        let other_order_crs = geographic_crs_with_coordinate_system(base, coordinate_system);
+    if let Some((geographic, coordinate_system)) = other_order {
+        let other_order_crs = geographic_crs_with_coordinate_system(geographic, coordinate_system);
         candidate_bases.extend(
             identify_geodetic(GeodeticCrsView::Geographic(&other_order_crs), authority)?
                 .iter()
@@ -1864,7 +1892,7 @@ fn projected_crs_from_existing(
         );
     }
 
-    let semi_major_axis = base.datum.ellipsoid().semi_major_axis.value;
+    let semi_major_axis = base.datum().ellipsoid().semi_major_axis.value;
     let base_unit = &axes[0].unit;
     let degree = UnitOfMeasure::degree();
     let mut conditions = Vec::new();
@@ -2127,7 +2155,7 @@ impl TextDefinitionPatterns {
         // the text_definition LIKE patterns of the second query of createProjectedCRSFromExisting
         let conversion = &crs.conversion;
         let method = &conversion.method;
-        let ellipsoid = crs.base_crs.datum.ellipsoid();
+        let ellipsoid = crs.base_crs.datum().ellipsoid();
         let semi_major_axis = proj_to_string(ellipsoid.semi_major_axis.si_value(), 10);
         let after_semi_major_axis = |method_name: &str| {
             LikePattern::escaped(format!(
@@ -2192,7 +2220,7 @@ impl TextDefinitionPatterns {
             let latitude = measure_by_name("Latitude of natural origin")
                 .or_else(|| measure_by_name("Latitude of false origin"));
             if let Some(latitude) = latitude {
-                let angular_unit = &crs.base_crs.coordinate_system.axes[0].unit;
+                let angular_unit = &crs.base_crs.axes()[0].unit;
                 pattern += &format!(
                     "PARAMETER[\"Latitude\\_Of\\_Origin\",{}%",
                     proj_to_string(latitude.convert_to_unit(angular_unit), 10)
@@ -2285,7 +2313,7 @@ fn identify_compound(
     let implicit_coordinate_system = match &this.components[0] {
         Crs::Geographic(crs) => crs.coordinate_system_is_implicit,
         Crs::Projected(crs) => {
-            crs.coordinate_system_is_implicit || crs.base_crs.coordinate_system_is_implicit
+            crs.coordinate_system_is_implicit || crs.base_crs.coordinate_system_is_implicit()
         }
         _ => false,
     };

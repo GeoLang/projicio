@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::common::{Measure, UnitOfMeasure, UnitType};
 use super::coordinate_system::EllipsoidalCs;
-use super::crs::{Crs, GeographicCrs, ProjectedCrs};
+use super::crs::{Crs, GeodeticBaseCrs, GeographicCrs, ProjectedCrs};
 use super::datum::{
     EARTH, Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
 };
@@ -682,7 +682,7 @@ impl Crs {
             remarks: String::new(),
             domains: Vec::new(),
             deprecated: false,
-            base_crs: Box::new(base),
+            base_crs: Box::new(GeodeticBaseCrs::Geographic(base)),
             conversion,
             coordinate_system,
             coordinate_system_is_implicit: false,
@@ -703,12 +703,18 @@ impl Crs {
                 None,
             ),
             Crs::Projected(projected) => {
+                let base = projected.base_crs.as_geographic().ok_or_else(|| {
+                    unsupported(format!(
+                        "the base CRS of {} is not geographic",
+                        projected.name
+                    ))
+                })?;
                 let (grid_mapping_name, attributes) = projection_attributes(horizontal, projected)?;
                 let unit = &projected.coordinate_system.axes[0].unit;
                 (
                     grid_mapping_name.to_string(),
                     attributes,
-                    &*projected.base_crs,
+                    base,
                     Some(projection_coordinate_units_name(unit)?.to_string()),
                 )
             }

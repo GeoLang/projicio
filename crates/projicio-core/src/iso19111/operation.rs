@@ -661,6 +661,7 @@ mod tests {
             identifiers: Vec::new(),
             semi_major_axis: Measure::new(6378137.0, UnitOfMeasure::metre()),
             shape: crate::iso19111::datum::EllipsoidShape::InverseFlattening(298.257222101),
+            celestial_body: crate::iso19111::datum::EARTH.to_string(),
         }
     }
 

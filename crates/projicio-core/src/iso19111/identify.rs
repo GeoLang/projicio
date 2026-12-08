@@ -23,9 +23,13 @@ use super::operation::{
     METHOD_LAMBERT_CONIC_CONFORMAL_2SP, PARAMETER_LATITUDE_1ST_STD_PARALLEL,
     PARAMETER_LATITUDE_2ND_STD_PARALLEL, ParameterValue, Transformation, towgs84_parameters,
 };
+use super::proj_string::proj_well_known_ellipsoid;
+use super::projjson::proj_to_string;
 use super::wkt::{
-    DatumSearchRow, UtmZone, canonicalize_name, ellipsoid_aliases, geodetic_datum_rows, identified,
-    method_epsg_code, utm_zone,
+    DatumSearchRow, METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR, PARAMETER_EASTING_FALSE_ORIGIN,
+    PARAMETER_FALSE_EASTING, UtmZone, canonicalize_name, ellipsoid_aliases,
+    esri_method_name_and_params, geodetic_datum_rows, identified, mapping_for_method,
+    method_epsg_code, parameter_measure, parameter_value_by_name_or_code, utm_zone,
 };
 use crate::Error;
 use crate::operation_factory::{
@@ -824,6 +828,7 @@ pub(crate) enum NameTable {
     Crs,
     // the tables createObjectsFromNameEx selects for ObjectType::ELLIPSOID, DATUM, DATUM_ENSEMBLE and COORDINATE_OPERATION
     EllipsoidsDatumsEnsemblesAndOperations,
+    Ellipsoid,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1215,9 +1220,8 @@ fn ellipsoid_datum_ensemble_and_operation_records() -> &'static [NamedObjectReco
     })
 }
 
-fn ellipsoid_datum_ensemble_and_operation_name_rows() -> NameRows {
-    let rows = ellipsoid_datum_ensemble_and_operation_records()
-        .iter()
+fn named_object_name_rows(records: impl Iterator<Item = &'static NamedObjectRecord>) -> NameRows {
+    let rows = records
         .map(|record| {
             let row = NameRow {
                 name: record.name,
@@ -1244,6 +1248,7 @@ fn name_rows(table: NameTable) -> &'static NameRows {
     static VERTICAL_DATUM: OnceLock<NameRows> = OnceLock::new();
     static CRS: OnceLock<NameRows> = OnceLock::new();
     static ELLIPSOID_DATUM_ENSEMBLE_AND_OPERATION: OnceLock<NameRows> = OnceLock::new();
+    static ELLIPSOID: OnceLock<NameRows> = OnceLock::new();
     match table {
         NameTable::GeodeticCrs => GEODETIC_CRS.get_or_init(|| {
             record_name_rows(&[
@@ -1285,7 +1290,16 @@ fn name_rows(table: NameTable) -> &'static NameRows {
             ])
         }),
         NameTable::EllipsoidsDatumsEnsemblesAndOperations => ELLIPSOID_DATUM_ENSEMBLE_AND_OPERATION
-            .get_or_init(ellipsoid_datum_ensemble_and_operation_name_rows),
+            .get_or_init(|| {
+                named_object_name_rows(ellipsoid_datum_ensemble_and_operation_records().iter())
+            }),
+        NameTable::Ellipsoid => ELLIPSOID.get_or_init(|| {
+            named_object_name_rows(
+                ellipsoid_datum_ensemble_and_operation_records()
+                    .iter()
+                    .filter(|record| record.object_type == ObjectType::Ellipsoid),
+            )
+        }),
     }
 }
 
@@ -1816,7 +1830,7 @@ fn projected_crs_from_existing(
     crs: &ProjectedCrs,
     authority: OperationAuthority,
 ) -> Result<Vec<ProjectedCrs>, Error> {
-    // AuthorityFactory::createProjectedCRSFromExisting, without its search through text_definition, whose rows the registry holds without their geodetic_crs_auth_name and geodetic_crs_code
+    // AuthorityFactory::createProjectedCRSFromExisting
     let conversion = &crs.conversion;
     let method_code = method_epsg_code(&conversion.method);
     if method_code == 0 {
@@ -1948,14 +1962,266 @@ fn projected_crs_from_existing(
         .filter(|row| is_equivalent_name(&crs.name, row.name))
         .map(|row| row.code)
         .collect();
-    let codes = if !named.is_empty() {
-        named
-    } else if rows.len() <= MAX_UNNAMED_MATCHES {
-        rows.iter().map(|row| row.code).collect()
-    } else {
-        Vec::new()
-    };
+    if !named.is_empty() {
+        return named.into_iter().map(create_projected_crs).collect();
+    }
+
+    let patterns = TextDefinitionPatterns::new(crs);
+    let text_defined: Vec<CrsCode<'static>> = current_text_defined_projected_crs_rows()
+        .iter()
+        .filter(|row| {
+            let base_key = (
+                row.base_crs_code.authority().to_string(),
+                row.base_crs_code.code_text(),
+            );
+            registry_authority.issues(row.code.authority())
+                && (candidate_bases.is_empty() || candidate_bases.contains(&base_key))
+                && patterns.match_text(row.text)
+        })
+        .map(|row| row.code)
+        .collect();
+    let mut codes = Vec::new();
+    if rows.len() <= MAX_UNNAMED_MATCHES {
+        codes.extend(rows.iter().map(|row| row.code));
+    }
+    if text_defined.len() <= MAX_UNNAMED_MATCHES {
+        codes.extend(text_defined);
+    }
     codes.into_iter().map(create_projected_crs).collect()
+}
+
+struct TextDefinedProjectedCrsRow {
+    code: CrsCode<'static>,
+    base_crs_code: CrsCode<'static>,
+    text: &'static str,
+}
+
+fn current_text_defined_projected_crs_rows() -> &'static [TextDefinedProjectedCrsRow] {
+    // proj.db's projected_crs rows with deprecated = 0 and a text_definition, which have no conversion_auth_name, in the primary key order of its scan
+    static ROWS: OnceLock<Vec<TextDefinedProjectedCrsRow>> = OnceLock::new();
+    ROWS.get_or_init(|| {
+        let mut rows: Vec<TextDefinedProjectedCrsRow> = registry::authority_crs_definitions()
+            .iter()
+            .filter_map(|definition| {
+                let AuthorityCrsKind::ProjectedWkt {
+                    text,
+                    base_crs_code,
+                } = definition.kind
+                else {
+                    return None;
+                };
+                (!definition.deprecated).then_some(TextDefinedProjectedCrsRow {
+                    code: CrsCode::Authority(definition.code),
+                    base_crs_code,
+                    text,
+                })
+            })
+            .collect();
+        rows.sort_by_key(|row| sqlite_code_order(row.code.authority(), row.code.code_text()));
+        rows
+    })
+}
+
+fn escaped_for_like(text: &str) -> String {
+    // the escapeLikeStr lambda of createProjectedCRSFromExisting
+    text.replace('\\', "\\\\")
+        .replace('_', "\\_")
+        .replace('%', "\\%")
+}
+
+struct LikePattern {
+    pattern: String,
+    backslash_escapes: bool,
+}
+
+impl LikePattern {
+    fn escaped(pattern: String) -> Self {
+        Self {
+            pattern,
+            backslash_escapes: true,
+        }
+    }
+
+    fn unescaped(pattern: String) -> Self {
+        Self {
+            pattern,
+            backslash_escapes: false,
+        }
+    }
+
+    fn matches(&self, text: &str) -> bool {
+        // sqlite's LIKE: % matches any run of characters, _ any one, and ASCII letters match either case
+        enum Token {
+            AnyRun,
+            AnyOne,
+            Literal(char),
+        }
+        let mut tokens = Vec::new();
+        let mut characters = self.pattern.chars();
+        while let Some(character) = characters.next() {
+            tokens.push(match character {
+                '\\' if self.backslash_escapes => Token::Literal(
+                    characters
+                        .next()
+                        .expect("escaped_for_like follows every backslash with a character"),
+                ),
+                '%' => Token::AnyRun,
+                '_' => Token::AnyOne,
+                literal => Token::Literal(literal),
+            });
+        }
+        let text: Vec<char> = text.chars().collect();
+        let (mut text_index, mut token_index) = (0, 0);
+        let mut last_run: Option<(usize, usize)> = None;
+        while text_index < text.len() {
+            match tokens.get(token_index) {
+                Some(Token::AnyRun) => {
+                    last_run = Some((token_index, text_index));
+                    token_index += 1;
+                    continue;
+                }
+                Some(Token::AnyOne) => {
+                    text_index += 1;
+                    token_index += 1;
+                    continue;
+                }
+                Some(Token::Literal(literal))
+                    if literal.eq_ignore_ascii_case(&text[text_index]) =>
+                {
+                    text_index += 1;
+                    token_index += 1;
+                    continue;
+                }
+                _ => {}
+            }
+            let Some((run_token_index, run_text_index)) = last_run else {
+                return false;
+            };
+            token_index = run_token_index + 1;
+            text_index = run_text_index + 1;
+            last_run = Some((run_token_index, text_index));
+        }
+        tokens[token_index..]
+            .iter()
+            .all(|token| matches!(token, Token::AnyRun))
+    }
+}
+
+struct TextDefinitionPatterns {
+    wkt2: LikePattern,
+    // text_definition LIKE '%proj=<name>%' AND one of the ellipsoid patterns
+    proj_string: Option<(LikePattern, Vec<LikePattern>)>,
+    wkt1_gdal: Option<LikePattern>,
+    wkt1_esri: Option<LikePattern>,
+}
+
+impl TextDefinitionPatterns {
+    fn new(crs: &ProjectedCrs) -> Self {
+        // the text_definition LIKE patterns of the second query of createProjectedCRSFromExisting
+        let conversion = &crs.conversion;
+        let method = &conversion.method;
+        let ellipsoid = crs.base_crs.datum.ellipsoid();
+        let semi_major_axis = proj_to_string(ellipsoid.semi_major_axis.si_value(), 10);
+        let after_semi_major_axis = |method_name: &str| {
+            LikePattern::escaped(format!(
+                "%,{semi_major_axis}%{}%",
+                escaped_for_like(method_name)
+            ))
+        };
+        let proj_string = mapping_for_method(method)
+            .and_then(|mapping| mapping.proj_name_main)
+            .map(|proj_name| {
+                let mut ellipsoid_patterns =
+                    vec![LikePattern::unescaped(format!("%={semi_major_axis}%"))];
+                // Ellipsoid::lookForProjWellKnownEllps
+                let known = proj_well_known_ellipsoid(
+                    ellipsoid.semi_major_axis.si_value(),
+                    ellipsoid.compute_semi_minor_axis().si_value(),
+                    ellipsoid.computed_inverse_flattening(),
+                );
+                if let Some(known) = known {
+                    ellipsoid_patterns
+                        .push(LikePattern::unescaped(format!("%={}%", known.proj_name)));
+                }
+                (
+                    LikePattern::unescaped(format!("%proj={proj_name}%")),
+                    ellipsoid_patterns,
+                )
+            });
+        // Conversion::getWKT1GDALMethodName
+        let wkt1_gdal_name =
+            if method_epsg_code(method) == METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR {
+                Some("Mercator_1SP")
+            } else {
+                mapping_for_method(method).and_then(|mapping| mapping.wkt1_name)
+            };
+        let esri_name = esri_method_name_and_params(
+            conversion,
+            &method.name,
+            method_epsg_code(method),
+            &crs.name,
+        )
+        .map(|(esri_name, _)| esri_name);
+        let wkt1_esri = esri_name.map(|esri_name| {
+            let mut pattern = format!("%,{semi_major_axis}%{}%", escaped_for_like(esri_name));
+            let measure_by_code = |code: i32| parameter_measure(&conversion.parameter_values, code);
+            let measure_by_name = |name: &str| match parameter_value_by_name_or_code(
+                &conversion.parameter_values,
+                name,
+                0,
+            ) {
+                Some(ParameterValue::Measure(measure)) => Some(measure),
+                _ => None,
+            };
+            let false_easting = measure_by_code(PARAMETER_FALSE_EASTING)
+                .or_else(|| measure_by_code(PARAMETER_EASTING_FALSE_ORIGIN));
+            if let Some(false_easting) = false_easting {
+                let linear_unit = &crs.coordinate_system.axes[0].unit;
+                pattern += &format!(
+                    "PARAMETER[\"False\\_Easting\",{}%",
+                    proj_to_string(false_easting.convert_to_unit(linear_unit), 10)
+                );
+            }
+            let latitude = measure_by_name("Latitude of natural origin")
+                .or_else(|| measure_by_name("Latitude of false origin"));
+            if let Some(latitude) = latitude {
+                let angular_unit = &crs.base_crs.coordinate_system.axes[0].unit;
+                pattern += &format!(
+                    "PARAMETER[\"Latitude\\_Of\\_Origin\",{}%",
+                    proj_to_string(latitude.convert_to_unit(angular_unit), 10)
+                );
+            }
+            LikePattern::escaped(pattern)
+        });
+        Self {
+            wkt2: after_semi_major_axis(&method.name),
+            proj_string,
+            wkt1_gdal: wkt1_gdal_name.map(after_semi_major_axis),
+            wkt1_esri,
+        }
+    }
+
+    fn match_text(&self, text: &str) -> bool {
+        let proj_string_matches =
+            self.proj_string
+                .as_ref()
+                .is_some_and(|(proj_name, ellipsoid_patterns)| {
+                    proj_name.matches(text)
+                        && ellipsoid_patterns
+                            .iter()
+                            .any(|pattern| pattern.matches(text))
+                });
+        self.wkt2.matches(text)
+            || proj_string_matches
+            || self
+                .wkt1_gdal
+                .as_ref()
+                .is_some_and(|pattern| pattern.matches(text))
+            || self
+                .wkt1_esri
+                .as_ref()
+                .is_some_and(|pattern| pattern.matches(text))
+    }
 }
 
 fn identify_vertical(

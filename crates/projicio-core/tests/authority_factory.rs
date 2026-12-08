@@ -363,6 +363,33 @@ fn factory_operations_write_the_projjson_projinfo_writes() {
 }
 
 #[test]
+fn proj_axis_order_reversals_filed_as_transformations_write_what_projinfo_writes() {
+    for (code, projjson) in [
+        (
+            "CRS84_TO_EPSG_4326",
+            include_str!("data/projjson/operation_proj_crs84_to_epsg_4326.json"),
+        ),
+        (
+            "CRS83_TO_EPSG_4269",
+            include_str!("data/projjson/operation_proj_crs83_to_epsg_4269.json"),
+        ),
+        (
+            "CRS27_TO_EPSG_4267",
+            include_str!("data/projjson/operation_proj_crs27_to_epsg_4267.json"),
+        ),
+    ] {
+        // projinfo -q -k operation -o PROJJSON PROJ:<code>, with the code in the file name
+        assert_factory_writes_projinfo_projjson(OperationCode::Proj(code), projjson);
+        let operation = create_coordinate_operation(OperationCode::Proj(code)).unwrap();
+        // projinfo -q -k operation -o PROJ PROJ:<code> prints +proj=axisswap +order=2,1
+        assert_eq!(
+            proj_string_text(&operation).unwrap(),
+            "+proj=axisswap +order=2,1"
+        );
+    }
+}
+
+#[test]
 fn factory_operations_between_non_geodetic_crs_write_the_projjson_projinfo_writes() {
     for (code, projjson) in NON_GEODETIC_OPERATION_FIXTURES {
         assert_factory_writes_projinfo_projjson(code, projjson);

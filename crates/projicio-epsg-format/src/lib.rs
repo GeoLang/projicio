@@ -75,8 +75,9 @@
 //! - [`SECTION_AUTHORITY_EXTENT`] — proj.db's ESRI and IGNF areas of use
 //! - [`SECTION_AUTHORITY_PREFERENCE`] — proj.db's
 //!   authority_to_authority_preference rows
+//! - [`SECTION_CELESTIAL_BODY`] — proj.db's celestial_body rows
 //!
-//! Tag 15 is reserved and unassigned. Tags 32 and above are free for future
+//! Tag 15 is reserved and unassigned. Tags 33 and above are free for future
 //! use.
 //!
 //! # Records
@@ -144,7 +145,8 @@
 //!                  4 time), to-SI factor optional decimal
 //! ellipsoid        code, name string, semi-major axis decimal, unit code,
 //!                  inverse flattening optional decimal, semi-minor axis
-//!                  optional decimal (exactly one present)
+//!                  optional decimal (exactly one present), celestial body
+//!                  name string
 //! prime meridian   code, name string, longitude decimal, unit code
 //! datum            code, name string, ellipsoid code, prime meridian code,
 //!                  frame reference epoch optional decimal, anchor epoch
@@ -191,7 +193,8 @@
 //!                  optional decimal
 //! authority ellipsoid  object code, name string, semi-major axis decimal,
 //!                  unit object code, inverse flattening optional decimal,
-//!                  semi-minor axis optional decimal
+//!                  semi-minor axis optional decimal, celestial body name
+//!                  string
 //! authority prime meridian  object code, name string, longitude decimal,
 //!                  unit object code
 //! authority geodetic datum  object code, name string, ellipsoid object
@@ -213,12 +216,14 @@
 //!                  coordinate system object code; 5 vertical: datum object
 //!                  code, coordinate system object code; 7 compound:
 //!                  horizontal CRS code, vertical CRS code; 8 projected from
-//!                  proj.db's text_definition: the WKT string), authority
+//!                  proj.db's text_definition: the WKT string, base CRS
+//!                  code), authority
 //!                  extent codes
 //! authority area of use  authority code, description string, west decimal,
 //!                  south decimal, east decimal, north decimal, in degrees
 //! authority preference  source authority string, target authority string,
 //!                  allowed authorities string
+//! celestial body   name string, semi-major axis decimal in metres
 //!
 //! method      code, name string
 //! parameters  count varint, then per parameter: code, name string,
@@ -269,7 +274,7 @@ pub mod records;
 /// File magic, the first eight bytes of the container.
 pub const MAGIC: [u8; 8] = *b"EPSGMETA";
 /// Container format version. Bump on any layout or semantic change.
-pub const VERSION: u16 = 10;
+pub const VERSION: u16 = 11;
 /// Magic (8) + format version (2) + section count (2).
 pub const HEADER_SIZE: usize = 12;
 /// Tag (4) + record count (4) + byte offset (4) + byte length (4).
@@ -309,8 +314,9 @@ pub const SECTION_AUTHORITY_CONVERSION: u32 = 28;
 pub const SECTION_AUTHORITY_CRS: u32 = 29;
 pub const SECTION_AUTHORITY_EXTENT: u32 = 30;
 pub const SECTION_AUTHORITY_PREFERENCE: u32 = 31;
+pub const SECTION_CELESTIAL_BODY: u32 = 32;
 /// Tags below this value are assigned or reserved by this crate.
-pub const FIRST_UNRESERVED_SECTION_TAG: u32 = 32;
+pub const FIRST_UNRESERVED_SECTION_TAG: u32 = 33;
 
 /// A CRS expressed in longitude and latitude.
 pub const CRS_KIND_GEOGRAPHIC: u8 = 1;
@@ -911,6 +917,7 @@ mod tests {
             SECTION_AUTHORITY_CRS,
             SECTION_AUTHORITY_EXTENT,
             SECTION_AUTHORITY_PREFERENCE,
+            SECTION_CELESTIAL_BODY,
         ];
         let mut distinct = tags.to_vec();
         distinct.sort_unstable();

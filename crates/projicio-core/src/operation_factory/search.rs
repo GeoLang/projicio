@@ -34,7 +34,9 @@ use crate::iso19111::authority_factory::{
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure};
 use crate::iso19111::coordinate_system::{AxisOrder, EllipsoidalCs};
-use crate::iso19111::datum::{DatumEnsemble, GeodeticDatum, VerticalDatum};
+use crate::iso19111::datum::{
+    DatumEnsemble, GeodeticDatum, NON_EARTH_BODY, SAME_CELESTIAL_BODY_RELATIVE_ERROR, VerticalDatum,
+};
 use crate::iso19111::metadata::Extent;
 use crate::iso19111::operation::Conversion;
 use crate::iso19111::{
@@ -2817,7 +2819,34 @@ impl<'a> Search<'a> {
         found: &mut Vec<CandidateOperation>,
         force_ballpark: bool,
     ) -> Result<(), Error> {
-        // proj's createOperationsGeodToGeod, without its celestial body check
+        // proj's createOperationsGeodToGeod, without its PROJ_IGNORE_CELESTIAL_BODY override
+        if let (Some(source_datum), Some(target_datum)) =
+            (geodetic_datum(source), geodetic_datum(target))
+        {
+            let (source_ellipsoid, target_ellipsoid) =
+                (source_datum.ellipsoid(), target_datum.ellipsoid());
+            let (source_body, target_body) = (
+                source_ellipsoid.celestial_body.as_str(),
+                target_ellipsoid.celestial_body.as_str(),
+            );
+            let target_semi_major_axis = target_ellipsoid.semi_major_axis.si_value();
+            let same_named_body = source_body == target_body && source_body != NON_EARTH_BODY;
+            let different_named_bodies = source_body != target_body
+                && source_body != NON_EARTH_BODY
+                && target_body != NON_EARTH_BODY;
+            let different_sizes =
+                (source_ellipsoid.semi_major_axis.si_value() - target_semi_major_axis).abs()
+                    > SAME_CELESTIAL_BODY_RELATIVE_ERROR * target_semi_major_axis;
+            if !same_named_body && (different_named_bodies || different_sizes) {
+                return Err(Error::Factory {
+                    kind: "coordinate operation",
+                    code: format!("{} to {}", source.name(), target.name()),
+                    reason: format!(
+                        "Source and target ellipsoid do not belong to the same celestial body ({source_body} vs {target_body})."
+                    ),
+                });
+            }
+        }
         if let (Crs::Geographic(source_geographic), Crs::Geographic(target_geographic)) =
             (source, target)
         {

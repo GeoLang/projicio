@@ -864,6 +864,7 @@ mod tests {
             identifiers: Vec::new(),
             semi_major_axis: Measure::new(6_378_137.0, UnitOfMeasure::metre()),
             shape: EllipsoidShape::InverseFlattening(298.257_222_101),
+            celestial_body: crate::iso19111::datum::EARTH.to_string(),
         };
         Crs::Geographic(GeographicCrs {
             name: name.to_string(),

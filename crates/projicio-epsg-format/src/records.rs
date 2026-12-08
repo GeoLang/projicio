@@ -181,6 +181,8 @@ pub struct EllipsoidRecord<'a> {
     pub semi_major_axis: f64,
     pub unit_code: u32,
     pub shape: EllipsoidShape,
+    // the name of the celestial_body row the ellipsoid references
+    pub celestial_body: &'a str,
 }
 
 impl<'a> EllipsoidRecord<'a> {
@@ -190,6 +192,7 @@ impl<'a> EllipsoidRecord<'a> {
         write::decimal(out, self.semi_major_axis);
         write_code(out, self.unit_code);
         write_ellipsoid_shape(out, self.shape);
+        write_string(out, self.celestial_body, strings);
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
@@ -199,6 +202,28 @@ impl<'a> EllipsoidRecord<'a> {
             semi_major_axis: reader.decimal()?,
             unit_code: reader.code()?,
             shape: read_ellipsoid_shape(reader)?,
+            celestial_body: strings.string(reader)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CelestialBodyRecord<'a> {
+    pub name: &'a str,
+    // in metres
+    pub semi_major_axis: f64,
+}
+
+impl<'a> CelestialBodyRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        write_string(out, self.name, strings);
+        write::decimal(out, self.semi_major_axis);
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            name: strings.string(reader)?,
+            semi_major_axis: reader.decimal()?,
         })
     }
 }
@@ -1721,6 +1746,8 @@ pub struct AuthorityEllipsoidRecord<'a> {
     pub semi_major_axis: f64,
     pub unit_code: ObjectCode<'a>,
     pub shape: EllipsoidShape,
+    // the name of the celestial_body row the ellipsoid references
+    pub celestial_body: &'a str,
 }
 
 impl<'a> AuthorityEllipsoidRecord<'a> {
@@ -1730,6 +1757,7 @@ impl<'a> AuthorityEllipsoidRecord<'a> {
         write::decimal(out, self.semi_major_axis);
         self.unit_code.encode(out, strings);
         write_ellipsoid_shape(out, self.shape);
+        write_string(out, self.celestial_body, strings);
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
@@ -1739,6 +1767,7 @@ impl<'a> AuthorityEllipsoidRecord<'a> {
             semi_major_axis: reader.decimal()?,
             unit_code: ObjectCode::decode(reader, strings)?,
             shape: read_ellipsoid_shape(reader)?,
+            celestial_body: strings.string(reader)?,
         })
     }
 }
@@ -1937,8 +1966,11 @@ pub enum AuthorityCrsKind<'a> {
         conversion_code: ObjectCode<'a>,
         coordinate_system_code: ObjectCode<'a>,
     },
-    // proj.db's text_definition, the ESRI WKT proj parses in place of the other columns
-    ProjectedWkt(&'a str),
+    // proj.db's text_definition, the ESRI WKT proj parses, and the geodetic CRS createProjectedCRSFromExisting searches it by
+    ProjectedWkt {
+        text: &'a str,
+        base_crs_code: CrsCode<'a>,
+    },
     Vertical {
         datum_code: ObjectCode<'a>,
         coordinate_system_code: ObjectCode<'a>,
@@ -1987,9 +2019,13 @@ impl<'a> AuthorityCrsRecord<'a> {
                 conversion_code.encode(out, strings);
                 coordinate_system_code.encode(out, strings);
             }
-            AuthorityCrsKind::ProjectedWkt(text) => {
+            AuthorityCrsKind::ProjectedWkt {
+                text,
+                base_crs_code,
+            } => {
                 write::u8(out, PROJECTED_WKT_CRS_TAG);
                 write_string(out, text, strings);
+                base_crs_code.encode(out, strings);
             }
             AuthorityCrsKind::Vertical {
                 datum_code,
@@ -2022,7 +2058,10 @@ impl<'a> AuthorityCrsRecord<'a> {
                 conversion_code: ObjectCode::decode(reader, strings)?,
                 coordinate_system_code: ObjectCode::decode(reader, strings)?,
             },
-            PROJECTED_WKT_CRS_TAG => AuthorityCrsKind::ProjectedWkt(strings.string(reader)?),
+            PROJECTED_WKT_CRS_TAG => AuthorityCrsKind::ProjectedWkt {
+                text: strings.string(reader)?,
+                base_crs_code: CrsCode::decode(reader, strings)?,
+            },
             VERTICAL_CRS_TAG => AuthorityCrsKind::Vertical {
                 datum_code: ObjectCode::decode(reader, strings)?,
                 coordinate_system_code: ObjectCode::decode(reader, strings)?,
@@ -2666,6 +2705,7 @@ mod tests {
             semi_major_axis: 3_396_190.0,
             unit_code: ObjectCode::Epsg(9001),
             shape: EllipsoidShape::SemiMinorAxis(3_396_190.0),
+            celestial_body: "Mars",
         };
         let datum = AuthorityGeodeticDatumRecord {
             code: iau("49900"),

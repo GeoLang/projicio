@@ -8,7 +8,8 @@ use super::coordinate_system::{AxisDirection, CartesianCs, CoordinateSystemAxis,
 use super::crs::{Crs, GeodeticCrs, GeographicCrs, ProjectedCrs};
 use super::crs_proj_string::crs_proj4_definition;
 use super::datum::{
-    Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
+    EARTH, Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
+    guess_body_name,
 };
 use super::metadata::{EPSG, Identifier};
 use super::method_epsg_code;
@@ -558,11 +559,11 @@ enum ProjEllipsoidShape {
     SemiMinorAxis(f64),
 }
 
-struct ProjEllipsoid {
+pub(super) struct ProjEllipsoid {
     semi_major_axis: f64,
     shape: ProjEllipsoidShape,
     name: &'static str,
-    proj_name: &'static str,
+    pub(super) proj_name: &'static str,
 }
 
 const fn by_inverse_flattening(
@@ -682,6 +683,7 @@ fn flattened_ellipsoid(
     identifiers: Vec<Identifier>,
     semi_major_axis: f64,
     inverse_flattening: f64,
+    celestial_body: String,
 ) -> Ellipsoid {
     // Ellipsoid::createFlattenedSphere, where a zero inverse flattening is a sphere
     let shape = if inverse_flattening == 0.0 {
@@ -694,24 +696,32 @@ fn flattened_ellipsoid(
         identifiers,
         semi_major_axis: metre(semi_major_axis),
         shape,
+        celestial_body,
     }
 }
 
-fn two_axis_ellipsoid(name: &str, semi_major_axis: f64, semi_minor_axis: f64) -> Ellipsoid {
+fn two_axis_ellipsoid(
+    name: &str,
+    semi_major_axis: f64,
+    semi_minor_axis: f64,
+    celestial_body: String,
+) -> Ellipsoid {
     Ellipsoid {
         name: name.to_string(),
         identifiers: Vec::new(),
         semi_major_axis: metre(semi_major_axis),
         shape: EllipsoidShape::SemiMinorAxis(metre(semi_minor_axis)),
+        celestial_body,
     }
 }
 
-fn sphere(radius: f64) -> Ellipsoid {
+fn sphere(radius: f64, celestial_body: String) -> Ellipsoid {
     Ellipsoid {
         name: UNKNOWN.to_string(),
         identifiers: Vec::new(),
         semi_major_axis: metre(radius),
         shape: EllipsoidShape::Sphere,
+        celestial_body,
     }
 }
 
@@ -723,10 +733,14 @@ impl ProjEllipsoid {
                 Vec::new(),
                 self.semi_major_axis,
                 inverse_flattening,
+                EARTH.to_string(),
             ),
-            ProjEllipsoidShape::SemiMinorAxis(semi_minor_axis) => {
-                two_axis_ellipsoid(self.name, self.semi_major_axis, semi_minor_axis)
-            }
+            ProjEllipsoidShape::SemiMinorAxis(semi_minor_axis) => two_axis_ellipsoid(
+                self.name,
+                self.semi_major_axis,
+                semi_minor_axis,
+                EARTH.to_string(),
+            ),
         }
     }
 }
@@ -739,7 +753,7 @@ pub(crate) fn proj_named_ellipsoid(proj_name: &str) -> Option<crate::Ellipsoid> 
         .map(|known| crate::Ellipsoid::from(&known.ellipsoid()))
 }
 
-fn proj_well_known_ellipsoid(
+pub(super) fn proj_well_known_ellipsoid(
     a: f64,
     b: f64,
     inverse_flattening: f64,
@@ -843,6 +857,7 @@ fn epsg_ellipsoid(
         vec![epsg_identifier(code)],
         semi_major_axis,
         inverse_flattening,
+        EARTH.to_string(),
     )
 }
 
@@ -1066,7 +1081,7 @@ fn build_prime_meridian(step: &Step) -> Result<PrimeMeridian, Error> {
 }
 
 fn build_datum(step: &Step, title: &str) -> Result<GeodeticReferenceFrame, Error> {
-    // PROJStringParser::Private::buildDatum, without the celestial body guess for non-Earth radii
+    // PROJStringParser::Private::buildDatum
     let mut ellipsoid_name = step.value("ellps");
     let datum_name = step.value("datum");
     let radius = step.value("R");
@@ -1087,6 +1102,15 @@ fn build_datum(step: &Step, title: &str) -> Result<GeodeticReferenceFrame, Error
         ellipsoid_name = "bessel";
     }
     let prime_meridian = build_prime_meridian(step)?;
+    let prime_meridian_given = !step.value("pm").is_empty();
+    // io.cpp fixupPrimeMeridan, where buildPrimeMeridian gives PrimeMeridian::GREENWICH to a string without +pm
+    let fixed_up_prime_meridian = |ellipsoid: &Ellipsoid| {
+        if prime_meridian_given {
+            prime_meridian.clone()
+        } else {
+            PrimeMeridian::default_for(ellipsoid)
+        }
+    };
     let nadgrids = step.value("nadgrids");
     let towgs84 = step.value("towgs84");
     let datum_name_suffix = if !nadgrids.is_empty() {
@@ -1120,9 +1144,11 @@ fn build_datum(step: &Step, title: &str) -> Result<GeodeticReferenceFrame, Error
 
     if !radius.is_empty() {
         let radius: f64 = radius.parse().map_err(|_| unsupported("Invalid R value"))?;
+        let ellipsoid = sphere(radius, guess_body_name(radius, "")?);
+        let prime_meridian = fixed_up_prime_meridian(&ellipsoid);
         return Ok(frame(
             named_or(format!("{UNKNOWN}{datum_name_suffix}")),
-            sphere(radius),
+            ellipsoid,
             prime_meridian,
         ));
     }
@@ -1144,7 +1170,7 @@ fn build_datum(step: &Step, title: &str) -> Result<GeodeticReferenceFrame, Error
                 6267,
                 Ellipsoid {
                     identifiers: vec![epsg_identifier(7008)],
-                    ..two_axis_ellipsoid("Clarke 1866", 6378206.4, 6356583.8)
+                    ..two_axis_ellipsoid("Clarke 1866", 6378206.4, 6356583.8, EARTH.to_string())
                 },
                 PrimeMeridian::greenwich(),
             )),
@@ -1212,7 +1238,8 @@ fn build_datum(step: &Step, title: &str) -> Result<GeodeticReferenceFrame, Error
         } else {
             format!("{UNKNOWN}{datum_name_suffix}")
         };
-        frame(named_or(name), ellipsoid, prime_meridian.clone())
+        let prime_meridian = fixed_up_prime_meridian(&ellipsoid);
+        frame(named_or(name), ellipsoid, prime_meridian)
     };
     let inverse_of = |flattening: f64| {
         if flattening != 0.0 {
@@ -1226,7 +1253,12 @@ fn build_datum(step: &Step, title: &str) -> Result<GeodeticReferenceFrame, Error
         if !b_text.is_empty() {
             b = b_text.parse().map_err(|_| unsupported("Invalid b value"))?;
         }
-        return Ok(grf(identified_ellipsoid(two_axis_ellipsoid(UNKNOWN, a, b))));
+        return Ok(grf(identified_ellipsoid(two_axis_ellipsoid(
+            UNKNOWN,
+            a,
+            b,
+            guess_body_name(a, "")?,
+        ))));
     }
     if a > 0.0 && (inverse_flattening >= 0.0 || !rf_text.is_empty()) {
         if !rf_text.is_empty() {
@@ -1239,6 +1271,7 @@ fn build_datum(step: &Step, title: &str) -> Result<GeodeticReferenceFrame, Error
             Vec::new(),
             a,
             inverse_flattening,
+            guess_body_name(a, "")?,
         ))));
     }
     if a > 0.0 && !f_text.is_empty() {
@@ -1248,6 +1281,7 @@ fn build_datum(step: &Step, title: &str) -> Result<GeodeticReferenceFrame, Error
             Vec::new(),
             a,
             inverse_of(flattening),
+            guess_body_name(a, "")?,
         ))));
     }
     if a > 0.0 && !e_text.is_empty() {
@@ -1258,6 +1292,7 @@ fn build_datum(step: &Step, title: &str) -> Result<GeodeticReferenceFrame, Error
             Vec::new(),
             a,
             inverse_of(flattening),
+            guess_body_name(a, "")?,
         ))));
     }
     if a > 0.0 && !es_text.is_empty() {
@@ -1270,11 +1305,12 @@ fn build_datum(step: &Step, title: &str) -> Result<GeodeticReferenceFrame, Error
             Vec::new(),
             a,
             inverse_of(flattening),
+            guess_body_name(a, "")?,
         ))));
     }
     if a > 0.0 {
         // the sphere branch of buildDatum calls createGRF without Ellipsoid::identify
-        return Ok(grf(sphere(a)));
+        return Ok(grf(sphere(a, guess_body_name(a, "")?)));
     }
     for (text, key) in [
         (b_text, "b"),

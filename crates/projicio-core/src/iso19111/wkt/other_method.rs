@@ -22,7 +22,7 @@ use crate::projection::epsg_method::math::{msfn, tsfn};
 const PARAMETER_LATITUDE_FALSE_ORIGIN: i32 = 8821;
 const PARAMETER_LONGITUDE_FALSE_ORIGIN: i32 = 8822;
 const PARAMETER_LATITUDE_2ND_STD_PARALLEL: i32 = 8824;
-const PARAMETER_EASTING_FALSE_ORIGIN: i32 = 8826;
+pub(in crate::iso19111) const PARAMETER_EASTING_FALSE_ORIGIN: i32 = 8826;
 const PARAMETER_NORTHING_FALSE_ORIGIN: i32 = 8827;
 
 pub(in crate::iso19111) fn conversion_from_method_code(
@@ -390,6 +390,7 @@ mod tests {
             identifiers: Vec::new(),
             semi_major_axis: Measure::new(6378137.0, UnitOfMeasure::metre()),
             shape: EllipsoidShape::InverseFlattening(inverse_flattening),
+            celestial_body: crate::iso19111::datum::EARTH.to_string(),
         }
     }
 

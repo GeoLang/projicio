@@ -85,7 +85,9 @@ Refused, naming what is refused: a projection with a method projicio does not re
 geographic CRS, and any parameter a geographic or geocentric CRS does not consume, such as
 `+lon_wrap`. `|lat_0|` over 90 degrees and a `+k` that is not positive are refused with
 `PROJ_ERR_INVALID_OP_ILLEGAL_ARG_VALUE`, as `init.cpp` refuses them when `projinfo` builds the
-PJ. `+type=crs` is not required. Non-Earth radii are read as Earth ellipsoids. A seven-value `+towgs84` is read with the signs given: `projinfo` flips the
+PJ. `+type=crs` is not required. A radius or semi-major axis more than 0.7 % from the Earth's
+mean radius takes the celestial body proj.db gives that radius, and the prime meridian
+`Reference meridian` where `+pm` is absent, as `projinfo` reads it. A seven-value `+towgs84` is read with the signs given: `projinfo` flips the
 rotation signs of one that equals an EPSG Coordinate Frame transformation, and `cs2cs`, like
 projicio, does not.
 
@@ -169,8 +171,13 @@ and `create_coordinate_reference_system_of(CrsCode::Authority(..))` build IGNF:L
 ESRI conversion, which proj.db names unnamed, takes the CRS's name as projinfo writes it,
 and the 173 ESRI projected CRSs that proj.db defines by an ESRI WKT string are read from
 that WKT. Left out, as projicio's model has no spherical coordinate system: the 12 IAU_2015
-planetocentric CRSs of type "other" and the 119 IAU_2015 projected CRSs on them. proj.db's
-celestial body of an ellipsoid is not carried. PROJ:CRS84_TO_EPSG_4326 and the two other
+planetocentric CRSs of type "other" and the 119 IAU_2015 projected CRSs on them. An
+ellipsoid carries the name of its proj.db celestial body in `Ellipsoid::celestial_body`, and
+an ellipsoid read from WKT, PROJJSON or a PROJ string takes the body PROJ's
+`Ellipsoid::guessBodyName` gives it, `Non-Earth body` where no body of proj.db fits. WKT and
+PROJJSON write no body, as projinfo writes none. Operations between CRSs of two bodies
+raise as `createOperationsGeodToGeod` raises, without its `PROJ_IGNORE_CELESTIAL_BODY`
+override. PROJ:CRS84_TO_EPSG_4326 and the two other
 axis order reversals proj.db files as transformations build as conversions, as in PROJ,
 without their area of use, which projicio's `Conversion` has no field for.
 
@@ -826,9 +833,9 @@ tinshift steps, and an operation with another step raises `Error::UnsupportedCrs
 BoundCRS whose transformation has no TOWGS84 form, such as one from `+nadgrids`, raises as
 projinfo does. An ellipsoid PROJ has no name for is written with `+rf` even where PROJ
 writes `+b`.
-The search of `createProjectedCRSFromExisting` through proj.db's
-text definitions is not ported. It finds nothing with the EPSG authority, as only ESRI
-projected CRSs have one, and with every authority it misses those 146 current ESRI CRSs.
+A projected CRS that matches no registry CRS by name is searched for through
+proj.db's ESRI text definitions, as `createProjectedCRSFromExisting` searches them, which
+finds the 146 current ESRI CRSs defined by an ESRI WKT string.
 A name search that reaches one of IAU_2015's 12 geodetic CRSs on a spherical coordinate
 system raises `Error::NoSuchAuthorityCode`, as the registry does not hold them.
 

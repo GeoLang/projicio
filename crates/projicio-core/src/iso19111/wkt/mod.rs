@@ -15,7 +15,6 @@ pub(super) use database::{
 pub(super) use mappings::{
     MethodMapping, PARAM_NAME_CODES, PROJECTION_METHOD_MAPPINGS, ParamMapping,
 };
-pub(super) use methods::METHOD_TRANSVERSE_MERCATOR_SOUTH_ORIENTATED;
 pub(super) use methods::{
     METHOD_ALBERS_EQUAL_AREA, METHOD_AZIMUTHAL_EQUIDISTANT, METHOD_LAMBERT_AZIMUTHAL_EQUAL_AREA,
     METHOD_LAMBERT_CONIC_CONFORMAL_1SP, METHOD_LAMBERT_CONIC_CONFORMAL_2SP,
@@ -24,6 +23,10 @@ pub(super) use methods::{
     METHOD_POLAR_STEREOGRAPHIC_VARIANT_B, METHOD_TRANSVERSE_MERCATOR, mapping_by_code,
     mapping_by_wkt2_name,
 };
+pub(super) use methods::{
+    METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR, METHOD_TRANSVERSE_MERCATOR_SOUTH_ORIENTATED,
+    PARAMETER_FALSE_EASTING, parameter_measure, parameter_value_by_name_or_code,
+};
 pub(crate) use methods::{
     ProjectionByName, mapping_for_method, method_epsg_code, parameter_si_value,
     parameter_value_in_unit, projection_by_name, projection_step_text,
@@ -31,7 +34,8 @@ pub(crate) use methods::{
 pub(crate) use node::as_double;
 pub(super) use node::{WktNode, is_space, strip_quotes};
 pub(super) use other_method::{
-    conversion_from_mapping, conversion_from_method_code, conversion_from_method_name,
+    PARAMETER_EASTING_FALSE_ORIGIN, conversion_from_mapping, conversion_from_method_code,
+    conversion_from_method_name,
 };
 pub(super) use reader::{
     UtmZone, axis, bound_crs_from_nadgrids, bound_crs_from_towgs84,
@@ -42,7 +46,7 @@ pub(super) use reader::{
     starts_with_ignoring_case, transformation_for_bound_crs, utm_zone, wgs84_datum,
     wgs84_geographic_crs, with_meridian,
 };
-pub(super) use writer::demoted_projected_crs;
+pub(super) use writer::{demoted_projected_crs, esri_method_name_and_params};
 pub(crate) use writer::{nadgrids_filename, web_mercator_extension};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

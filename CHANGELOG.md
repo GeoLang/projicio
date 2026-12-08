@@ -6,6 +6,18 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-08: `Ellipsoid::celestial_body` holds the name of the body an ellipsoid is on:
+  proj.db's celestial body for a registry ellipsoid, and for one read from WKT, PROJJSON, a
+  PROJ string or GeoTIFF keys the body PROJ 9.9.0's `Ellipsoid::guessBodyName` gives it from
+  its name and semi-major axis, `Non-Earth body` where none fits. WKT reads a non-Earth
+  ellipsoid, where it raised, and a WKT CRS or PROJ string on one with no prime meridian
+  takes `Reference meridian`, as projinfo reads it. Operations between CRSs on two bodies
+  raise as `createOperationsGeodToGeod` raises, `IAU_2015:49900` to `EPSG:4326` among them,
+  where ballpark operations were built.
+- 2026-12-08: `Crs::identify_in` searches proj.db's ESRI text definitions, as the second
+  query of PROJ 9.9.0's `createProjectedCRSFromExisting` does, so a projected CRS named
+  `unknown` finds the ESRI CRS defined by an ESRI WKT string, ESRI:102005 at 90, as
+  `projinfo --identify` finds it. The registry keeps the base CRS of those 173 CRSs.
 - 2026-12-08: `Crs::from_user_input` and `Crs::from_user_input_with_proj4_init_rules` read a
   CRS from the text PROJ 9.9.0's io.cpp `createFromUserInput` reads, and `Transform` and
   `missing_grids` read their CRSs through them: PROJJSON, WKT, PROJ strings, OGC URNs, OGC CRS

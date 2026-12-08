@@ -48,9 +48,10 @@ use crate::iso19111::crs::{
     GeographicCrs, GeoidModel, ProjectedCrs, VerticalCrs, Wkt1CompoundForm,
 };
 use crate::iso19111::datum::{
-    DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
+    DatumEnsemble, DynamicFrame, EARTH, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
     GeodeticReferenceFrame, PrimeMeridian, UNKNOWN_ENGINEERING_DATUM, VerticalDatum,
     VerticalReferenceFrame, WKT1_GEOID_MODEL_DERIVED, ensemble_name_to_non_ensemble_name,
+    guess_body_name,
 };
 use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameTable, objects_named};
 use crate::iso19111::metadata::{
@@ -175,6 +176,7 @@ pub(in crate::iso19111) fn wgs84_datum() -> GeodeticReferenceFrame {
             identifiers: vec![epsg_identifier(7030)],
             semi_major_axis: Measure::new(6378137.0, UnitOfMeasure::metre()),
             shape: EllipsoidShape::InverseFlattening(298.257223563),
+            celestial_body: EARTH.to_string(),
         },
         prime_meridian: PrimeMeridian::greenwich(),
         dynamic: None,
@@ -650,11 +652,8 @@ impl Parser {
         let dynamic_node = node.look_for_child(&["DYNAMIC"]);
         let mut frame = match (geodetic_datum_node, vertical_datum_node) {
             (Some(geodetic_datum_node), _) => {
-                let geodetic = self.build_geodetic_reference_frame(
-                    geodetic_datum_node,
-                    &PrimeMeridian::greenwich(),
-                    None,
-                )?;
+                let geodetic =
+                    self.build_geodetic_reference_frame(geodetic_datum_node, None, None)?;
                 Some(VerticalReferenceFrame {
                     name: geodetic.name,
                     identifiers: Vec::new(),
@@ -1270,11 +1269,7 @@ impl Parser {
         let (name, identifiers) = self
             .build_properties(node, true)?
             .without_usage(&node.value)?;
-        // Ellipsoid::guessBodyName: within 0.7 % of the Earth's mean radius is the Earth
-        let earth_mean_radius = 6375000.0;
-        if (semi_major_axis.si_value() - earth_mean_radius).abs() >= 0.007 * earth_mean_radius {
-            return Err(unsupported("ellipsoid of a body other than the Earth"));
-        }
+        let celestial_body = guess_body_name(semi_major_axis.si_value(), &name)?;
         let shape = if inverse_flattening == 0.0 {
             EllipsoidShape::Sphere
         } else {
@@ -1285,6 +1280,7 @@ impl Parser {
             identifiers,
             semi_major_axis,
             shape,
+            celestial_body,
         })
     }
 
@@ -1387,9 +1383,11 @@ impl Parser {
     fn build_geodetic_reference_frame(
         &mut self,
         node: &WktNode,
-        prime_meridian: &PrimeMeridian,
+        given_prime_meridian: Option<&PrimeMeridian>,
         dynamic_node: Option<&WktNode>,
     ) -> Result<GeodeticReferenceFrame, Error> {
+        let greenwich = PrimeMeridian::greenwich();
+        let prime_meridian = given_prime_meridian.unwrap_or(&greenwich);
         let ellipsoid_node = node
             .look_for_child(&["ELLIPSOID", "SPHEROID"])
             .ok_or_else(|| parse_error("missing ELLIPSOID node"))?;
@@ -1481,6 +1479,10 @@ impl Parser {
         }
 
         let ellipsoid = self.build_ellipsoid(ellipsoid_node)?;
+        let prime_meridian = match given_prime_meridian {
+            Some(prime_meridian) => prime_meridian.clone(),
+            None => PrimeMeridian::default_for(&ellipsoid),
+        };
 
         if let Some(towgs84) = node.look_for_child(&["TOWGS84"]) {
             let count = towgs84.children.len();
@@ -1524,7 +1526,7 @@ impl Parser {
             anchor,
             anchor_epoch,
             ellipsoid,
-            prime_meridian: prime_meridian.clone(),
+            prime_meridian,
             dynamic,
         })
     }
@@ -1956,12 +1958,15 @@ impl Parser {
         if angular_unit.unit_type != UnitType::Angular {
             angular_unit = UnitOfMeasure::none();
         }
-        let prime_meridian = match node.look_for_child(&["PRIMEM", "PRIMEMERIDIAN"]) {
+        let given_prime_meridian = match node.look_for_child(&["PRIMEM", "PRIMEMERIDIAN"]) {
             Some(prime_meridian_node) => {
-                self.build_prime_meridian(prime_meridian_node, &angular_unit)?
+                Some(self.build_prime_meridian(prime_meridian_node, &angular_unit)?)
             }
-            None => PrimeMeridian::greenwich(),
+            None => None,
         };
+        let prime_meridian = given_prime_meridian
+            .clone()
+            .unwrap_or_else(PrimeMeridian::greenwich);
         if angular_unit.name.is_empty() {
             angular_unit = prime_meridian.longitude.unit.clone();
         }
@@ -1984,9 +1989,13 @@ impl Parser {
         }
 
         let datum = match (datum_node, ensemble_node) {
-            (Some(datum_node), _) => GeodeticDatum::ReferenceFrame(Arc::new(
-                self.build_geodetic_reference_frame(datum_node, &prime_meridian, dynamic_node)?,
-            )),
+            (Some(datum_node), _) => {
+                GeodeticDatum::ReferenceFrame(Arc::new(self.build_geodetic_reference_frame(
+                    datum_node,
+                    given_prime_meridian.as_ref(),
+                    dynamic_node,
+                )?))
+            }
             (None, Some(ensemble_node)) => GeodeticDatum::Ensemble(Arc::new(
                 self.build_datum_ensemble(ensemble_node, &prime_meridian)?,
             )),

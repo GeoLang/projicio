@@ -212,6 +212,7 @@ fn ellipsoid_from(
     semi_major_axis: f64,
     unit: UnitOfMeasure,
     shape: registry::EllipsoidShape,
+    celestial_body: &str,
 ) -> Ellipsoid {
     let shape = match shape {
         registry::EllipsoidShape::InverseFlattening(inverse_flattening) => {
@@ -231,6 +232,7 @@ fn ellipsoid_from(
         identifiers: object_identifiers(code),
         semi_major_axis: Measure::new(semi_major_axis, unit),
         shape,
+        celestial_body: celestial_body.to_string(),
     }
 }
 
@@ -242,6 +244,7 @@ pub fn create_ellipsoid(code: u32) -> Result<Ellipsoid, Error> {
         record.semi_major_axis,
         create_unit_of_measure(record.unit_code)?,
         record.shape,
+        record.celestial_body,
     ))
 }
 
@@ -255,6 +258,7 @@ pub(crate) fn create_ellipsoid_of(code: ObjectCode<'_>) -> Result<Ellipsoid, Err
             record.semi_major_axis,
             create_unit_of_measure_of(record.unit_code)?,
             record.shape,
+            record.celestial_body,
         ));
     };
     create_ellipsoid(epsg_code)
@@ -963,7 +967,7 @@ fn create_authority_crs(code: AuthorityCode<'_>) -> Result<Crs, Error> {
                 wkt1_compound_form: None,
             }))
         }
-        AuthorityCrsKind::ProjectedWkt(text) => {
+        AuthorityCrsKind::ProjectedWkt { text, .. } => {
             // factory.cpp createProjectedCRS keeps the base CRS, conversion and coordinate system that text_definition parses to
             let Crs::Projected(parsed) = Crs::from_wkt(text)? else {
                 return Err(unsupported(
@@ -1692,7 +1696,7 @@ pub fn create_coordinate_operation_from_urn(text: &str) -> Result<CoordinateOper
     create_coordinate_operation(operation_code(part.authority, part.code)?)
 }
 
-fn object_code<'a>(
+pub(crate) fn object_code<'a>(
     kind: &'static str,
     authority: &str,
     code: &'a str,

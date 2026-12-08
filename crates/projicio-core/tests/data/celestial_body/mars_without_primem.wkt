@@ -1,0 +1,1 @@
+GEOGCRS["x",DATUM["d",ELLIPSOID["e",3396190,0,LENGTHUNIT["metre",1]]],CS[ellipsoidal,2],AXIS["lat",north,ANGLEUNIT["degree",0.0174532925199433]],AXIS["lon",east,ANGLEUNIT["degree",0.0174532925199433]]]

@@ -668,6 +668,43 @@ fn crs_without_identifiers_is_identified_in_any_authority_as_projinfo_identifies
 }
 
 #[test]
+fn esri_projected_crs_named_unknown_is_found_through_its_text_definition_as_projinfo_finds_it() {
+    // projinfo --identify -o PROJJSON -q "$(cat <name>.json)" > <name>.projinfo.txt, the JSON being projinfo -o PROJJSON -q --single-line ESRI:<code> | jq -c 'del(.id) | .name="unknown"' for ESRI:102005, 102016 and 103881
+    for (name, expected) in [
+        (
+            "esri_usa_contiguous_equidistant_conic_named_unknown",
+            &["ESRI:102005 90"][..],
+        ),
+        (
+            "esri_north_pole_azimuthal_equidistant_named_unknown",
+            &["ESRI:102016 90", "ESRI:102429 90"],
+        ),
+        (
+            "esri_moon_2000_equidistant_cylindrical_named_unknown",
+            &["ESRI:103881 90"],
+        ),
+    ] {
+        let crs = Crs::from_projjson(&identify_data(&format!("{name}.json")))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let identified = identified_in_any_authority(name, &crs);
+        assert_eq!(
+            identified,
+            projinfo_matches(&identify_data(&format!("{name}.projinfo.txt"))),
+            "{name}"
+        );
+        assert_eq!(identified, expected, "{name}");
+    }
+
+    let name = "esri_usa_contiguous_equidistant_conic_named_unknown_esri_wkt";
+    let crs = Crs::from_wkt(identify_data(&format!("{name}.wkt")).trim_end()).unwrap();
+    // projinfo --identify -o WKT1_ESRI -q --single-line "$(cat <name>.wkt)" > <name>.projinfo.txt, the WKT being projinfo -o WKT1_ESRI -q --single-line ESRI:102005 renamed unknown
+    assert_eq!(
+        identified_in_any_authority(name, &crs),
+        projinfo_matches(&identify_data(&format!("{name}.projinfo.txt")))
+    );
+}
+
+#[test]
 fn ellipsoid_alone_finds_the_geodetic_crs_of_every_authority_in_proj_db_order() {
     for (proj_string, name, count) in [
         ("+proj=longlat +ellps=GRS80 +type=crs", "longlat_grs80", 287),

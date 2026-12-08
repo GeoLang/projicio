@@ -7,7 +7,7 @@ use super::common::{Measure, UnitOfMeasure, UnitType};
 use super::coordinate_system::EllipsoidalCs;
 use super::crs::{Crs, GeographicCrs, ProjectedCrs};
 use super::datum::{
-    Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
+    EARTH, Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
 };
 use super::metadata::{EPSG, is_equivalent_name};
 use super::operation::{Conversion, OperationParameter, OperationParameterValue, ParameterValue};
@@ -248,6 +248,7 @@ fn geographic_crs(attributes: &Attributes) -> Result<Option<GeographicCrs>, Erro
             identifiers: Vec::new(),
             semi_major_axis: metres(radius),
             shape,
+            celestial_body: EARTH.to_string(),
         },
         prime_meridian: PrimeMeridian {
             name: prime_meridian_name.to_string(),

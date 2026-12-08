@@ -1,0 +1,16 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "Conversion",
+  "name": "OGC:CRS84 to WGS 84",
+  "method": {
+    "name": "Axis Order Reversal (2D)",
+    "id": {
+      "authority": "EPSG",
+      "code": 9843
+    }
+  },
+  "id": {
+    "authority": "PROJ",
+    "code": "CRS84_TO_EPSG_4326"
+  }
+}

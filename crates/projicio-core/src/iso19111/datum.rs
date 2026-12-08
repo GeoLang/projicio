@@ -2,9 +2,15 @@
 
 use std::sync::Arc;
 
+use crate::Error;
+use crate::operation_factory::OperationAuthority;
+use crate::registry;
+
+use super::authority_factory::{create_ellipsoid_of, object_code};
 use super::common::{
     DEFAULT_MAX_RELATIVE_ERROR, Measure, ObjectDomain, UnitOfMeasure, names_are_equivalent,
 };
+use super::identify::{NameSearch, NameTable, objects_named};
 use super::metadata::{EPSG, Identifier, is_equivalent_name};
 use super::wkt::{
     geodetic_datum_aliases_of_code, geodetic_datum_aliases_of_name, geodetic_datum_official_name,
@@ -17,12 +23,61 @@ pub enum EllipsoidShape {
     SemiMinorAxis(Measure),
 }
 
+// datum.cpp Ellipsoid::EARTH and datum_internal.hpp NON_EARTH_BODY, the body proj gives an ellipsoid whose body it cannot name
+pub const EARTH: &str = "Earth";
+pub const NON_EARTH_BODY: &str = "Non-Earth body";
+// datum_internal.hpp REL_ERROR_FOR_SAME_CELESTIAL_BODY
+pub(crate) const SAME_CELESTIAL_BODY_RELATIVE_ERROR: f64 = 0.007;
+
+fn body_of_semi_major_axis(semi_major_axis: f64) -> Option<&'static str> {
+    // AuthorityFactory::identifyBodyFromSemiMajorAxis, where sqlite gives a zero rel_error as the text 0.0, so its case of one exact match among several never applies
+    let mut names = registry::celestial_bodies()
+        .iter()
+        .filter(|body| {
+            (body.semi_major_axis - semi_major_axis).abs() / body.semi_major_axis
+                <= SAME_CELESTIAL_BODY_RELATIVE_ERROR
+        })
+        .map(|body| body.name);
+    let first = names.next()?;
+    names.all(|name| name == first).then_some(first)
+}
+
+pub(crate) fn guess_body_name(semi_major_axis: f64, ellipsoid_name: &str) -> Result<String, Error> {
+    // Ellipsoid::guessBodyName with a database context
+    let earth_mean_radius = 6375000.0;
+    if (semi_major_axis - earth_mean_radius).abs()
+        < SAME_CELESTIAL_BODY_RELATIVE_ERROR * earth_mean_radius
+    {
+        return Ok(EARTH.to_string());
+    }
+    if !ellipsoid_name.is_empty() {
+        let search = NameSearch {
+            authority: OperationAuthority::Any,
+            approximate: true,
+            limit: Some(1),
+        };
+        if let Some(row) = objects_named(NameTable::Ellipsoid, ellipsoid_name, search).first() {
+            let ellipsoid =
+                create_ellipsoid_of(object_code("ellipsoid", row.code_space, row.code)?)?;
+            if (semi_major_axis - ellipsoid.semi_major_axis.si_value()).abs()
+                < SAME_CELESTIAL_BODY_RELATIVE_ERROR * semi_major_axis
+            {
+                return Ok(ellipsoid.celestial_body);
+            }
+        }
+    }
+    Ok(body_of_semi_major_axis(semi_major_axis)
+        .unwrap_or(NON_EARTH_BODY)
+        .to_string())
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ellipsoid {
     pub name: String,
     pub identifiers: Vec<Identifier>,
     pub semi_major_axis: Measure,
     pub shape: EllipsoidShape,
+    pub celestial_body: String,
 }
 
 impl Ellipsoid {
@@ -137,6 +192,18 @@ impl PrimeMeridian {
         Self {
             name: "Greenwich".to_string(),
             identifiers: vec![Identifier::new(EPSG, "8901")],
+            longitude: Measure::new(0.0, UnitOfMeasure::degree()),
+        }
+    }
+
+    pub(crate) fn default_for(ellipsoid: &Ellipsoid) -> Self {
+        // io.cpp fixupPrimeMeridan gives a non-Earth ellipsoid PrimeMeridian::REFERENCE_MERIDIAN where no prime meridian is given
+        if ellipsoid.celestial_body == EARTH {
+            return Self::greenwich();
+        }
+        Self {
+            name: "Reference meridian".to_string(),
+            identifiers: Vec::new(),
             longitude: Measure::new(0.0, UnitOfMeasure::degree()),
         }
     }

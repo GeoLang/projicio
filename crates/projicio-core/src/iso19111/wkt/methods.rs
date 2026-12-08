@@ -24,7 +24,7 @@ pub(super) const METHOD_LAMBERT_CONIC_CONFORMAL_2SP_MICHIGAN: i32 = 1051;
 pub(in crate::iso19111) const METHOD_MERCATOR_VARIANT_A: i32 = 9804;
 pub(in crate::iso19111) const METHOD_MERCATOR_VARIANT_B: i32 = 9805;
 pub(super) const METHOD_MERCATOR_SPHERICAL: i32 = 1026;
-pub(super) const METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR: i32 = 1024;
+pub(in crate::iso19111) const METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR: i32 = 1024;
 pub(in crate::iso19111) const METHOD_POLAR_STEREOGRAPHIC_VARIANT_A: i32 = 9810;
 pub(in crate::iso19111) const METHOD_POLAR_STEREOGRAPHIC_VARIANT_B: i32 = 9829;
 pub(super) const METHOD_HOTINE_OBLIQUE_MERCATOR_VARIANT_A: i32 = 9812;
@@ -47,7 +47,7 @@ pub(super) const METHOD_POSITION_VECTOR_GEOGRAPHIC_3D: i32 = 1037;
 pub(super) const PARAMETER_LATITUDE_OF_NATURAL_ORIGIN: i32 = 8801;
 pub(super) const PARAMETER_LONGITUDE_OF_NATURAL_ORIGIN: i32 = 8802;
 pub(super) const PARAMETER_SCALE_FACTOR_AT_NATURAL_ORIGIN: i32 = 8805;
-pub(super) const PARAMETER_FALSE_EASTING: i32 = 8806;
+pub(in crate::iso19111) const PARAMETER_FALSE_EASTING: i32 = 8806;
 pub(super) const PARAMETER_FALSE_NORTHING: i32 = 8807;
 pub(super) const PARAMETER_AZIMUTH_PROJECTION_CENTRE: i32 = 8813;
 pub(super) const PARAMETER_ANGLE_RECTIFIED_TO_SKEW_GRID: i32 = 8814;
@@ -527,7 +527,10 @@ pub(super) fn parameter_value_by_code(
         .map(|value| &value.value)
 }
 
-pub(super) fn parameter_measure(values: &[OperationParameterValue], code: i32) -> Option<&Measure> {
+pub(in crate::iso19111) fn parameter_measure(
+    values: &[OperationParameterValue],
+    code: i32,
+) -> Option<&Measure> {
     // SingleOperation::parameterValueMeasure(epsg_code)
     match parameter_value_by_code(values, code)? {
         ParameterValue::Measure(measure) => Some(measure),
@@ -549,7 +552,7 @@ pub(crate) fn parameter_value_in_unit(
     parameter_measure(values, code).map_or(0.0, |measure| measure.convert_to_unit(unit))
 }
 
-pub(super) fn parameter_value_by_name_or_code<'a>(
+pub(in crate::iso19111) fn parameter_value_by_name_or_code<'a>(
     values: &'a [OperationParameterValue],
     name: &str,
     code: i32,

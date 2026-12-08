@@ -1008,16 +1008,15 @@ fn write_parameter_value(
     Ok(())
 }
 
-fn esri_method_name_and_params(
+pub(in crate::iso19111) fn esri_method_name_and_params(
     conversion: &Conversion,
     method_name: &str,
     method_code: i32,
-    context: &ConversionContext,
+    target_name: &str,
 ) -> Option<(&'static str, &'static [EsriParamMapping])> {
     // getESRIMethodNameAndParams
     let mapping = esri_mapping(method_name, method_code)?;
     let values = &conversion.parameter_values;
-    let target_name = context.projected_crs_name;
     let contains = |text: &str, needle: &str| {
         text.to_ascii_lowercase()
             .contains(&needle.to_ascii_lowercase())
@@ -1210,9 +1209,12 @@ fn write_conversion(
 
     let values = &conversion.parameter_values;
     if !wkt2 && f.use_esri_dialect {
-        if let Some((esri_name, params)) =
-            esri_method_name_and_params(conversion, method_name, method_code, context)
-        {
+        if let Some((esri_name, params)) = esri_method_name_and_params(
+            conversion,
+            method_name,
+            method_code,
+            context.projected_crs_name,
+        ) {
             f.start_node("PROJECTION", false);
             f.add_quoted_string(esri_name);
             f.end_node();

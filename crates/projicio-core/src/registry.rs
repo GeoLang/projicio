@@ -23,13 +23,13 @@ use projicio_epsg_format::{
     SECTION_AUTHORITY_CRS, SECTION_AUTHORITY_ELLIPSOID, SECTION_AUTHORITY_EXTENT,
     SECTION_AUTHORITY_GEODETIC_DATUM, SECTION_AUTHORITY_PREFERENCE,
     SECTION_AUTHORITY_PRIME_MERIDIAN, SECTION_AUTHORITY_UNIT_OF_MEASURE,
-    SECTION_AUTHORITY_VERTICAL_DATUM, SECTION_CONVERSION, SECTION_COORDINATE_OPERATION,
-    SECTION_COORDINATE_SYSTEM, SECTION_CRS, SECTION_CRS_DEFINITION, SECTION_DATUM,
-    SECTION_DATUM_ALIAS, SECTION_ELLIPSOID, SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE,
-    SECTION_EXTENT, SECTION_GRID_RESOURCE, SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS,
-    SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS,
-    SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION,
-    read,
+    SECTION_AUTHORITY_VERTICAL_DATUM, SECTION_CELESTIAL_BODY, SECTION_CONVERSION,
+    SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM, SECTION_CRS, SECTION_CRS_DEFINITION,
+    SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID, SECTION_ENGINEERING_DATUM,
+    SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE, SECTION_NKG_EXTENT,
+    SECTION_NKG_GEODETIC_CRS, SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN,
+    SECTION_PROJ_COMPOUND_CRS, SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE,
+    SECTION_VERTICAL_DATUM, VERSION, read,
 };
 use std::sync::OnceLock;
 use thiserror::Error;
@@ -39,12 +39,12 @@ pub use projicio_epsg_format::records::{
     AuthorityCoordinateSystemRecord, AuthorityCrsKind, AuthorityCrsRecord,
     AuthorityEllipsoidRecord, AuthorityExtentRecord, AuthorityGeodeticDatumRecord, AuthorityMethod,
     AuthorityPreferenceRecord, AuthorityPrimeMeridianRecord, AuthorityUnitRecord,
-    AuthorityVerticalDatumRecord, Axis, ConversionRecord, CoordinateSystemKind,
-    CoordinateSystemRecord, CrsCode, CrsDefinitionKind, CrsDefinitionRecord, DatumEnsemble,
-    DatumRecord, EllipsoidRecord, EllipsoidShape, EngineeringDatumRecord, ExtentCode,
-    GeodeticCrsType, GridAlternativeRecord, GridFileReference, HelmertParameters, Measure,
-    MeasuredVector, NkgDatum, NkgExtentRecord, NkgGeodeticCrsRecord, ObjectCode, OperationCode,
-    OperationKind, OperationMethod, OperationRecord, OperationStep, ParameterValue,
+    AuthorityVerticalDatumRecord, Axis, CelestialBodyRecord, ConversionRecord,
+    CoordinateSystemKind, CoordinateSystemRecord, CrsCode, CrsDefinitionKind, CrsDefinitionRecord,
+    DatumEnsemble, DatumRecord, EllipsoidRecord, EllipsoidShape, EngineeringDatumRecord,
+    ExtentCode, GeodeticCrsType, GridAlternativeRecord, GridFileReference, HelmertParameters,
+    Measure, MeasuredVector, NkgDatum, NkgExtentRecord, NkgGeodeticCrsRecord, ObjectCode,
+    OperationCode, OperationKind, OperationMethod, OperationRecord, OperationStep, ParameterValue,
     PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection, StepReference, SupersessionRecord,
     TransformationParameters, UnitKind, UnitRecord, VerticalDatumRecord,
 };
@@ -314,6 +314,10 @@ pub fn authority_crs(code: AuthorityCode<'_>) -> Option<&'static AuthorityCrsRec
 
 pub fn authority_crs_definitions() -> &'static [AuthorityCrsRecord<'static>] {
     &registry().authority_crs
+}
+
+pub fn celestial_bodies() -> &'static [CelestialBodyRecord<'static>] {
+    &registry().celestial_bodies
 }
 
 pub fn allowed_authorities(source_authority: &str, target_authority: &str) -> Vec<&'static str> {
@@ -620,6 +624,7 @@ struct Registry {
     authority_crs: Vec<AuthorityCrsRecord<'static>>,
     authority_extents: Vec<Extent>,
     authority_preferences: Vec<AuthorityPreferenceRecord<'static>>,
+    celestial_bodies: Vec<CelestialBodyRecord<'static>>,
 }
 
 impl Registry {
@@ -879,6 +884,9 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
     let authority_preferences = decode_section(&table, SECTION_AUTHORITY_PREFERENCE, |reader| {
         AuthorityPreferenceRecord::decode(reader, &strings)
     })?;
+    let celestial_bodies = decode_section(&table, SECTION_CELESTIAL_BODY, |reader| {
+        CelestialBodyRecord::decode(reader, &strings)
+    })?;
     require_sorted(
         authority_units.iter().map(|unit| unit.code),
         SECTION_AUTHORITY_UNIT_OF_MEASURE,
@@ -967,6 +975,7 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
         authority_crs,
         authority_extents,
         authority_preferences,
+        celestial_bodies,
     })
 }
 
@@ -1298,6 +1307,10 @@ mod tests {
         assert_eq!(
             registry.authority_preferences.len(),
             provenance_count("authority_preferences")
+        );
+        assert_eq!(
+            registry.celestial_bodies.len(),
+            provenance_count("celestial_bodies")
         );
     }
 

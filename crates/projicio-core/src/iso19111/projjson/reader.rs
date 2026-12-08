@@ -21,7 +21,7 @@ use crate::iso19111::crs::{
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
     GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
-    WKT1_GEOID_MODEL_DERIVED,
+    WKT1_GEOID_MODEL_DERIVED, guess_body_name,
 };
 use crate::iso19111::metadata::{
     EPSG, Extent, GeographicBoundingBox, Identifier, TemporalExtent, VerticalExtent,
@@ -533,19 +533,25 @@ fn build_ellipsoid(j: &Object) -> Result<Ellipsoid, Error> {
         } else {
             return Err(parse_error("Missing semi_minor_axis or inverse_flattening"));
         };
+        let celestial_body = guess_body_name(semi_major_axis.si_value(), &name)?;
         return Ok(Ellipsoid {
             name,
             identifiers,
             semi_major_axis,
             shape,
+            celestial_body,
         });
     }
     if j.contains_key("radius") {
+        let radius = get_value_in_unit(j, "radius", UnitOfMeasure::metre())?;
+        // io.cpp JSONParser::buildEllipsoid guesses the body of a sphere without its name
+        let celestial_body = guess_body_name(radius.si_value(), "")?;
         return Ok(Ellipsoid {
             name,
             identifiers,
-            semi_major_axis: get_value_in_unit(j, "radius", UnitOfMeasure::metre())?,
+            semi_major_axis: radius,
             shape: EllipsoidShape::Sphere,
+            celestial_body,
         });
     }
     Err(parse_error("Missing semi_major_axis or radius"))

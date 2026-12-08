@@ -41,8 +41,9 @@ use crate::iso19111::crs::{
     VerticalCrs,
 };
 use crate::iso19111::datum::{
-    Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum, GeodeticReferenceFrame,
+    EARTH, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum, GeodeticReferenceFrame,
     PrimeMeridian, UNKNOWN_ENGINEERING_DATUM, VerticalDatum, VerticalReferenceFrame,
+    guess_body_name,
 };
 use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameSearch, NameTable, objects_named};
 use crate::iso19111::metadata::{EPSG, Identifier, is_equivalent_name};
@@ -1659,12 +1660,12 @@ fn geographic_crs(parameters: &GeographicParameters) -> Result<GeographicCrs, Er
     } else {
         EllipsoidShape::Sphere
     };
-    let earth_radius = 6378137.0;
-    let is_earth = (parameters.semi_major - earth_radius).abs() <= 0.005 * earth_radius;
+    // c_api.cpp createGeodeticReferenceFrame, which gdal's OGRSpatialReference::SetGeogCS reaches
+    let celestial_body = guess_body_name(parameters.semi_major, "")?;
     let prime_meridian_name = match &parameters.prime_meridian_name {
         Some(name) => name.clone(),
         None if parameters.prime_meridian_offset != 0.0 => "unnamed".to_string(),
-        None if is_earth => "Greenwich".to_string(),
+        None if celestial_body == EARTH => "Greenwich".to_string(),
         None => "Reference meridian".to_string(),
     };
     let datum_name = datum_name_from_wkt1(parameters.datum_name.as_deref().unwrap_or("unnamed"))?;
@@ -1680,6 +1681,7 @@ fn geographic_crs(parameters: &GeographicParameters) -> Result<GeographicCrs, Er
             identifiers: Vec::new(),
             semi_major_axis: Measure::new(parameters.semi_major, UnitOfMeasure::metre()),
             shape,
+            celestial_body,
         },
         prime_meridian: PrimeMeridian {
             name: prime_meridian_name,

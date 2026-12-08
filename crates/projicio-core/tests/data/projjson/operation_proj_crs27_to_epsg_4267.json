@@ -1,0 +1,16 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "Conversion",
+  "name": "OGC:CRS27 to NAD27",
+  "method": {
+    "name": "Axis Order Reversal (2D)",
+    "id": {
+      "authority": "EPSG",
+      "code": 9843
+    }
+  },
+  "id": {
+    "authority": "PROJ",
+    "code": "CRS27_TO_EPSG_4267"
+  }
+}

@@ -17,12 +17,12 @@ use projicio_epsg_format::records::{
     AuthorityCoordinateSystemRecord, AuthorityCrsKind, AuthorityCrsRecord,
     AuthorityEllipsoidRecord, AuthorityExtentRecord, AuthorityGeodeticDatumRecord, AuthorityMethod,
     AuthorityPreferenceRecord, AuthorityPrimeMeridianRecord, AuthorityUnitRecord,
-    AuthorityVerticalDatumRecord, Axis, ConversionRecord, CoordinateSystemKind,
-    CoordinateSystemRecord, CrsCode, CrsDefinitionKind, CrsDefinitionRecord, DatumEnsemble,
-    DatumRecord, EllipsoidRecord, EllipsoidShape, EngineeringDatumRecord, ExtentCode,
-    GeodeticCrsType, GridAlternativeRecord, GridFileReference, HelmertParameters, Measure,
-    MeasuredVector, NkgDatum, NkgExtentRecord, NkgGeodeticCrsRecord, ObjectCode, OperationCode,
-    OperationKind, OperationMethod, OperationRecord, OperationStep, ParameterValue,
+    AuthorityVerticalDatumRecord, Axis, CelestialBodyRecord, ConversionRecord,
+    CoordinateSystemKind, CoordinateSystemRecord, CrsCode, CrsDefinitionKind, CrsDefinitionRecord,
+    DatumEnsemble, DatumRecord, EllipsoidRecord, EllipsoidShape, EngineeringDatumRecord,
+    ExtentCode, GeodeticCrsType, GridAlternativeRecord, GridFileReference, HelmertParameters,
+    Measure, MeasuredVector, NkgDatum, NkgExtentRecord, NkgGeodeticCrsRecord, ObjectCode,
+    OperationCode, OperationKind, OperationMethod, OperationRecord, OperationStep, ParameterValue,
     PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection, StepReference, StringIndex,
     SupersessionRecord, TransformationParameters, UnitKind, UnitRecord, VerticalDatumRecord,
 };
@@ -32,13 +32,13 @@ use projicio_epsg_format::{
     SECTION_AUTHORITY_CRS, SECTION_AUTHORITY_ELLIPSOID, SECTION_AUTHORITY_EXTENT,
     SECTION_AUTHORITY_GEODETIC_DATUM, SECTION_AUTHORITY_PREFERENCE,
     SECTION_AUTHORITY_PRIME_MERIDIAN, SECTION_AUTHORITY_UNIT_OF_MEASURE,
-    SECTION_AUTHORITY_VERTICAL_DATUM, SECTION_CONVERSION, SECTION_COORDINATE_OPERATION,
-    SECTION_COORDINATE_SYSTEM, SECTION_CRS, SECTION_CRS_DEFINITION, SECTION_DATUM,
-    SECTION_DATUM_ALIAS, SECTION_ELLIPSOID, SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE,
-    SECTION_EXTENT, SECTION_GRID_RESOURCE, SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS,
-    SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS,
-    SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION,
-    write,
+    SECTION_AUTHORITY_VERTICAL_DATUM, SECTION_CELESTIAL_BODY, SECTION_CONVERSION,
+    SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM, SECTION_CRS, SECTION_CRS_DEFINITION,
+    SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID, SECTION_ENGINEERING_DATUM,
+    SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE, SECTION_NKG_EXTENT,
+    SECTION_NKG_GEODETIC_CRS, SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN,
+    SECTION_PROJ_COMPOUND_CRS, SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE,
+    SECTION_VERTICAL_DATUM, VERSION, write,
 };
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, Row};
@@ -190,6 +190,7 @@ fn main() {
         authority_crs: selection.authority.crs.len(),
         authority_extents: selection.authority_extents.len(),
         authority_preferences: selection.authority_preferences.len(),
+        celestial_bodies: selection.celestial_bodies.len(),
     };
 
     let provenance = Provenance {
@@ -723,6 +724,7 @@ struct EpsgTables {
     authority_crs: BTreeMap<AuthorityCode<'static>, AuthorityCrsRecord<'static>>,
     authority_extents: BTreeMap<AuthorityCode<'static>, AuthorityExtentRecord<'static>>,
     authority_preferences: Vec<AuthorityPreferenceRecord<'static>>,
+    celestial_bodies: Vec<CelestialBodyRecord<'static>>,
 }
 
 fn load_epsg_tables(connection: &Connection) -> EpsgTables {
@@ -820,6 +822,7 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
         authority_crs: load_authority_crs(connection),
         authority_extents: load_authority_extents(connection),
         authority_preferences: load_authority_preferences(connection),
+        celestial_bodies: load_celestial_bodies(connection),
     }
 }
 
@@ -973,10 +976,12 @@ fn load_ellipsoids(connection: &Connection) -> BTreeMap<u32, EllipsoidRecord<'st
     let mut ellipsoids = BTreeMap::new();
     for_each_row(
         connection,
-        "SELECT code, name, semi_major_axis, uom_auth_name, uom_code, inv_flattening,
-                semi_minor_axis
+        "SELECT ellipsoid.code, ellipsoid.name, ellipsoid.semi_major_axis, uom_auth_name,
+                uom_code, inv_flattening, semi_minor_axis, celestial_body.name
          FROM ellipsoid
-         WHERE auth_name = 'EPSG'",
+         JOIN celestial_body ON celestial_body.auth_name = celestial_body_auth_name
+             AND celestial_body.code = celestial_body_code
+         WHERE ellipsoid.auth_name = 'EPSG'",
         |row| {
             let code = column_code(row, 0);
             let ellipsoid = EllipsoidRecord {
@@ -985,6 +990,7 @@ fn load_ellipsoids(connection: &Connection) -> BTreeMap<u32, EllipsoidRecord<'st
                 semi_major_axis: column_number(row, 2),
                 unit_code: required_epsg_reference(row, 3),
                 shape: read_ellipsoid_shape(row, 5, ObjectCode::Epsg(code)),
+                celestial_body: column_text(row, 7),
             };
             insert_unique(&mut ellipsoids, code, ellipsoid, "ellipsoid");
         },
@@ -1924,10 +1930,13 @@ fn load_authority_ellipsoids(
     for_each_row(
         connection,
         &format!(
-            "SELECT auth_name, code, name, semi_major_axis, uom_auth_name, uom_code,
-                    inv_flattening, semi_minor_axis
+            "SELECT ellipsoid.auth_name, ellipsoid.code, ellipsoid.name,
+                    ellipsoid.semi_major_axis, uom_auth_name, uom_code, inv_flattening,
+                    semi_minor_axis, celestial_body.name
              FROM ellipsoid
-             WHERE auth_name IN {}",
+             JOIN celestial_body ON celestial_body.auth_name = celestial_body_auth_name
+                 AND celestial_body.code = celestial_body_code
+             WHERE ellipsoid.auth_name IN {}",
             sql_list(&OBJECT_AUTHORITIES)
         ),
         |row| {
@@ -1938,6 +1947,7 @@ fn load_authority_ellipsoids(
                 semi_major_axis: column_number(row, 3),
                 unit_code: required_object_reference(row, 4),
                 shape: read_ellipsoid_shape(row, 6, code),
+                celestial_body: column_text(row, 8),
             };
             insert_unique(&mut ellipsoids, code, ellipsoid, "ellipsoid");
         },
@@ -2224,10 +2234,14 @@ fn load_authority_crs(
              WHERE auth_name IN {authorities}"
         ),
         |row| {
+            let base_crs_code = crs_code(column_text(row, 5), column_code_text(row, 6));
             let kind = match column_optional_text(row, 9) {
-                Some(text) => AuthorityCrsKind::ProjectedWkt(text),
+                Some(text) => AuthorityCrsKind::ProjectedWkt {
+                    text,
+                    base_crs_code,
+                },
                 None => AuthorityCrsKind::Projected {
-                    base_crs_code: crs_code(column_text(row, 5), column_code_text(row, 6)),
+                    base_crs_code,
                     conversion_code: required_object_reference(row, 7),
                     coordinate_system_code: required_object_reference(row, 3),
                 },
@@ -2356,6 +2370,21 @@ fn load_authority_preferences(connection: &Connection) -> Vec<AuthorityPreferenc
     preferences
 }
 
+fn load_celestial_bodies(connection: &Connection) -> Vec<CelestialBodyRecord<'static>> {
+    let mut bodies = Vec::new();
+    for_each_row(
+        connection,
+        "SELECT name, semi_major_axis FROM celestial_body ORDER BY auth_name, code",
+        |row| {
+            bodies.push(CelestialBodyRecord {
+                name: column_text(row, 0),
+                semi_major_axis: column_number(row, 1),
+            });
+        },
+    );
+    bodies
+}
+
 struct Selection<'t> {
     units: Vec<&'t UnitRecord<'static>>,
     ellipsoids: Vec<&'t EllipsoidRecord<'static>>,
@@ -2377,6 +2406,7 @@ struct Selection<'t> {
     authority: AuthorityObjects<'t>,
     authority_extents: Vec<&'t AuthorityExtentRecord<'static>>,
     authority_preferences: &'t [AuthorityPreferenceRecord<'static>],
+    celestial_bodies: &'t [CelestialBodyRecord<'static>],
 }
 
 struct AuthorityObjects<'t> {
@@ -2451,7 +2481,7 @@ fn select_authority_objects(tables: &EpsgTables) -> AuthorityObjects<'_> {
                 vertical_datum_codes.push(datum_code);
                 coordinate_system_codes.push(coordinate_system_code);
             }
-            AuthorityCrsKind::ProjectedWkt(_) | AuthorityCrsKind::Compound { .. } => {}
+            AuthorityCrsKind::ProjectedWkt { .. } | AuthorityCrsKind::Compound { .. } => {}
         }
     }
 
@@ -2899,6 +2929,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         authority,
         authority_extents,
         authority_preferences: &tables.authority_preferences,
+        celestial_bodies: &tables.celestial_bodies,
     }
 }
 
@@ -3162,6 +3193,17 @@ fn encode_string_referencing_sections(
             record_count: selection.authority_preferences.len(),
             payload: selection
                 .authority_preferences
+                .iter()
+                .fold(Vec::new(), |mut out, record| {
+                    record.encode(&mut out, strings);
+                    out
+                }),
+        },
+        Section {
+            tag: SECTION_CELESTIAL_BODY,
+            record_count: selection.celestial_bodies.len(),
+            payload: selection
+                .celestial_bodies
                 .iter()
                 .fold(Vec::new(), |mut out, record| {
                     record.encode(&mut out, strings);
@@ -3504,6 +3546,7 @@ struct Counts {
     authority_crs: usize,
     authority_extents: usize,
     authority_preferences: usize,
+    celestial_bodies: usize,
 }
 
 fn write_file(path: &Path, contents: &[u8]) {

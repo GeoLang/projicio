@@ -166,14 +166,17 @@ struct PreparedAreas {
 pub struct CrsToCrsOptions {
     pub allow_ballpark: bool,
     pub only_best: bool,
+    // proj_context_use_proj4_init_rules, which lets a PROJ string CRS read +init=epsg: and +init=IGNF:
+    pub proj4_init_rules: bool,
 }
 
 impl Default for CrsToCrsOptions {
     fn default() -> Self {
-        // proj_create_crs_to_crs_from_pj with no ALLOW_BALLPARK or ONLY_BEST option and PROJ's shipped proj.ini, whose only_best_default is off
+        // proj_create_crs_to_crs_from_pj with no ALLOW_BALLPARK or ONLY_BEST option, PROJ's shipped proj.ini, whose only_best_default is off, and a context with no PROJ.4 init rules
         Self {
             allow_ballpark: true,
             only_best: false,
+            proj4_init_rules: false,
         }
     }
 }

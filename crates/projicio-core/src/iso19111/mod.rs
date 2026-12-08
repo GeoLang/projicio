@@ -12,6 +12,7 @@ mod identify;
 pub mod metadata;
 pub mod method_and_parameter_codes;
 pub mod operation;
+pub(crate) mod proj_init;
 pub(crate) mod proj_pipeline;
 mod proj_string;
 mod projjson;

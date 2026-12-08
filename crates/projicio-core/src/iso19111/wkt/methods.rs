@@ -17,7 +17,7 @@ use crate::iso19111::operation::{
 use crate::iso19111::proj_string_number;
 
 pub(in crate::iso19111) const METHOD_TRANSVERSE_MERCATOR: i32 = 9807;
-pub(super) const METHOD_TRANSVERSE_MERCATOR_SOUTH_ORIENTATED: i32 = 9808;
+pub(in crate::iso19111) const METHOD_TRANSVERSE_MERCATOR_SOUTH_ORIENTATED: i32 = 9808;
 pub(in crate::iso19111) const METHOD_LAMBERT_CONIC_CONFORMAL_1SP: i32 = 9801;
 pub(in crate::iso19111) const METHOD_LAMBERT_CONIC_CONFORMAL_2SP: i32 = 9802;
 pub(super) const METHOD_LAMBERT_CONIC_CONFORMAL_2SP_MICHIGAN: i32 = 1051;

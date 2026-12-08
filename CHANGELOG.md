@@ -6,6 +6,26 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-08: `Crs::from_proj_string_with_proj4_init_rules` and `CrsToCrsOptions {
+  proj4_init_rules: true }` read `+init=epsg:` and `+init=IGNF:` CRSs as PROJ 9.9.0's io.cpp
+  does under the PROJ.4 init rules: the registry CRS under the title, in longitude, latitude
+  or easting, northing order, or the string it exports followed by the other parameters.
+  `Crs::from_proj_string` expands `+init=` from PROJ's init files, `+init=nad27:3501`. The
+  library never reads `PROJ_USE_PROJ4_INIT_RULES`. projicio-cli reads it, and turns the rules
+  on when it is unset, as cs2cs does.
+- 2026-12-08: `Crs::from_proj_string` reads every projection name PROJ 9.9.0 runs, picking the
+  method from PROJ's parammappings table, or naming it `PROJ <name>` where the table has none,
+  and keeps the parameters the projection reads. Operations through a method with no EPSG
+  projection, Robinson, Mollweide or Bonne among them, run the PROJ string the conversion
+  writes, as PROJ does.
+- 2026-12-08: Operations through a CRS with a PROJ string extension run the extension, as
+  PROJ's `createOperationsFromProj4Ext` builds it. Geographic and geocentric PROJ strings
+  keep the parameters the model cannot hold, and a geographic `+lon_0`, as that extension,
+  which WKT1 writes as `EXTENSION["PROJ4",...]` on GEOGCS and GEOCCS.
+- 2026-12-08: `+proj=tmerc +approx` reads as PROJ's approximate Transverse Mercator and runs
+  the Evenden-Snyder series, and WKT1 writes it as `EXTENSION["PROJ4",...]`. `+proj=utm
+  +approx` keeps `+approx` in the PROJ string extension, as PROJ does.
+
 - 2026-12-03: The PROJ string deformation and xyzgridshift steps take a `+grids` list, as
   PROJ 9.9.0's deformation.cpp and xyzgridshift.cpp do: each point uses the first grid that
   covers it, `@` marks a grid that may be missing and `null` gives no shift.
@@ -25,11 +45,9 @@ All notable changes to this project will be documented in this file.
 - 2026-12-03: `Crs::from_proj_string` reads `+proj=stere` off a pole, two-point `+proj=omerc`
   and `+proj=ortho +f=0` into PROJ 9.9.0's methods with no EPSG code, and `+proj=omerc
   +no_rot` into a method named after the PROJ string, as io.cpp does, where it raised.
-  Operations through them raise.
 - 2026-12-03: a projected CRS read from a PROJ string keeps the parameters PROJ reads and its
   conversion leaves out, `+algo` included, as PROJ's PROJ string extension in its remarks, which
-  WKT1 writes as `EXTENSION["PROJ4",...]`, where reading raised. Operations through a CRS with
-  that extension raise, since PROJ runs the extension in place of the conversion.
+  WKT1 writes as `EXTENSION["PROJ4",...]`, where reading raised.
 - 2026-12-03: `ProjPipeline` runs `+over` on the EPSG method projections and `+geoc` on every
   projection, as fwd.cpp and inv.cpp do, where they raised.
 - 2026-12-03: The registry holds proj.db's ESRI, IGNF, IAU_2015 and OGC geodetic, projected,
@@ -636,6 +654,8 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-08: `Crs::from_proj_string` raises `Error::Proj` with PROJ's error code where the
+  projection's setup refuses the string, an unknown `+proj=` included, as pj_init does.
 - 2026-12-03: A PROJ string step reads `+pm=paris` as 2d20'14.025"E from PROJ 9.9.0's
   datums.cpp table, as init.cpp does, where it read EPSG's 2.5969213 grads, 3.3e-9 degrees
   east of it.

@@ -971,7 +971,7 @@ pub(crate) fn step_text(step: &PipelineStep) -> String {
     text
 }
 
-fn quoted_if_needed(value: &str) -> String {
+pub(crate) fn quoted_if_needed(value: &str) -> String {
     // io.cpp pj_double_quote_string_param_if_needed
     if !value.contains(' ') {
         return value.to_string();

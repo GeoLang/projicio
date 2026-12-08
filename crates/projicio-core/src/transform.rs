@@ -12,6 +12,7 @@ use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs,
 };
 use crate::iso19111::metadata::Identifier;
+use crate::iso19111::proj_init::Proj4InitRules;
 use crate::iso19111::{
     BoundCrs, CompoundCrs, Crs, DerivedProjectedCrs, GeographicCrs, ProjectedCrs,
 };
@@ -42,8 +43,8 @@ impl Transform {
         to: &str,
         target_epoch: f64,
     ) -> Result<Self, Error> {
-        let source = crs_from_spec(from)?;
-        let target = crs_from_spec(to)?;
+        let source = crs_from_spec(from, Proj4InitRules::Disabled)?;
+        let target = crs_from_spec(to, Proj4InitRules::Disabled)?;
         Ok(Self::from_operations(CandidateOperations::between_epochs(
             &source,
             source_epoch,
@@ -62,8 +63,13 @@ impl Transform {
         epoch: Option<f64>,
         options: CrsToCrsOptions,
     ) -> Result<Self, Error> {
-        let source = crs_from_spec(from)?;
-        let target = crs_from_spec(to)?;
+        let rules = if options.proj4_init_rules {
+            Proj4InitRules::Enabled
+        } else {
+            Proj4InitRules::Disabled
+        };
+        let source = crs_from_spec(from, rules)?;
+        let target = crs_from_spec(to, rules)?;
         Ok(Self::from_operations(CandidateOperations::build(
             source, target, epoch, None, options,
         )?))
@@ -319,13 +325,17 @@ fn parse_epsg(code: &str) -> Result<u32, Error> {
         .map_err(|_| Error::UnsupportedCrs(code.to_string()))
 }
 
-fn crs_from_spec(spec: &str) -> Result<Arc<Crs>, Error> {
+fn crs_from_spec(spec: &str, rules: Proj4InitRules) -> Result<Arc<Crs>, Error> {
     let trimmed = spec.trim();
     if trimmed.starts_with('{') {
         return Crs::from_projjson(trimmed).map(Arc::new);
     }
     if is_proj_string(trimmed) {
-        return Crs::from_proj_string(trimmed).map(Arc::new);
+        let crs = match rules {
+            Proj4InitRules::Disabled => Crs::from_proj_string(trimmed),
+            Proj4InitRules::Enabled => Crs::from_proj_string_with_proj4_init_rules(trimmed),
+        };
+        return crs.map(Arc::new);
     }
     if is_wkt(trimmed) {
         return Crs::from_wkt(trimmed).map(Arc::new);
@@ -342,7 +352,7 @@ fn crs_from_spec(spec: &str) -> Result<Arc<Crs>, Error> {
 const WGS84_GEOGRAPHIC: u32 = 4326;
 
 pub fn missing_grids(spec: &str) -> Result<Vec<String>, Error> {
-    let crs = crs_from_spec(spec)?;
+    let crs = crs_from_spec(spec, Proj4InitRules::Disabled)?;
     let wgs84 = create_coordinate_reference_system(WGS84_GEOGRAPHIC)?;
     let mut missing: Vec<String> = Vec::new();
     for operation in operations_with_known_grids_available(&crs, &wgs84, None)? {

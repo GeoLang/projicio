@@ -70,9 +70,20 @@ fn main() {
         no_ballpark,
         only_best,
     } = cli.command;
+    // cs2cs turns the PROJ.4 init rules on when PROJ_USE_PROJ4_INIT_RULES is unset
+    let proj4_init_rules = match std::env::var("PROJ_USE_PROJ4_INIT_RULES")
+        .map(|value| value.to_ascii_lowercase())
+        .as_deref()
+    {
+        Err(std::env::VarError::NotPresent) => true,
+        Ok("yes" | "on" | "true") => true,
+        Ok("no" | "off" | "false") => false,
+        _ => fail("Invalid value for PROJ_USE_PROJ4_INIT_RULES"),
+    };
     let options = projicio_core::CrsToCrsOptions {
         allow_ballpark: !no_ballpark,
         only_best,
+        proj4_init_rules,
     };
     let result = projicio_core::Transform::with_options(&from, &to, options)
         .and_then(|transform| transform.convert(projicio_core::Coord3d::new(x, y, z)));

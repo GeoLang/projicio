@@ -1,11 +1,14 @@
-// adapted from PROJ src/iso19111/crs.cpp (GeodeticCRS::addDatumInfoToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap) and src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString) (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/iso19111/crs.cpp (GeodeticCRS::_exportToPROJString, GeodeticCRS::addDatumInfoToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap), src/iso19111/io.cpp (IPROJStringExportable::exportToPROJString) and src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString, createPROJ4WebMercator) (MIT), see LICENSES/PROJ-MIT.txt
 
+use super::common::UnitOfMeasure;
 use super::crs::{Crs, ProjectedCrs};
 use super::datum::{GeodeticDatum, GeodeticReferenceFrame};
 use super::{
     method_epsg_code, proj_datum_ellipsoid_parameters, proj_linear_unit_name,
-    proj_prime_meridian_parameter, proj_string_number,
+    proj_prime_meridian_parameter, proj_string_number, projection_step_text,
+    web_mercator_extension,
 };
+use crate::{Error, ProjErrorCode};
 
 const METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR: i32 = 1024;
 
@@ -88,4 +91,54 @@ pub(crate) fn crs_export_datum_parameters(datum: &GeodeticDatum) -> String {
         Some(named) => format!("+datum={}", named.proj_name()),
         None => ellipsoid_and_prime_meridian_parameters(datum),
     }
+}
+
+pub(crate) fn crs_proj4_definition(crs: &Crs) -> Result<String, Error> {
+    let definition = match crs {
+        Crs::Geographic(geographic) => {
+            format!(
+                "+proj=longlat {}",
+                crs_export_datum_parameters(&geographic.datum)
+            )
+        }
+        Crs::Geodetic(geodetic) => {
+            let unit = &geodetic.coordinate_system.axes[0].unit;
+            if !unit.is_equivalent_to(&UnitOfMeasure::metre()) {
+                return Err(Error::Proj {
+                    code: ProjErrorCode::InvalidOpIllegalArgValue,
+                    reason: "GeodeticCRS::exportToPROJString() only supports metre unit"
+                        .to_string(),
+                });
+            }
+            format!(
+                "+proj=geocent {} +units=m",
+                crs_export_datum_parameters(&geodetic.datum)
+            )
+        }
+        Crs::Projected(projected) if is_web_mercator(projected) => {
+            // conversion.cpp writes createPROJ4WebMercator's string, which ends with +no_defs, in place of the datum and units
+            let text = web_mercator_extension(projected).ok_or_else(|| {
+                Error::UnsupportedProjString(
+                    "the PROJ.4 web mercator string in a unit other than the metre is not ported"
+                        .to_string(),
+                )
+            })?;
+            return Ok(format!("{text} +type=crs"));
+        }
+        Crs::Projected(projected) => {
+            let datum = crs_export_datum_parameters(&projected.base_crs.datum);
+            let source_ellipsoid = crate::Ellipsoid::from(projected.base_crs.datum.ellipsoid());
+            let projection =
+                projection_step_text(&projected.conversion, projected, &source_ellipsoid, &datum)?;
+            format!("{projection} {}", projected_unit_parameter(projected))
+        }
+        other => {
+            return Err(Error::UnsupportedProjString(format!(
+                "{} is neither geographic, geocentric nor projected, and its PROJ string is not ported",
+                other.name()
+            )));
+        }
+    };
+    // io.cpp IPROJStringExportable::exportToPROJString ends a CRS with these
+    Ok(format!("{definition} +no_defs +type=crs"))
 }

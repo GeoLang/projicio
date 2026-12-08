@@ -1,132 +1,10 @@
-// adapted from PROJ src/init.cpp (get_init, get_init_string), src/internal.cpp (pj_chomp), src/iso19111/io.cpp (PROJStringParser::createFromPROJString, IPROJStringExportable::exportToPROJString), src/iso19111/crs.cpp (GeodeticCRS::_exportToPROJString, GeodeticCRS::addDatumInfoToPROJString, GeographicCRS::_exportToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap) and src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString, createPROJ4WebMercator) (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/init.cpp (get_init) (MIT), see LICENSES/PROJ-MIT.txt
 
-use super::{NotExecutable, Proj4InitRules, refused, refused_with, unported};
-use crate::iso19111::authority_factory::create_coordinate_reference_system_of;
-use crate::iso19111::common::UnitOfMeasure;
-use crate::iso19111::crs_proj_string::{
-    crs_export_datum_parameters, is_web_mercator, projected_unit_parameter,
-};
+use super::{NotExecutable, refused_with, unported};
+use crate::iso19111::crs_proj_string::crs_proj4_definition;
+use crate::iso19111::proj_init::{Proj4InitRules, init_file_section, registry_crs};
 use crate::iso19111::proj_pipeline::PipelineStep;
-use crate::iso19111::{Crs, projection_step_text, web_mercator_extension};
-use crate::registry::{Authority, AuthorityCode, CrsCode};
-use crate::{Ellipsoid, Error, ProjErrorCode};
-
-fn crs_proj_string(step: &PipelineStep, crs: &Crs) -> Result<String, NotExecutable> {
-    let definition = match crs {
-        Crs::Geographic(geographic) => {
-            format!(
-                "+proj=longlat {}",
-                crs_export_datum_parameters(&geographic.datum)
-            )
-        }
-        Crs::Geodetic(geodetic) => {
-            let unit = &geodetic.coordinate_system.axes[0].unit;
-            if !unit.is_equivalent_to(&UnitOfMeasure::metre()) {
-                return Err(refused(
-                    step,
-                    "GeodeticCRS::exportToPROJString() only supports metre unit",
-                ));
-            }
-            format!(
-                "+proj=geocent {} +units=m",
-                crs_export_datum_parameters(&geodetic.datum)
-            )
-        }
-        Crs::Projected(projected) if is_web_mercator(projected) => {
-            // conversion.cpp writes createPROJ4WebMercator's string, which ends with +no_defs, in place of the datum and units
-            let text = web_mercator_extension(projected).ok_or_else(|| {
-                unported(
-                    step,
-                    "the PROJ.4 web mercator string in a unit other than the metre is not ported",
-                )
-            })?;
-            return Ok(format!("{text} +type=crs"));
-        }
-        Crs::Projected(projected) => {
-            let datum = crs_export_datum_parameters(&projected.base_crs.datum);
-            let source_ellipsoid = Ellipsoid::from(projected.base_crs.datum.ellipsoid());
-            let projection =
-                projection_step_text(&projected.conversion, projected, &source_ellipsoid, &datum)
-                    .map_err(|error| unported(step, &error.to_string()))?;
-            format!("{projection} {}", projected_unit_parameter(projected))
-        }
-        other => {
-            return Err(unported(
-                step,
-                &format!(
-                    "{} is neither geographic, geocentric nor projected, and its PROJ string is not ported",
-                    other.name()
-                ),
-            ));
-        }
-    };
-    // io.cpp IPROJStringExportable::exportToPROJString ends a CRS with these
-    Ok(format!("{definition} +no_defs +type=crs"))
-}
-
-// PROJ 9.9.0 installs these init files beside proj.db
-const INIT_FILES: [(&str, &str); 10] = [
-    ("CH", include_str!("../../../../data/proj-init/CH")),
-    ("GL27", include_str!("../../../../data/proj-init/GL27")),
-    (
-        "ITRF2000",
-        include_str!("../../../../data/proj-init/ITRF2000"),
-    ),
-    (
-        "ITRF2008",
-        include_str!("../../../../data/proj-init/ITRF2008"),
-    ),
-    (
-        "ITRF2014",
-        include_str!("../../../../data/proj-init/ITRF2014"),
-    ),
-    (
-        "ITRF2020",
-        include_str!("../../../../data/proj-init/ITRF2020"),
-    ),
-    ("nad27", include_str!("../../../../data/proj-init/nad27")),
-    ("nad83", include_str!("../../../../data/proj-init/nad83")),
-    (
-        "other.extra",
-        include_str!("../../../../data/proj-init/other.extra"),
-    ),
-    ("world", include_str!("../../../../data/proj-init/world")),
-];
-
-fn chomped(line: &str) -> &str {
-    // internal.cpp pj_chomp drops a '#' comment, then whitespace and ';' at either end
-    let uncommented = line.split_once('#').map_or(line, |(before, _)| before);
-    uncommented.trim_matches(|character: char| character.is_ascii_whitespace() || character == ';')
-}
-
-pub(super) fn init_file_section(init: &str) -> Result<String, String> {
-    // init.cpp get_init_string splits the file name from the section at the last colon
-    let (file_name, section) = init
-        .rsplit_once(':')
-        .ok_or_else(|| "Missing colon in +init".to_string())?;
-    let (_, text) = INIT_FILES
-        .iter()
-        .find(|(name, _)| *name == file_name)
-        .ok_or_else(|| format!("Cannot open {file_name}"))?;
-    let mut lines = text.lines().map(chomped);
-    // a section starts at a line beginning with <section>, and runs to the next '<'
-    let header = format!("<{section}>");
-    let first_line = lines
-        .find_map(|line| line.strip_prefix(header.as_str()))
-        .ok_or_else(|| format!("Invalid content for {file_name}"))?;
-    let mut definition = first_line.to_string();
-    loop {
-        if let Some(end) = definition.find('<') {
-            definition.truncate(end);
-            return Ok(definition);
-        }
-        let Some(line) = lines.next() else {
-            return Ok(definition);
-        };
-        definition.push(' ');
-        definition.push_str(line);
-    }
-}
+use crate::{Error, ProjErrorCode};
 
 pub(super) fn init_expansion(
     step: &PipelineStep,
@@ -147,21 +25,17 @@ pub(super) fn init_expansion(
     if rules == Proj4InitRules::Disabled {
         return Err(cannot_expand(&format!("{init} expansion disallowed")));
     }
-    let not_found = || cannot_expand(&format!("crs not found: {authority}:{code}"));
-    let crs_code = if authority == "EPSG" {
-        CrsCode::Epsg(code.parse().map_err(|_| not_found())?)
-    } else {
-        CrsCode::Authority(AuthorityCode {
-            authority: Authority::Ignf,
-            code,
-        })
-    };
-    let crs = match create_coordinate_reference_system_of(crs_code) {
+    let crs = match registry_crs(authority, code) {
         Ok(crs) => crs,
-        Err(Error::NoSuchAuthorityCode { .. }) => return Err(not_found()),
+        Err(Error::NoSuchAuthorityCode { .. }) => {
+            return Err(cannot_expand(&format!("crs not found: {authority}:{code}")));
+        }
         Err(error) => return Err(unported(step, &format!("+init={init}: {error}"))),
     };
-    crs_proj_string(step, &crs)
+    crs_proj4_definition(&crs).map_err(|error| match error {
+        Error::Proj { code, reason } => refused_with(step, code, &reason),
+        other => unported(step, &other.to_string()),
+    })
 }
 
 #[cfg(test)]

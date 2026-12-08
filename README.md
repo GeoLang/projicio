@@ -66,6 +66,10 @@ projicio transform --from EPSG:4979 --to EPSG:7415 -- 5.387 52.155 50
 # to nine decimals, as cs2cs does with only that grid
 projicio --grid us_noaa_conus.tif=/usr/share/proj/us_noaa_conus.tif transform --from EPSG:4267 --to EPSG:4269 -- -100 35
 
+# +init=epsg: and +init=IGNF: CRSs read when PROJ_USE_PROJ4_INIT_RULES is unset or YES,
+# and raise when it is NO, as with cs2cs
+projicio transform --from "+init=epsg:4326" --to "+init=epsg:32632" -- 10 50
+
 # Library usage, from git since the crates are not on crates.io
 cargo add projicio-core --git https://github.com/GeoLang/projicio
 ```

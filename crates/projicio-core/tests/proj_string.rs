@@ -3,7 +3,7 @@ use std::path::Path;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
 use projicio_core::iso19111::{Criterion, Crs, WktDialect, WktLayout};
 use projicio_core::operation_factory::{CandidateOperation, CandidateOperations, proj_string_text};
-use projicio_core::{Coord3d, Transform};
+use projicio_core::{Coord3d, CrsToCrsOptions, Transform};
 
 #[test]
 fn proj_strings_read_as_projinfo_reads_them() {
@@ -179,4 +179,73 @@ fn conversions_with_no_epsg_projection_run_their_proj_string() {
         let point = converted("EPSG:4258", target, [47.0, 12.0, 0.0]);
         assert_close(point, [x, y, 0.0], 1e-6);
     }
+}
+
+#[test]
+fn init_registry_crs_read_as_projinfo_reads_them_under_proj4_init_rules() {
+    // PROJ_USE_PROJ4_INIT_RULES=YES proj990.sh projinfo on each string -o WKT2_2019 --single-line
+    let expected = [
+        (
+            "+init=epsg:2193",
+            r#"PROJCRS["NZGD2000 / New Zealand Transverse Mercator 2000",BASEGEOGCRS["NZGD2000",DATUM["New Zealand Geodetic Datum 2000",ELLIPSOID["GRS 1980",6378137,298.257222101,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]],ID["EPSG",4167]],CONVERSION["New Zealand Transverse Mercator 2000",METHOD["Transverse Mercator",ID["EPSG",9807]],PARAMETER["Latitude of natural origin",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8801]],PARAMETER["Longitude of natural origin",173,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8802]],PARAMETER["Scale factor at natural origin",0.9996,SCALEUNIT["unity",1],ID["EPSG",8805]],PARAMETER["False easting",1600000,LENGTHUNIT["metre",1],ID["EPSG",8806]],PARAMETER["False northing",10000000,LENGTHUNIT["metre",1],ID["EPSG",8807]],ID["EPSG",19971]],CS[Cartesian,2],AXIS["(E)",east,ORDER[1],LENGTHUNIT["metre",1,ID["EPSG",9001]]],AXIS["(N)",north,ORDER[2],LENGTHUNIT["metre",1,ID["EPSG",9001]]],USAGE[SCOPE["unknown"],AREA["New Zealand - North Island, South Island, Stewart Island - onshore."],BBOX[-47.33,166.37,-34.1,178.63]]]"#,
+        ),
+        (
+            "+init=epsg:4326 +lon_0=10",
+            r#"GEOGCRS["unknown",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]],ID["EPSG",6326]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8901]],CS[ellipsoidal,2],AXIS["longitude",east,ORDER[1],ANGLEUNIT["degree",0.0174532925199433,ID["EPSG",9122]]],AXIS["latitude",north,ORDER[2],ANGLEUNIT["degree",0.0174532925199433,ID["EPSG",9122]]],REMARK["PROJ CRS string: +proj=longlat +lon_0=10 +datum=WGS84 +no_defs"]]"#,
+        ),
+        (
+            "+title=mine +init=IGNF:LAMB93",
+            r#"PROJCRS["mine",BASEGEOGCRS["RGF93 geographiques (dms)",DATUM["Reseau Geodesique Francais 1993 v1",ELLIPSOID["GRS 1980",6378137,298.257222101,LENGTHUNIT["metre",1]],ANCHOREPOCH[1993]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]],ID["IGNF","RGF93G"]],CONVERSION["LAMBERT-93",METHOD["Lambert Conic Conformal (2SP)",ID["EPSG",9802]],PARAMETER["Latitude of false origin",46.5,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8821]],PARAMETER["Longitude of false origin",3,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8822]],PARAMETER["Latitude of 1st standard parallel",44,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8823]],PARAMETER["Latitude of 2nd standard parallel",49,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8824]],PARAMETER["Easting at false origin",700000,LENGTHUNIT["metre",1],ID["EPSG",8826]],PARAMETER["Northing at false origin",6600000,LENGTHUNIT["metre",1],ID["EPSG",8827]],ID["IGNF","PRC014052"]],CS[Cartesian,2],AXIS["(E)",east,ORDER[1],LENGTHUNIT["metre",1,ID["EPSG",9001]]],AXIS["(N)",north,ORDER[2],LENGTHUNIT["metre",1,ID["EPSG",9001]]],USAGE[SCOPE["unknown"],AREA["FRANCE METROPOLITAINE (CORSE COMPRISE)"],BBOX[41,-5.5,52,10]]]"#,
+        ),
+    ];
+    for (proj_string, wkt) in expected {
+        let crs = Crs::from_proj_string_with_proj4_init_rules(proj_string).unwrap();
+        assert_eq!(
+            crs.to_wkt(WktDialect::Wkt2_2019, WktLayout::SingleLine)
+                .unwrap(),
+            wkt,
+            "{proj_string}"
+        );
+    }
+}
+
+#[test]
+fn init_registry_crs_raise_without_proj4_init_rules() {
+    // proj990.sh projinfo "+init=epsg:4326" fails with this message
+    let error = Crs::from_proj_string("+init=epsg:4326").unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("init=epsg:/init=IGNF: syntax not supported in non-PROJ4 emulation mode"),
+        "{error}"
+    );
+}
+
+#[test]
+fn init_file_sections_read_as_projinfo_reads_them() {
+    // proj990.sh projinfo "+init=nad27:3501 +type=crs" -o WKT1_GDAL --single-line
+    let crs = Crs::from_proj_string("+init=nad27:3501 +type=crs").unwrap();
+    assert_eq!(
+        crs.to_wkt(WktDialect::Wkt1Gdal, WktLayout::SingleLine)
+            .unwrap(),
+        r#"PROJCS["unknown",GEOGCS["unknown",DATUM["North_American_Datum_1927",SPHEROID["Clarke 1866",6378206.4,294.978698213898,AUTHORITY["EPSG","7008"]],AUTHORITY["EPSG","6267"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]]],PROJECTION["Lambert_Conformal_Conic_2SP"],PARAMETER["latitude_of_origin",35],PARAMETER["central_meridian",-98],PARAMETER["standard_parallel_1",36.7666666666667],PARAMETER["standard_parallel_2",35.5666666666667],PARAMETER["false_easting",609601.219202438],PARAMETER["false_northing",0],UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Easting",EAST],AXIS["Northing",NORTH]]"#
+    );
+}
+
+#[test]
+fn transforms_read_init_registry_crs_with_the_proj4_init_rules_option() {
+    // echo "10 50" | proj990.sh cs2cs -d 6 "init=epsg:4326" "init=epsg:32632" prints 571666.447503 5539109.815299, cs2cs turning the rules on
+    let options = CrsToCrsOptions {
+        proj4_init_rules: true,
+        ..CrsToCrsOptions::default()
+    };
+    let point = Transform::with_options("+init=epsg:4326", "+init=epsg:32632", options)
+        .and_then(|transform| transform.convert(Coord3d::new(10.0, 50.0, 0.0)))
+        .unwrap();
+    assert_close(
+        [point.x, point.y, point.z],
+        [571666.447503, 5539109.815299, 0.0],
+        1e-6,
+    );
+    assert!(Transform::new("+init=epsg:4326", "+init=epsg:32632").is_err());
 }

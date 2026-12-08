@@ -3,23 +3,26 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use super::common::{Measure, UnitOfMeasure, UnitType, leading_integer};
+use super::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use super::coordinate_system::{AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs};
 use super::crs::{Crs, GeodeticCrs, GeographicCrs, ProjectedCrs};
+use super::crs_proj_string::crs_proj4_definition;
 use super::datum::{
     Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
 };
 use super::metadata::{EPSG, Identifier};
+use super::method_epsg_code;
 use super::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
 };
-use super::proj_pipeline::{PipelineStep, StepParameter, step_text};
+use super::proj_init::{Proj4InitRules, init_file_section, registry_crs, registry_crs_init};
+use super::proj_pipeline::{PipelineStep, StepParameter, quoted_if_needed, step_text};
 use super::proj_to_string;
 use super::wkt::{
-    MethodMapping, PROJECTION_METHOD_MAPPINGS, ParamMapping, axis, bound_crs_from_nadgrids,
-    bound_crs_from_towgs84, conversion_from_mapping, conversion_from_method_code, epsg_identifier,
-    geocentric, grad, identified, mapping_by_code, mapping_by_wkt2_name, wgs84_datum,
-    wgs84_geographic_crs, with_meridian,
+    METHOD_TRANSVERSE_MERCATOR_SOUTH_ORIENTATED, MethodMapping, PROJECTION_METHOD_MAPPINGS,
+    ParamMapping, axis, bound_crs_from_nadgrids, bound_crs_from_towgs84, conversion_from_mapping,
+    conversion_from_method_code, easting_northing, epsg_identifier, geocentric, grad, identified,
+    mapping_by_code, mapping_by_wkt2_name, wgs84_datum, wgs84_geographic_crs, with_meridian,
 };
 use crate::projection::by_proj_name::{
     ProjectionParameters, SetupError, latitude_of_origin_and_scale, parameters_read_by_setup,
@@ -139,7 +142,9 @@ pub(crate) fn words(text: &str) -> Result<Vec<String>, Error> {
 }
 
 struct Parsed {
+    // io.cpp PROJStringSyntaxParser names the step by its +init= when there is one, as Step::isInit
     step: Step,
+    named_by_init: bool,
     title: String,
 }
 
@@ -162,18 +167,19 @@ fn parse_syntax(text: &str) -> Result<Parsed, Error> {
             }
         }
     }
+    let words = words(rest)?;
+    let named_by_init = words.iter().any(|word| word.starts_with("init="));
     let mut name: Option<String> = None;
     let mut parameters = Vec::new();
-    for word in words(rest)? {
+    for word in words {
         if word == "proj=pipeline" || word == "step" {
             return Err(unsupported(
                 "a pipeline is a coordinate operation, not a CRS",
             ));
         }
-        if word.starts_with("init=") {
-            return Err(unsupported(
-                "init=epsg:/init=IGNF: syntax not supported in non-PROJ4 emulation mode",
-            ));
+        if let Some(init) = word.strip_prefix("init=") {
+            name = Some(init.to_string());
+            continue;
         }
         if word == "inv" {
             return Err(unsupported("+inv makes an inverse operation, not a CRS"));
@@ -182,7 +188,8 @@ fn parse_syntax(text: &str) -> Result<Parsed, Error> {
             title = value.to_string();
             continue;
         }
-        if let (None, Some(step_name)) = (&name, word.strip_prefix("proj=")) {
+        // PROJStringSyntaxParser keeps a +proj= as a parameter of a step an +init= names
+        if let (None, false, Some(step_name)) = (&name, named_by_init, word.strip_prefix("proj=")) {
             name = Some(step_name.to_string());
             continue;
         }
@@ -197,6 +204,7 @@ fn parse_syntax(text: &str) -> Result<Parsed, Error> {
     let name = name.ok_or_else(|| unsupported("no +proj= names a CRS"))?;
     Ok(Parsed {
         step: Step { name, parameters },
+        named_by_init,
         title,
     })
 }
@@ -2158,79 +2166,218 @@ fn mark_parameters_the_projection_reads(
 
 impl Crs {
     pub fn from_proj_string(text: &str) -> Result<Self, Error> {
-        let Parsed { mut step, title } = parse_syntax(text)?;
-        refuse_what_init_refuses(&step)?;
-        if step.name == "somerc" && !step.has("alpha") && !step.has("gamma") && !step.has("lonc") {
-            // buildProjectedCRS reads somerc as Hotine variant B with these three
-            let longitude_origin = step.value("lon_0").to_string();
-            for (key, value) in [
-                ("alpha", "90".to_string()),
-                ("gamma", "90".to_string()),
-                ("lonc", longitude_origin),
-            ] {
-                step.parameters.push(Parameter {
-                    key: key.to_string(),
-                    value,
-                    used: Cell::new(false),
-                    read_by_projection: Cell::new(false),
-                });
-            }
+        read_proj_string(text, Proj4InitRules::Disabled)
+    }
+
+    pub fn from_proj_string_with_proj4_init_rules(text: &str) -> Result<Self, Error> {
+        read_proj_string(text, Proj4InitRules::Enabled)
+    }
+}
+
+fn read_proj_string(text: &str, rules: Proj4InitRules) -> Result<Crs, Error> {
+    let Parsed {
+        mut step,
+        named_by_init,
+        title,
+    } = parse_syntax(text)?;
+    if named_by_init {
+        return crs_named_by_init(&step, &title, rules);
+    }
+    refuse_what_init_refuses(&step)?;
+    if step.name == "somerc" && !step.has("alpha") && !step.has("gamma") && !step.has("lonc") {
+        // buildProjectedCRS reads somerc as Hotine variant B with these three
+        let longitude_origin = step.value("lon_0").to_string();
+        for (key, value) in [
+            ("alpha", "90".to_string()),
+            ("gamma", "90".to_string()),
+            ("lonc", longitude_origin),
+        ] {
+            step.parameters.push(Parameter {
+                key: key.to_string(),
+                value,
+                used: Cell::new(false),
+                read_by_projection: Cell::new(false),
+            });
         }
-        if step.has("geoidgrids") {
-            return Err(unsupported(
-                "+geoidgrids makes a compound CRS with a vertical CRS, which the PROJ string reader does not build",
-            ));
+    }
+    if step.has("geoidgrids") {
+        return Err(unsupported(
+            "+geoidgrids makes a compound CRS with a vertical CRS, which the PROJ string reader does not build",
+        ));
+    }
+    let (crs, ignore_nadgrids) = match step.name.as_str() {
+        "longlat" | "lonlat" | "latlong" | "latlon" => {
+            let geographic = geographic_crs(&step, &title, false)?;
+            let keeps_proj_string =
+                has_unused_parameters(&step) || numeric_or_zero(step.value("lon_0")) != 0.0;
+            let remarks = if keeps_proj_string {
+                proj_string_remarks(&step)
+            } else {
+                String::new()
+            };
+            (
+                Crs::Geographic(GeographicCrs {
+                    remarks,
+                    ..geographic
+                }),
+                false,
+            )
         }
-        let (crs, ignore_nadgrids) = match step.name.as_str() {
-            "longlat" | "lonlat" | "latlong" | "latlon" => {
-                let geographic = geographic_crs(&step, &title, false)?;
-                let keeps_proj_string =
-                    has_unused_parameters(&step) || numeric_or_zero(step.value("lon_0")) != 0.0;
-                let remarks = if keeps_proj_string {
-                    proj_string_remarks(&step)
-                } else {
-                    String::new()
-                };
-                (
-                    Crs::Geographic(GeographicCrs {
-                        remarks,
-                        ..geographic
-                    }),
-                    false,
-                )
+        "geocent" | "cart" => {
+            let geocentric = geocentric_crs(&step, &title)?;
+            let remarks = if has_unused_parameters(&step) {
+                proj_string_remarks(&step)
+            } else {
+                String::new()
+            };
+            (
+                Crs::Geodetic(GeodeticCrs {
+                    remarks,
+                    ..geocentric
+                }),
+                false,
+            )
+        }
+        _ => {
+            let (projected, ignore_nadgrids) = projected_crs(&step, &title)?;
+            let remarks = if has_unused_parameters(&step) {
+                proj_string_remarks(&step)
+            } else {
+                String::new()
+            };
+            (
+                Crs::Projected(ProjectedCrs {
+                    remarks,
+                    ..projected
+                }),
+                ignore_nadgrids,
+            )
+        }
+    };
+    bound_if_needed(&step, crs, ignore_nadgrids)
+}
+
+fn parameters_text(parameters: &[Parameter]) -> String {
+    parameters
+        .iter()
+        .map(|parameter| {
+            if parameter.value.is_empty() {
+                format!(" +{}", parameter.key)
+            } else {
+                format!(" +{}={}", parameter.key, quoted_if_needed(&parameter.value))
             }
-            "geocent" | "cart" => {
-                let geocentric = geocentric_crs(&step, &title)?;
-                let remarks = if has_unused_parameters(&step) {
-                    proj_string_remarks(&step)
-                } else {
-                    String::new()
-                };
-                (
-                    Crs::Geodetic(GeodeticCrs {
-                        remarks,
-                        ..geocentric
-                    }),
-                    false,
-                )
-            }
-            _ => {
-                let (projected, ignore_nadgrids) = projected_crs(&step, &title)?;
-                let remarks = if has_unused_parameters(&step) {
-                    proj_string_remarks(&step)
-                } else {
-                    String::new()
-                };
-                (
-                    Crs::Projected(ProjectedCrs {
-                        remarks,
-                        ..projected
-                    }),
-                    ignore_nadgrids,
-                )
-            }
-        };
-        bound_if_needed(&step, crs, ignore_nadgrids)
+        })
+        .collect()
+}
+
+fn crs_named_by_init(step: &Step, title: &str, rules: Proj4InitRules) -> Result<Crs, Error> {
+    // io.cpp createFromPROJString reads the string its +init= expands to, after a title=
+    let title_word = if title.is_empty() {
+        String::new()
+    } else {
+        format!("title={} ", quoted_if_needed(title))
+    };
+    let init = &step.name;
+    let Some((authority, code)) = registry_crs_init(init) else {
+        let expansion = init_file_section(init)
+            .map_err(|reason| unsupported(format!("cannot expand init={init}: {reason}")))?;
+        if words(&expansion)?
+            .iter()
+            .any(|word| word.starts_with("init="))
+        {
+            return Err(unsupported(format!(
+                "init={init} expands to another +init=, which io.cpp does not read as a CRS"
+            )));
+        }
+        let expanded = format!(
+            "{title_word}{expansion}{}",
+            parameters_text(&step.parameters)
+        );
+        return read_proj_string(&expanded, rules);
+    };
+    if rules == Proj4InitRules::Disabled {
+        return Err(unsupported(
+            "init=epsg:/init=IGNF: syntax not supported in non-PROJ4 emulation mode",
+        ));
+    }
+    let crs = registry_crs(authority, code)?;
+    let has_significant_parameters = step.parameters.iter().any(|parameter| {
+        let insignificant = (parameter.key == "type" && parameter.value == "crs")
+            || ["wktext", "no_defs", "over"].contains(&parameter.key.as_str());
+        !insignificant
+    });
+    if !has_significant_parameters {
+        return Ok(registry_crs_under_init(crs, title));
+    }
+    let expanded = format!(
+        "{title_word}{} {}",
+        parameters_text(&step.parameters),
+        crs_proj4_definition(&crs)?
+    );
+    read_proj_string(&expanded, rules)
+}
+
+fn registry_crs_under_init(crs: Crs, title: &str) -> Crs {
+    // io.cpp rebuilds the CRS under the title, with no identifier and the extent of its first domain, in longitude, latitude or easting, northing order
+    let name = |registry_name: String| {
+        if title.is_empty() {
+            registry_name
+        } else {
+            title.to_string()
+        }
+    };
+    let domains = |domains: &[ObjectDomain]| -> Vec<ObjectDomain> {
+        domains
+            .first()
+            .and_then(|domain| domain.domain_of_validity.clone())
+            .map(|extent| ObjectDomain {
+                scope: None,
+                domain_of_validity: Some(extent),
+            })
+            .into_iter()
+            .collect()
+    };
+    match crs {
+        Crs::Geographic(geographic) => {
+            let axes = &geographic.coordinate_system.axes;
+            let degree = UnitOfMeasure::degree();
+            let coordinate_system = match axes.get(2) {
+                None => EllipsoidalCs::longitude_latitude(&degree),
+                Some(height) => {
+                    EllipsoidalCs::longitude_latitude_ellipsoidal_height(&degree, &height.unit)
+                }
+            };
+            Crs::Geographic(GeographicCrs {
+                name: name(geographic.name),
+                identifiers: Vec::new(),
+                remarks: String::new(),
+                domains: domains(&geographic.domains),
+                deprecated: false,
+                datum: geographic.datum,
+                coordinate_system,
+                coordinate_system_is_implicit: false,
+                wkt1_compound_form: None,
+            })
+        }
+        Crs::Projected(projected)
+            if method_epsg_code(&projected.conversion.method)
+                != METHOD_TRANSVERSE_MERCATOR_SOUTH_ORIENTATED =>
+        {
+            let unit = &projected.coordinate_system.axes[0].unit;
+            Crs::Projected(ProjectedCrs {
+                name: name(projected.name),
+                identifiers: Vec::new(),
+                remarks: String::new(),
+                domains: domains(&projected.domains),
+                deprecated: false,
+                coordinate_system: easting_northing(unit),
+                base_crs: projected.base_crs,
+                conversion: projected.conversion,
+                coordinate_system_is_implicit: false,
+                wkt1_compound_form: None,
+            })
+        }
+        other => other,
     }
 }
 
@@ -2636,9 +2783,8 @@ mod tests {
     }
 
     #[test]
-    fn pipelines_and_init_files_raise() {
+    fn pipelines_raise() {
         assert!(Crs::from_proj_string("+proj=pipeline +step +proj=unitconvert").is_err());
-        assert!(Crs::from_proj_string("+init=epsg:4326").is_err());
     }
 
     #[test]

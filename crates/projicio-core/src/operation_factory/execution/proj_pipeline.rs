@@ -33,8 +33,9 @@ use crate::horizontal_shift_grid::{
     grid_transformation_from_epsg_method, horizontal_and_vertical_velocity_grids,
     proj_geocentric_translation_grid, proj_grid_shift, proj_vertical_grid_shift,
 };
-use crate::iso19111::authority_factory::{
-    create_coordinate_operation_from_urn, create_coordinate_reference_system_of,
+use crate::iso19111::authority_factory::create_coordinate_operation_from_urn;
+use crate::iso19111::proj_init::{
+    Proj4InitRules, init_file_section, registry_crs, registry_crs_init,
 };
 use crate::iso19111::proj_pipeline::{PipelineStep, StepParameter, parse_pipeline, written};
 use crate::iso19111::{Crs, dmstor, proj_named_ellipsoid, proj_prime_meridian_definition, words};
@@ -45,7 +46,6 @@ use crate::projection::by_proj_name::{
 };
 use crate::projection::epsg_method::math::{adjlon, prepare_angular_input};
 use crate::projection::epsg_method::{EpsgMethodProjection, Origin, epsg_method_projection};
-use crate::registry::{Authority, AuthorityCode, CrsCode};
 use crate::{
     Coord, Coord3d, DatumTransformation, Ellipsoid, Error, GeocentricCoord, GeodeticCoord,
     Geographic, ProjErrorCode, Projection,
@@ -1788,14 +1788,6 @@ mod init_expansion;
 // io.cpp PROJStringSyntaxParser names a step by its +init= as by a +proj=
 const INIT_STEP_NAME_PREFIX: &str = "init=";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Proj4InitRules {
-    // proj_create's default, which refuses +init=epsg: and +init=IGNF:
-    Disabled,
-    // proj_context_use_proj4_init_rules, under which init.cpp get_init expands +init=epsg: from proj.db
-    Enabled,
-}
-
 fn is_init(word: &str) -> bool {
     word.starts_with(INIT_STEP_NAME_PREFIX)
 }
@@ -2008,14 +2000,10 @@ impl ProjPipeline {
         rules: Proj4InitRules,
     ) -> Result<Self, Error> {
         let init = &definition.init;
-        // io.cpp matches epsg: and IGNF: in any case here, where init.cpp get_init matches them exactly
-        let names_a_registry_crs = init.get(..5).is_some_and(|prefix| {
-            prefix.eq_ignore_ascii_case("epsg:") || prefix.eq_ignore_ascii_case("IGNF:")
-        });
-        if names_a_registry_crs {
-            return Self::coordinate_reference_system(text, init, rules);
+        if let Some((authority, code)) = registry_crs_init(init) {
+            return Self::coordinate_reference_system(text, init, authority, code, rules);
         }
-        let mut expanded = init_expansion::init_file_section(init).map_err(|reason| {
+        let mut expanded = init_file_section(init).map_err(|reason| {
             // init.cpp get_init_string sets this error code, which io.cpp createFromPROJString keeps
             Error::Proj {
                 code: ProjErrorCode::InvalidOpIllegalArgValue,
@@ -2039,6 +2027,8 @@ impl ProjPipeline {
     fn coordinate_reference_system(
         text: &str,
         init: &str,
+        authority: &str,
+        code: &str,
         rules: Proj4InitRules,
     ) -> Result<Self, Error> {
         if rules == Proj4InitRules::Disabled {
@@ -2049,23 +2039,15 @@ impl ProjPipeline {
                 ),
             });
         }
-        let (authority, code) = init.split_at(5);
-        // c_api.cpp proj_log_error sets PROJ_ERR_OTHER when proj_create logs "crs not found" with no errno set
-        let not_found = || Error::Proj {
-            code: ProjErrorCode::Other,
-            reason: format!("{text}: crs not found: {init}"),
-        };
-        let crs_code = if authority.eq_ignore_ascii_case("IGNF:") {
-            CrsCode::Authority(AuthorityCode {
-                authority: Authority::Ignf,
-                code,
-            })
-        } else {
-            CrsCode::Epsg(code.parse().map_err(|_| not_found())?)
-        };
         // PROJ 9.9.0 installs no epsg or IGNF init file, so io.cpp builds proj.db's CRS, and c_api.cpp pj_obj_create gives it a PJ on the ellipsoid of its extractGeodeticCRS
-        let crs = match create_coordinate_reference_system_of(crs_code) {
-            Err(Error::NoSuchAuthorityCode { .. }) => return Err(not_found()),
+        let crs = match registry_crs(authority, code) {
+            // c_api.cpp proj_log_error sets PROJ_ERR_OTHER when proj_create logs "crs not found" with no errno set
+            Err(Error::NoSuchAuthorityCode { .. }) => {
+                return Err(Error::Proj {
+                    code: ProjErrorCode::Other,
+                    reason: format!("{text}: crs not found: {init}"),
+                });
+            }
             other => other?,
         };
         let datum = match &crs {

@@ -3,6 +3,7 @@
 use std::f64::consts::FRAC_PI_2;
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::hypot::hypot;
 use crate::projection::epsg_method::math::{MeridianDistance, msfn};
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
@@ -33,7 +34,7 @@ impl ClassicProjection for EquidistantConic {
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
         let mut x = xy.x;
         let mut y = self.rho0 - xy.y;
-        let mut rho = x.hypot(y);
+        let mut rho = hypot(x, y);
         if rho == 0.0 {
             return Ok(LambdaPhi {
                 lambda: 0.0,

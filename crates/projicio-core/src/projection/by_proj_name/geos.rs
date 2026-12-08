@@ -1,6 +1,7 @@
 // adapted from PROJ src/projections/geos.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::hypot::hypot;
 use crate::projection::epsg_method::math::outside_domain;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
@@ -27,13 +28,13 @@ impl Geostationary {
         let tmp = self.radius_g - view.vx;
         if self.flip_axis {
             return Coord::new(
-                self.radius_g_1 * (view.vy / view.vz.hypot(tmp)).atan(),
+                self.radius_g_1 * (view.vy / hypot(view.vz, tmp)).atan(),
                 self.radius_g_1 * (view.vz / tmp).atan(),
             );
         }
         Coord::new(
             self.radius_g_1 * (view.vy / tmp).atan(),
-            self.radius_g_1 * (view.vz / view.vy.hypot(tmp)).atan(),
+            self.radius_g_1 * (view.vz / hypot(view.vy, tmp)).atan(),
         )
     }
 
@@ -49,7 +50,7 @@ impl Geostationary {
 
     fn ellipsoidal_forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let phi = (self.radius_p2 * lp.phi.tan()).atan();
-        let r = self.radius_p / (self.radius_p * phi.cos()).hypot(phi.sin());
+        let r = self.radius_p / hypot(self.radius_p * phi.cos(), phi.sin());
         let view = ViewVector {
             vx: r * lp.lambda.cos() * phi.cos(),
             vy: r * lp.lambda.sin() * phi.cos(),
@@ -85,7 +86,7 @@ impl Geostationary {
         let vz = vz * k;
         Ok(LambdaPhi {
             lambda: vy.atan2(vx),
-            phi: (vz / vx.hypot(vy)).atan(),
+            phi: (vz / hypot(vx, vy)).atan(),
         })
     }
 
@@ -93,10 +94,10 @@ impl Geostationary {
         let vx = -1.0;
         let (vy, vz) = if self.flip_axis {
             let vz = (xy.y / self.radius_g_1).tan();
-            ((xy.x / self.radius_g_1).tan() * 1.0_f64.hypot(vz), vz)
+            ((xy.x / self.radius_g_1).tan() * hypot(1.0, vz), vz)
         } else {
             let vy = (xy.x / self.radius_g_1).tan();
-            (vy, (xy.y / self.radius_g_1).tan() * 1.0_f64.hypot(vy))
+            (vy, (xy.y / self.radius_g_1).tan() * hypot(1.0, vy))
         };
         let a = vz / self.radius_p;
         let a = vy * vy + a * a + vx * vx;
@@ -111,7 +112,7 @@ impl Geostationary {
         let vz = vz * k;
         Ok(LambdaPhi {
             lambda: vy.atan2(vx),
-            phi: (self.radius_p_inv2 * vz / vx.hypot(vy)).atan(),
+            phi: (self.radius_p_inv2 * vz / hypot(vx, vy)).atan(),
         })
     }
 }

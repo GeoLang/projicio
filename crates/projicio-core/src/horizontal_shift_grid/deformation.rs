@@ -8,6 +8,7 @@ use super::vertical::VerticalShiftGridSet;
 use super::xyzgridshift::{ThreeBandGridList, ThreeBandGridSet};
 use super::{GridFile, GridListMember, grid_list};
 use crate::datum_transformation::GeocentricConversion;
+use crate::hypot::hypot;
 use crate::projection::epsg_method::LambdaPhi;
 use crate::{Ellipsoid, Error, GeocentricCoord, ProjErrorCode};
 
@@ -277,7 +278,7 @@ impl VelocityGridShift {
             out.x += difference.x;
             out.y += difference.y;
             out.z += difference.z;
-            if difference.x.hypot(difference.y) <= REVERSE_TOLERANCE {
+            if hypot(difference.x, difference.y) <= REVERSE_TOLERANCE {
                 break;
             }
         }

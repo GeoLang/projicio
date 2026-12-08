@@ -3,6 +3,7 @@ mod ellipsoid;
 pub mod epsg;
 mod error;
 pub mod horizontal_shift_grid;
+mod hypot;
 pub mod iso19111;
 pub mod operation_factory;
 mod projection;

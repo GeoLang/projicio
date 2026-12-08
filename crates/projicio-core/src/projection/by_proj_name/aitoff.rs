@@ -3,6 +3,7 @@
 use std::f64::consts::{FRAC_2_PI, FRAC_PI_2, PI};
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::hypot::hypot;
 use crate::projection::epsg_method::math::outside_domain;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
@@ -12,7 +13,7 @@ fn aitoff_forward(lambda: f64, phi: f64) -> Coord {
     let sin_phi = phi.sin();
     let cos_phi = phi.cos();
     // aitoff_s_forward takes alpha from atan2, acos loses the relative accuracy near the origin
-    let sin_alpha = (cos_phi * sin_half_lambda).hypot(sin_phi);
+    let sin_alpha = hypot(cos_phi * sin_half_lambda, sin_phi);
     let alpha_over_sin_alpha = if sin_alpha == 0.0 {
         1.0
     } else {
@@ -34,7 +35,7 @@ impl ClassicProjection for Aitoff {
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
         // aitoff_s_inverse_closed, whose domain is the ellipse x^2 + 4 y^2 <= (2 pi)^2 covering the sphere twice
         let half_x = 0.5 * xy.x;
-        let alpha = half_x.hypot(xy.y);
+        let alpha = hypot(half_x, xy.y);
         if alpha > PI {
             return Err(outside_domain());
         }

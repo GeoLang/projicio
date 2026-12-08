@@ -1,6 +1,7 @@
 // adapted from PROJ src/projections/ccon.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::hypot::hypot;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -23,7 +24,7 @@ impl ClassicProjection for CentralConic {
         let y = self.cot_phi1 - xy.y;
         Ok(LambdaPhi {
             lambda: xy.x.atan2(y) / self.sin_phi1,
-            phi: self.phi1 - (xy.x.hypot(y) - self.cot_phi1).atan(),
+            phi: self.phi1 - (hypot(xy.x, y) - self.cot_phi1).atan(),
         })
     }
 }

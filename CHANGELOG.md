@@ -763,6 +763,13 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-08: On wasm32-unknown-unknown, projections, geodesics and the deformation step
+  compute hypot with Dekker's exact products in place of the three fma calls of libm's
+  correctly rounded hypot, as wasm32 has no fused multiply-add instruction and
+  compiler_builtins runs fma in software. Results are libm's bit for bit, checked over 80
+  million argument pairs. In the wasm bench, EPSG:4326 to 32618 went from about 185 to 150
+  ns per point and an ESRI WKT of UTM 18N to EPSG:4269 from about 260 to 190. Other targets
+  keep the platform hypot.
 - 2026-12-08: The operation search raises where building a registry CRS it matched fails,
   where it skipped the CRS as PROJ's catch does. Every registry CRS builds, and a test holds
   that.

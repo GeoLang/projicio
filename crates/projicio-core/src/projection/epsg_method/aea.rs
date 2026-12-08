@@ -4,6 +4,7 @@ use std::f64::consts::FRAC_PI_2;
 
 use super::math::{AuthalicLatitude, authalic_q, illegal_argument_value, msfn, outside_domain};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
+use crate::hypot::hypot;
 use crate::{Coord, Error};
 
 const EPS10: f64 = 1e-10;
@@ -123,7 +124,7 @@ impl ClassicProjection for AlbersEqualArea {
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
         let mut x = xy.x;
         let mut y = self.rho0 - xy.y;
-        let mut rho = x.hypot(y);
+        let mut rho = hypot(x, y);
         if rho == 0.0 {
             return Ok(LambdaPhi {
                 lambda: 0.0,

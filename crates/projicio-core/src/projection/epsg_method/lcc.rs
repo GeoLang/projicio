@@ -4,6 +4,7 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use super::math::{self, illegal_argument_value, msfn, tsfn};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
+use crate::hypot::hypot;
 use crate::{Coord, Error};
 
 const EPS10: f64 = 1e-10;
@@ -115,7 +116,7 @@ impl ClassicProjection for LambertConformalConic {
         let mut x = xy.x / self.k0;
         let mut y = xy.y / self.k0;
         y = self.rho0 - y;
-        let mut rho = x.hypot(y);
+        let mut rho = hypot(x, y);
         if rho == 0.0 {
             return Ok(LambdaPhi {
                 lambda: 0.0,

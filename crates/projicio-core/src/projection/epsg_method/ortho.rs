@@ -4,6 +4,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 
 use super::math::{adjlon, outside_domain};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
+use crate::hypot::hypot;
 use crate::{Coord, Error};
 
 const EPS10: f64 = 1e-10;
@@ -113,7 +114,7 @@ impl Orthographic {
         let mut x = (self.cosalpha * xy.x + self.sinalpha * xy.y) / self.k0;
         let mut y = (-self.sinalpha * xy.x + self.cosalpha * xy.y) / self.k0;
 
-        let rh = x.hypot(y);
+        let rh = hypot(x, y);
         let mut sinc = rh;
         if sinc > 1.0 {
             if (sinc - 1.0) > EPS10 {

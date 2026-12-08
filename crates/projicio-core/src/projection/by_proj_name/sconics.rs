@@ -3,6 +3,7 @@
 use std::f64::consts::FRAC_PI_2;
 
 use super::{ProjNamedProjection, ProjectionParameters, ProjectionSetup, SetupError};
+use crate::hypot::hypot;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
 
@@ -65,7 +66,7 @@ impl ClassicProjection for SimpleConic {
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
         let mut x = xy.x;
         let mut y = self.rho_0 - xy.y;
-        let mut rho = x.hypot(y);
+        let mut rho = hypot(x, y);
         if self.n < 0.0 {
             rho = -rho;
             x = -x;

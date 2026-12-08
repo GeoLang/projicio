@@ -3,6 +3,7 @@
 use std::f64::consts::FRAC_PI_2;
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::hypot::hypot;
 use crate::projection::epsg_method::math::outside_domain;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
@@ -80,7 +81,7 @@ impl ClassicProjection for NearSidedPerspective {
             x = bm * tilt.cg + bq * tilt.sg;
             y = bq * tilt.cg - bm * tilt.sg;
         }
-        let rh = x.hypot(y);
+        let rh = hypot(x, y);
         if rh.abs() <= EPS10 {
             return Ok(LambdaPhi {
                 lambda: 0.0,

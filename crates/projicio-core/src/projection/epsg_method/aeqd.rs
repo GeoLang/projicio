@@ -5,6 +5,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 use super::geodesic::Geodesic;
 use super::math::{MeridianDistance, aasin, outside_domain};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
+use crate::hypot::hypot;
 use crate::{Coord, Error};
 
 const EPS10: f64 = 1.0e-10;
@@ -163,7 +164,7 @@ impl AzimuthalEquidistant {
                 // aeqd.cpp takes c from atan2 of hypot and cos, acos loses digits near the centre and the antipode
                 let cosc = self.sinph0 * sinphi + self.cosph0 * cosphi_x_coslam;
                 let t = self.cosph0 * sinphi - self.sinph0 * cosphi_x_coslam;
-                let sinc = (cosphi * sinlam).hypot(t);
+                let sinc = hypot(cosphi * sinlam, t);
                 if cosc < TOL - 1.0 {
                     return Err(outside_domain());
                 }
@@ -190,7 +191,7 @@ impl AzimuthalEquidistant {
     }
 
     fn ellipsoidal_inverse(&self, xy: Coord, meridian: &MeridianDistance, mp: f64) -> LambdaPhi {
-        let s12 = xy.x.hypot(xy.y);
+        let s12 = hypot(xy.x, xy.y);
         if s12 < EPS10 {
             return LambdaPhi {
                 lambda: 0.0,
@@ -221,7 +222,7 @@ impl AzimuthalEquidistant {
     }
 
     fn spherical_inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
-        let mut c_rh = xy.x.hypot(xy.y);
+        let mut c_rh = hypot(xy.x, xy.y);
         if c_rh > PI {
             if c_rh - EPS10 > PI {
                 return Err(outside_domain());

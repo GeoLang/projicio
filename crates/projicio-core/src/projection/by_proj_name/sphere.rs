@@ -1,12 +1,13 @@
 // adapted from PROJ src/sphere.h, derived from A5's modules/utils/vector.ts, copyright (c) A5 contributors, licensed under the Apache License, Version 2.0, see LICENSES/Apache-2.0.txt
 
 use super::vec3::Vector3;
+use crate::hypot::hypot;
 
 // sphere.h vector_difference, for unit vectors a and b
 pub(super) fn sine_of_half_angle(a: Vector3, b: Vector3) -> f64 {
     let difference = (a - b).length();
     let sum = (a + b).length();
-    difference / difference.hypot(sum)
+    difference / hypot(difference, sum)
 }
 
 pub(super) fn triple_product(a: Vector3, b: Vector3, c: Vector3) -> f64 {

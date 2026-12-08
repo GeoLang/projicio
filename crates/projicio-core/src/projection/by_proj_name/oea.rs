@@ -1,6 +1,7 @@
 // adapted from PROJ src/projections/oea.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::hypot::hypot;
 use crate::projection::epsg_method::math::{aacos, aasin, aatan2};
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
@@ -40,7 +41,7 @@ impl ClassicProjection for OblatedEqualArea {
         let yp = 2.0 * n.sin() * (m * self.two_r_m).cos() / m.cos();
         let az = aatan2(xp, yp) - self.theta;
         let c_az = az.cos();
-        let z = 2.0 * aasin(0.5 * xp.hypot(yp))?;
+        let z = 2.0 * aasin(0.5 * hypot(xp, yp))?;
         let (sz, cz) = z.sin_cos();
         Ok(LambdaPhi {
             lambda: aatan2(sz * az.sin(), self.cp0 * cz - self.sp0 * sz * c_az),

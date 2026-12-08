@@ -3,6 +3,7 @@
 use std::f64::consts::FRAC_PI_2;
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::hypot::hypot;
 use crate::projection::epsg_method::math::{MeridianDistance, outside_domain};
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
@@ -39,7 +40,7 @@ impl ClassicProjection for EllipsoidalBonne {
 
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
         let y = self.am1 - xy.y;
-        let rh = xy.x.hypot(y).copysign(self.phi1);
+        let rh = hypot(xy.x, y).copysign(self.phi1);
         let phi = self.meridian_distance.inv_mlfn(self.am1 + self.m1 - rh);
         let abs_phi = phi.abs();
         let lambda = if abs_phi < FRAC_PI_2 {
@@ -72,7 +73,7 @@ impl ClassicProjection for SphericalBonne {
 
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
         let y = self.cphi1 - xy.y;
-        let rh = xy.x.hypot(y).copysign(self.phi1);
+        let rh = hypot(xy.x, y).copysign(self.phi1);
         let phi = self.cphi1 + self.phi1 - rh;
         let abs_phi = phi.abs();
         if abs_phi > FRAC_PI_2 {

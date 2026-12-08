@@ -129,6 +129,8 @@ under the BSD 3-Clause License, kept in
 [LICENSES/DGGAL-BSD-3-Clause.txt](LICENSES/DGGAL-BSD-3-Clause.txt), and PROJ's `vec3.h` from
 gl-matrix, copyright 2015-2021 Brandon Jones and Colin MacKenzie IV, used under its MIT
 license, kept in [LICENSES/gl-matrix-MIT.txt](LICENSES/gl-matrix-MIT.txt).
+The wasm32 hypot is adapted from libm's port of CORE-MATH's hypot, copyright 2022 Alexei
+Sibidanov, used under its MIT license, kept in [LICENSES/libm-MIT.txt](LICENSES/libm-MIT.txt).
 
 The ESRI names in `data/esri_names.tsv`, and the ESRI CRSs, the objects they reference and the
 ESRI operations in `data/epsg.bin`, come from Esri's

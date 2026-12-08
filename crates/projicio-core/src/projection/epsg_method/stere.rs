@@ -4,6 +4,7 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use super::math::{outside_domain, tsfn};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
+use crate::hypot::hypot;
 use crate::{Coord, Error};
 
 const EPS10: f64 = 1e-10;
@@ -196,7 +197,7 @@ impl Stereographic {
     fn e_inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
         let mut x = xy.x;
         let mut y = xy.y;
-        let rho = x.hypot(y);
+        let rho = hypot(x, y);
         let tp;
         let mut phi_l;
         let halfpi;
@@ -251,7 +252,7 @@ impl Stereographic {
     fn s_inverse(&self, xy: Coord) -> LambdaPhi {
         let x = xy.x;
         let mut y = xy.y;
-        let rh = x.hypot(y);
+        let rh = hypot(x, y);
         let c = 2.0 * (rh / self.akm1).atan();
         let sinc = c.sin();
         let cosc = c.cos();

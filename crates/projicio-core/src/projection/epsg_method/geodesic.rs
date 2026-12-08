@@ -2,6 +2,8 @@
 
 use std::f64::consts::PI;
 
+use crate::hypot::hypot;
+
 const ORDER: usize = 6;
 const N_C: usize = ORDER + 1;
 const N_C3X: usize = (ORDER * (ORDER - 1)) / 2;
@@ -104,7 +106,7 @@ fn polyval_descending(p: &[f64], x: f64) -> f64 {
 }
 
 fn norm2(sinx: &mut f64, cosx: &mut f64) {
-    let r = sinx.hypot(*cosx);
+    let r = hypot(*sinx, *cosx);
     *sinx /= r;
     *cosx /= r;
 }
@@ -566,7 +568,7 @@ impl Geodesic {
             sbet12a - cbet2 * sbet1 * sq(somg12) / (1.0 - comg12)
         };
 
-        let ssig12 = salp1.hypot(calp1);
+        let ssig12 = hypot(salp1, calp1);
         let csig12 = sbet1 * sbet2 + cbet1 * cbet2 * comg12;
 
         if shortline && ssig12 < self.etol2 {
@@ -681,7 +683,7 @@ impl Geodesic {
         };
 
         let salp0 = salp1 * cbet1;
-        let calp0 = calp1.hypot(salp1 * sbet1);
+        let calp0 = hypot(calp1, salp1 * sbet1);
 
         let mut ssig1 = sbet1;
         let somg1 = salp0 * sbet1;
@@ -996,7 +998,7 @@ impl Geodesic {
         let dn1 = (1.0 + self.ep2 * sq(sbet1)).sqrt();
 
         let salp0 = salp1 * cbet1;
-        let calp0 = calp1.hypot(salp1 * sbet1);
+        let calp0 = hypot(calp1, salp1 * sbet1);
         let mut ssig1 = sbet1;
         let somg1 = salp0 * sbet1;
         let mut csig1 = if sbet1 != 0.0 || calp1 != 0.0 {
@@ -1092,7 +1094,7 @@ impl GeodesicLine {
         }
         let ab1 = (1.0 + self.a1m1) * (b12 - self.b11);
         let sbet2 = self.calp0 * ssig2;
-        let mut cbet2 = self.salp0.hypot(self.calp0 * csig2);
+        let mut cbet2 = hypot(self.salp0, self.calp0 * csig2);
         if cbet2 == 0.0 {
             cbet2 = TINY;
             csig2 = TINY;

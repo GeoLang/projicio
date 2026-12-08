@@ -3,6 +3,7 @@
 use std::f64::consts::FRAC_PI_2;
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::hypot::hypot;
 use crate::projection::epsg_method::math::{
     Complex, ValueAndDerivative, aasin, outside_domain, zpoly1, zpolyd1,
 };
@@ -145,7 +146,7 @@ impl ClassicProjection for ModifiedStereographic {
         if !converged {
             return Err(outside_domain());
         }
-        let rh = p.r.hypot(p.i);
+        let rh = hypot(p.r, p.i);
         let z = 2.0 * (0.5 * rh).atan();
         let (sin_z, cos_z) = z.sin_cos();
         // mod_ster.cpp answers the origin for (0, 0), to which pj_inv adds lam0

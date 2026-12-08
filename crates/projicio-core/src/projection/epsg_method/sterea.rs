@@ -4,6 +4,7 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use super::math::outside_domain;
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
+use crate::hypot::hypot;
 use crate::{Coord, Error};
 
 const MAX_ITER: usize = 20;
@@ -130,7 +131,7 @@ impl ClassicProjection for ObliqueStereographic {
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
         let x = xy.x / self.k0;
         let y = xy.y / self.k0;
-        let rho = x.hypot(y);
+        let rho = hypot(x, y);
         let lp = if rho != 0.0 {
             let c = 2.0 * rho.atan2(self.r2);
             let sinc = c.sin();

@@ -4,6 +4,7 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use super::math::{AuthalicLatitude, authalic_q, illegal_argument_value, outside_domain};
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
+use crate::hypot::hypot;
 use crate::{Coord, Error};
 
 const EPS10: f64 = 1e-10;
@@ -222,7 +223,7 @@ impl LambertAzimuthalEqualArea {
             Mode::Equatorial | Mode::Oblique => {
                 x /= ellipsoidal.dd;
                 y *= ellipsoidal.dd;
-                let rho = x.hypot(y);
+                let rho = hypot(x, y);
                 if rho < EPS10 {
                     return Ok(LambdaPhi {
                         lambda: 0.0,
@@ -273,7 +274,7 @@ impl LambertAzimuthalEqualArea {
     fn s_inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
         let mut x = xy.x;
         let mut y = xy.y;
-        let rh = x.hypot(y);
+        let rh = hypot(x, y);
         let mut phi = rh * 0.5;
         if phi > 1.0 {
             return Err(outside_domain());

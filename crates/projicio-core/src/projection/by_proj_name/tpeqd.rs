@@ -3,6 +3,7 @@
 use std::f64::consts::FRAC_PI_2;
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::hypot::hypot;
 use crate::projection::epsg_method::math::{aacos, aasin, adjlon, asqrt};
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
@@ -48,12 +49,12 @@ impl ClassicProjection for TwoPointEquidistant {
     }
 
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
-        let cz1 = xy.y.hypot(xy.x + self.hz0).cos();
-        let cz2 = xy.y.hypot(xy.x - self.hz0).cos();
+        let cz1 = hypot(xy.y, xy.x + self.hz0).cos();
+        let cz2 = hypot(xy.y, xy.x - self.hz0).cos();
         let s = cz1 + cz2;
         let d = cz1 - cz2;
         let mut lambda = -d.atan2(s * self.thz0);
-        let mut phi = aacos((self.thz0 * s).hypot(d) * self.rhshz0)?;
+        let mut phi = aacos(hypot(self.thz0 * s, d) * self.rhshz0)?;
         if xy.y < 0.0 {
             phi = -phi;
         }

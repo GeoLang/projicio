@@ -3,6 +3,7 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::hypot::hypot;
 use crate::projection::epsg_method::geodesic::Geodesic;
 use crate::projection::epsg_method::math::outside_domain;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
@@ -52,7 +53,7 @@ impl ClassicProjection for SphericalGnomonic {
     }
 
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
-        let rh = xy.x.hypot(xy.y);
+        let rh = hypot(xy.x, xy.y);
         let z = rh.atan();
         let sinz = z.sin();
         let cosz = (1.0 - sinz * sinz).sqrt();
@@ -120,7 +121,7 @@ impl ClassicProjection for EllipsoidalGnomonic {
         let tolerance = 0.01 * f64::EPSILON.sqrt();
         // gnom.cpp measures the azimuth clockwise from north
         let azi0 = xy.x.atan2(xy.y) / DEG_TO_RAD;
-        let mut rho = xy.x.hypot(xy.y);
+        let mut rho = hypot(xy.x, xy.y);
         let mut s = rho.atan();
         let little = rho <= 1.0;
         if !little {

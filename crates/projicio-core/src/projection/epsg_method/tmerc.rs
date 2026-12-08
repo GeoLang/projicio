@@ -7,6 +7,7 @@ use super::math::{
     auxiliary_convert, auxiliary_convert_with_sine, outside_domain, rectifying_radius,
 };
 use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
+use crate::hypot::hypot;
 use crate::{Coord, Error};
 
 const EPS10: f64 = 1e-10;
@@ -320,7 +321,7 @@ impl PoderEngsager {
         let cos_cn_cos_ce = cos_cn * cos_ce;
         cn = sin_cn.atan2(cos_cn_cos_ce);
 
-        let inv_denom_tan_ce = 1.0 / sin_cn.hypot(cos_cn_cos_ce);
+        let inv_denom_tan_ce = 1.0 / hypot(sin_cn, cos_cn_cos_ce);
         let tan_ce = sin_ce * cos_cn * inv_denom_tan_ce;
 
         let mut ce = tan_ce.asinh();
@@ -366,8 +367,8 @@ impl PoderEngsager {
 
         let sinh_ce = ce.sinh();
         ce = sinh_ce.atan2(cos_cn);
-        let modulus_ce = sinh_ce.hypot(cos_cn);
-        let rr = sin_cn.hypot(modulus_ce);
+        let modulus_ce = hypot(sinh_ce, cos_cn);
+        let rr = hypot(sin_cn, modulus_ce);
         cn = sin_cn.atan2(modulus_ce);
 
         let phi = auxiliary_convert_with_sine(cn, sin_cn / rr, modulus_ce / rr, &self.cgb);

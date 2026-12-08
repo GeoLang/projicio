@@ -3,6 +3,7 @@
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI};
 
 use super::{ProjNamedProjection, ProjectionSetup, SetupError};
+use crate::hypot::hypot;
 use crate::projection::epsg_method::math::outside_domain;
 use crate::projection::epsg_method::{ClassicProjection, LambdaPhi};
 use crate::{Coord, Error};
@@ -108,7 +109,7 @@ impl ClassicProjection for BipolarConic {
             y += RHO_C;
             (SIN_45, COS_45, AZIMUTH_B_TO_A)
         };
-        let initial_r = x.hypot(y);
+        let initial_r = hypot(x, y);
         let mut r = initial_r;
         let mut previous_r = initial_r;
         let azimuth = x.atan2(y);

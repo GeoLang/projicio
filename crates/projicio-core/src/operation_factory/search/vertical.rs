@@ -1365,7 +1365,10 @@ impl Search<'_> {
             else {
                 continue;
             };
-            for code in vertical_crs_codes_with_datum(datum_code, self.context_authority()) {
+            for code in vertical_crs_codes_with_datum(
+                datum_code,
+                RegistryAuthority::from(self.context.authority),
+            ) {
                 candidates.push(self.registered_crs(code)?);
             }
         }
@@ -1410,7 +1413,7 @@ impl Search<'_> {
         if !datum.is_equivalent_to(&create_vertical_datum_of(code)?) {
             return Ok(Vec::new());
         }
-        vertical_crs_codes_with_datum(code, self.context_authority())
+        vertical_crs_codes_with_datum(code, RegistryAuthority::from(self.context.authority))
             .into_iter()
             .map(|crs_code| self.registered_crs(crs_code))
             .collect()

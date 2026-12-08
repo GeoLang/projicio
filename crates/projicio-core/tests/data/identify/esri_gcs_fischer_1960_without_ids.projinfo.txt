@@ -1,0 +1,4 @@
++proj=longlat +ellps=fschr60 +no_defs +type=crs
+
+Identification match count: 1
+ESRI:37002: 100 %

@@ -3,7 +3,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
-use super::authority_factory::{create_coordinate_reference_system, create_ellipsoid};
+use super::authority_factory::{
+    create_coordinate_reference_system_of, create_ellipsoid_of, crs_code,
+};
 use super::common::UnitOfMeasure;
 use super::coordinate_operation::CoordinateOperation;
 use super::coordinate_system::{AxisDirection, AxisOrder, CartesianCs, EllipsoidalCs};
@@ -28,11 +30,13 @@ use super::wkt::{
 use crate::Error;
 use crate::operation_factory::{
     BALLPARK_GEOCENTRIC_TRANSLATION, CandidateOperation, NULL_GEOGRAPHIC_OFFSET,
-    OperationAuthority, OperationContext, SpatialCriterion, create_operations,
-    normalized_for_visualization, proj_string_text,
+    OperationAuthority, OperationContext, RegistryAuthority, SpatialCriterion, create_operations,
+    geodetic_crs_codes_with_datum, geodetic_crs_datum, geodetic_crs_type,
+    normalized_for_visualization, proj_string_text, sqlite_code_order,
 };
 use crate::registry::{
-    self, CrsDefinitionKind, GeodeticCrsType, ObjectNameRecord, ObjectNameTable,
+    self, Authority, AuthorityCode, AuthorityCrsKind, CrsCode, CrsDefinitionKind, GeodeticCrsType,
+    ObjectCode, ObjectNameRecord, ObjectNameTable,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,53 +46,58 @@ pub struct IdentifiedCrs {
 }
 
 impl Crs {
-    pub fn identify(&self) -> Result<Vec<IdentifiedCrs>, Error> {
-        // CRS::identify with an EPSG authority factory
+    pub fn identify_in(&self, authority: OperationAuthority) -> Result<Vec<IdentifiedCrs>, Error> {
+        // CRS::identify with an AuthorityFactory of this authority
         match self {
             Self::Geographic(crs) => Ok(identified_geodetic(identify_geodetic(
                 GeodeticCrsView::Geographic(crs),
+                authority,
             )?)),
             Self::Geodetic(crs) => Ok(identified_geodetic(identify_geodetic(
                 GeodeticCrsView::Geocentric(crs),
+                authority,
             )?)),
-            Self::Projected(crs) => Ok(identify_projected(crs)?
+            Self::Projected(crs) => Ok(identify_projected(crs, authority)?
                 .into_iter()
                 .map(|(crs, confidence)| IdentifiedCrs {
                     crs: Crs::Projected(crs),
                     confidence,
                 })
                 .collect()),
-            Self::Vertical(crs) => Ok(identify_vertical(crs)?
+            Self::Vertical(crs) => Ok(identify_vertical(crs, authority)?
                 .into_iter()
                 .map(|(crs, confidence)| IdentifiedCrs {
                     crs: Crs::Vertical(crs),
                     confidence,
                 })
                 .collect()),
-            Self::Compound(crs) => Ok(identify_compound(crs)?
+            Self::Compound(crs) => Ok(identify_compound(crs, authority)?
                 .into_iter()
                 .map(|(crs, confidence)| IdentifiedCrs {
                     crs: Crs::Compound(crs),
                     confidence,
                 })
                 .collect()),
-            Self::Bound(crs) => identify_bound(crs),
+            Self::Bound(crs) => identify_bound(crs, authority),
             // PROJ's EngineeringCRS and DerivedProjectedCRS inherit CRS::_identify, which returns an empty list
             Self::Engineering(_) | Self::DerivedProjected(_) => Ok(Vec::new()),
         }
     }
 }
 
-fn identify_bound(this: &BoundCrs) -> Result<Vec<IdentifiedCrs>, Error> {
+fn identify_bound(
+    this: &BoundCrs,
+    authority: OperationAuthority,
+) -> Result<Vec<IdentifiedCrs>, Error> {
     // BoundCRS::_identify, which returns no candidate for a hub other than WGS 84
-    let wgs84 = create_coordinate_reference_system(WGS_84)?;
+    let wgs84 = create_coordinate_reference_system_of(WGS_84)?;
     if !this
         .target_crs
         .is_equivalent_to(&wgs84, Criterion::Equivalent)
     {
         return Ok(Vec::new());
     }
-    let base_candidates = this.source_crs.identify()?;
+    let base_candidates = this.source_crs.identify_in(authority)?;
     let normalized_transformation = normalized_for_visualization(
         &CoordinateOperation::Transformation(this.transformation.clone()),
     )?;
@@ -104,7 +113,7 @@ fn identify_bound(this: &BoundCrs) -> Result<Vec<IdentifiedCrs>, Error> {
     };
     let context = OperationContext {
         spatial_criterion: SpatialCriterion::PartialIntersection,
-        ..OperationContext::new(OperationAuthority::Epsg)
+        ..OperationContext::new(authority)
     };
     let bound_to_hub = |base: &Crs, transformation: Transformation| {
         // BoundCRS::create names the BoundCRS after its base CRS
@@ -257,9 +266,9 @@ fn identified_geodetic(results: Vec<(RegisteredGeodeticCrs, u8)>) -> Vec<Identif
 }
 
 // GeographicCRS::EPSG_4326, EPSG_4267 and EPSG_4269, built into PROJ's identify
-const WGS_84: u32 = 4326;
-const NAD27: u32 = 4267;
-const NAD83: u32 = 4269;
+const WGS_84: CrsCode<'static> = CrsCode::Epsg(4326);
+const NAD27: CrsCode<'static> = CrsCode::Epsg(4267);
+const NAD83: CrsCode<'static> = CrsCode::Epsg(4269);
 
 #[derive(Clone, Copy)]
 enum GeodeticCrsView<'a> {
@@ -360,42 +369,42 @@ impl RegisteredGeodeticCrs {
     }
 }
 
-fn not_of_kind(kind: &'static str, code: u32) -> Error {
+fn not_of_kind(kind: &'static str, code: CrsCode<'_>) -> Error {
     Error::Factory {
         kind,
-        code: format!("EPSG:{code}"),
+        code: code.to_string(),
         reason: format!("it is not a {kind}"),
     }
 }
 
-fn create_geodetic_crs(code: u32) -> Result<RegisteredGeodeticCrs, Error> {
+fn create_geodetic_crs(code: CrsCode<'_>) -> Result<RegisteredGeodeticCrs, Error> {
     // AuthorityFactory::createGeodeticCRS
-    match create_coordinate_reference_system(code)? {
+    match create_coordinate_reference_system_of(code)? {
         Crs::Geographic(crs) => Ok(RegisteredGeodeticCrs::Geographic(crs)),
         Crs::Geodetic(crs) => Ok(RegisteredGeodeticCrs::Geocentric(crs)),
         _ => Err(not_of_kind("geodetic CRS", code)),
     }
 }
 
-fn create_projected_crs(code: u32) -> Result<ProjectedCrs, Error> {
+fn create_projected_crs(code: CrsCode<'_>) -> Result<ProjectedCrs, Error> {
     // AuthorityFactory::createProjectedCRS
-    match create_coordinate_reference_system(code)? {
+    match create_coordinate_reference_system_of(code)? {
         Crs::Projected(crs) => Ok(crs),
         _ => Err(not_of_kind("projected CRS", code)),
     }
 }
 
-fn create_vertical_crs(code: u32) -> Result<VerticalCrs, Error> {
+fn create_vertical_crs(code: CrsCode<'_>) -> Result<VerticalCrs, Error> {
     // AuthorityFactory::createVerticalCRS
-    match create_coordinate_reference_system(code)? {
+    match create_coordinate_reference_system_of(code)? {
         Crs::Vertical(crs) => Ok(crs),
         _ => Err(not_of_kind("vertical CRS", code)),
     }
 }
 
-fn create_compound_crs(code: u32) -> Result<CompoundCrs, Error> {
+fn create_compound_crs(code: CrsCode<'_>) -> Result<CompoundCrs, Error> {
     // AuthorityFactory::createCompoundCRS
-    match create_coordinate_reference_system(code)? {
+    match create_coordinate_reference_system_of(code)? {
         Crs::Compound(crs) => Ok(crs),
         _ => Err(not_of_kind("compound CRS", code)),
     }
@@ -410,27 +419,37 @@ fn skipping_unbuildable<T>(result: Result<T, Error>) -> Result<Option<T>, Error>
     }
 }
 
-fn epsg_code_of(identifier: &Identifier) -> Option<u32> {
-    // proj.db codes compare as numbers
-    if identifier.code_space != EPSG {
-        return None;
+fn is_code_of_authority(identifier: &Identifier, authority: OperationAuthority) -> bool {
+    // hasCodeCompatibleOfAuthorityFactory for one identifier, where the empty authority takes every code
+    match authority {
+        OperationAuthority::Any => true,
+        OperationAuthority::Epsg => identifier.code_space == EPSG,
     }
-    identifier.code.parse().ok()
 }
 
-fn first_epsg_code(identifiers: &[Identifier]) -> Option<u32> {
-    identifiers.first().and_then(epsg_code_of)
+fn codes_of_authority(
+    identifiers: &[Identifier],
+    authority: OperationAuthority,
+) -> impl Iterator<Item = &Identifier> {
+    identifiers
+        .iter()
+        .filter(move |identifier| is_code_of_authority(identifier, authority))
+}
+
+fn first_identifier_key(identifiers: &[Identifier]) -> Option<(String, String)> {
+    // the authority and code of identifiers()[0], as alreadyKnown and buildSqlLookForAuthNameCode take them
+    identifiers
+        .first()
+        .map(|identifier| (identifier.code_space.clone(), identifier.code.clone()))
 }
 
 fn is_insignificant_name(name: &str) -> bool {
     name.is_empty() || name.eq_ignore_ascii_case("unknown") || name.eq_ignore_ascii_case("unnamed")
 }
 
-fn has_epsg_identifier(identifiers: &[Identifier]) -> bool {
-    // hasCodeCompatibleOfAuthorityFactory for the EPSG authority
-    identifiers
-        .iter()
-        .any(|identifier| identifier.code_space == EPSG)
+fn has_code_of_authority(identifiers: &[Identifier], authority: OperationAuthority) -> bool {
+    // hasCodeCompatibleOfAuthorityFactory
+    codes_of_authority(identifiers, authority).next().is_some()
 }
 
 fn geographic_crs_with_coordinate_system(
@@ -451,7 +470,10 @@ fn geographic_crs_with_coordinate_system(
     }
 }
 
-fn identify_geodetic(this: GeodeticCrsView<'_>) -> Result<Vec<(RegisteredGeodeticCrs, u8)>, Error> {
+fn identify_geodetic(
+    this: GeodeticCrsView<'_>,
+    authority: OperationAuthority,
+) -> Result<Vec<(RegisteredGeodeticCrs, u8)>, Error> {
     // GeodeticCRS::identify
     let this_name = this.name();
     let crs_criterion = if this.has_implicit_cs() {
@@ -473,11 +495,12 @@ fn identify_geodetic(this: GeodeticCrsView<'_>) -> Result<Vec<(RegisteredGeodeti
     let this_datum = this.datum().as_reference_frame();
     let mut results = Vec::new();
     if is_insignificant_name(this_name) {
-        search_by_datum_or_ellipsoid(this, &this_datum, crs_criterion, &mut results)?;
-    } else if has_epsg_identifier(this.identifiers()) {
-        let codes = this.identifiers().iter().filter_map(epsg_code_of);
-        for code in codes {
-            let Some(crs) = skipping_unbuildable(create_geodetic_crs(code))? else {
+        search_by_datum_or_ellipsoid(this, &this_datum, crs_criterion, authority, &mut results)?;
+    } else if has_code_of_authority(this.identifiers(), authority) {
+        for identifier in codes_of_authority(this.identifiers(), authority) {
+            let found =
+                crs_code(&identifier.code_space, &identifier.code).and_then(create_geodetic_crs);
+            let Some(crs) = skipping_unbuildable(found)? else {
                 continue;
             };
             let confidence = if this.is_equivalent_to(crs.view(), crs_criterion) {
@@ -491,11 +514,12 @@ fn identify_geodetic(this: GeodeticCrsView<'_>) -> Result<Vec<(RegisteredGeodeti
         let mut got_above_25 = false;
         for approximate in [false, true] {
             let search = NameSearch {
+                authority,
                 approximate,
-                ..EPSG_NAME_SEARCH
+                limit: None,
             };
             for row in objects_named(NameTable::GeodeticCrs, this_name, search) {
-                let crs = create_geodetic_crs(row.epsg_code())?;
+                let crs = create_geodetic_crs(crs_code(row.code_space, row.code)?)?;
                 if !this.is_equivalent_to(crs.view(), crs_criterion) {
                     results.push((crs, 25));
                     continue;
@@ -516,7 +540,13 @@ fn identify_geodetic(this: GeodeticCrsView<'_>) -> Result<Vec<(RegisteredGeodeti
             }
         }
         if !got_above_25 {
-            search_by_datum_or_ellipsoid(this, &this_datum, crs_criterion, &mut results)?;
+            search_by_datum_or_ellipsoid(
+                this,
+                &this_datum,
+                crs_criterion,
+                authority,
+                &mut results,
+            )?;
         }
     }
 
@@ -535,26 +565,34 @@ fn search_by_datum_or_ellipsoid(
     this: GeodeticCrsView<'_>,
     this_datum: &GeodeticReferenceFrame,
     crs_criterion: Criterion,
+    authority: OperationAuthority,
     results: &mut Vec<(RegisteredGeodeticCrs, u8)>,
 ) -> Result<(), Error> {
     // the searchByDatumOrEllipsoid lambda of GeodeticCRS::identify
     if !this_datum.identifiers.is_empty() {
-        search_by_datum_code(this, &this_datum.identifiers, crs_criterion, results)?;
+        search_by_datum_code(
+            this,
+            &this_datum.identifiers,
+            crs_criterion,
+            authority,
+            results,
+        )?;
         return Ok(());
     }
+    let search = NameSearch {
+        authority,
+        approximate: false,
+        limit: None,
+    };
     let mut modified = false;
-    for datum in objects_named(
-        NameTable::GeodeticReferenceFrame,
-        &this_datum.name,
-        EPSG_NAME_SEARCH,
-    ) {
-        let identifier = Identifier::new(EPSG, datum.code);
-        if search_by_datum_code(this, &[identifier], crs_criterion, results)? {
+    for datum in objects_named(NameTable::GeodeticReferenceFrame, &this_datum.name, search) {
+        let identifier = Identifier::new(datum.code_space, datum.code);
+        if search_by_datum_code(this, &[identifier], crs_criterion, authority, results)? {
             modified = true;
         }
     }
     if !modified {
-        search_by_ellipsoid(this, this_datum, results)?;
+        search_by_ellipsoid(this, this_datum, authority, results)?;
     }
     Ok(())
 }
@@ -563,12 +601,13 @@ fn search_by_datum_code(
     this: GeodeticCrsView<'_>,
     datum_identifiers: &[Identifier],
     crs_criterion: Criterion,
+    authority: OperationAuthority,
     results: &mut Vec<(RegisteredGeodeticCrs, u8)>,
 ) -> Result<bool, Error> {
     // the searchByDatumCode lambda of GeodeticCRS::identify
     let mut modified = false;
     for identifier in datum_identifiers {
-        let found = geodetic_crs_from_datum(identifier, this.geodetic_type());
+        let found = geodetic_crs_from_datum(identifier, this.geodetic_type(), authority);
         let Some(candidates) = skipping_unbuildable(found)? else {
             continue;
         };
@@ -585,6 +624,7 @@ fn search_by_datum_code(
 fn search_by_ellipsoid(
     this: GeodeticCrsView<'_>,
     this_datum: &GeodeticReferenceFrame,
+    authority: OperationAuthority,
     results: &mut Vec<(RegisteredGeodeticCrs, u8)>,
 ) -> Result<(), Error> {
     // the searchByEllipsoid lambda of GeodeticCRS::identify
@@ -596,7 +636,7 @@ fn search_by_ellipsoid(
     };
     for ellipsoid in &ellipsoids {
         for identifier in &ellipsoid.identifiers {
-            let found = geodetic_crs_from_ellipsoid(identifier, this.geodetic_type());
+            let found = geodetic_crs_from_ellipsoid(identifier, this.geodetic_type(), authority);
             let Some(candidates) = skipping_unbuildable(found)? else {
                 continue;
             };
@@ -648,101 +688,126 @@ fn sort_geodetic_results(
 fn geodetic_crs_from_datum(
     datum: &Identifier,
     geodetic_type: GeodeticCrsType,
+    authority: OperationAuthority,
 ) -> Result<Vec<RegisteredGeodeticCrs>, Error> {
-    // AuthorityFactory::createGeodeticCRSFromDatum(auth_name, code, type) on the EPSG authority
-    let Some(datum_code) = epsg_code_of(datum) else {
-        return Ok(Vec::new());
-    };
-    registry::geodetic_crs_with_datum(datum_code)
-        .into_iter()
-        .filter(|&code| {
-            let same_type = registry::crs_definition(code).is_some_and(|definition| {
-                matches!(
-                    definition.kind,
-                    CrsDefinitionKind::Geodetic { geodetic_type: candidate_type, .. }
-                        if candidate_type == geodetic_type
-                )
-            });
-            same_type && registry::is_current_crs(code)
-        })
-        .map(create_geodetic_crs)
-        .collect()
+    // AuthorityFactory::createGeodeticCRSFromDatum(auth_name, code, type)
+    geodetic_crs_codes_with_datum(
+        &datum.code_space,
+        &datum.code,
+        RegistryAuthority::from(authority),
+    )
+    .into_iter()
+    .filter(|&code| geodetic_crs_type(code) == Some(geodetic_type))
+    .map(create_geodetic_crs)
+    .collect()
 }
 
-fn deprecated_epsg_datum_codes() -> &'static HashSet<u32> {
-    static CODES: OnceLock<HashSet<u32>> = OnceLock::new();
-    CODES.get_or_init(|| {
-        geodetic_datum_rows()
+fn datum_ellipsoid_code(datum_code_space: &str, datum_code: &str) -> Option<ObjectCode<'static>> {
+    // the ellipsoid_auth_name and ellipsoid_code of a proj.db geodetic_datum row
+    match datum_code_space {
+        "EPSG" => {
+            let datum = registry::geodetic_datum(datum_code.parse().ok()?)?;
+            Some(ObjectCode::Epsg(datum.ellipsoid_code))
+        }
+        "NKG" => {
+            let crs_code = *registry::nkg_geodetic_crs_with_datum(datum_code).first()?;
+            let crs = registry::nkg_geodetic_crs(crs_code)?;
+            Some(ObjectCode::Epsg(crs.datum.ellipsoid_code))
+        }
+        code_space => {
+            let code = AuthorityCode {
+                authority: Authority::from_name(code_space)?,
+                code: datum_code,
+            };
+            let datum = registry::authority_geodetic_datum(ObjectCode::Authority(code))?;
+            Some(datum.ellipsoid_code)
+        }
+    }
+}
+
+struct GeodeticDatumRow {
+    code_space: &'static str,
+    code: &'static str,
+    ellipsoid_code: ObjectCode<'static>,
+}
+
+fn current_geodetic_datum_rows() -> &'static [GeodeticDatumRow] {
+    // proj.db's geodetic_datum rows with deprecated = 0, in primary key order
+    static DATUMS: OnceLock<Vec<GeodeticDatumRow>> = OnceLock::new();
+    DATUMS.get_or_init(|| {
+        let mut seen = HashSet::new();
+        let mut datums: Vec<GeodeticDatumRow> = geodetic_datum_rows()
             .iter()
-            .filter(|row| row.code_space == EPSG && row.deprecated)
-            .map(|row| row.code.parse().expect("EPSG datum codes are numbers"))
-            .collect()
+            .filter(|row| !row.deprecated && seen.insert((row.code_space, row.code)))
+            .map(|row| GeodeticDatumRow {
+                code_space: row.code_space,
+                code: row.code,
+                ellipsoid_code: datum_ellipsoid_code(row.code_space, row.code).unwrap_or_else(
+                    || {
+                        panic!(
+                            "the registry has no geodetic datum {}:{}",
+                            row.code_space, row.code
+                        )
+                    },
+                ),
+            })
+            .collect();
+        datums.sort_by_key(|datum| sqlite_code_order(datum.code_space, datum.code.to_string()));
+        datums
     })
 }
 
 fn geodetic_crs_from_ellipsoid(
     ellipsoid: &Identifier,
     geodetic_type: GeodeticCrsType,
+    authority: OperationAuthority,
 ) -> Result<Vec<RegisteredGeodeticCrs>, Error> {
-    // AuthorityFactory::createGeodeticCRSFromEllipsoid on the EPSG authority, which skips deprecated datums and CRSs
-    let Some(ellipsoid_code) = epsg_code_of(ellipsoid) else {
-        return Ok(Vec::new());
-    };
-    let deprecated_datums = deprecated_epsg_datum_codes();
-    registry::crs_definitions()
+    // AuthorityFactory::createGeodeticCRSFromEllipsoid, whose join reads proj.db's geodetic_datum_ellipsoid_idx then geodetic_crs_datum_idx, so its rows come datum by datum
+    current_geodetic_datum_rows()
         .iter()
-        .filter(|definition| match definition.kind {
-            CrsDefinitionKind::Geodetic {
-                geodetic_type: candidate_type,
-                datum_code,
-                ..
-            } => {
-                candidate_type == geodetic_type
-                    && !deprecated_datums.contains(&datum_code)
-                    && registry::geodetic_datum(datum_code)
-                        .is_some_and(|datum| datum.ellipsoid_code == ellipsoid_code)
-                    && registry::is_current_crs(definition.code)
-            }
-            _ => false,
+        .filter(|datum| {
+            datum.ellipsoid_code.authority() == ellipsoid.code_space
+                && datum.ellipsoid_code.code_text() == ellipsoid.code
         })
-        .map(|definition| create_geodetic_crs(definition.code))
+        .flat_map(|datum| {
+            geodetic_crs_codes_with_datum(
+                datum.code_space,
+                datum.code,
+                RegistryAuthority::from(authority),
+            )
+        })
+        .filter(|&code| geodetic_crs_type(code) == Some(geodetic_type))
+        .map(create_geodetic_crs)
         .collect()
 }
 
 fn ellipsoids_from_existing(ellipsoid: &Ellipsoid) -> Result<Vec<Ellipsoid>, Error> {
-    // AuthorityFactory::createEllipsoidFromExisting, over the ellipsoids of the registry's geodetic datums
+    // AuthorityFactory::createEllipsoidFromExisting, which scans proj.db's ellipsoid table in primary key order
     let semi_major_axis = ellipsoid.semi_major_axis.si_value();
     let semi_minor_axis = ellipsoid.compute_semi_minor_axis().si_value();
     let inverse_flattening = ellipsoid.computed_inverse_flattening();
     let close = |stored: f64, value: f64| (stored - value).abs() < 1e-10 * stored.abs();
-    let mut codes: Vec<u32> = registry::crs_definitions()
-        .iter()
-        .filter_map(|definition| match definition.kind {
-            CrsDefinitionKind::Geodetic { datum_code, .. } => {
-                registry::geodetic_datum(datum_code).map(|datum| datum.ellipsoid_code)
+    let matches = |stored_semi_major_axis: f64, shape: registry::EllipsoidShape| {
+        let shape_matches = match shape {
+            registry::EllipsoidShape::SemiMinorAxis(stored) => close(stored, semi_minor_axis),
+            registry::EllipsoidShape::InverseFlattening(stored) => {
+                close(stored, inverse_flattening)
             }
-            _ => None,
-        })
-        .collect();
-    codes.sort_unstable();
-    codes.dedup();
-    codes
-        .into_iter()
-        .filter(|&code| {
-            registry::ellipsoid(code).is_some_and(|record| {
-                let shape_matches = match record.shape {
-                    registry::EllipsoidShape::SemiMinorAxis(stored) => {
-                        close(stored, semi_minor_axis)
-                    }
-                    registry::EllipsoidShape::InverseFlattening(stored) => {
-                        close(stored, inverse_flattening)
-                    }
-                };
-                close(record.semi_major_axis, semi_major_axis) && shape_matches
-            })
-        })
-        .map(create_ellipsoid)
-        .collect()
+        };
+        close(stored_semi_major_axis, semi_major_axis) && shape_matches
+    };
+    // the registry holds the ellipsoids proj.db's geodetic datums use, the only ones createGeodeticCRSFromEllipsoid finds a CRS on
+    let epsg_codes = registry::ellipsoids()
+        .iter()
+        .filter(|record| matches(record.semi_major_axis, record.shape))
+        .map(|record| ObjectCode::Epsg(record.code));
+    let other_codes = registry::authority_ellipsoids()
+        .iter()
+        .filter(|record| matches(record.semi_major_axis, record.shape))
+        .map(|record| record.code);
+    let mut codes: Vec<ObjectCode<'static>> = epsg_codes.chain(other_codes).collect();
+    codes.sort_by_key(|code| sqlite_code_order(code.authority(), code.code_text()));
+    codes.into_iter().map(create_ellipsoid_of).collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1103,13 +1168,16 @@ pub(crate) fn first_epsg_geographic_crs_named(
     let first = objects_named(table, &crs.name, EPSG_NAME_SEARCH)
         .into_iter()
         .next()?;
-    match create_coordinate_reference_system(first.epsg_code()) {
+    match create_coordinate_reference_system_of(CrsCode::Epsg(first.epsg_code())) {
         Ok(Crs::Geographic(geographic)) => Some(geographic),
         _ => None,
     }
 }
 
-fn identify_projected(this: &ProjectedCrs) -> Result<Vec<(ProjectedCrs, u8)>, Error> {
+fn identify_projected(
+    this: &ProjectedCrs,
+    authority: OperationAuthority,
+) -> Result<Vec<(ProjectedCrs, u8)>, Error> {
     // ProjectedCRS::identify
     let this_name = this.name.as_str();
     let base = &*this.base_crs;
@@ -1124,9 +1192,9 @@ fn identify_projected(this: &ProjectedCrs) -> Result<Vec<(ProjectedCrs, u8)>, Er
         let unit = &base.coordinate_system.axes[0].unit;
         let latitude_first =
             geographic_crs_with_coordinate_system(base, EllipsoidalCs::latitude_longitude(unit));
-        identify_geodetic(GeodeticCrsView::Geographic(&latitude_first))?
+        identify_geodetic(GeodeticCrsView::Geographic(&latitude_first), authority)?
     } else {
-        identify_geodetic(GeodeticCrsView::Geographic(base))?
+        identify_geodetic(GeodeticCrsView::Geographic(base), authority)?
     };
 
     let confidence_for_name = |crs_name: &str| {
@@ -1221,9 +1289,11 @@ fn identify_projected(this: &ProjectedCrs) -> Result<Vec<(ProjectedCrs, u8)>, Er
     let mut found_equivalent_name = false;
     let mut has_non_matching_id = false;
     let mut results = Vec::new();
-    if has_epsg_identifier(&this.identifiers) {
-        for code in this.identifiers.iter().filter_map(epsg_code_of) {
-            let Some(crs) = skipping_unbuildable(create_projected_crs(code))? else {
+    if has_code_of_authority(&this.identifiers, authority) {
+        for identifier in codes_of_authority(&this.identifiers, authority) {
+            let found =
+                crs_code(&identifier.code_space, &identifier.code).and_then(create_projected_crs);
+            let Some(crs) = skipping_unbuildable(found)? else {
                 continue;
             };
             let matched = this.is_equivalent_to(&crs, Criterion::EquivalentExceptAxisOrderGeogcrs);
@@ -1237,11 +1307,12 @@ fn identify_projected(this: &ProjectedCrs) -> Result<Vec<(ProjectedCrs, u8)>, Er
         let semi_major_axis = ellipsoid.semi_major_axis.si_value();
         for approximate in [false, true] {
             let search = NameSearch {
+                authority,
                 approximate,
-                ..EPSG_NAME_SEARCH
+                limit: None,
             };
             for row in objects_named(NameTable::ProjectedCrs, this_name, search) {
-                let crs = create_projected_crs(row.epsg_code())?;
+                let crs = create_projected_crs(crs_code(row.code_space, row.code)?)?;
                 let equivalent_name = is_equivalent_name(this_name, row.name);
                 found_equivalent_name |= equivalent_name;
                 let candidate_semi_major_axis =
@@ -1263,12 +1334,14 @@ fn identify_projected(this: &ProjectedCrs) -> Result<Vec<(ProjectedCrs, u8)>, Er
         .first()
         .is_none_or(|(_, confidence)| *confidence < 50);
     if !found_equivalent_name && best_below_50 {
-        let already_known: HashSet<u32> = results
+        let already_known: HashSet<(String, String)> = results
             .iter()
-            .filter_map(|(crs, _)| first_epsg_code(&crs.identifiers))
+            .filter_map(|(crs, _)| first_identifier_key(&crs.identifiers))
             .collect();
-        for crs in projected_crs_from_existing(this)? {
-            if first_epsg_code(&crs.identifiers).is_some_and(|code| already_known.contains(&code)) {
+        for crs in projected_crs_from_existing(this, authority)? {
+            let known = first_identifier_key(&crs.identifiers)
+                .is_some_and(|key| already_known.contains(&key));
+            if known {
                 continue;
             }
             add_crs(&mut results, crs, insignificant_name, has_non_matching_id);
@@ -1303,7 +1376,7 @@ fn utm_crs(base: GeodeticCrsView<'_>, zone: i32, north: bool) -> Result<Option<U
     // the UTM shortcut of ProjectedCRS::identify on WGS 84, NAD27 and NAD83
     let zone = u32::try_from(zone).expect("Conversion::isUTM finds zones 1 to 60");
     let hemisphere = if north { 'N' } else { 'S' };
-    let equivalent_base = |code: u32| -> Result<Option<GeographicCrs>, Error> {
+    let equivalent_base = |code: CrsCode<'_>| -> Result<Option<GeographicCrs>, Error> {
         let RegisteredGeodeticCrs::Geographic(crs) = create_geodetic_crs(code)? else {
             return Err(not_of_kind("geographic CRS", code));
         };
@@ -1388,32 +1461,113 @@ struct ParameterCondition {
     value: f64,
 }
 
-fn registered_semi_major_axis(geodetic_crs_code: u32) -> Option<f64> {
+fn registered_semi_major_axis(geodetic_crs_code: CrsCode<'_>) -> Option<f64> {
     // the ellipsoid joined through the geodetic CRS and its datum, in the ellipsoid's own unit
-    let CrsDefinitionKind::Geodetic { datum_code, .. } =
-        registry::crs_definition(geodetic_crs_code)?.kind
-    else {
-        return None;
-    };
-    let datum = registry::geodetic_datum(datum_code)?;
-    Some(registry::ellipsoid(datum.ellipsoid_code)?.semi_major_axis)
+    let datum = geodetic_crs_datum(geodetic_crs_code)?;
+    match datum_ellipsoid_code(datum.datum_code_space, &datum.datum_code)? {
+        ObjectCode::Epsg(code) => Some(registry::ellipsoid(code)?.semi_major_axis),
+        code => Some(registry::authority_ellipsoid(code)?.semi_major_axis),
+    }
+}
+
+struct ProjectedCrsRow {
+    code: CrsCode<'static>,
+    name: &'static str,
+    base_crs_code: CrsCode<'static>,
+    method_code: ObjectCode<'static>,
+    parameters: &'static [registry::ParameterValue<'static>],
+}
+
+fn current_projected_crs_rows() -> &'static [ProjectedCrsRow] {
+    // proj.db's projected_crs rows with deprecated = 0 joined to conversion_table, in the primary key order of its scan
+    static ROWS: OnceLock<Vec<ProjectedCrsRow>> = OnceLock::new();
+    ROWS.get_or_init(|| {
+        let epsg_rows = registry::crs_definitions().iter().filter_map(|definition| {
+            let CrsDefinitionKind::Projected {
+                base_crs_code,
+                conversion_code,
+                ..
+            } = definition.kind
+            else {
+                return None;
+            };
+            let metadata = registry::metadata(definition.code)
+                .expect("every registry CRS definition has a name");
+            if metadata.deprecated {
+                return None;
+            }
+            let conversion = registry::conversion(conversion_code)
+                .expect("the registry holds the conversion of every projected CRS");
+            Some(ProjectedCrsRow {
+                code: CrsCode::Epsg(definition.code),
+                name: metadata.name,
+                base_crs_code: CrsCode::Epsg(base_crs_code),
+                method_code: ObjectCode::Epsg(conversion.method.code),
+                parameters: &conversion.parameters,
+            })
+        });
+        let other_rows = registry::authority_crs_definitions()
+            .iter()
+            .filter_map(|definition| {
+                let AuthorityCrsKind::Projected {
+                    base_crs_code,
+                    conversion_code,
+                    ..
+                } = definition.kind
+                else {
+                    return None;
+                };
+                if definition.deprecated {
+                    return None;
+                }
+                let (method_code, parameters) = match conversion_code {
+                    ObjectCode::Epsg(code) => {
+                        let conversion = registry::conversion(code)
+                            .expect("the registry holds the conversion of every projected CRS");
+                        (
+                            ObjectCode::Epsg(conversion.method.code),
+                            &conversion.parameters,
+                        )
+                    }
+                    code => {
+                        let conversion = registry::authority_conversion(code)
+                            .expect("the registry holds the conversion of every projected CRS");
+                        (conversion.method.code, &conversion.parameters)
+                    }
+                };
+                Some(ProjectedCrsRow {
+                    code: CrsCode::Authority(definition.code),
+                    name: definition.name,
+                    base_crs_code,
+                    method_code,
+                    parameters,
+                })
+            });
+        let mut rows: Vec<ProjectedCrsRow> = epsg_rows.chain(other_rows).collect();
+        rows.sort_by_key(|row| sqlite_code_order(row.code.authority(), row.code.code_text()));
+        rows
+    })
 }
 
 // createProjectedCRSFromExisting builds every match only up to this many
 const MAX_UNNAMED_MATCHES: usize = 200;
 
-fn projected_crs_from_existing(crs: &ProjectedCrs) -> Result<Vec<ProjectedCrs>, Error> {
-    // AuthorityFactory::createProjectedCRSFromExisting on the EPSG authority, whose text definition search finds no EPSG CRS
+fn projected_crs_from_existing(
+    crs: &ProjectedCrs,
+    authority: OperationAuthority,
+) -> Result<Vec<ProjectedCrs>, Error> {
+    // AuthorityFactory::createProjectedCRSFromExisting, without its search through text_definition, whose rows the registry holds without their geodetic_crs_auth_name and geodetic_crs_code
     let conversion = &crs.conversion;
     let method_code = method_epsg_code(&conversion.method);
     if method_code == 0 {
         return Ok(Vec::new());
     }
     let base = &*crs.base_crs;
-    let mut candidate_bases: Vec<u32> = identify_geodetic(GeodeticCrsView::Geographic(base))?
-        .iter()
-        .filter_map(|(candidate, _)| first_epsg_code(candidate.view().identifiers()))
-        .collect();
+    let mut candidate_bases: HashSet<(String, String)> =
+        identify_geodetic(GeodeticCrsView::Geographic(base), authority)?
+            .iter()
+            .filter_map(|(candidate, _)| first_identifier_key(candidate.view().identifiers()))
+            .collect();
     let axes = &base.coordinate_system.axes;
     let other_order = match base.coordinate_system.axis_order() {
         AxisOrder::LongEastLatNorth => Some(EllipsoidalCs::latitude_longitude(&axes[0].unit)),
@@ -1423,9 +1577,9 @@ fn projected_crs_from_existing(crs: &ProjectedCrs) -> Result<Vec<ProjectedCrs>, 
     if let Some(coordinate_system) = other_order {
         let other_order_crs = geographic_crs_with_coordinate_system(base, coordinate_system);
         candidate_bases.extend(
-            identify_geodetic(GeodeticCrsView::Geographic(&other_order_crs))?
+            identify_geodetic(GeodeticCrsView::Geographic(&other_order_crs), authority)?
                 .iter()
-                .filter_map(|(candidate, _)| first_epsg_code(candidate.view().identifiers())),
+                .filter_map(|(candidate, _)| first_identifier_key(candidate.view().identifiers())),
         );
     }
 
@@ -1467,34 +1621,30 @@ fn projected_crs_from_existing(crs: &ProjectedCrs) -> Result<Vec<ProjectedCrs>, 
         }
     }
 
+    let registry_authority = RegistryAuthority::from(authority);
     let mut rows = Vec::new();
-    for definition in registry::crs_definitions() {
-        let CrsDefinitionKind::Projected {
-            base_crs_code,
-            conversion_code,
-            ..
-        } = definition.kind
-        else {
-            continue;
-        };
-        if !registry::is_current_crs(definition.code)
-            || (!candidate_bases.is_empty() && !candidate_bases.contains(&base_crs_code))
+    for row in current_projected_crs_rows() {
+        let base_key = (
+            row.base_crs_code.authority().to_string(),
+            row.base_crs_code.code_text(),
+        );
+        let same_method = matches!(
+            row.method_code,
+            ObjectCode::Epsg(code) if i64::from(code) == i64::from(method_code)
+        );
+        if !registry_authority.issues(row.code.authority())
+            || (!candidate_bases.is_empty() && !candidate_bases.contains(&base_key))
+            || !same_method
         {
             continue;
         }
-        let Some(record) = registry::conversion(conversion_code) else {
-            continue;
-        };
-        if i64::from(record.method.code) != i64::from(method_code) {
-            continue;
-        }
-        let close_ellipsoid = registered_semi_major_axis(base_crs_code)
+        let close_ellipsoid = registered_semi_major_axis(row.base_crs_code)
             .is_some_and(|stored| (stored - semi_major_axis).abs() <= 1e-4 * stored);
         if !close_ellipsoid {
             continue;
         }
         let parameter_matches = |index: usize, code: i32, value: f64| {
-            record.parameters.get(index).is_some_and(|parameter| {
+            row.parameters.get(index).is_some_and(|parameter| {
                 // SQL BETWEEN value - 1 AND value + 1, wide since some EPSG angles are in sexagesimal DMS
                 let within_one = parameter.value >= value - 1.0 && parameter.value <= value + 1.0;
                 i64::from(parameter.code) == i64::from(code) && within_one
@@ -1529,35 +1679,37 @@ fn projected_crs_from_existing(crs: &ProjectedCrs) -> Result<Vec<ProjectedCrs>, 
             _ => true,
         };
         if conditions_match && parallels_match {
-            let name = registry::metadata(definition.code)
-                .expect("every registry CRS definition has a name")
-                .name;
-            rows.push((definition.code, name));
+            rows.push(row);
         }
     }
 
-    let named: Vec<u32> = rows
+    let named: Vec<CrsCode<'static>> = rows
         .iter()
-        .filter(|(_, name)| is_equivalent_name(&crs.name, name))
-        .map(|(code, _)| *code)
+        .filter(|row| is_equivalent_name(&crs.name, row.name))
+        .map(|row| row.code)
         .collect();
     let codes = if !named.is_empty() {
         named
     } else if rows.len() <= MAX_UNNAMED_MATCHES {
-        rows.iter().map(|(code, _)| *code).collect()
+        rows.iter().map(|row| row.code).collect()
     } else {
         Vec::new()
     };
     codes.into_iter().map(create_projected_crs).collect()
 }
 
-fn identify_vertical(this: &VerticalCrs) -> Result<Vec<(VerticalCrs, u8)>, Error> {
+fn identify_vertical(
+    this: &VerticalCrs,
+    authority: OperationAuthority,
+) -> Result<Vec<(VerticalCrs, u8)>, Error> {
     // VerticalCRS::identify
     let this_name = this.name.as_str();
     let mut results = Vec::new();
-    if has_epsg_identifier(&this.identifiers) {
-        for code in this.identifiers.iter().filter_map(epsg_code_of) {
-            let Some(crs) = skipping_unbuildable(create_vertical_crs(code))? else {
+    if has_code_of_authority(&this.identifiers, authority) {
+        for identifier in codes_of_authority(&this.identifiers, authority) {
+            let found =
+                crs_code(&identifier.code_space, &identifier.code).and_then(create_vertical_crs);
+            let Some(crs) = skipping_unbuildable(found)? else {
                 continue;
             };
             let confidence = if this.is_equivalent_to(&crs) { 100 } else { 25 };
@@ -1566,11 +1718,12 @@ fn identify_vertical(this: &VerticalCrs) -> Result<Vec<(VerticalCrs, u8)>, Error
     } else if !is_insignificant_name(this_name) {
         for approximate in [false, true] {
             let search = NameSearch {
+                authority,
                 approximate,
-                ..EPSG_NAME_SEARCH
+                limit: None,
             };
             for row in objects_named(NameTable::VerticalCrs, this_name, search) {
-                let crs = create_vertical_crs(row.epsg_code())?;
+                let crs = create_vertical_crs(crs_code(row.code_space, row.code)?)?;
                 if !this.is_equivalent_to(&crs) {
                     results.push((crs, 25));
                     continue;
@@ -1590,7 +1743,10 @@ fn identify_vertical(this: &VerticalCrs) -> Result<Vec<(VerticalCrs, u8)>, Error
     Ok(results)
 }
 
-fn identify_compound(this: &CompoundCrs) -> Result<Vec<(CompoundCrs, u8)>, Error> {
+fn identify_compound(
+    this: &CompoundCrs,
+    authority: OperationAuthority,
+) -> Result<Vec<(CompoundCrs, u8)>, Error> {
     // CompoundCRS::identify
     let this_name = this.name.as_str();
     let implicit_coordinate_system = match &this.components[0] {
@@ -1608,9 +1764,11 @@ fn identify_compound(this: &CompoundCrs) -> Result<Vec<(CompoundCrs, u8)>, Error
     let insignificant_name = is_insignificant_name(this_name);
     let mut found_equivalent_name = false;
     let mut results = Vec::new();
-    if has_epsg_identifier(&this.identifiers) {
-        for code in this.identifiers.iter().filter_map(epsg_code_of) {
-            let Some(crs) = skipping_unbuildable(create_compound_crs(code))? else {
+    if has_code_of_authority(&this.identifiers, authority) {
+        for identifier in codes_of_authority(&this.identifiers, authority) {
+            let found =
+                crs_code(&identifier.code_space, &identifier.code).and_then(create_compound_crs);
+            let Some(crs) = skipping_unbuildable(found)? else {
                 continue;
             };
             let confidence = if this.is_equivalent_to(&crs, crs_criterion) {
@@ -1623,11 +1781,12 @@ fn identify_compound(this: &CompoundCrs) -> Result<Vec<(CompoundCrs, u8)>, Error
     } else if !insignificant_name {
         for approximate in [false, true] {
             let search = NameSearch {
+                authority,
                 approximate,
-                ..EPSG_NAME_SEARCH
+                limit: None,
             };
             for row in objects_named(NameTable::CompoundCrs, this_name, search) {
-                let crs = create_compound_crs(row.epsg_code())?;
+                let crs = create_compound_crs(crs_code(row.code_space, row.code)?)?;
                 let equivalent_name = is_equivalent_name(this_name, &crs.name);
                 found_equivalent_name |= equivalent_name;
                 if !this.is_equivalent_to(&crs, crs_criterion) {
@@ -1656,14 +1815,18 @@ fn identify_compound(this: &CompoundCrs) -> Result<Vec<(CompoundCrs, u8)>, Error
         keep_highest_confidence(&mut results);
         return Ok(results);
     };
-    let horizontal_candidates = horizontal.identify()?;
-    let vertical_candidates = vertical.identify()?;
-    let already_known: HashSet<u32> = results
+    let horizontal_candidates = horizontal.identify_in(authority)?;
+    let vertical_candidates = vertical.identify_in(authority)?;
+    let already_known: HashSet<(String, String)> = results
         .iter()
-        .filter_map(|(crs, _)| first_epsg_code(&crs.identifiers))
+        .filter_map(|(crs, _)| first_identifier_key(&crs.identifiers))
         .collect();
-    for crs in compound_crs_from_existing(&horizontal_candidates, &vertical_candidates)? {
-        if first_epsg_code(&crs.identifiers).is_some_and(|code| already_known.contains(&code)) {
+    let candidates =
+        compound_crs_from_existing(&horizontal_candidates, &vertical_candidates, authority)?;
+    for crs in candidates {
+        let known =
+            first_identifier_key(&crs.identifiers).is_some_and(|key| already_known.contains(&key));
+        if known {
             continue;
         }
         let confidence = match (
@@ -1695,15 +1858,70 @@ fn identify_compound(this: &CompoundCrs) -> Result<Vec<(CompoundCrs, u8)>, Error
     Ok(results)
 }
 
+struct CompoundCrsRow {
+    code: CrsCode<'static>,
+    horizontal_crs_code: CrsCode<'static>,
+    vertical_crs_code: CrsCode<'static>,
+}
+
+fn current_compound_crs_rows() -> &'static [CompoundCrsRow] {
+    // proj.db's compound_crs rows with deprecated = 0, in primary key order
+    static ROWS: OnceLock<Vec<CompoundCrsRow>> = OnceLock::new();
+    ROWS.get_or_init(|| {
+        let epsg_rows = registry::crs_definitions().iter().filter_map(|definition| {
+            let CrsDefinitionKind::Compound {
+                horizontal_crs_code,
+                vertical_crs_code,
+            } = definition.kind
+            else {
+                return None;
+            };
+            registry::is_current_crs(definition.code).then_some(CompoundCrsRow {
+                code: CrsCode::Epsg(definition.code),
+                horizontal_crs_code: CrsCode::Epsg(horizontal_crs_code),
+                vertical_crs_code: CrsCode::Epsg(vertical_crs_code),
+            })
+        });
+        let other_rows = registry::authority_crs_definitions()
+            .iter()
+            .filter_map(|definition| {
+                let AuthorityCrsKind::Compound {
+                    horizontal_crs_code,
+                    vertical_crs_code,
+                } = definition.kind
+                else {
+                    return None;
+                };
+                (!definition.deprecated).then_some(CompoundCrsRow {
+                    code: CrsCode::Authority(definition.code),
+                    horizontal_crs_code,
+                    vertical_crs_code,
+                })
+            });
+        // proj.db 9.9.0 has no deprecated PROJ compound CRS
+        let proj_rows = registry::proj_compound_crs_definitions()
+            .iter()
+            .map(|definition| CompoundCrsRow {
+                code: CrsCode::Proj(definition.code),
+                horizontal_crs_code: CrsCode::Epsg(definition.horizontal_crs_code),
+                vertical_crs_code: CrsCode::Epsg(definition.vertical_crs_code),
+            });
+        let mut rows: Vec<CompoundCrsRow> = epsg_rows.chain(other_rows).chain(proj_rows).collect();
+        rows.sort_by_key(|row| sqlite_code_order(row.code.authority(), row.code.code_text()));
+        rows
+    })
+}
+
 fn compound_crs_from_existing(
     horizontal_candidates: &[IdentifiedCrs],
     vertical_candidates: &[IdentifiedCrs],
+    authority: OperationAuthority,
 ) -> Result<Vec<CompoundCrs>, Error> {
-    // AuthorityFactory::createCompoundCRSFromExisting on the EPSG authority, which skips deprecated CRSs
+    // AuthorityFactory::createCompoundCRSFromExisting, whose query scans proj.db's compound_crs table in primary key order
     if horizontal_candidates.is_empty() && vertical_candidates.is_empty() {
         return Ok(Vec::new());
     }
-    let candidate_codes = |candidates: &[IdentifiedCrs]| -> HashSet<u32> {
+    let candidate_keys = |candidates: &[IdentifiedCrs]| -> HashSet<(String, String)> {
         candidates
             .iter()
             .filter_map(|candidate| {
@@ -1712,28 +1930,26 @@ fn compound_crs_from_existing(
                     Crs::Bound(bound) => bound.source_crs.identifiers(),
                     other => other.identifiers(),
                 };
-                first_epsg_code(identifiers)
+                first_identifier_key(identifiers)
             })
             .collect()
     };
-    let horizontal_codes = candidate_codes(horizontal_candidates);
-    let vertical_codes = candidate_codes(vertical_candidates);
-    registry::crs_definitions()
+    let horizontal_keys = candidate_keys(horizontal_candidates);
+    let vertical_keys = candidate_keys(vertical_candidates);
+    let held_by = |keys: &HashSet<(String, String)>, code: CrsCode<'_>| {
+        keys.contains(&(code.authority().to_string(), code.code_text()))
+    };
+    let registry_authority = RegistryAuthority::from(authority);
+    current_compound_crs_rows()
         .iter()
-        .filter(|definition| match definition.kind {
-            CrsDefinitionKind::Compound {
-                horizontal_crs_code,
-                vertical_crs_code,
-            } => {
-                (horizontal_candidates.is_empty()
-                    || horizontal_codes.contains(&horizontal_crs_code))
-                    && (vertical_candidates.is_empty()
-                        || vertical_codes.contains(&vertical_crs_code))
-                    && registry::is_current_crs(definition.code)
-            }
-            _ => false,
+        .filter(|row| {
+            registry_authority.issues(row.code.authority())
+                && (horizontal_candidates.is_empty()
+                    || held_by(&horizontal_keys, row.horizontal_crs_code))
+                && (vertical_candidates.is_empty()
+                    || held_by(&vertical_keys, row.vertical_crs_code))
         })
-        .map(|definition| create_compound_crs(definition.code))
+        .map(|row| create_compound_crs(row.code))
         .collect()
 }
 

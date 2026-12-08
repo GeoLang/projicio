@@ -658,6 +658,11 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-08: `Crs::identify()` is `Crs::identify_in(authority)`. `OperationAuthority::Any`
+  searches the geodetic, projected, vertical and compound CRSs of every proj.db authority,
+  as `projinfo --identify` does, so `+proj=longlat +ellps=GRS80` finds projinfo's 287 EPSG,
+  ESRI, IGNF and OGC CRSs in its order. `OperationAuthority::Epsg` searches EPSG CRSs only,
+  as before. The search through ESRI's text definitions is not ported.
 - 2026-12-08: `Crs::from_proj_string` raises `Error::Proj` with PROJ's error code where the
   projection's setup refuses the string, an unknown `+proj=` included, as pj_init does.
 - 2026-12-03: A PROJ string step reads `+pm=paris` as 2d20'14.025"E from PROJ 9.9.0's

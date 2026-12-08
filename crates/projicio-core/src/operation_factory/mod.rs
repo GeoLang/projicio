@@ -17,7 +17,10 @@ pub use execution::{CoordinateUnits, ProjPipeline};
 pub(crate) use execution::{RotatedProjection, rotated_projection};
 pub use extent::{AreaOfUse, BoundingBox};
 pub use search::create_operations;
-pub(crate) use search::records_named_ignoring_ascii_case;
+pub(crate) use search::{
+    RegistryAuthority, geodetic_crs_codes_with_datum, geodetic_crs_datum, geodetic_crs_type,
+    records_named_ignoring_ascii_case, sqlite_code_order,
+};
 pub use selection::{
     CandidateOperations, CrsToCrsOptions, crs_to_crs_operations,
     operations_with_known_grids_available,

@@ -1,12 +1,14 @@
 use std::io::{BufRead, Write};
 
 use projicio_core::iso19111::Crs;
+use projicio_core::operation_factory::OperationAuthority;
 
 fn identified(line: &str) -> String {
-    let matches = match Crs::from_projjson(line).and_then(|crs| crs.identify()) {
-        Ok(matches) => matches,
-        Err(error) => return format!("error {error}"),
-    };
+    let matches =
+        match Crs::from_projjson(line).and_then(|crs| crs.identify_in(OperationAuthority::Epsg)) {
+            Ok(matches) => matches,
+            Err(error) => return format!("error {error}"),
+        };
     if matches.is_empty() {
         return "none".to_string();
     }

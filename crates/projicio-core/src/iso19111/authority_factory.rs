@@ -240,7 +240,7 @@ pub fn create_ellipsoid(code: u32) -> Result<Ellipsoid, Error> {
     ))
 }
 
-fn create_ellipsoid_of(code: ObjectCode<'_>) -> Result<Ellipsoid, Error> {
+pub(crate) fn create_ellipsoid_of(code: ObjectCode<'_>) -> Result<Ellipsoid, Error> {
     let ObjectCode::Epsg(epsg_code) = code else {
         let record = registry::authority_ellipsoid(code)
             .ok_or_else(|| authority_not_found("ellipsoid", code))?;
@@ -1565,7 +1565,7 @@ fn operation_code<'a>(authority: &str, code: &'a str) -> Result<OperationCode<'a
     }
 }
 
-fn crs_code<'a>(authority: &str, code: &'a str) -> Result<CrsCode<'a>, Error> {
+pub(crate) fn crs_code<'a>(authority: &str, code: &'a str) -> Result<CrsCode<'a>, Error> {
     let not_found = || Error::NoSuchAuthorityCode {
         kind: "CRS",
         code: format!("{authority}:{code}"),

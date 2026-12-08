@@ -333,7 +333,7 @@ fn create_operation_without_database(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RegistryAuthority {
+pub(crate) enum RegistryAuthority {
     // an authority name of proj.db, such as "PROJ" or "IGNF"
     Named(&'static str),
     // proj's empty authority, which searches every authority at once
@@ -342,8 +342,18 @@ enum RegistryAuthority {
 
 const PROJ_AUTHORITY: RegistryAuthority = RegistryAuthority::Named("PROJ");
 
+impl From<OperationAuthority> for RegistryAuthority {
+    fn from(authority: OperationAuthority) -> Self {
+        // the authority of an AuthorityFactory, whose hasAuthorityRestriction is false for the empty authority
+        match authority {
+            OperationAuthority::Any => RegistryAuthority::Any,
+            OperationAuthority::Epsg => RegistryAuthority::Named("EPSG"),
+        }
+    }
+}
+
 impl RegistryAuthority {
-    fn issues(self, authority: &str) -> bool {
+    pub(crate) fn issues(self, authority: &str) -> bool {
         match self {
             RegistryAuthority::Named(name) => name == authority,
             RegistryAuthority::Any => true,
@@ -678,13 +688,13 @@ impl PivotPair {
     }
 }
 
-struct GeodeticCrsDatum {
+pub(crate) struct GeodeticCrsDatum {
     crs_name: &'static str,
-    datum_code_space: &'static str,
-    datum_code: String,
+    pub(crate) datum_code_space: &'static str,
+    pub(crate) datum_code: String,
 }
 
-fn geodetic_crs_datum(code: CrsCode<'_>) -> Option<GeodeticCrsDatum> {
+pub(crate) fn geodetic_crs_datum(code: CrsCode<'_>) -> Option<GeodeticCrsDatum> {
     match code {
         CrsCode::Epsg(code) => {
             let Some(CrsDefinitionKind::Geodetic { datum_code, .. }) =
@@ -741,19 +751,16 @@ fn registry_datum_code(code_space: &str, code: &str) -> Option<ObjectCode<'stati
     }
 }
 
-fn sqlite_code_order(code: &CrsCode<'_>) -> (&'static str, bool, u64, String) {
+pub(crate) fn sqlite_code_order(
+    authority: &'static str,
+    code: String,
+) -> (&'static str, bool, u64, String) {
     // sqlite's ORDER BY auth_name, code puts integer codes, which EPSG, ESRI and IAU_2015 have, before text codes and orders them by value
-    let text = code.code_text();
-    let number = text.parse::<u64>().ok();
-    (
-        code.authority(),
-        number.is_none(),
-        number.unwrap_or(0),
-        text,
-    )
+    let number = code.parse::<u64>().ok();
+    (authority, number.is_none(), number.unwrap_or(0), code)
 }
 
-fn geodetic_crs_codes_with_datum(
+pub(crate) fn geodetic_crs_codes_with_datum(
     datum_code_space: &str,
     datum_code: &str,
     authority: RegistryAuthority,
@@ -792,11 +799,11 @@ fn geodetic_crs_codes_with_datum(
         .chain(authority_codes)
         .filter(|code| authority.issues(code.authority()))
         .collect();
-    codes.sort_by_key(sqlite_code_order);
+    codes.sort_by_key(|code| sqlite_code_order(code.authority(), code.code_text()));
     codes
 }
 
-fn geodetic_crs_type(code: CrsCode<'_>) -> Option<GeodeticCrsType> {
+pub(crate) fn geodetic_crs_type(code: CrsCode<'_>) -> Option<GeodeticCrsType> {
     match code {
         CrsCode::Epsg(code) => {
             match registry::crs_definition(code).map(|definition| definition.kind) {
@@ -956,14 +963,6 @@ impl<'a> Search<'a> {
         }
     }
 
-    fn context_authority(&self) -> RegistryAuthority {
-        // the authority of the context's AuthorityFactory, whose hasAuthorityRestriction is false for the empty authority
-        match self.context.authority {
-            OperationAuthority::Any => RegistryAuthority::Any,
-            OperationAuthority::Epsg => RegistryAuthority::Named("EPSG"),
-        }
-    }
-
     fn registry_crs(&mut self, code: u32) -> Result<Crs, Error> {
         if let Some(crs) = self.crs_by_code.get(&code) {
             return Ok(crs.clone());
@@ -1075,7 +1074,7 @@ impl<'a> Search<'a> {
     ) -> Vec<RegistryAuthority> {
         // proj's getCandidateAuthorities
         if self.context.authority == OperationAuthority::Epsg {
-            return vec![self.context_authority()];
+            return vec![RegistryAuthority::from(self.context.authority)];
         }
         let allowed =
             registry::allowed_authorities(source_code.authority(), target_code.authority());
@@ -1615,7 +1614,9 @@ impl<'a> Search<'a> {
         for crs_code in self.geodetic_crs_codes_of_datum(datum, None)? {
             for directed in operations_between_any(crs_code, crs_code) {
                 let code = directed.operation.code;
-                if directed.inverse || !self.context_authority().issued(code) || !seen.insert(code)
+                if directed.inverse
+                    || !RegistryAuthority::from(self.context.authority).issued(code)
+                    || !seen.insert(code)
                 {
                     continue;
                 }
@@ -1903,7 +1904,7 @@ impl<'a> Search<'a> {
             registry_authority_name(datum_code_space),
         ) {
             (Some(preferred), Some(name)) if preferred == name => RegistryAuthority::Named(name),
-            _ => self.context_authority(),
+            _ => RegistryAuthority::from(self.context.authority),
         }
     }
 

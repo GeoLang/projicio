@@ -1,0 +1,4 @@
++proj=longlat +R=1737400 +no_defs +type=crs
+
+Identification match count: 1
+IAU_2015:30100: 100 %

@@ -790,7 +790,7 @@ let read = Crs::from_geokeys(&keys).unwrap();
 
 ## Identifying a CRS
 
-`Crs::identify()` finds the registry CRSs a geographic,
+`Crs::identify_in(authority)` finds the registry CRSs a geographic,
 geocentric, projected, vertical or compound CRS matches, each an `IdentifiedCrs` with PROJ's confidence: 100 for
 an equivalent CRS of the same name, 90 for an equivalent CRS of an equivalent name, 70 for an
 equivalent CRS, 60 when the ellipsoid, prime meridian and axes match or a projected CRS's datum
@@ -801,8 +801,10 @@ axes. A compound CRS that no name finds is matched through the CRSs its two comp
 identify as, and when each component identifies as a single CRS at 70 or more and no
 registered compound CRS holds both, the match is an unregistered compound CRS of the two.
 It is ported from `GeodeticCRS::identify`, `ProjectedCRS::identify`, `VerticalCRS::identify`
-and `CompoundCRS::identify` with an EPSG authority factory, which is
-`projinfo --identify --authority EPSG`. Run on 14368 PROJJSON inputs built from 7184 current
+and `CompoundCRS::identify`. `OperationAuthority::Any` searches the CRSs of every authority
+in proj.db, EPSG, ESRI, IGNF, IAU_2015, OGC, NKG and PROJ, as `projinfo --identify` does, and
+`OperationAuthority::Epsg` searches EPSG CRSs only, as `projinfo --identify --authority EPSG`
+does. Run with `OperationAuthority::Epsg` on 14368 PROJJSON inputs built from 7184 current
 registry CRSs, it returns the codes, order and confidences projinfo prints for each. It
 returns no match for an engineering CRS, as PROJ's `CRS::_identify` returns none, nor for a
 BoundCRS whose hub is not WGS 84 or whose base CRS identifies as no geodetic or projected
@@ -818,13 +820,17 @@ BoundCRS whose transformation has no TOWGS84 form, such as one from `+nadgrids`,
 projinfo does. An ellipsoid PROJ has no name for is written with `+rf` even where PROJ
 writes `+b`.
 The search of `createProjectedCRSFromExisting` through proj.db's
-text definitions finds nothing with the EPSG authority, as only ESRI projected CRSs have one.
+text definitions is not ported. It finds nothing with the EPSG authority, as only ESRI
+projected CRSs have one, and with every authority it misses those 146 current ESRI CRSs.
+A name search that reaches one of IAU_2015's 12 geodetic CRSs on a spherical coordinate
+system raises `Error::NoSuchAuthorityCode`, as the registry does not hold them.
 
 ```rust
 use projicio_core::iso19111::Crs;
+use projicio_core::operation_factory::OperationAuthority;
 
 let crs = Crs::from_wkt(r#"GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433],AXIS["Latitude",NORTH],AXIS["Longitude",EAST]]"#).unwrap();
-let best = &crs.identify().unwrap()[0];
+let best = &crs.identify_in(OperationAuthority::Any).unwrap()[0];
 println!("{:?} {}", best.crs.identifiers(), best.confidence);
 ```
 
@@ -832,13 +838,13 @@ println!("{:?} {}", best.crs.identifiers(), best.confidence);
 `<authority>:<code> <confidence>` separated by spaces, an unregistered compound CRS as
 `<authority>:<horizontal code>+<vertical code> <confidence>`, a BoundCRS as
 `BoundCRS of <authority>:<base code> <confidence>` and any other CRS without an identifier as
-`un-identified CRS <confidence>`, as projinfo does, `none`, or `error <message>`.
+`un-identified CRS <confidence>`, as projinfo does, `none`, or `error <message>`. It
+identifies with `OperationAuthority::Epsg`.
 
 Deprecated CRSs take part as in PROJ: a name search lists them after the current CRSs and
 stops at the first one when a current CRS matched, so a CRS named only by deprecated EPSG
 CRSs, such as Cote d'Ivoire (EPSG:4226), is identified at 100, and the searches by datum
-and ellipsoid skip them. The text-definition search for projected CRSs is not ported, and
-it finds no EPSG CRS in PROJ either.
+and ellipsoid skip them.
 
 ## Labelling a CRS with EPSG codes as GDAL does
 

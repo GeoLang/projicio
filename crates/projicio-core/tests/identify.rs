@@ -1,8 +1,10 @@
 use projicio_core::Error;
-use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
+use projicio_core::iso19111::authority_factory::{
+    create_coordinate_reference_system, create_coordinate_reference_system_from_urn,
+};
 use projicio_core::iso19111::operation::Transformation;
 use projicio_core::iso19111::{Criterion, Crs, IdentifiedCrs, WktDialect, WktLayout};
-use projicio_core::operation_factory::CandidateOperations;
+use projicio_core::operation_factory::{CandidateOperations, OperationAuthority};
 
 fn projinfo_matches(output: &str) -> Vec<String> {
     // projinfo --identify prints "<authority>:<code>: <confidence> %" lines after its match count
@@ -15,7 +17,7 @@ fn projinfo_matches(output: &str) -> Vec<String> {
 }
 
 fn identified_crs(name: &str, crs: &Crs) -> Vec<String> {
-    crs.identify()
+    crs.identify_in(OperationAuthority::Epsg)
         .unwrap_or_else(|e| panic!("{name}: {e}"))
         .iter()
         .map(|identified| {
@@ -338,7 +340,7 @@ fn projinfo_identified(name: &str) -> (Vec<String>, Vec<String>) {
     let crs = Crs::from_projjson(&identify_data(&format!("{name}.json")))
         .unwrap_or_else(|e| panic!("{name}: {e}"));
     let matches = crs
-        .identify()
+        .identify_in(OperationAuthority::Epsg)
         .unwrap_or_else(|e| panic!("{name}: {e}"))
         .iter()
         .map(projinfo_printed)
@@ -406,7 +408,12 @@ fn compound_crs_with_an_engineering_component_is_found_through_its_vertical_crs_
         panic!("a CompoundCRS reads as a compound CRS");
     };
     // projinfo --identify -q -o WKT2_2019 'ENGCRS["Site grid",EDATUM["Site datum"],CS[Cartesian,2],AXIS["easting (x)",east,LENGTHUNIT["metre",1]],AXIS["northing (y)",north,LENGTHUNIT["metre",1]]]' prints "Identification match count: 0"
-    assert!(compound.components[0].identify().unwrap().is_empty());
+    assert!(
+        compound.components[0]
+            .identify_in(OperationAuthority::Epsg)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -418,14 +425,21 @@ fn compound_crs_with_a_bound_vertical_component_is_found_through_its_horizontal_
     // projinfo --identify -o PROJJSON -q "$(cat egm2008_height_bound_crs.json)" prints "Identification match count: 0"
     let bound =
         Crs::from_projjson(include_str!("data/identify/egm2008_height_bound_crs.json")).unwrap();
-    assert!(bound.identify().unwrap().is_empty());
+    assert!(
+        bound
+            .identify_in(OperationAuthority::Epsg)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 fn wkt_identified(name: &str) -> (Vec<IdentifiedCrs>, Vec<String>) {
     // projinfo --identify -q -o WKT2_2019 --single-line "$(cat <name>.wkt)" > <name>.projinfo.txt
     let wkt = identify_data(&format!("{name}.wkt"));
     let crs = Crs::from_wkt(wkt.trim_end()).unwrap_or_else(|e| panic!("{name}: {e}"));
-    let identified = crs.identify().unwrap_or_else(|e| panic!("{name}: {e}"));
+    let identified = crs
+        .identify_in(OperationAuthority::Epsg)
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
     (
         identified,
         projinfo_matches(&identify_data(&format!("{name}.projinfo.txt"))),
@@ -461,7 +475,7 @@ fn towgs84_of_a_registered_helmert_binds_the_base_crs_with_that_transformation()
 fn projjson_bound_crs_without_any_id_finds_its_transformation_by_method_name() {
     let name = "dhdn_bound_to_wgs84_without_any_id";
     let crs = Crs::from_projjson(&identify_data(&format!("{name}.json"))).unwrap();
-    let identified = crs.identify().unwrap();
+    let identified = crs.identify_in(OperationAuthority::Epsg).unwrap();
     assert_eq!(
         printed(&identified),
         projinfo_matches(&identify_data(&format!("{name}.projinfo.txt")))
@@ -480,7 +494,7 @@ fn projjson_bound_crs_holding_a_parsed_inverse_helmert_keeps_it_at_70() {
         let Crs::Bound(bound) = &crs else {
             panic!("{name} is not a BoundCRS");
         };
-        let identified = crs.identify().unwrap();
+        let identified = crs.identify_in(OperationAuthority::Epsg).unwrap();
         assert_eq!(
             printed(&identified),
             projinfo_matches(&identify_data(&format!("{name}.projinfo.txt"))),
@@ -579,9 +593,131 @@ fn bound_crs_of_a_grid_to_wgs84_is_refused_as_projinfo_refuses_it() {
         .trim_end()
         .rsplit_once("Identification failed: ")
         .unwrap();
-    let error = crs.identify().unwrap_err();
+    let error = crs.identify_in(OperationAuthority::Epsg).unwrap_err();
     assert!(
         matches!(&error, Error::UnsupportedCrs(message) if message == expected),
         "{error}"
+    );
+}
+
+fn identified_in_any_authority(name: &str, crs: &Crs) -> Vec<String> {
+    crs.identify_in(OperationAuthority::Any)
+        .unwrap_or_else(|e| panic!("{name}: {e}"))
+        .iter()
+        .map(projinfo_printed)
+        .collect()
+}
+
+#[test]
+fn registry_crs_of_every_authority_is_identified_by_its_code_in_any_authority() {
+    let codes = [
+        ("EPSG", "4326"),
+        ("EPSG", "2154"),
+        ("EPSG", "3857"),
+        ("EPSG", "5972"),
+        ("EPSG", "5703"),
+        ("ESRI", "102100"),
+        ("ESRI", "105700"),
+        ("IGNF", "LAMB93"),
+        ("IGNF", "RGF93CC42.IGN69"),
+        ("OGC", "CRS84"),
+        ("IAU_2015", "49900"),
+        ("IAU_2015", "49910"),
+        ("PROJ", "S_JTSK_BALTIC_HEIGHT"),
+        ("NKG", "ETRF14"),
+    ];
+    for (authority, code) in codes {
+        let urn = format!("urn:ogc:def:crs:{authority}::{code}");
+        let crs = create_coordinate_reference_system_from_urn(&urn)
+            .unwrap_or_else(|e| panic!("{urn}: {e}"));
+        // projinfo --identify -q -o PROJ urn:ogc:def:crs:<authority>::<code> prints "<authority>:<code>: 100 %"
+        assert_eq!(
+            identified_in_any_authority(&urn, &crs),
+            [format!("{authority}:{code} 100")]
+        );
+    }
+}
+
+#[test]
+fn crs_without_identifiers_is_identified_in_any_authority_as_projinfo_identifies_it() {
+    // projinfo --identify -q -o PROJ "$(cat <name>.json)" > <name>.projinfo.txt
+    for name in [
+        "ignf_lambert_93_without_ids",
+        "ignf_lambert_93_named_unknown",
+        "iau_mars_equirectangular_without_ids",
+        "iau_moon_sphere_without_ids",
+        "ignf_ngf_ign_1969_without_ids",
+        "esri_wgs_1984_geoid_without_ids",
+        "esri_gcs_fischer_1960_without_ids",
+        "esri_gcs_fischer_1960_named_unknown",
+        "esri_web_mercator_auxiliary_sphere_named_unknown",
+        "ignf_rgf93_cc42_plus_ngf_ign_1969_named_unknown",
+        "proj_s_jtsk_krovak_plus_baltic_height_named_unknown",
+        "etrs89_utm_32n_nn2000_unknown",
+        "navd88_height_without_id",
+        "utm_31n_plus_egm96_height_without_id",
+    ] {
+        let crs = Crs::from_projjson(&identify_data(&format!("{name}.json")))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(
+            identified_in_any_authority(name, &crs),
+            projinfo_matches(&identify_data(&format!("{name}.projinfo.txt"))),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn ellipsoid_alone_finds_the_geodetic_crs_of_every_authority_in_proj_db_order() {
+    for (proj_string, name, count) in [
+        ("+proj=longlat +ellps=GRS80 +type=crs", "longlat_grs80", 287),
+        ("+proj=geocent +ellps=GRS80 +type=crs", "geocent_grs80", 218),
+    ] {
+        let crs = Crs::from_proj_string(proj_string).unwrap();
+        let matches = identified_in_any_authority(name, &crs);
+        // projinfo --identify -q -o PROJ "<proj_string>" > <name>.projinfo.txt
+        assert_eq!(
+            matches,
+            projinfo_matches(&identify_data(&format!("{name}.projinfo.txt"))),
+            "{name}"
+        );
+        assert_eq!(matches.len(), count, "{name}");
+    }
+}
+
+#[test]
+fn lambert_93_proj_string_finds_the_epsg_and_ignf_crs_with_its_conversion() {
+    let crs = Crs::from_proj_string(
+        "+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80 +type=crs",
+    )
+    .unwrap();
+    // projinfo --identify -q -o PROJ "+proj=lcc +lat_0=46.5 +lon_0=3 +lat_1=49 +lat_2=44 +x_0=700000 +y_0=6600000 +ellps=GRS80 +type=crs"
+    assert_eq!(
+        identified_in_any_authority("Lambert-93 PROJ string", &crs),
+        [
+            "EPSG:2154 70",
+            "EPSG:9793 70",
+            "EPSG:9794 70",
+            "IGNF:LAMB93 70",
+            "IGNF:RGF93LAMB93 70",
+        ]
+    );
+}
+
+#[test]
+fn wkt1_without_identifiers_and_bound_crs_are_identified_in_any_authority() {
+    let wgs84 = Crs::from_wkt(r#"GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]]"#).unwrap();
+    // projinfo --identify -q -o PROJ 'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]]'
+    assert_eq!(
+        identified_in_any_authority("WGS 84 WKT1", &wgs84),
+        ["EPSG:4326 100"]
+    );
+
+    let dhdn = identify_data("dhdn_with_the_towgs84_of_epsg_1777.wkt");
+    let bound = Crs::from_wkt(dhdn.trim_end()).unwrap();
+    // projinfo --identify -q -o PROJ "$(cat dhdn_with_the_towgs84_of_epsg_1777.wkt)"
+    assert_eq!(
+        identified_in_any_authority("DHDN with TOWGS84", &bound),
+        ["BoundCRS of EPSG:4314 100"]
     );
 }

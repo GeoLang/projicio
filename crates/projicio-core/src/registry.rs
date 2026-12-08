@@ -178,6 +178,10 @@ pub fn ellipsoid(code: u32) -> Option<&'static EllipsoidRecord<'static>> {
     find_by_code(&registry().ellipsoids, code, |ellipsoid| ellipsoid.code)
 }
 
+pub fn ellipsoids() -> &'static [EllipsoidRecord<'static>] {
+    &registry().ellipsoids
+}
+
 pub fn prime_meridian(code: u32) -> Option<&'static PrimeMeridianRecord<'static>> {
     find_by_code(&registry().prime_meridians, code, |meridian| meridian.code)
 }
@@ -216,6 +220,10 @@ pub fn proj_compound_crs(code: &str) -> Option<&'static ProjCompoundCrsRecord<'s
     Some(&definitions[index])
 }
 
+pub fn proj_compound_crs_definitions() -> &'static [ProjCompoundCrsRecord<'static>] {
+    &registry().proj_compound_crs
+}
+
 pub fn nkg_geodetic_crs(code: &str) -> Option<&'static NkgGeodeticCrsRecord<'static>> {
     let definitions = &registry().nkg_geodetic_crs;
     let index = definitions
@@ -240,6 +248,10 @@ pub fn authority_ellipsoid(
     find_by_code(&registry().authority_ellipsoids, code, |ellipsoid| {
         ellipsoid.code
     })
+}
+
+pub fn authority_ellipsoids() -> &'static [AuthorityEllipsoidRecord<'static>] {
+    &registry().authority_ellipsoids
 }
 
 pub fn authority_prime_meridian(

@@ -58,6 +58,7 @@ use crate::iso19111::operation::{
 };
 use crate::iso19111::proj_string_extension;
 use crate::iso19111::projjson::{proj_to_string, rounded_epoch_in_decimal_year};
+use crate::operation_factory::OperationAuthority;
 
 fn formatting_error(message: impl Into<String>) -> Error {
     Error::UnsupportedWkt(message.into())
@@ -841,7 +842,7 @@ fn write_geodetic_crs(f: &mut Formatter, crs: &GeodeticCrsParts) -> Result<(), E
 
 fn registry_crs_identified_fully(crs: Crs) -> Result<Crs, Error> {
     // GeodeticCRS::_exportToWKT and ProjectedCRS::_exportToWKT take the registry CRS when identify finds only it, at 100%
-    let mut matches = crs.identify()?;
+    let mut matches = crs.identify_in(OperationAuthority::Epsg)?;
     if matches.len() == 1 && matches[0].confidence == 100 {
         return Ok(matches.remove(0).crs);
     }

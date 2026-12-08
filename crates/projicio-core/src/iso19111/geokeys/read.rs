@@ -54,6 +54,7 @@ use crate::iso19111::wkt::{
     epsg_identifier, geocentric, mapping_by_code, mapping_by_wkt2_name,
     north_pole_easting_south_northing_south, south_pole_easting_north_northing_north, strip_quotes,
 };
+use crate::operation_factory::OperationAuthority;
 
 // geovalues.h KvUserDefined, held in libgeotiff's signed shorts
 const USER_DEFINED: i32 = 32767;
@@ -2354,7 +2355,7 @@ fn named_epsg_crs(crs: &Crs, table: NameTable) -> Result<Option<Crs>, Error> {
 fn best_compound_match(compound: Crs) -> Result<Crs, Error> {
     // OGRSpatialReference::FindBestMatch(100), which prefers a single EPSG match
     let full_matches: Vec<_> = compound
-        .identify()?
+        .identify_in(OperationAuthority::Epsg)?
         .into_iter()
         .filter(|identified| identified.confidence >= 100)
         .collect();

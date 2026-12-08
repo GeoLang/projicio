@@ -113,11 +113,16 @@ pub(crate) enum ProjectionByName {
         parameters: Vec<(i32, f64)>,
     },
     WebMercatorOnWgs84,
+    // conversion.cpp writes +proj=ortho +f=0, which ortho.cpp runs as Orthographic on a sphere of the same semi-major axis
+    OrthographicOnSphere {
+        parameters: Vec<(i32, f64)>,
+    },
 }
 
 pub(crate) fn projection_by_name(conversion: &Conversion) -> Option<ProjectionByName> {
     // Conversion::_exportToPROJString for a method whose EPSG code getMapping(int) does not know
-    if mapping_by_code(method_epsg_code(&conversion.method)).is_some() {
+    let code = method_epsg_code(&conversion.method);
+    if code != 0 && mapping_by_code(code).is_some() {
         return None;
     }
     let Some(mapping) = mapping_for_method(&conversion.method) else {
@@ -142,6 +147,9 @@ pub(crate) fn projection_by_name(conversion: &Conversion) -> Option<ProjectionBy
             (param.epsg_code, value)
         })
         .collect();
+    if mapping.wkt2_name == "Orthographic (Spherical)" {
+        return Some(ProjectionByName::OrthographicOnSphere { parameters });
+    }
     Some(ProjectionByName::Mapped {
         method_code: mapping.epsg_code,
         parameters,
@@ -177,6 +185,31 @@ fn somerc_text(
     )
 }
 
+fn custom_proj_method_text(custom: &str, conversion: &Conversion) -> String {
+    // conversion.cpp createPROJExtensionFromCustomProj writes the words of the method name, then each parameter by its name in degrees or SI units
+    let mut words = custom.split(' ');
+    let mut text = format!("+proj={}", words.next().unwrap_or_default());
+    for word in words {
+        text.push_str(&format!(" +{word}"));
+    }
+    for parameter_value in &conversion.parameter_values {
+        let ParameterValue::Measure(measure) = &parameter_value.value else {
+            continue;
+        };
+        let value = match measure.unit.unit_type {
+            UnitType::Linear => measure.si_value(),
+            UnitType::Angular => measure.convert_to_unit(&UnitOfMeasure::degree()),
+            _ => measure.value,
+        };
+        text.push_str(&format!(
+            " +{}={}",
+            parameter_value.parameter.name,
+            proj_string_number(value)
+        ));
+    }
+    text
+}
+
 pub(crate) fn projection_step_text(
     conversion: &Conversion,
     projected: &ProjectedCrs,
@@ -184,6 +217,12 @@ pub(crate) fn projection_step_text(
     target_datum_parameters: &str,
 ) -> Result<String, Error> {
     // conversion.cpp Conversion::_exportToPROJString outside a CRS export, from the projection step to the target ellipsoid and prime meridian
+    if let Some(custom) = conversion.method.name.strip_prefix("PROJ ") {
+        return Ok(format!(
+            "{} {target_datum_parameters}",
+            custom_proj_method_text(custom, conversion)
+        ));
+    }
     let values = &conversion.parameter_values;
     let degrees = |code: i32| parameter_value_in_unit(values, code, &UnitOfMeasure::degree());
     let unsupported_value =
@@ -196,8 +235,13 @@ pub(crate) fn projection_step_text(
         METHOD_TRANSVERSE_MERCATOR => {
             if let Some(UtmZone { zone, north }) = utm_zone(conversion) {
                 let hemisphere = if north { "" } else { " +south" };
+                let approximate = if conversion.method.approximate_transverse_mercator {
+                    " +approx"
+                } else {
+                    ""
+                };
                 return Ok(format!(
-                    "+proj=utm +zone={zone}{hemisphere} {target_datum_parameters}"
+                    "+proj=utm{approximate} +zone={zone}{hemisphere} {target_datum_parameters}"
                 ));
             }
             // conversion.cpp reads ESRI:102470's negative scale factor as westing and southing axes
@@ -281,6 +325,10 @@ pub(crate) fn projection_step_text(
             ))
         })?;
     let mut words = vec![format!("+proj={proj_name_main}")];
+    // conversion.cpp writes +approx for the method io.cpp read as tmerc approx
+    if conversion.method.approximate_transverse_mercator {
+        words.push("+approx".to_string());
+    }
     if let Some(auxiliary) = mapping.proj_name_aux {
         let czech_axes = matches!(mapping.epsg_code, METHOD_KROVAK | METHOD_KROVAK_MODIFIED)
             && auxiliary.starts_with("axis=")

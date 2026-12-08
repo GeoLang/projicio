@@ -5,6 +5,7 @@ pub mod common;
 pub mod coordinate_operation;
 pub mod coordinate_system;
 pub mod crs;
+pub(crate) mod crs_proj_string;
 pub mod datum;
 mod geokeys;
 mod identify;
@@ -40,7 +41,8 @@ pub(crate) use proj_string::{
     dmstor, proj_name_has_epsg_method, proj_prime_meridian_definition, proj_string_extension,
 };
 pub(crate) use wkt::{
-    ProjectionByName, as_double, mapping_for_method, method_epsg_code, parameter_si_value,
-    parameter_value_in_unit, projection_by_name, projection_step_text, web_mercator_extension,
+    ProjectionByName, as_double, mapping_for_method, method_epsg_code, nadgrids_filename,
+    parameter_si_value, parameter_value_in_unit, projection_by_name, projection_step_text,
+    web_mercator_extension,
 };
 pub use wkt::{WktDialect, WktLayout};

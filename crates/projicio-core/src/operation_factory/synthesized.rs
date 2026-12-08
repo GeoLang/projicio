@@ -31,6 +31,7 @@ use crate::transform::{NORMALIZED_AXIS_ORDER_SUFFIX, axis_order_must_be_switched
 pub(crate) fn epsg_method(code: i32, name: &str) -> OperationMethod {
     OperationMethod {
         name: name.to_string(),
+        approximate_transverse_mercator: false,
         identifiers: vec![Identifier::new("EPSG", &code.to_string())],
     }
 }
@@ -350,13 +351,6 @@ pub(crate) fn unnamed_datum(
         prime_meridian: prime_meridian.clone(),
         dynamic: None,
     }))
-}
-
-pub(crate) fn prime_meridian(datum: &GeodeticDatum) -> &PrimeMeridian {
-    match datum {
-        GeodeticDatum::ReferenceFrame(frame) => &frame.prime_meridian,
-        GeodeticDatum::Ensemble(ensemble) => &ensemble.members[0].prime_meridian,
-    }
 }
 
 pub(crate) fn intermediate_geographic_crs(

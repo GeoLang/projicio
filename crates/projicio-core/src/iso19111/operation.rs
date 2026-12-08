@@ -54,6 +54,8 @@ pub(crate) const PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS: i32 = 1037;
 pub struct OperationMethod {
     pub name: String,
     pub identifiers: Vec<Identifier>,
+    // io.cpp sets proj_method "tmerc approx" for +approx, which conversion.cpp writes back as +approx and tmerc.cpp runs with the Evenden-Snyder series
+    pub approximate_transverse_mercator: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -668,6 +670,7 @@ mod tests {
             identifiers: Vec::new(),
             method: OperationMethod {
                 name: "Lambert Conic Conformal (2SP)".to_string(),
+                approximate_transverse_mercator: false,
                 identifiers: vec![Identifier::new("EPSG", "9802")],
             },
             parameter_values: vec![

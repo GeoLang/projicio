@@ -43,7 +43,10 @@ pub(in crate::iso19111) fn conversion_from_method_name(
     conversion_from_mapping(mapping, values)
 }
 
-fn conversion_from_mapping(mapping: &MethodMapping, values: Vec<Measure>) -> Conversion {
+pub(in crate::iso19111) fn conversion_from_mapping(
+    mapping: &MethodMapping,
+    values: Vec<Measure>,
+) -> Conversion {
     let epsg_identifiers = |code: i32| {
         if code == 0 {
             Vec::new()
@@ -68,6 +71,7 @@ fn conversion_from_mapping(mapping: &MethodMapping, values: Vec<Measure>) -> Con
         identifiers: Vec::new(),
         method: OperationMethod {
             name: mapping.wkt2_name.to_string(),
+            approximate_transverse_mercator: false,
             identifiers: epsg_identifiers(mapping.epsg_code),
         },
         parameter_values,

@@ -1081,6 +1081,7 @@ fn record_parameter_values(
 fn epsg_method(method: &registry::OperationMethod<'_>) -> OperationMethod {
     OperationMethod {
         name: method.name.to_string(),
+        approximate_transverse_mercator: false,
         identifiers: epsg_identifiers(method.code),
     }
 }
@@ -1104,6 +1105,7 @@ fn create_conversion_of(code: ObjectCode<'_>) -> Result<Conversion, Error> {
             identifiers: object_identifiers(code),
             method: OperationMethod {
                 name: record.method.name.to_string(),
+                approximate_transverse_mercator: false,
                 identifiers: object_identifiers(record.method.code),
             },
             parameter_values: record_parameter_values(&record.parameters)?,
@@ -1824,6 +1826,7 @@ fn substitute_horizontal_grid(
     let file_value = |parameter| vec![filename_value(parameter, alternative.proj_file_name)];
     let method_by_code = |code: i32, name: &str| OperationMethod {
         name: name.to_string(),
+        approximate_transverse_mercator: false,
         identifiers: epsg_identifiers(code as u32),
     };
     let (method, parameter_values, interpolation_crs) = match alternative.format {
@@ -1844,6 +1847,7 @@ fn substitute_horizontal_grid(
                 };
             let method = OperationMethod {
                 name: method_name.to_string(),
+                approximate_transverse_mercator: false,
                 identifiers: Vec::new(),
             };
             (
@@ -1866,6 +1870,7 @@ fn substitute_horizontal_grid(
         "CTable2" => (
             OperationMethod {
                 name: CTABLE2.to_string(),
+                approximate_transverse_mercator: false,
                 identifiers: Vec::new(),
             },
             file_value(epsg_parameter(PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE)),
@@ -1910,6 +1915,7 @@ fn single_file_parameter_substitution(
     }
     let method = OperationMethod {
         name: transformation.method.name.clone(),
+        approximate_transverse_mercator: false,
         identifiers: transformation.method.identifiers.clone(),
     };
     // proj.db names these file parameters as proj's createOpParamNameEPSGCode does
@@ -2270,6 +2276,7 @@ fn geographic_geocentric_conversion(source: &Crs, target: &Crs) -> ChainStep {
             identifiers: Vec::new(),
             method: OperationMethod {
                 name: "Geographic/geocentric conversions".to_string(),
+                approximate_transverse_mercator: false,
                 identifiers: vec![Identifier::new(
                     EPSG,
                     &METHOD_GEOGRAPHIC_GEOCENTRIC.to_string(),

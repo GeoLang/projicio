@@ -1855,6 +1855,7 @@ fn conversion_from_mapping(
         identifiers: Vec::new(),
         method: OperationMethod {
             name: mapping.wkt2_name.to_string(),
+            approximate_transverse_mercator: false,
             identifiers: method_identifiers,
         },
         parameter_values,

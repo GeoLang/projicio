@@ -1,82 +1,22 @@
 // adapted from PROJ src/init.cpp (get_init, get_init_string), src/internal.cpp (pj_chomp), src/iso19111/io.cpp (PROJStringParser::createFromPROJString, IPROJStringExportable::exportToPROJString), src/iso19111/crs.cpp (GeodeticCRS::_exportToPROJString, GeodeticCRS::addDatumInfoToPROJString, GeographicCRS::_exportToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap) and src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString, createPROJ4WebMercator) (MIT), see LICENSES/PROJ-MIT.txt
 
-use super::super::METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR;
 use super::{NotExecutable, Proj4InitRules, refused, refused_with, unported};
 use crate::iso19111::authority_factory::create_coordinate_reference_system_of;
 use crate::iso19111::common::UnitOfMeasure;
-use crate::iso19111::datum::{GeodeticDatum, GeodeticReferenceFrame};
-use crate::iso19111::proj_pipeline::PipelineStep;
-use crate::iso19111::{
-    Crs, ProjectedCrs, method_epsg_code, proj_datum_ellipsoid_parameters, proj_linear_unit_name,
-    proj_prime_meridian_parameter, proj_string_number, projection_step_text,
-    web_mercator_extension,
+use crate::iso19111::crs_proj_string::{
+    crs_export_datum_parameters, is_web_mercator, projected_unit_parameter,
 };
-use crate::operation_factory::synthesized::prime_meridian;
+use crate::iso19111::proj_pipeline::PipelineStep;
+use crate::iso19111::{Crs, projection_step_text, web_mercator_extension};
 use crate::registry::{Authority, AuthorityCode, CrsCode};
 use crate::{Ellipsoid, Error, ProjErrorCode};
-
-// datum.cpp's EPSG_6326, EPSG_6267 and EPSG_6269, which crs.cpp GeodeticCRS::addDatumInfoToPROJString writes by these names
-const PROJ_NAMED_DATUMS: [&str; 3] = ["WGS84", "NAD27", "NAD83"];
-
-fn proj_named_datum(
-    step: &PipelineStep,
-    name: &str,
-) -> Result<GeodeticReferenceFrame, NotExecutable> {
-    // io.cpp's PROJ string reader builds datum.cpp's datum of the name
-    match Crs::from_proj_string(&format!("+proj=longlat +datum={name}")) {
-        Ok(Crs::Geographic(geographic)) => Ok(geographic.datum.as_reference_frame()),
-        Ok(other) => Err(unported(
-            step,
-            &format!("+datum={name} reads as {}", other.name()),
-        )),
-        Err(error) => Err(unported(step, &error.to_string())),
-    }
-}
-
-fn datum_parameters(step: &PipelineStep, datum: &GeodeticDatum) -> Result<String, NotExecutable> {
-    // crs.cpp GeodeticCRS::addDatumInfoToPROJString in a CRS export, where an init CRS has no towgs84 or nadgrids
-    let frame = datum.as_reference_frame();
-    if frame.name != "unknown" {
-        for name in PROJ_NAMED_DATUMS {
-            if frame.is_equivalent_to(&proj_named_datum(step, name)?) {
-                return Ok(format!("+datum={name}"));
-            }
-        }
-    }
-    let mut parameters = proj_datum_ellipsoid_parameters(datum.ellipsoid());
-    let prime_meridian = prime_meridian(datum).longitude.si_value();
-    // PrimeMeridian::_exportToPROJString writes no pm for Greenwich
-    if prime_meridian != 0.0 {
-        parameters.push(' ');
-        parameters.push_str(&proj_prime_meridian_parameter(prime_meridian));
-    }
-    Ok(parameters)
-}
-
-fn projected_units(projected: &ProjectedCrs) -> String {
-    // crs.cpp ProjectedCRS::addUnitConvertAndAxisSwap in a CRS export names a units.cpp unit and writes any other by its factor
-    let metres = projected.coordinate_system.axes[0].unit.conversion_to_si;
-    match proj_linear_unit_name(metres) {
-        Some(name) => format!("+units={name}"),
-        None => format!("+to_meter={}", proj_string_number(metres)),
-    }
-}
-
-fn is_web_mercator(projected: &ProjectedCrs) -> bool {
-    let conversion = &projected.conversion;
-    u32::try_from(method_epsg_code(&conversion.method))
-        == Ok(METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR)
-        || conversion
-            .name
-            .eq_ignore_ascii_case("Popular Visualisation Mercator")
-}
 
 fn crs_proj_string(step: &PipelineStep, crs: &Crs) -> Result<String, NotExecutable> {
     let definition = match crs {
         Crs::Geographic(geographic) => {
             format!(
                 "+proj=longlat {}",
-                datum_parameters(step, &geographic.datum)?
+                crs_export_datum_parameters(&geographic.datum)
             )
         }
         Crs::Geodetic(geodetic) => {
@@ -89,7 +29,7 @@ fn crs_proj_string(step: &PipelineStep, crs: &Crs) -> Result<String, NotExecutab
             }
             format!(
                 "+proj=geocent {} +units=m",
-                datum_parameters(step, &geodetic.datum)?
+                crs_export_datum_parameters(&geodetic.datum)
             )
         }
         Crs::Projected(projected) if is_web_mercator(projected) => {
@@ -103,12 +43,12 @@ fn crs_proj_string(step: &PipelineStep, crs: &Crs) -> Result<String, NotExecutab
             return Ok(format!("{text} +type=crs"));
         }
         Crs::Projected(projected) => {
-            let datum = datum_parameters(step, &projected.base_crs.datum)?;
+            let datum = crs_export_datum_parameters(&projected.base_crs.datum);
             let source_ellipsoid = Ellipsoid::from(projected.base_crs.datum.ellipsoid());
             let projection =
                 projection_step_text(&projected.conversion, projected, &source_ellipsoid, &datum)
                     .map_err(|error| unported(step, &error.to_string()))?;
-            format!("{projection} {}", projected_units(projected))
+            format!("{projection} {}", projected_unit_parameter(projected))
         }
         other => {
             return Err(unported(

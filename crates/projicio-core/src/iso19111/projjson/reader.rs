@@ -863,6 +863,7 @@ fn build_derived_projected_crs(j: &Object) -> Result<DerivedProjectedCrs, Error>
 fn build_method(j: &Object) -> Result<OperationMethod, Error> {
     Ok(OperationMethod {
         name: get_string(j, "name")?,
+        approximate_transverse_mercator: false,
         identifiers: build_identifiers(j)?,
     })
 }

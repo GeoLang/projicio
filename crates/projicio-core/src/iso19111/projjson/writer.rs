@@ -937,6 +937,7 @@ fn write_proj_based_operation(
                 f,
                 &OperationMethod {
                     name: method_name,
+                    approximate_transverse_mercator: false,
                     identifiers: Vec::new(),
                 },
             );

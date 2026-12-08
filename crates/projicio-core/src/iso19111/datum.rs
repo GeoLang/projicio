@@ -396,6 +396,13 @@ impl GeodeticDatum {
         }
     }
 
+    pub fn prime_meridian(&self) -> &PrimeMeridian {
+        match self {
+            Self::ReferenceFrame(frame) => &frame.prime_meridian,
+            Self::Ensemble(ensemble) => &ensemble.members[0].prime_meridian,
+        }
+    }
+
     pub fn as_reference_frame(&self) -> GeodeticReferenceFrame {
         // SingleCRS::datumNonNull
         match self {

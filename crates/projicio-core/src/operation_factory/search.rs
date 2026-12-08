@@ -12,7 +12,9 @@ use super::candidate::{
     CandidateOperation, concatenate, crs_equivalent, is_null_transformation, point_motion_name,
 };
 use super::context::{IntermediateCrsUse, OperationAuthority, OperationContext};
-use super::execution::proj_string_export;
+use super::execution::{
+    keeps_proj_string_extension, operation_through_proj_string_extensions, proj_string_export,
+};
 use super::extent::{AreaOfUse, BoundingBox, crs_area_of_use, pseudo_area, registry_area};
 use super::filter::{
     Extents, filter_and_sort, filter_results, has_perfect_accuracy_result,
@@ -21,8 +23,8 @@ use super::filter::{
 use super::synthesized::{
     axis_count, axis_order_reversal, ballpark_geocentric_translation, ballpark_geographic_offset,
     datum_name, geodetic_datum, geographic_geocentric_conversion, intermediate_geographic_crs,
-    is_same_geodetic_datum, longitude_rotation, null_geocentric_translation, prime_meridian,
-    transformation_name, unnamed_datum,
+    is_same_geodetic_datum, longitude_rotation, null_geocentric_translation, transformation_name,
+    unnamed_datum,
 };
 use crate::Error;
 use crate::iso19111::authority_factory::{
@@ -1108,6 +1110,11 @@ impl<'a> Search<'a> {
         source: &Crs,
         target: &Crs,
     ) -> Result<Vec<CandidateOperation>, Error> {
+        // proj's createOperations runs createOperationsFromProj4Ext alone when either CRS keeps a PROJ string
+        if keeps_proj_string_extension(source) || keeps_proj_string_extension(target) {
+            let operation = operation_through_proj_string_extensions(source, target)?;
+            return Ok(vec![CandidateOperation::new(operation)]);
+        }
         let mut found = Vec::new();
         if self.database
             && !base_is_equivalent(source, target)
@@ -3085,8 +3092,8 @@ fn geographic_to_geographic(
     force_ballpark: bool,
 ) -> Result<CandidateOperation, Error> {
     // proj's createOperationsGeogToGeog
-    let source_prime_meridian = prime_meridian(&source_geographic.datum);
-    let target_prime_meridian = prime_meridian(&target_geographic.datum);
+    let source_prime_meridian = source_geographic.datum.prime_meridian();
+    let target_prime_meridian = target_geographic.datum.prime_meridian();
     let (source_meridian, target_meridian) = (
         &source_prime_meridian.longitude,
         &target_prime_meridian.longitude,

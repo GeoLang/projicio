@@ -12,8 +12,10 @@ use std::sync::Arc;
 
 pub use proj_pipeline::{CoordinateUnits, ProjPipeline};
 pub(crate) use proj_pipeline::{RotatedProjection, rotated_projection};
-pub(crate) use proj_string_steps::proj_string_export;
 pub use proj_string_steps::proj_string_text;
+pub(crate) use proj_string_steps::{
+    keeps_proj_string_extension, operation_through_proj_string_extensions, proj_string_export,
+};
 
 use super::candidate::{CandidateOperation, INVERSE_OF, inverse_step, steps_of};
 use crate::datum_transformation::{
@@ -48,6 +50,7 @@ use crate::iso19111::method_and_parameter_codes::{
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
 };
+use crate::iso19111::proj_pipeline::inverted_pipeline_text;
 use crate::iso19111::{
     CoordinateOperation, Crs, ProjBasedOperation, ProjectedCrs, ProjectionByName,
     VerticalHorizontalCrs, mapping_for_method, method_epsg_code, proj_string_extension,
@@ -254,9 +257,7 @@ fn geographic_axes(crs: &Crs) -> Result<GeographicAxes, NotExecutable> {
         latitude_first,
         radians_per_unit: axes[0].unit.conversion_to_si,
         metres_per_height_unit: axes.get(2).map(|axis| axis.unit.conversion_to_si),
-        prime_meridian: super::synthesized::prime_meridian(datum)
-            .longitude
-            .si_value(),
+        prime_meridian: datum.prime_meridian().longitude.si_value(),
         ellipsoid: Ellipsoid::from(datum.ellipsoid()),
     })
 }
@@ -986,6 +987,21 @@ fn proj_helmert_method_code(method: &OperationMethod, parameter_count: usize) ->
     Some(helmert_code)
 }
 
+fn conversion_method_code(method: &OperationMethod) -> Result<MethodCode, NotExecutable> {
+    // conversion.cpp writes a method EPSG does not register by its PROJ name, and getEPSGCode gives it 0
+    let (forward, inverse) = match method.name.strip_prefix(INVERSE_OF) {
+        Some(_) => (inverse_method(method), true),
+        None => (method.clone(), false),
+    };
+    let has_proj_name_only = forward.name.starts_with("PROJ ")
+        || mapping_for_method(&forward)
+            .is_some_and(|mapping| mapping.epsg_code == 0 && mapping.proj_name_main.is_some());
+    if method.identifiers.is_empty() && has_proj_name_only {
+        return Ok(MethodCode { code: 0, inverse });
+    }
+    method_code(method)
+}
+
 fn method_code_with_proj_names(
     method: &OperationMethod,
     parameter_count: usize,
@@ -1098,7 +1114,7 @@ fn compile_step(
                 return affine_3d_conversion(conversion, source_crs, target_crs, inverse)
                     .map(|step| vec![step]);
             }
-            let method = method_code(&conversion.method)?;
+            let method = conversion_method_code(&conversion.method)?;
             compile_conversion(method, conversion, source_crs, target_crs).map(|step| vec![step])
         }
         CoordinateOperation::Transformation(transformation) => {
@@ -1461,26 +1477,42 @@ fn affine_3d_conversion(
 }
 
 const METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR: u32 = 1024;
+const METHOD_ORTHOGRAPHIC: u32 = 9840;
 
 fn conversion_projection(
     conversion: &Conversion,
     method: &MethodCode,
     ellipsoid: &Ellipsoid,
-) -> Result<EpsgMethodProjection, NotExecutable> {
+) -> Result<Option<EpsgMethodProjection>, NotExecutable> {
+    // tmerc.cpp runs tmerc approx with the Evenden-Snyder series, which the pipeline runs from the conversion's PROJ string
+    if conversion.method.approximate_transverse_mercator {
+        return Ok(None);
+    }
+    let unsigned = |code: i32| {
+        u32::try_from(code)
+            .map_err(|_| NotExecutable::unported(format!("EPSG code {code} is negative")))
+    };
     let projection = match projection_by_name(conversion) {
         Some(ProjectionByName::Mapped {
             method_code,
             parameters,
         }) => {
-            let unsigned = |code: i32| {
-                u32::try_from(code)
-                    .map_err(|_| NotExecutable::unported(format!("EPSG code {code} is negative")))
-            };
             let parameters = parameters
                 .into_iter()
                 .map(|(code, value)| Ok((unsigned(code)?, value)))
                 .collect::<Result<Vec<_>, NotExecutable>>()?;
             epsg_method_projection(unsigned(method_code)?, &parameters, ellipsoid)
+        }
+        Some(ProjectionByName::OrthographicOnSphere { parameters }) => {
+            let parameters = parameters
+                .into_iter()
+                .map(|(code, value)| Ok((unsigned(code)?, value)))
+                .collect::<Result<Vec<_>, NotExecutable>>()?;
+            epsg_method_projection(
+                METHOD_ORTHOGRAPHIC,
+                &parameters,
+                &Ellipsoid::new(ellipsoid.a, 0.0),
+            )
         }
         // conversion.cpp writes +proj=webmerc +ellps=WGS84
         Some(ProjectionByName::WebMercatorOnWgs84) => epsg_method_projection(
@@ -1510,7 +1542,7 @@ fn projected_component(crs: &Crs) -> Option<&ProjectedCrs> {
 }
 
 fn refuse_proj_string_extension(projected: &ProjectedCrs) -> Result<(), NotExecutable> {
-    // TODO: port createOperationsFromProj4Ext, through which PROJ runs the PROJ string a CRS keeps in place of its conversion
+    // proj runs the PROJ string a CRS keeps in place of its conversion, which operation_through_proj_string_extensions builds as a single operation
     match proj_string_extension(&projected.remarks) {
         Some(extension) => Err(NotExecutable::unported(format!(
             "{} keeps the PROJ string {extension}, and operations through it are not ported",
@@ -1543,10 +1575,31 @@ fn compile_conversion(
                 NotExecutable::unported(format!("{} is not a projected CRS", projected_crs.name()))
             })?;
             refuse_proj_string_extension(projected)?;
-            let projection = conversion_projection(conversion, &method, &geographic.ellipsoid)?;
+            let planar = planar_axes(&projected.coordinate_system.axes);
+            let Some(projection) =
+                conversion_projection(conversion, &method, &geographic.ellipsoid)?
+            else {
+                // conversion.cpp writes the PROJ step of a method from_epsg_method does not run, which the pipeline runs by its PROJ name
+                let forward = proj_string_steps::proj_named_conversion_text(
+                    conversion,
+                    projected,
+                    &geographic,
+                    &planar,
+                )
+                .map_err(|error| NotExecutable::unported(error.to_string()))?;
+                let text = if method.inverse {
+                    inverted_pipeline_text(&forward)
+                        .map_err(|error| NotExecutable::unported(error.to_string()))?
+                } else {
+                    forward
+                };
+                return Ok(ExecutableStep::ProjPipeline(
+                    proj_pipeline::ProjPipeline::compile(&text)?,
+                ));
+            };
             Ok(ExecutableStep::Projection {
                 geographic,
-                planar: planar_axes(&projected.coordinate_system.axes),
+                planar,
                 projection: Box::new(projection),
                 inverse: method.inverse,
             })
@@ -2674,8 +2727,14 @@ impl GeographicToCrs {
                 let base = Crs::Geographic((*projected.base_crs).clone());
                 let geographic = geographic_axes(&base)?;
                 let conversion = &projected.conversion;
-                let method = method_code(&conversion.method)?;
-                let projection = conversion_projection(conversion, &method, &geographic.ellipsoid)?;
+                let method = conversion_method_code(&conversion.method)?;
+                let projection = conversion_projection(conversion, &method, &geographic.ellipsoid)?
+                    .ok_or_else(|| {
+                        NotExecutable::unported(format!(
+                            "{} runs through its PROJ string, which the per-point selection does not port",
+                            projected.name
+                        ))
+                    })?;
                 GeographicToCrsKind::Projected {
                     geographic,
                     planar: planar_axes(&projected.coordinate_system.axes),

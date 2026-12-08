@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::f64::consts::PI;
 
-use super::super::synthesized::{geodetic_datum, prime_meridian};
+use super::super::synthesized::geodetic_datum;
 use super::deformation::{
     file_parameter, is_geographic_2d_crs, parameter_years, velocity_grid_offset,
 };
@@ -66,6 +66,12 @@ use crate::iso19111::{
 };
 use crate::registry;
 use crate::{Ellipsoid, Error};
+
+mod proj4_extension;
+
+pub(crate) use proj4_extension::{
+    keeps_proj_string_extension, operation_through_proj_string_extensions,
+};
 
 const DEGREE: f64 = PI / 180.0;
 
@@ -867,6 +873,22 @@ fn projection_steps<'a>(
         steps.extend(planar_steps(planar, projection_writes_axis));
     }
     Some(steps)
+}
+
+pub(crate) fn proj_named_conversion_text(
+    conversion: &Conversion,
+    projected: &ProjectedCrs,
+    geographic: &GeographicAxes,
+    planar: &PlanarAxes,
+) -> Result<String, Error> {
+    // conversion.cpp Conversion::_exportToPROJString with the unit conversions and axis swaps of both CRSs, for a method from_epsg_method does not run
+    let projection = projection_text(conversion, projected, &geographic.ellipsoid, false)?;
+    let projection_writes_axis = projection.contains("+axis=");
+    let mut steps = to_radians(geographic);
+    steps.extend(prime_meridian_step(geographic, true));
+    steps.push(ProjStringStep::NeverCancelled(projection));
+    steps.extend(planar_steps(planar, projection_writes_axis));
+    Ok(written(pipeline_steps(&steps, &[])?))
 }
 
 fn proj_string_steps<'a>(
@@ -2107,7 +2129,7 @@ fn projection_text(
     };
     let datum = &projected.base_crs.datum;
     let mut target_datum_parameters = proj_datum_ellipsoid_parameters(datum.ellipsoid());
-    let prime_meridian = prime_meridian(datum).longitude.si_value();
+    let prime_meridian = datum.prime_meridian().longitude.si_value();
     // PrimeMeridian::_exportToPROJString writes no pm for Greenwich
     if prime_meridian != 0.0 {
         target_datum_parameters.push(' ');

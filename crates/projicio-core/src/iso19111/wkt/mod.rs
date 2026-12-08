@@ -12,7 +12,9 @@ pub(super) use database::{
     geodetic_datum_aliases_of_name, geodetic_datum_official_name, geodetic_datum_rows,
     geodetic_datums_named,
 };
-pub(super) use mappings::{MethodMapping, PARAM_NAME_CODES};
+pub(super) use mappings::{
+    MethodMapping, PARAM_NAME_CODES, PROJECTION_METHOD_MAPPINGS, ParamMapping,
+};
 pub(super) use methods::{
     METHOD_ALBERS_EQUAL_AREA, METHOD_AZIMUTHAL_EQUIDISTANT, METHOD_LAMBERT_AZIMUTHAL_EQUAL_AREA,
     METHOD_LAMBERT_CONIC_CONFORMAL_1SP, METHOD_LAMBERT_CONIC_CONFORMAL_2SP,
@@ -27,7 +29,9 @@ pub(crate) use methods::{
 };
 pub(crate) use node::as_double;
 pub(super) use node::{WktNode, strip_quotes};
-pub(super) use other_method::{conversion_from_method_code, conversion_from_method_name};
+pub(super) use other_method::{
+    conversion_from_mapping, conversion_from_method_code, conversion_from_method_name,
+};
 pub(super) use reader::{
     UtmZone, axis, bound_crs_from_nadgrids, bound_crs_from_towgs84, easting_northing,
     epsg_identifier, geocentric, grad, identified, interpolation_crs_from_epsg_code_parameter,
@@ -36,7 +40,7 @@ pub(super) use reader::{
     wgs84_geographic_crs, with_meridian,
 };
 pub(super) use writer::demoted_projected_crs;
-pub(crate) use writer::web_mercator_extension;
+pub(crate) use writer::{nadgrids_filename, web_mercator_extension};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WktDialect {

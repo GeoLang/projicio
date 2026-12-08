@@ -549,6 +549,7 @@ pub(crate) fn inverse_method(method: &OperationMethod) -> OperationMethod {
     };
     OperationMethod {
         name,
+        approximate_transverse_mercator: false,
         identifiers: modified_identifiers(&method.identifiers, true, false),
     }
 }
@@ -928,6 +929,7 @@ mod tests {
             identifiers: Vec::new(),
             method: OperationMethod {
                 name: "Change of Vertical Unit".to_string(),
+                approximate_transverse_mercator: false,
                 identifiers: vec![Identifier::new(
                     "EPSG",
                     &METHOD_CHANGE_VERTICAL_UNIT.to_string(),

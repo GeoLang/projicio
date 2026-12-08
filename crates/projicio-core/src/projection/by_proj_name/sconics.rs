@@ -89,7 +89,7 @@ struct HalfAngles {
 }
 
 fn half_angles(setup: &ProjectionSetup) -> Result<HalfAngles, SetupError> {
-    let parallels = standard_parallels(&setup.parameters)?;
+    let parallels = standard_parallels(setup.parameters)?;
     Ok(HalfAngles {
         delta: 0.5 * (parallels.phi2 - parallels.phi1),
         sigma: 0.5 * (parallels.phi2 + parallels.phi1),

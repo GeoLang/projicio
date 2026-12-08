@@ -20,7 +20,8 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 use super::{
-    NotExecutable, NotExecutableKind, conversion_projection, grid_not_executable, method_code,
+    NotExecutable, NotExecutableKind, conversion_method_code, conversion_projection,
+    grid_not_executable,
 };
 use crate::datum_transformation::{
     GeocentricConversion, Helmert, SECONDS_PER_YEAR, geocentric_transformation_from_epsg_method,
@@ -932,7 +933,8 @@ fn krovak(step: &PipelineStep, method_code: u32) -> Result<StepOperator, NotExec
         .ok_or_else(|| unported(step, "ellps.cpp has no bessel ellipsoid"))?;
     let projection = match krovak_axes(step) {
         KrovakAxes::WestingSouthing => czech_krovak(method_code, &parameters, &bessel),
-        KrovakAxes::EastingNorthing => epsg_method_projection(method_code, &parameters, &bessel),
+        KrovakAxes::EastingNorthing => epsg_method_projection(method_code, &parameters, &bessel)
+            .map(|projection| projection.expect("from_epsg_method runs every Krovak method")),
     }
     .map_err(|error| match error {
         Error::Proj { code, reason } => refused_with(step, code, &reason),
@@ -970,16 +972,23 @@ const PARAMETERS_OUTSIDE_THE_CONVERSION: [&str; 11] = [
 const PROJECTIONS_IGNORING_LATITUDE_OF_ORIGIN: [&str; 5] =
     ["merc", "webmerc", "cea", "eqearth", "tmerczoned"];
 
+fn proj_named_step(
+    step: &PipelineStep,
+    ellipsoid: &Ellipsoid,
+) -> Result<StepOperator, NotExecutable> {
+    let projection = proj_named_projection(&step.name, &step.parameters, ellipsoid)
+        .map_err(|error| setup_failure(step, error))?;
+    Ok(StepOperator {
+        left: Radians,
+        right: projection.right,
+        operation: StepOperation::ProjNamedProjection(projection),
+    })
+}
+
 fn projection(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
     let ellipsoid = step_ellipsoid(step)?;
     if !proj_name_has_epsg_method(&step.name) {
-        let projection = proj_named_projection(&step.name, &step.parameters, &ellipsoid)
-            .map_err(|error| setup_failure(step, error))?;
-        return Ok(StepOperator {
-            left: Radians,
-            right: projection.right,
-            operation: StepOperation::ProjNamedProjection(projection),
-        });
+        return proj_named_step(step, &ellipsoid);
     }
     // io.cpp's PROJ string reader maps the projection and its parameters to an EPSG conversion, which from_epsg_method runs on the ellipsoid ell_set.cpp gives, spherification included
     let mut definition = format!("+proj={}", step.name);
@@ -1020,10 +1029,13 @@ fn projection(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
             &format!("{extension} has parameters its EPSG conversion leaves out"),
         ));
     }
-    let method = method_code(&projected.conversion.method)?;
+    let method = conversion_method_code(&projected.conversion.method)?;
     // the PROJ setups of these methods refuse the definitions from_epsg_method refuses
     let projection = conversion_projection(&projected.conversion, &method, &ellipsoid)
         .map_err(|error| refused(step, &error.reason))?;
+    let Some(projection) = projection else {
+        return proj_named_step(step, &ellipsoid);
+    };
     Ok(StepOperator {
         operation: StepOperation::Projection(Box::new(with_over_of_step(step, projection)?)),
         left: Radians,

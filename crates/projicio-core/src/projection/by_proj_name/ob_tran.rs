@@ -144,6 +144,12 @@ fn pole_from_equator_points(setup: &ProjectionSetup) -> Result<Pole, SetupError>
 }
 
 pub(super) fn ob_tran(setup: &ProjectionSetup) -> Result<ProjNamedProjection, SetupError> {
+    // ob_tran.cpp looks +o_proj up through pj_param, which marks it used
+    if !setup.parameters.has("o_proj") {
+        return Err(SetupError::MissingArgument(
+            "Missing parameter: o_proj".to_string(),
+        ));
+    }
     let RotatedProjection { link, right } = rotated_projection(setup.parameters.parameters)?;
     let parameters = &setup.parameters;
     let Pole {

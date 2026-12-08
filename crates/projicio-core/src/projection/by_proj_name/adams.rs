@@ -362,10 +362,10 @@ pub(super) fn peirce_q(setup: &ProjectionSetup) -> Result<ProjNamedProjection, S
         "nhemisphere" => PeirceShape::NorthernHemisphere,
         "shemisphere" => PeirceShape::SouthernHemisphere,
         "horizontal" => PeirceShape::Horizontal {
-            scroll_x: scroll(&setup.parameters, "scrollx")?,
+            scroll_x: scroll(setup.parameters, "scrollx")?,
         },
         "vertical" => PeirceShape::Vertical {
-            scroll_y: scroll(&setup.parameters, "scrolly")?,
+            scroll_y: scroll(setup.parameters, "scrolly")?,
         },
         _ => {
             return Err(SetupError::Refused(

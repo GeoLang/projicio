@@ -3,7 +3,7 @@
 // The projection-only cases use a source CRS on the same datum as the target so
 // no datum shift is involved and the published numbers apply exactly.
 
-use projicio_core::{Coord3d, CrsToCrsOptions, Transform, missing_grids};
+use projicio_core::{Coord3d, CrsToCrsOptions, Error, ProjErrorCode, Transform, missing_grids};
 
 /// Degrees from a degree/minute/second triple, so test inputs can be written the
 /// way the source documents print them.
@@ -359,15 +359,19 @@ fn test_aeqd_projstring_keeps_distance_from_center() {
 
 #[test]
 fn test_bad_projstring_errors_cleanly() {
-    for bad in [
-        "+proj=nonsuch",
-        "+proj=",
-        "+ellps=WGS84",
-        "+proj=robin +datum=WGS84",
-    ] {
+    let err = Transform::new("+ellps=WGS84", "EPSG:4326").unwrap_err();
+    assert!(err.to_string().contains("unsupported CRS"), "{err}");
+    // proj990.sh projinfo fails on both with Error 1027 (Invalid value for an argument)
+    for bad in ["+proj=nonsuch", "+proj="] {
         let err = Transform::new(bad, "EPSG:4326").unwrap_err();
         assert!(
-            err.to_string().contains("unsupported CRS"),
+            matches!(
+                err,
+                Error::Proj {
+                    code: ProjErrorCode::InvalidOpIllegalArgValue,
+                    ..
+                }
+            ),
             "{bad} gave {err}"
         );
     }

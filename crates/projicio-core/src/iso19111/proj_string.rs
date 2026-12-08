@@ -16,12 +16,13 @@ use super::operation::{
 use super::proj_pipeline::{PipelineStep, StepParameter, step_text};
 use super::proj_to_string;
 use super::wkt::{
-    axis, bound_crs_from_nadgrids, bound_crs_from_towgs84, conversion_from_method_code,
-    conversion_from_method_name, epsg_identifier, geocentric, grad, identified, wgs84_datum,
+    MethodMapping, PROJECTION_METHOD_MAPPINGS, ParamMapping, axis, bound_crs_from_nadgrids,
+    bound_crs_from_towgs84, conversion_from_mapping, conversion_from_method_code, epsg_identifier,
+    geocentric, grad, identified, mapping_by_code, mapping_by_wkt2_name, wgs84_datum,
     wgs84_geographic_crs, with_meridian,
 };
 use crate::projection::by_proj_name::{
-    ProjectionParameters, SetupError, latitude_of_origin_and_scale,
+    ProjectionParameters, SetupError, latitude_of_origin_and_scale, parameters_read_by_setup,
 };
 use crate::{Error, ProjErrorCode};
 
@@ -40,6 +41,8 @@ struct Parameter {
     key: String,
     value: String,
     used: Cell<bool>,
+    // param.cpp marks the parameters the projection's setup looks up, which io.cpp keeps in the CRS
+    read_by_projection: Cell<bool>,
 }
 
 struct Step {
@@ -188,6 +191,7 @@ fn parse_syntax(text: &str) -> Result<Parsed, Error> {
             key: key.to_string(),
             value: value.to_string(),
             used: Cell::new(false),
+            read_by_projection: Cell::new(false),
         });
     }
     let name = name.ok_or_else(|| unsupported("no +proj= names a CRS"))?;
@@ -1407,379 +1411,76 @@ fn geocentric_crs(step: &Step, title: &str) -> Result<GeodeticCrs, Error> {
     })
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum ParameterUnit {
-    Angular,
-    Linear,
-    Scale,
+fn mapping_of_code(epsg_code: i32) -> &'static MethodMapping {
+    mapping_by_code(epsg_code).expect("the EPSG method has a PROJ mapping")
 }
 
-struct ProjParameter {
-    epsg_code: i32,
-    proj_name: Option<&'static str>,
-    unit: ParameterUnit,
+fn mapping_of_wkt2_name(wkt2_name: &str) -> &'static MethodMapping {
+    mapping_by_wkt2_name(wkt2_name).expect("the method name has a PROJ mapping")
 }
 
-const fn parameter(epsg_code: i32, proj_name: &'static str, unit: ParameterUnit) -> ProjParameter {
-    ProjParameter {
-        epsg_code,
-        proj_name: Some(proj_name),
-        unit,
-    }
-}
-
-use ParameterUnit::{Angular, Linear, Scale};
-
-// parammappings.cpp's parameters, with the PROJ name each is read from
-const LATITUDE_NATURAL_ORIGIN: ProjParameter = parameter(8801, "lat_0", Angular);
-const LONGITUDE_NATURAL_ORIGIN: ProjParameter = parameter(8802, "lon_0", Angular);
-const SCALE_FACTOR_K: ProjParameter = parameter(8805, "k", Scale);
-const SCALE_FACTOR_K0: ProjParameter = parameter(8805, "k_0", Scale);
-const FALSE_EASTING: ProjParameter = parameter(8806, "x_0", Linear);
-const FALSE_NORTHING: ProjParameter = parameter(8807, "y_0", Linear);
-const LATITUDE_FALSE_ORIGIN: ProjParameter = parameter(8821, "lat_0", Angular);
-const LONGITUDE_FALSE_ORIGIN: ProjParameter = parameter(8822, "lon_0", Angular);
-const LATITUDE_FIRST_PARALLEL: ProjParameter = parameter(8823, "lat_1", Angular);
-const LATITUDE_SECOND_PARALLEL: ProjParameter = parameter(8824, "lat_2", Angular);
-const EASTING_FALSE_ORIGIN: ProjParameter = parameter(8826, "x_0", Linear);
-const NORTHING_FALSE_ORIGIN: ProjParameter = parameter(8827, "y_0", Linear);
-const LATITUDE_NATURAL_ORIGIN_LAT_1: ProjParameter = parameter(8801, "lat_1", Angular);
-const ELLIPSOID_SCALE_FACTOR: ProjParameter = parameter(1038, "k_0", Scale);
-const LATITUDE_FIRST_PARALLEL_LAT_TS: ProjParameter = parameter(8823, "lat_ts", Angular);
-const LATITUDE_PROJECTION_CENTRE: ProjParameter = parameter(8811, "lat_0", Angular);
-const LONGITUDE_PROJECTION_CENTRE_LONC: ProjParameter = parameter(8812, "lonc", Angular);
-const LONGITUDE_PROJECTION_CENTRE: ProjParameter = parameter(8812, "lon_0", Angular);
-const AZIMUTH_PROJECTION_CENTRE: ProjParameter = parameter(8813, "alpha", Angular);
-const LABORDE_AZIMUTH: ProjParameter = parameter(8813, "azi", Angular);
-const ANGLE_TO_SKEW_GRID: ProjParameter = parameter(8814, "gamma", Angular);
-const SCALE_FACTOR_PROJECTION_CENTRE: ProjParameter = parameter(8815, "k", Scale);
-const EASTING_PROJECTION_CENTRE: ProjParameter = parameter(8816, "x_0", Linear);
-const NORTHING_PROJECTION_CENTRE: ProjParameter = parameter(8817, "y_0", Linear);
-const COLATITUDE_CONE_AXIS: ProjParameter = parameter(1036, "alpha", Angular);
-const LATITUDE_PSEUDO_STANDARD_PARALLEL: ProjParameter = ProjParameter {
-    epsg_code: 8818,
-    proj_name: None,
-    unit: Angular,
-};
-const SCALE_FACTOR_PSEUDO_STANDARD_PARALLEL: ProjParameter = parameter(8819, "k", Scale);
-const LONGITUDE_OF_ORIGIN: ProjParameter = parameter(8833, "lon_0", Angular);
-const LATITUDE_MERCATOR_1SP: ProjParameter = ProjParameter {
-    epsg_code: 8801,
-    proj_name: None,
-    unit: Angular,
-};
-const LATITUDE_STANDARD_PARALLEL: ProjParameter = parameter(8832, "lat_ts", Angular);
-const PROJECTION_PLANE_ORIGIN_HEIGHT: ProjParameter = parameter(1039, "h_0", Linear);
-const INITIAL_LONGITUDE: ProjParameter = parameter(8830, "lon_0", Angular);
-const ZONE_WIDTH: ProjParameter = parameter(8831, "width", Angular);
-
-const NATURAL_ORIGIN: &[ProjParameter] = &[
-    LATITUDE_NATURAL_ORIGIN,
-    LONGITUDE_NATURAL_ORIGIN,
-    FALSE_EASTING,
-    FALSE_NORTHING,
-];
-const NATURAL_ORIGIN_SCALE_K: &[ProjParameter] = &[
-    LATITUDE_NATURAL_ORIGIN,
-    LONGITUDE_NATURAL_ORIGIN,
-    SCALE_FACTOR_K,
-    FALSE_EASTING,
-    FALSE_NORTHING,
-];
-const ALBERS: &[ProjParameter] = &[
-    LATITUDE_FALSE_ORIGIN,
-    LONGITUDE_FALSE_ORIGIN,
-    LATITUDE_FIRST_PARALLEL,
-    LATITUDE_SECOND_PARALLEL,
-    EASTING_FALSE_ORIGIN,
-    NORTHING_FALSE_ORIGIN,
-];
-const LAMBERT_1SP: &[ProjParameter] = &[
-    LATITUDE_NATURAL_ORIGIN_LAT_1,
-    LONGITUDE_NATURAL_ORIGIN,
-    SCALE_FACTOR_K0,
-    FALSE_EASTING,
-    FALSE_NORTHING,
-];
-const LAMBERT_1SP_VARIANT_B: &[ProjParameter] = &[
-    LATITUDE_NATURAL_ORIGIN_LAT_1,
-    SCALE_FACTOR_K0,
-    LATITUDE_FALSE_ORIGIN,
-    LONGITUDE_FALSE_ORIGIN,
-    EASTING_FALSE_ORIGIN,
-    NORTHING_FALSE_ORIGIN,
-];
-const LAMBERT_2SP: &[ProjParameter] = ALBERS;
-const LAMBERT_2SP_MICHIGAN: &[ProjParameter] = &[
-    LATITUDE_FALSE_ORIGIN,
-    LONGITUDE_FALSE_ORIGIN,
-    LATITUDE_FIRST_PARALLEL,
-    LATITUDE_SECOND_PARALLEL,
-    EASTING_FALSE_ORIGIN,
-    NORTHING_FALSE_ORIGIN,
-    ELLIPSOID_SCALE_FACTOR,
-];
-const CYLINDRICAL_EQUAL_AREA: &[ProjParameter] = &[
-    LATITUDE_FIRST_PARALLEL_LAT_TS,
-    LONGITUDE_NATURAL_ORIGIN,
-    FALSE_EASTING,
-    FALSE_NORTHING,
-];
-const EQUIDISTANT_CYLINDRICAL: &[ProjParameter] = &[
-    LATITUDE_FIRST_PARALLEL_LAT_TS,
-    LATITUDE_NATURAL_ORIGIN,
-    LONGITUDE_NATURAL_ORIGIN,
-    FALSE_EASTING,
-    FALSE_NORTHING,
-];
-const HOTINE_VARIANT_A: &[ProjParameter] = &[
-    LATITUDE_PROJECTION_CENTRE,
-    LONGITUDE_PROJECTION_CENTRE_LONC,
-    AZIMUTH_PROJECTION_CENTRE,
-    ANGLE_TO_SKEW_GRID,
-    SCALE_FACTOR_PROJECTION_CENTRE,
-    FALSE_EASTING,
-    FALSE_NORTHING,
-];
-const HOTINE_VARIANT_B: &[ProjParameter] = &[
-    LATITUDE_PROJECTION_CENTRE,
-    LONGITUDE_PROJECTION_CENTRE_LONC,
-    AZIMUTH_PROJECTION_CENTRE,
-    ANGLE_TO_SKEW_GRID,
-    SCALE_FACTOR_PROJECTION_CENTRE,
-    EASTING_PROJECTION_CENTRE,
-    NORTHING_PROJECTION_CENTRE,
-];
-const KROVAK: &[ProjParameter] = &[
-    LATITUDE_PROJECTION_CENTRE,
-    LONGITUDE_OF_ORIGIN,
-    COLATITUDE_CONE_AXIS,
-    LATITUDE_PSEUDO_STANDARD_PARALLEL,
-    SCALE_FACTOR_PSEUDO_STANDARD_PARALLEL,
-    FALSE_EASTING,
-    FALSE_NORTHING,
-];
-const MERCATOR_1SP: &[ProjParameter] = &[
-    LATITUDE_MERCATOR_1SP,
-    LONGITUDE_NATURAL_ORIGIN,
-    SCALE_FACTOR_K,
-    FALSE_EASTING,
-    FALSE_NORTHING,
-];
-const MERCATOR_2SP: &[ProjParameter] = CYLINDRICAL_EQUAL_AREA;
-const LOCAL_ORTHOGRAPHIC: &[ProjParameter] = &[
-    LATITUDE_PROJECTION_CENTRE,
-    LONGITUDE_PROJECTION_CENTRE,
-    AZIMUTH_PROJECTION_CENTRE,
-    SCALE_FACTOR_PROJECTION_CENTRE,
-    EASTING_PROJECTION_CENTRE,
-    NORTHING_PROJECTION_CENTRE,
-];
-const POLAR_STEREOGRAPHIC_B: &[ProjParameter] = &[
-    LATITUDE_STANDARD_PARALLEL,
-    LONGITUDE_OF_ORIGIN,
-    FALSE_EASTING,
-    FALSE_NORTHING,
-];
-const LONGITUDE_NATURAL_ORIGIN_ONLY: &[ProjParameter] =
-    &[LONGITUDE_NATURAL_ORIGIN, FALSE_EASTING, FALSE_NORTHING];
-const LABORDE: &[ProjParameter] = &[
-    LATITUDE_PROJECTION_CENTRE,
-    LONGITUDE_PROJECTION_CENTRE,
-    LABORDE_AZIMUTH,
-    SCALE_FACTOR_PROJECTION_CENTRE,
-    FALSE_EASTING,
-    FALSE_NORTHING,
-];
-const COLOMBIA_URBAN: &[ProjParameter] = &[
-    LATITUDE_NATURAL_ORIGIN,
-    LONGITUDE_NATURAL_ORIGIN,
-    FALSE_EASTING,
-    FALSE_NORTHING,
-    PROJECTION_PLANE_ORIGIN_HEIGHT,
-];
-const TRANSVERSE_MERCATOR_ZONED: &[ProjParameter] = &[
-    LATITUDE_NATURAL_ORIGIN,
-    INITIAL_LONGITUDE,
-    ZONE_WIDTH,
-    SCALE_FACTOR_K0,
-    FALSE_EASTING,
-    FALSE_NORTHING,
-];
-const HOTINE_TWO_POINT: &[ProjParameter] = &[
-    LATITUDE_PROJECTION_CENTRE,
-    parameter(0, "lat_1", Angular),
-    parameter(0, "lon_1", Angular),
-    parameter(0, "lat_2", Angular),
-    parameter(0, "lon_2", Angular),
-    SCALE_FACTOR_PROJECTION_CENTRE,
-    EASTING_PROJECTION_CENTRE,
-    NORTHING_PROJECTION_CENTRE,
-];
-
-#[derive(Clone, Copy, PartialEq)]
-enum MethodIdentifier {
-    EpsgCode(i32),
-    // parammappings.cpp's methods with no EPSG code, which io.cpp names by their WKT2 name alone
-    Wkt2Name(&'static str),
-}
-
-struct ProjMethod {
-    identifier: MethodIdentifier,
-    proj_name: &'static str,
-    proj_name_auxiliary: Option<&'static str>,
-    parameters: &'static [ProjParameter],
-}
-
-const fn method(
-    epsg_code: i32,
-    proj_name: &'static str,
-    proj_name_auxiliary: Option<&'static str>,
-    parameters: &'static [ProjParameter],
-) -> ProjMethod {
-    ProjMethod {
-        identifier: MethodIdentifier::EpsgCode(epsg_code),
-        proj_name,
-        proj_name_auxiliary,
-        parameters,
-    }
-}
-
-const fn method_without_epsg_code(
-    wkt2_name: &'static str,
-    proj_name: &'static str,
-    proj_name_auxiliary: Option<&'static str>,
-    parameters: &'static [ProjParameter],
-) -> ProjMethod {
-    ProjMethod {
-        identifier: MethodIdentifier::Wkt2Name(wkt2_name),
-        proj_name,
-        proj_name_auxiliary,
-        parameters,
-    }
-}
-
-// parammappings.cpp gProjectionMethodMappings for the PROJ names projicio reads, in its order
-static PROJ_METHODS: [ProjMethod; 43] = [
-    method(9807, "tmerc", None, NATURAL_ORIGIN_SCALE_K),
-    method(9808, "tmerc", Some("axis=wsu"), NATURAL_ORIGIN_SCALE_K),
-    method(9822, "aea", None, ALBERS),
-    method(9801, "lcc", None, LAMBERT_1SP),
-    method(1102, "lcc", None, LAMBERT_1SP_VARIANT_B),
-    method(9802, "lcc", None, LAMBERT_2SP),
-    method(1051, "lcc", None, LAMBERT_2SP_MICHIGAN),
-    method(9803, "lcc", None, LAMBERT_2SP),
-    method(1125, "aeqd", None, NATURAL_ORIGIN),
-    method(9832, "aeqd", None, NATURAL_ORIGIN),
-    method(9831, "aeqd", Some("guam"), NATURAL_ORIGIN),
-    method(9835, "cea", None, CYLINDRICAL_EQUAL_AREA),
-    method(9834, "cea", Some("R_A"), CYLINDRICAL_EQUAL_AREA),
-    method(9806, "cass", None, NATURAL_ORIGIN),
-    method(9833, "cass", Some("hyperbolic"), NATURAL_ORIGIN),
-    method(1028, "eqc", None, EQUIDISTANT_CYLINDRICAL),
-    method(1029, "eqc", None, EQUIDISTANT_CYLINDRICAL),
-    method(9812, "omerc", Some("no_uoff"), HOTINE_VARIANT_A),
-    method(9815, "omerc", None, HOTINE_VARIANT_B),
-    method_without_epsg_code(
-        "Hotine Oblique Mercator Two Point Natural Origin",
-        "omerc",
-        None,
-        HOTINE_TWO_POINT,
-    ),
-    method(1041, "krovak", None, KROVAK),
-    method(9819, "krovak", Some("axis=swu"), KROVAK),
-    method(1043, "mod_krovak", None, KROVAK),
-    method(1042, "mod_krovak", Some("axis=swu"), KROVAK),
-    method(9820, "laea", None, NATURAL_ORIGIN),
-    method(1027, "laea", Some("R_A"), NATURAL_ORIGIN),
-    method(9804, "merc", None, MERCATOR_1SP),
-    method(9805, "merc", None, MERCATOR_2SP),
-    method(1024, "webmerc", None, NATURAL_ORIGIN),
-    method(1026, "merc", Some("R_C"), NATURAL_ORIGIN),
-    method(9811, "nzmg", None, NATURAL_ORIGIN),
-    method(9809, "sterea", None, NATURAL_ORIGIN_SCALE_K),
-    method(9840, "ortho", None, NATURAL_ORIGIN),
-    method(1130, "ortho", None, LOCAL_ORTHOGRAPHIC),
-    method_without_epsg_code(
-        "Orthographic (Spherical)",
-        "ortho",
-        Some("f=0"),
-        NATURAL_ORIGIN,
-    ),
-    method(9818, "poly", None, NATURAL_ORIGIN),
-    method(9810, "stere", None, NATURAL_ORIGIN_SCALE_K),
-    method(9829, "stere", None, POLAR_STEREOGRAPHIC_B),
-    method_without_epsg_code("Stereographic", "stere", None, NATURAL_ORIGIN_SCALE_K),
-    method(1078, "eqearth", None, LONGITUDE_NATURAL_ORIGIN_ONLY),
-    method(9813, "labrd", None, LABORDE),
-    method(1052, "col_urban", None, COLOMBIA_URBAN),
-    method(9824, "tmerczoned", None, TRANSVERSE_MERCATOR_ZONED),
-];
-
-fn method_of_code(epsg_code: i32) -> &'static ProjMethod {
-    PROJ_METHODS
+fn mappings_of_proj_name(proj_name: &str) -> impl Iterator<Item = &'static MethodMapping> {
+    // parammappings.cpp getMappingsFromPROJName
+    PROJECTION_METHOD_MAPPINGS
         .iter()
-        .find(|method| method.identifier == MethodIdentifier::EpsgCode(epsg_code))
-        .expect("the EPSG method is in PROJ_METHODS")
+        .filter(move |mapping| mapping.proj_name_main == Some(proj_name))
 }
 
 pub(crate) fn proj_name_has_epsg_method(proj_name: &str) -> bool {
     // buildProjectedCRS maps utm, etmerc and somerc to EPSG methods in branches of their own
     matches!(proj_name, "utm" | "etmerc" | "somerc")
-        || PROJ_METHODS.iter().any(|method| {
-            method.proj_name == proj_name
-                && matches!(method.identifier, MethodIdentifier::EpsgCode(_))
-        })
+        || mappings_of_proj_name(proj_name).any(|mapping| mapping.epsg_code != 0)
 }
 
-fn method_by_name(step: &Step, base_is_sphere: bool) -> Option<&'static ProjMethod> {
-    // getMappingsFromPROJName and the auxiliary parameter match of buildProjectedCRS
-    let candidates: Vec<&ProjMethod> = PROJ_METHODS
-        .iter()
-        .filter(|method| method.proj_name == step.name)
-        .collect();
-    let first = candidates.first().copied();
-    if candidates.len() < 2 {
-        return first;
+fn auxiliary_matches(step: &Step, auxiliary: &str) -> bool {
+    match auxiliary.split_once('=') {
+        None => step.has(auxiliary),
+        Some((key, value)) => step.value(key) == value,
     }
-    let strictly_matching = candidates.iter().copied().find(|method| {
-        let Some(auxiliary) = method.proj_name_auxiliary else {
-            return false;
-        };
-        match auxiliary.split_once('=') {
-            None => step.has(auxiliary),
-            Some((key, value)) => step.value(key) == value,
+}
+
+fn method_by_name(step: &Step, base_is_sphere: bool) -> Option<&'static MethodMapping> {
+    // the mapping selection of buildProjectedCRS
+    let candidates: Vec<&'static MethodMapping> = mappings_of_proj_name(&step.name).collect();
+    if candidates.len() >= 2 {
+        let strictly_matching = candidates.iter().copied().find(|mapping| {
+            mapping
+                .proj_name_aux
+                .is_some_and(|auxiliary| auxiliary_matches(step, auxiliary))
+        });
+        if strictly_matching.is_some() {
+            return strictly_matching;
         }
-    });
-    if strictly_matching.is_some() {
-        return strictly_matching;
+        let all_have_auxiliary = candidates
+            .iter()
+            .all(|mapping| mapping.proj_name_aux.is_some());
+        if all_have_auxiliary {
+            return None;
+        }
     }
-    let all_have_auxiliary = candidates
-        .iter()
-        .all(|method| method.proj_name_auxiliary.is_some());
-    if all_have_auxiliary {
-        return None;
-    }
-    first.map(|method| spherical_or_ellipsoidal(method, base_is_sphere))
+    let first = candidates.first().copied()?;
+    Some(spherical_or_ellipsoidal(first, base_is_sphere))
 }
 
-fn spherical_or_ellipsoidal(method: &'static ProjMethod, is_sphere: bool) -> &'static ProjMethod {
+fn spherical_or_ellipsoidal(
+    mapping: &'static MethodMapping,
+    is_sphere: bool,
+) -> &'static MethodMapping {
     // io.cpp selectSphericalOrEllipsoidal
     let pick = |spherical: i32, ellipsoidal: i32| {
-        method_of_code(if is_sphere { spherical } else { ellipsoidal })
+        mapping_of_code(if is_sphere { spherical } else { ellipsoidal })
     };
-    match method.identifier {
-        MethodIdentifier::EpsgCode(9834 | 9835) => pick(9834, 9835),
-        MethodIdentifier::EpsgCode(1027 | 9820) => pick(1027, 9820),
-        MethodIdentifier::EpsgCode(1029 | 1028) => pick(1029, 1028),
-        _ => method,
+    match mapping.epsg_code {
+        9834 | 9835 => pick(9834, 9835),
+        1027 | 9820 => pick(1027, 9820),
+        1029 | 1028 => pick(1029, 1028),
+        _ => mapping,
     }
 }
 
 struct ProjectionChoice {
-    method: Option<&'static ProjMethod>,
-    // buildProjectedCRS gives omerc +no_rot no mapping and names the method after the PROJ string
-    without_mapping: bool,
+    // buildProjectedCRS names the method after the PROJ string when there is no mapping
+    method: Option<&'static MethodMapping>,
     axis_type: AxisType,
     web_mercator_name: Option<String>,
     ignore_nadgrids: bool,
@@ -1805,15 +1506,14 @@ fn choose_projection(step: &Step, base: &GeographicCrs) -> Result<ProjectionChoi
     // the method selection of PROJStringParser::Private::buildProjectedCRS
     let mut choice = ProjectionChoice {
         method: method_by_name(step, base.datum.ellipsoid().is_sphere()),
-        without_mapping: false,
         axis_type: AxisType::Regular,
         web_mercator_name: None,
         ignore_nadgrids: false,
     };
     // buildProjectedCRS marks k used through getParamValueK only in the lcc, merc, stere and ortho branches
     match step.name.as_str() {
-        "tmerc" if step.value("axis") == "wsu" => choice.method = Some(method_of_code(9808)),
-        "etmerc" => choice.method = Some(method_of_code(9807)),
+        "tmerc" if step.value("axis") == "wsu" => choice.method = Some(mapping_of_code(9808)),
+        "etmerc" => choice.method = Some(mapping_of_code(9807)),
         "lcc" => {
             let latitude_origin = step.value("lat_0");
             let latitude_first = step.value("lat_1");
@@ -1832,30 +1532,26 @@ fn choose_projection(step: &Step, base: &GeographicCrs) -> Result<ProjectionChoi
             } else {
                 9802
             };
-            choice.method = Some(method_of_code(code));
+            choice.method = Some(mapping_of_code(code));
         }
-        "aeqd" if step.has("guam") => choice.method = Some(method_of_code(9831)),
-        "omerc" if step.has("no_rot") => {
-            choice.method = None;
-            choice.without_mapping = true;
-        }
+        "aeqd" if step.has("guam") => choice.method = Some(mapping_of_code(9831)),
+        "omerc" if step.has("no_rot") => choice.method = None,
         "omerc" => {
             choice.method = if step.has("no_uoff") || step.has("no_off") {
-                Some(method_of_code(9812))
+                Some(mapping_of_code(9812))
             } else if step.has("lat_1")
                 && step.has("lon_1")
                 && step.has("lat_2")
                 && step.has("lon_2")
             {
-                PROJ_METHODS.iter().find(|method| {
-                    method.proj_name == "omerc"
-                        && matches!(method.identifier, MethodIdentifier::Wkt2Name(_))
-                })
+                Some(mapping_of_wkt2_name(
+                    "Hotine Oblique Mercator Two Point Natural Origin",
+                ))
             } else {
-                Some(method_of_code(9815))
+                Some(mapping_of_code(9815))
             };
         }
-        "somerc" => choice.method = Some(method_of_code(9815)),
+        "somerc" => choice.method = Some(mapping_of_code(9815)),
         "krovak" | "mod_krovak" => {
             let (south_west_code, north_code) = if step.name == "krovak" {
                 (9819, 1041)
@@ -1869,9 +1565,9 @@ fn choose_projection(step: &Step, base: &GeographicCrs) -> Result<ProjectionChoi
                 step.value("axis") == "swu"
             };
             if south_west_axes {
-                choice.method = Some(method_of_code(south_west_code));
+                choice.method = Some(mapping_of_code(south_west_code));
             } else if choice.method.is_none() {
-                choice.method = Some(method_of_code(north_code));
+                choice.method = Some(mapping_of_code(north_code));
             }
         }
         "merc" => {
@@ -1884,7 +1580,7 @@ fn choose_projection(step: &Step, base: &GeographicCrs) -> Result<ProjectionChoi
                 && numeric_or_zero(step.value_k()) == 1.0
                 && step.value("nadgrids") == "@null";
             if pseudo_mercator {
-                choice.method = Some(method_of_code(1024));
+                choice.method = Some(mapping_of_code(1024));
                 choice.ignore_nadgrids = true;
                 let at_origin = numeric_or_zero(step.value("a")) == 6378137.0
                     && ["lon_0", "lat_0", "x_0", "y_0"]
@@ -1907,7 +1603,7 @@ fn choose_projection(step: &Step, base: &GeographicCrs) -> Result<ProjectionChoi
                         "lat_ts != 0 not supported for spherical Mercator on an ellipsoid",
                     ));
                 }
-                choice.method = Some(method_of_code(9805));
+                choice.method = Some(mapping_of_code(9805));
             } else if step.has("R_C") {
                 let k = step.value_k();
                 if !k.is_empty() && numeric_or_zero(k) != 1.0 {
@@ -1916,12 +1612,12 @@ fn choose_projection(step: &Step, base: &GeographicCrs) -> Result<ProjectionChoi
                             "k_0 != 1 not supported for spherical Mercator on an ellipsoid",
                         ));
                     }
-                    choice.method = Some(method_of_code(9804));
+                    choice.method = Some(mapping_of_code(9804));
                 } else {
-                    choice.method = Some(method_of_code(1026));
+                    choice.method = Some(mapping_of_code(1026));
                 }
             } else {
-                choice.method = Some(method_of_code(9804));
+                choice.method = Some(mapping_of_code(9804));
             }
         }
         "stere" => {
@@ -1940,15 +1636,12 @@ fn choose_projection(step: &Step, base: &GeographicCrs) -> Result<ProjectionChoi
                         ));
                     }
                     if !latitude_true_scale.is_empty() && scale_is_one {
-                        Some(method_of_code(9829))
+                        Some(mapping_of_code(9829))
                     } else {
-                        Some(method_of_code(9810))
+                        Some(mapping_of_code(9810))
                     }
                 }
-                None => PROJ_METHODS.iter().find(|method| {
-                    method.proj_name == "stere"
-                        && matches!(method.identifier, MethodIdentifier::Wkt2Name(_))
-                }),
+                None => Some(mapping_of_wkt2_name("Stereographic")),
             };
         }
         "laea" => {
@@ -1961,7 +1654,7 @@ fn choose_projection(step: &Step, base: &GeographicCrs) -> Result<ProjectionChoi
             let local = (!k.is_empty() && numeric_or_zero(k) != 1.0)
                 || (step.has("alpha") && numeric_or_zero(step.value("alpha")) != 0.0);
             if local {
-                choice.method = Some(method_of_code(1130));
+                choice.method = Some(mapping_of_code(1130));
             }
         }
         _ => {}
@@ -2011,7 +1704,7 @@ fn krovak_default(epsg_code: i32) -> f64 {
 fn parameter_value(
     step: &Step,
     base: &GeographicCrs,
-    parameter: &ProjParameter,
+    parameter: &ParamMapping,
 ) -> Result<f64, Error> {
     let text = match parameter.proj_name {
         Some("k" | "k_0") => step.value_k(),
@@ -2020,10 +1713,11 @@ fn parameter_value(
     };
     if !text.is_empty() {
         let proj_name = parameter.proj_name.unwrap_or_default();
-        return match parameter.unit {
-            Angular => angular_degrees(text)
-                .ok_or_else(|| unsupported(format!("invalid value for {proj_name}"))),
-            Linear | Scale => parsed_number(proj_name, text),
+        return if parameter.unit_type == UnitType::Angular {
+            angular_degrees(text)
+                .ok_or_else(|| unsupported(format!("invalid value for {proj_name}")))
+        } else {
+            parsed_number(proj_name, text)
         };
     }
     let name = step.name.as_str();
@@ -2041,20 +1735,26 @@ fn parameter_value(
     if name == "cea" && parameter.proj_name == Some("lat_ts") {
         return cylindrical_equal_area_latitude(step, base);
     }
-    Ok(if parameter.unit == Scale { 1.0 } else { 0.0 })
+    if parameter.unit_type == UnitType::Scale {
+        return Ok(1.0);
+    }
+    if name == "peirce_q" && parameter.proj_name == Some("lat_0") {
+        return Ok(90.0);
+    }
+    Ok(0.0)
 }
 
-fn conversion_of_method(
+fn conversion_of_mapping(
     step: &Step,
     base: &GeographicCrs,
-    method: &ProjMethod,
+    mapping: &MethodMapping,
     unit: &UnitOfMeasure,
 ) -> Result<Conversion, Error> {
     let mut values = Vec::new();
-    for parameter in method.parameters {
+    for parameter in mapping.params {
         let value = parameter_value(step, base, parameter)?;
         // PROJ strings give linear parameters in metres, the conversion keeps them in the CRS's unit
-        let mut rounded = if parameter.unit == Linear {
+        let mut rounded = if parameter.unit_type == UnitType::Linear {
             value / unit.conversion_to_si
         } else {
             value
@@ -2062,20 +1762,17 @@ fn conversion_of_method(
         if (rounded - rounded.round()).abs() < 1e-8 {
             rounded = rounded.round();
         }
-        let measure_unit = match parameter.unit {
-            Angular => UnitOfMeasure::degree(),
-            Linear => unit.clone(),
-            Scale => UnitOfMeasure::scale_unity(),
+        let measure_unit = match parameter.unit_type {
+            UnitType::Angular => UnitOfMeasure::degree(),
+            UnitType::Linear => unit.clone(),
+            UnitType::Scale => UnitOfMeasure::scale_unity(),
+            _ => UnitOfMeasure::none(),
         };
         values.push(Measure::new(rounded, measure_unit));
     }
-    let conversion = match method.identifier {
-        MethodIdentifier::EpsgCode(code) => conversion_from_method_code(code, values),
-        MethodIdentifier::Wkt2Name(name) => conversion_from_method_name(name, values),
-    };
     Ok(Conversion {
         name: UNKNOWN.to_string(),
-        ..conversion
+        ..conversion_from_mapping(mapping, values)
     })
 }
 
@@ -2168,6 +1865,7 @@ fn conversion_without_mapping(step: &Step) -> Result<Conversion, Error> {
         identifiers: Vec::new(),
         method: OperationMethod {
             name: method_name,
+            approximate_transverse_mercator: false,
             identifiers: Vec::new(),
         },
         parameter_values,
@@ -2194,34 +1892,66 @@ fn utm_conversion(step: &Step) -> Result<Conversion, Error> {
 }
 
 // from_epsg_method has no projection for Mercator (Spherical)
-const METHODS_WITHOUT_PROJECTION: [MethodIdentifier; 1] = [MethodIdentifier::EpsgCode(1026)];
+const METHODS_WITHOUT_PROJECTION: [i32; 1] = [1026];
+
+const ROTATED_GEOGRAPHIC_METHOD_PREFIXES: [&str; 4] = [
+    "PROJ ob_tran o_proj=longlat",
+    "PROJ ob_tran o_proj=lonlat",
+    "PROJ ob_tran o_proj=latlon",
+    "PROJ ob_tran o_proj=latlong",
+];
 
 fn projected_crs(step: &Step, title: &str) -> Result<(ProjectedCrs, bool), Error> {
     // PROJStringParser::Private::buildProjectedCRS over buildGeodeticCRS of the same step
-    let base = geographic_crs(step, "", true)?;
-    // TODO: io.cpp sets proj_method "tmerc approx" or "utm approx" on the method, which OperationMethod has no field for
-    if matches!(step.name.as_str(), "tmerc" | "utm") && step.has("approx") {
+    if step.name == "topocentric" {
+        // TODO: io.cpp builds topocentric East, North and Up axes on a geocentric base CRS
         return Err(unsupported(
-            "+approx marks the method as tmerc approx, which projicio's OperationMethod does not hold",
+            "a topocentric CRS from a PROJ string is not ported",
         ));
+    }
+    let base = geographic_crs(step, "", true)?;
+    if !proj_name_has_epsg_method(&step.name) {
+        mark_parameters_the_projection_reads(
+            step,
+            &crate::Ellipsoid::from(base.datum.ellipsoid()),
+        )?;
     }
     let choice = choose_projection(step, &base)?;
     let unit = build_unit(step, "units", "to_meter")?;
-    let conversion = if step.name == "utm" {
-        utm_conversion(step)?
-    } else if choice.without_mapping {
-        conversion_without_mapping(step)?
-    } else {
-        let method = choice
-            .method
-            .filter(|method| !METHODS_WITHOUT_PROJECTION.contains(&method.identifier))
-            .ok_or_else(|| {
-                unsupported(format!(
-                    "projection {} has no method projicio reads",
-                    step.name
-                ))
-            })?;
-        conversion_of_method(step, &base, method, &unit)?
+    let conversion = match choice.method {
+        _ if step.name == "utm" => utm_conversion(step)?,
+        None => {
+            let conversion = conversion_without_mapping(step)?;
+            // io.cpp builds a DerivedGeographicCRS for ob_tran rotating a geographic CRS
+            let rotates_geographic = ROTATED_GEOGRAPHIC_METHOD_PREFIXES
+                .iter()
+                .any(|prefix| conversion.method.name.starts_with(prefix));
+            if rotates_geographic {
+                return Err(unsupported(format!(
+                    "{} makes a derived geographic CRS, which projicio's model has no type for",
+                    conversion.method.name
+                )));
+            }
+            conversion
+        }
+        Some(mapping) if METHODS_WITHOUT_PROJECTION.contains(&mapping.epsg_code) => {
+            return Err(unsupported(format!(
+                "projection {} has no method projicio reads",
+                step.name
+            )));
+        }
+        Some(mapping) => {
+            let conversion = conversion_of_mapping(step, &base, mapping, &unit)?;
+            // io.cpp sets proj_method "tmerc approx" on a tmerc step with +approx, and createUTM leaves a utm step's +approx unused
+            let approximate_transverse_mercator = step.name == "tmerc" && step.has("approx");
+            Conversion {
+                method: OperationMethod {
+                    approximate_transverse_mercator,
+                    ..conversion.method
+                },
+                ..conversion
+            }
+        }
     };
     let [first, second] = axes_from_step(step, &unit, choice.axis_type, false)?;
     let mut axes = vec![first, second];
@@ -2375,31 +2105,55 @@ fn kept_by_proj(step: &Step, index: usize) -> bool {
         .all(|earlier| earlier.key != key);
     first_occurrence
         && (PARAMETERS_PROJ_READS.contains(&key)
-            || parameters_projection_reads(&step.name).contains(&key))
+            || parameters_projection_reads(&step.name).contains(&key)
+            || step.parameters[index].read_by_projection.get())
 }
 
-fn refuse_what_init_refuses(step: &Step) -> Result<(), Error> {
-    // io.cpp createFromPROJString builds the PJ first, whose init.cpp refuses these for every operation
-    let parameters: Vec<StepParameter> = step
-        .parameters
+fn step_parameters(step: &Step) -> Vec<StepParameter> {
+    step.parameters
         .iter()
         .map(|parameter| StepParameter {
             key: parameter.key.clone(),
             value: parameter.value.clone(),
         })
-        .collect();
-    match latitude_of_origin_and_scale(&ProjectionParameters::new(&parameters)) {
-        Ok(_) => Ok(()),
-        Err(SetupError::Refused(reason)) => Err(Error::Proj {
+        .collect()
+}
+
+fn setup_refusal(error: SetupError) -> Error {
+    match error {
+        SetupError::Refused(reason) => Error::Proj {
             code: ProjErrorCode::InvalidOpIllegalArgValue,
             reason,
-        }),
-        Err(SetupError::MissingArgument(reason)) => Err(Error::Proj {
+        },
+        SetupError::MissingArgument(reason) => Error::Proj {
             code: ProjErrorCode::InvalidOpMissingArg,
             reason,
-        }),
-        Err(SetupError::Unported(reason)) => Err(unsupported(reason)),
+        },
+        SetupError::Unported(reason) => unsupported(reason),
     }
+}
+
+fn refuse_what_init_refuses(step: &Step) -> Result<(), Error> {
+    // io.cpp createFromPROJString builds the PJ first, whose init.cpp refuses these for every operation
+    let parameters = step_parameters(step);
+    latitude_of_origin_and_scale(&ProjectionParameters::new(&parameters))
+        .map(|_| ())
+        .map_err(setup_refusal)
+}
+
+fn mark_parameters_the_projection_reads(
+    step: &Step,
+    ellipsoid: &crate::Ellipsoid,
+) -> Result<(), Error> {
+    // io.cpp createFromPROJString builds the PJ, refuses the string when its setup fails, and keeps the parameters the setup looked up
+    let read = parameters_read_by_setup(&step.name, &step_parameters(step), ellipsoid)
+        .map_err(setup_refusal)?;
+    for parameter in &step.parameters {
+        if read.contains(&parameter.key) {
+            parameter.read_by_projection.set(true);
+        }
+    }
+    Ok(())
 }
 
 impl Crs {
@@ -2418,6 +2172,7 @@ impl Crs {
                     key: key.to_string(),
                     value,
                     used: Cell::new(false),
+                    read_by_projection: Cell::new(false),
                 });
             }
         }
@@ -2429,46 +2184,69 @@ impl Crs {
         let (crs, ignore_nadgrids) = match step.name.as_str() {
             "longlat" | "lonlat" | "latlong" | "latlon" => {
                 let geographic = geographic_crs(&step, &title, false)?;
-                if numeric_or_zero(step.value("lon_0")) != 0.0 {
-                    return Err(unsupported(
-                        "+lon_0 on a geographic CRS has no ISO 19111 equivalent",
-                    ));
-                }
-                (Crs::Geographic(geographic), false)
+                let keeps_proj_string =
+                    has_unused_parameters(&step) || numeric_or_zero(step.value("lon_0")) != 0.0;
+                let remarks = if keeps_proj_string {
+                    proj_string_remarks(&step)
+                } else {
+                    String::new()
+                };
+                (
+                    Crs::Geographic(GeographicCrs {
+                        remarks,
+                        ..geographic
+                    }),
+                    false,
+                )
             }
-            "geocent" | "cart" => (Crs::Geodetic(geocentric_crs(&step, &title)?), false),
+            "geocent" | "cart" => {
+                let geocentric = geocentric_crs(&step, &title)?;
+                let remarks = if has_unused_parameters(&step) {
+                    proj_string_remarks(&step)
+                } else {
+                    String::new()
+                };
+                (
+                    Crs::Geodetic(GeodeticCrs {
+                        remarks,
+                        ..geocentric
+                    }),
+                    false,
+                )
+            }
             _ => {
                 let (projected, ignore_nadgrids) = projected_crs(&step, &title)?;
-                (Crs::Projected(projected), ignore_nadgrids)
+                let remarks = if has_unused_parameters(&step) {
+                    proj_string_remarks(&step)
+                } else {
+                    String::new()
+                };
+                (
+                    Crs::Projected(ProjectedCrs {
+                        remarks,
+                        ..projected
+                    }),
+                    ignore_nadgrids,
+                )
             }
         };
-        // io.cpp hasUnusedParameters, over the parameters createFromPROJString keeps
-        let unused: Vec<String> = step
-            .parameters
-            .iter()
-            .enumerate()
-            .filter(|(index, parameter)| {
-                !parameter.used.get() && parameter.key != "no_defs" && kept_by_proj(&step, *index)
-            })
-            .map(|(_, parameter)| format!("+{}", parameter.key))
-            .collect();
-        if unused.is_empty() {
-            return bound_if_needed(&step, crs, ignore_nadgrids);
-        }
-        // TODO: buildGeodeticCRS keeps the PROJ string of a geographic or geocentric CRS as EXTENSION_PROJ4 too
-        let Crs::Projected(projected) = crs else {
-            return Err(unsupported(format!(
-                "{} has no ISO 19111 equivalent",
-                unused.join(", ")
-            )));
-        };
-        // buildProjectedCRS keeps the PROJ string as EXTENSION_PROJ4, which crs.cpp CRS::setProperties writes into the remarks
-        let projected = ProjectedCrs {
-            remarks: format!("{PROJ_CRS_STRING_PREFIX}{}", proj_string_kept(&step)),
-            ..projected
-        };
-        bound_if_needed(&step, Crs::Projected(projected), ignore_nadgrids)
+        bound_if_needed(&step, crs, ignore_nadgrids)
     }
+}
+
+fn has_unused_parameters(step: &Step) -> bool {
+    // io.cpp hasUnusedParameters, over the parameters createFromPROJString keeps
+    step.parameters
+        .iter()
+        .enumerate()
+        .any(|(index, parameter)| {
+            !parameter.used.get() && parameter.key != "no_defs" && kept_by_proj(step, index)
+        })
+}
+
+fn proj_string_remarks(step: &Step) -> String {
+    // io.cpp buildGeodeticCRS and buildProjectedCRS keep the PROJ string as EXTENSION_PROJ4, which crs.cpp CRS::setProperties writes into the remarks
+    format!("{PROJ_CRS_STRING_PREFIX}{}", proj_string_kept(step))
 }
 
 const PROJ_CRS_STRING_PREFIX: &str = "PROJ CRS string: ";
@@ -2669,15 +2447,56 @@ mod tests {
     }
 
     #[test]
-    fn a_projection_with_no_epsg_method_raises_naming_it() {
-        let error = Crs::from_proj_string("+proj=robin +lon_0=0 +datum=WGS84").unwrap_err();
-        assert!(error.to_string().contains("robin"), "{error}");
+    fn a_projection_with_no_epsg_method_reads_as_its_wkt2_method() {
+        // proj990.sh projinfo "+proj=robin +lon_0=0 +datum=WGS84 +type=crs" -o WKT2_2019 writes METHOD["Robinson"] with no ID
+        let crs = projected("+proj=robin +lon_0=0 +datum=WGS84");
+        assert_eq!(crs.conversion.method.name, "Robinson");
+        assert!(crs.conversion.method.identifiers.is_empty());
+        assert!(crs.remarks.is_empty());
     }
 
     #[test]
-    fn a_parameter_with_no_iso_meaning_raises_naming_it() {
-        let error = Crs::from_proj_string("+proj=longlat +datum=WGS84 +lon_wrap=180").unwrap_err();
-        assert!(error.to_string().contains("+lon_wrap"), "{error}");
+    fn a_projection_without_mapping_keeps_the_parameters_its_setup_reads() {
+        // proj990.sh projinfo "+proj=lsat +lsat=5 +path=10 +lat_ts=3 +ellps=GRS80 +type=crs" -o WKT2_2019 writes METHOD["PROJ lsat"] with lsat and path, and drops lat_ts
+        let crs = projected("+proj=lsat +lsat=5 +path=10 +lat_ts=3 +ellps=GRS80");
+        assert_eq!(crs.conversion.method.name, "PROJ lsat");
+        let names: Vec<&str> = crs
+            .conversion
+            .parameter_values
+            .iter()
+            .map(|value| value.parameter.name.as_str())
+            .collect();
+        assert_eq!(names, ["lsat", "path"]);
+    }
+
+    #[test]
+    fn an_unknown_projection_is_refused_as_pj_init_refuses_it() {
+        // proj990.sh projinfo "+proj=nonsuch +type=crs" fails with Error 1027 (Invalid value for an argument): Unknown projection
+        let error = Crs::from_proj_string("+proj=nonsuch").unwrap_err();
+        assert!(
+            matches!(
+                &error,
+                Error::Proj {
+                    code: ProjErrorCode::InvalidOpIllegalArgValue,
+                    ..
+                }
+            ),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_geographic_parameter_with_no_iso_meaning_goes_into_the_extension() {
+        // proj990.sh projinfo "+proj=longlat +datum=WGS84 +lon_wrap=180 +type=crs" -o WKT1_GDAL ends with EXTENSION["PROJ4","+proj=longlat +datum=WGS84 +lon_wrap=180"]
+        let Ok(Crs::Geographic(crs)) =
+            Crs::from_proj_string("+proj=longlat +datum=WGS84 +lon_wrap=180")
+        else {
+            panic!("not a geographic CRS");
+        };
+        assert_eq!(
+            proj_string_extension(&crs.remarks),
+            Some("+proj=longlat +datum=WGS84 +lon_wrap=180")
+        );
     }
 
     #[test]
@@ -2777,10 +2596,17 @@ mod tests {
     }
 
     #[test]
-    fn approx_on_tmerc_raises_and_on_lcc_is_dropped() {
+    fn approx_marks_tmerc_goes_into_the_utm_extension_and_on_lcc_is_dropped() {
         // proj990.sh projinfo "+proj=lcc +approx +lat_1=40 +lat_2=50 +ellps=GRS80 +type=crs" -o WKT1_GDAL writes no EXTENSION, since lcc.cpp never reads +approx
-        let error = Crs::from_proj_string("+proj=tmerc +approx +lon_0=9 +ellps=GRS80").unwrap_err();
-        assert!(error.to_string().contains("tmerc approx"), "{error}");
+        let tmerc = projected("+proj=tmerc +approx +lon_0=9 +ellps=GRS80");
+        assert!(tmerc.conversion.method.approximate_transverse_mercator);
+        assert!(tmerc.remarks.is_empty());
+        let utm = projected("+proj=utm +zone=32 +approx +ellps=GRS80");
+        assert!(!utm.conversion.method.approximate_transverse_mercator);
+        assert_eq!(
+            proj_string_extension(&utm.remarks),
+            Some("+proj=utm +zone=32 +approx +ellps=GRS80")
+        );
         assert!(
             projected("+proj=lcc +approx +lat_1=40 +lat_2=50 +ellps=GRS80")
                 .remarks

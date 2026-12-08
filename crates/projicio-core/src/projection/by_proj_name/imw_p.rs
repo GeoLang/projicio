@@ -140,7 +140,7 @@ impl ClassicProjection for InternationalMapOfTheWorldPolyconic {
 }
 
 pub(super) fn imw_p(setup: &ProjectionSetup) -> Result<ProjNamedProjection, SetupError> {
-    let parallels = standard_parallels(&setup.parameters)?;
+    let parallels = standard_parallels(setup.parameters)?;
     let sigma = 0.5 * (parallels.phi2 + parallels.phi1);
     let (phi1, phi2) = if parallels.phi2 < parallels.phi1 {
         (parallels.phi2, parallels.phi1)

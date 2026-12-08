@@ -27,6 +27,7 @@ use super::methods::{
     PARAMETER_LATITUDE_STD_PARALLEL, PARAMETER_LONGITUDE_OF_NATURAL_ORIGIN, esri_mapping,
     mapping_by_code, mapping_for_method, method_epsg_code, parameter_mapping, parameter_si_value,
     parameter_value_by_code, parameter_value_by_name_or_code, parameter_value_in_unit,
+    projection_step_text,
 };
 use super::node::WktNode;
 use super::reader::epsg_parameter;
@@ -40,6 +41,7 @@ use crate::iso19111::crs::{
     BoundCrs, CompoundCrs, Criterion, Crs, DerivedProjectedCrs, EngineeringCrs, GeodeticCrs,
     GeographicCrs, ProjectedCrs, VerticalCrs, Wkt1CompoundForm,
 };
+use crate::iso19111::crs_proj_string::{crs_export_datum_parameters, projected_unit_parameter};
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EngineeringDatum, EnsembleMember, GeodeticDatum,
     GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
@@ -827,6 +829,12 @@ fn write_geodetic_crs(f: &mut Formatter, crs: &GeodeticCrsParts) -> Result<(), E
     write_coordinate_system(f, wkt2_type, axes);
     f.output_axis = old_axis_rule;
     write_usage(f, crs.domains, crs.identifiers, crs.remarks);
+    if let Some(extension) = proj_string_extension(crs.remarks).filter(|_| !wkt2 && !esri) {
+        f.start_node("EXTENSION", false);
+        f.add_quoted_string("PROJ4");
+        f.add_quoted_string(extension);
+        f.end_node();
+    }
     f.end_node();
     Ok(())
 }
@@ -1326,21 +1334,39 @@ pub(crate) fn web_mercator_extension(crs: &ProjectedCrs) -> Option<String> {
     ))
 }
 
-fn write_extension_node(f: &mut Formatter, crs: &ProjectedCrs) {
+fn write_extension_node(f: &mut Formatter, crs: &ProjectedCrs) -> Result<(), Error> {
     // ProjectedCRS::_exportToWKT writes the PROJ string a CRS keeps in place of Conversion::addWKTExtensionNode
     if let Some(extension) = proj_string_extension(&crs.remarks) {
         f.start_node("EXTENSION", false);
         f.add_quoted_string("PROJ4");
         f.add_quoted_string(extension);
         f.end_node();
-        return;
+        return Ok(());
+    }
+    // Conversion::addWKTExtensionNode writes the PROJ string of a tmerc approx conversion in a CRS export
+    if crs.conversion.method.approximate_transverse_mercator {
+        let datum = &crs.base_crs.datum;
+        let projection = projection_step_text(
+            &crs.conversion,
+            crs,
+            &crate::Ellipsoid::from(datum.ellipsoid()),
+            &crs_export_datum_parameters(datum),
+        )?;
+        f.start_node("EXTENSION", false);
+        f.add_quoted_string("PROJ4");
+        f.add_quoted_string(&format!(
+            "{projection} {} +no_defs",
+            projected_unit_parameter(crs)
+        ));
+        f.end_node();
+        return Ok(());
     }
     // Conversion::addWKTExtensionNode for the methods the model holds
     let method_code = method_epsg_code(&crs.conversion.method);
     let web_mercator = method_code == METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR
         || crs.conversion.name == "Popular Visualisation Mercator";
     if !web_mercator {
-        return;
+        return Ok(());
     }
     if let Some(extension) = web_mercator_extension(crs) {
         f.start_node("EXTENSION", false);
@@ -1348,6 +1374,7 @@ fn write_extension_node(f: &mut Formatter, crs: &ProjectedCrs) {
         f.add_quoted_string(&extension);
         f.end_node();
     }
+    Ok(())
 }
 
 fn esri_projected_crs_name(crs: &ProjectedCrs) -> Option<String> {
@@ -1411,7 +1438,7 @@ fn write_popular_visualisation_crs(f: &mut Formatter, crs: &ProjectedCrs) -> Res
     }
     write_unit(f, &crs.coordinate_system.axes[0].unit, None);
     write_projected_axes(f, crs);
-    write_extension_node(f, crs);
+    write_extension_node(f, crs)?;
     write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
     f.end_node();
     Ok(())
@@ -1615,7 +1642,7 @@ fn write_projected_crs(f: &mut Formatter, crs: &ProjectedCrs) -> Result<(), Erro
     }
     write_projected_axes(f, crs);
     if !wkt2 && !f.use_esri_dialect {
-        write_extension_node(f, crs);
+        write_extension_node(f, crs)?;
     }
     write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
     f.end_node();
@@ -1684,7 +1711,7 @@ fn write_derived_projected_crs(f: &mut Formatter, crs: &DerivedProjectedCrs) -> 
     Ok(())
 }
 
-fn nadgrids_filename(transformation: &Transformation) -> Option<String> {
+pub(crate) fn nadgrids_filename(transformation: &Transformation) -> Option<String> {
     // Transformation::getPROJ4NadgridsCompatibleFilename for NTv2 and NADCON
     let method_code = method_epsg_code(&transformation.method);
     let values = &transformation.parameter_values;

@@ -403,18 +403,18 @@ pub fn from_epsg_method(
     parameters: &[(u32, f64)],
     ellipsoid: &Ellipsoid,
 ) -> Result<Box<dyn Projection + Send + Sync>, Error> {
-    Ok(Box::new(epsg_method_projection(
-        method_code,
-        parameters,
-        ellipsoid,
-    )?))
+    let projection =
+        epsg_method_projection(method_code, parameters, ellipsoid)?.ok_or_else(|| {
+            Error::ProjectionError(format!("EPSG method {method_code} is not implemented"))
+        })?;
+    Ok(Box::new(projection))
 }
 
 pub(crate) fn epsg_method_projection(
     method_code: u32,
     parameters: &[(u32, f64)],
     ellipsoid: &Ellipsoid,
-) -> Result<EpsgMethodProjection, Error> {
+) -> Result<Option<EpsgMethodProjection>, Error> {
     let p = Parameters {
         method_code,
         values: parameters,
@@ -682,11 +682,7 @@ pub(crate) fn epsg_method_projection(
                 "EPSG method {method_code} has no PROJ implementation"
             )));
         }
-        _ => {
-            return Err(Error::ProjectionError(format!(
-                "EPSG method {method_code} is not implemented"
-            )));
-        }
+        _ => return Ok(None),
     };
-    Ok(projection)
+    Ok(Some(projection))
 }

@@ -1,5 +1,6 @@
 // adapted from PROJ src/init.cpp (pj_init_ctx_with_allow_init_epsg), src/param.cpp (pj_param), src/fwd.cpp (pj_fwd4d, fwd_finalize), src/inv.cpp (pj_inv4d, inv_prepare) and src/pj_list.h (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::cell::RefCell;
 use std::f64::consts::FRAC_PI_2;
 
 use super::epsg_method::math::outside_domain;
@@ -121,14 +122,20 @@ pub(crate) enum SetupError {
 
 pub(crate) struct ProjectionParameters<'a> {
     parameters: &'a [StepParameter],
+    // param.cpp pj_param marks each parameter it looks up as used, and io.cpp keeps only those in a CRS
+    looked_up: RefCell<Vec<String>>,
 }
 
 impl<'a> ProjectionParameters<'a> {
     pub(crate) fn new(parameters: &'a [StepParameter]) -> Self {
-        Self { parameters }
+        Self {
+            parameters,
+            looked_up: RefCell::new(Vec::new()),
+        }
     }
 
     fn value(&self, key: &str) -> Option<&'a str> {
+        self.looked_up.borrow_mut().push(key.to_string());
         // param.cpp pj_param_exists reads the first parameter of a key
         self.parameters
             .iter()
@@ -187,7 +194,7 @@ impl<'a> ProjectionParameters<'a> {
 }
 
 struct ProjectionSetup<'a> {
-    parameters: ProjectionParameters<'a>,
+    parameters: &'a ProjectionParameters<'a>,
     ellipsoid: EllipsoidConstants,
     lam0: f64,
     phi0: f64,
@@ -641,6 +648,24 @@ pub(crate) fn proj_named_projection(
     parameters: &[StepParameter],
     ellipsoid: &Ellipsoid,
 ) -> Result<ProjNamedProjection, SetupError> {
+    proj_named_setup(name, &ProjectionParameters::new(parameters), ellipsoid)
+}
+
+pub(crate) fn parameters_read_by_setup(
+    name: &str,
+    parameters: &[StepParameter],
+    ellipsoid: &Ellipsoid,
+) -> Result<Vec<String>, SetupError> {
+    let tracked = ProjectionParameters::new(parameters);
+    proj_named_setup(name, &tracked, ellipsoid)?;
+    Ok(tracked.looked_up.into_inner())
+}
+
+fn proj_named_setup(
+    name: &str,
+    parameters: &ProjectionParameters,
+    ellipsoid: &Ellipsoid,
+) -> Result<ProjNamedProjection, SetupError> {
     let Some((_, constructor)) = PROJ_NAMED_PROJECTIONS
         .iter()
         .find(|(proj_name, _)| *proj_name == name)
@@ -653,8 +678,7 @@ pub(crate) fn proj_named_projection(
         // init.cpp refuses a +proj= that names no operation of pj_list.h
         return Err(SetupError::Refused("Unknown projection".to_string()));
     };
-    let parameters = ProjectionParameters::new(parameters);
-    let LatitudeOfOriginAndScale { phi0, k0 } = latitude_of_origin_and_scale(&parameters)?;
+    let LatitudeOfOriginAndScale { phi0, k0 } = latitude_of_origin_and_scale(parameters)?;
     let ellipsoid = EllipsoidConstants::from_ellipsoid(ellipsoid)
         .map_err(|error| SetupError::Refused(error.to_string()))?;
     let setup = ProjectionSetup {

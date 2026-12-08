@@ -221,6 +221,7 @@ pub(super) fn epsg_parameter(code: i32, value: ParameterValue) -> OperationParam
 fn epsg_method(code: i32) -> OperationMethod {
     OperationMethod {
         name: method_name_of_code(code).to_string(),
+        approximate_transverse_mercator: false,
         identifiers: vec![epsg_identifier(code)],
     }
 }
@@ -2157,6 +2158,7 @@ impl Parser {
             identifiers,
             method: OperationMethod {
                 name: method_name,
+                approximate_transverse_mercator: false,
                 identifiers: method_identifiers,
             },
             parameter_values,
@@ -2361,10 +2363,12 @@ impl Parser {
         let method = match mapping {
             Some(found) => OperationMethod {
                 name: found.wkt2_name.to_string(),
+                approximate_transverse_mercator: false,
                 identifiers: identifiers_of_code(found.epsg_code),
             },
             None => OperationMethod {
                 name: projection_name.clone(),
+                approximate_transverse_mercator: false,
                 identifiers: Vec::new(),
             },
         };
@@ -2790,6 +2794,7 @@ impl Parser {
             target_crs: Arc::new(target_crs.clone()),
             method: OperationMethod {
                 name: method_name,
+                approximate_transverse_mercator: false,
                 identifiers: method_identifiers,
             },
             parameter_values,
@@ -3476,6 +3481,7 @@ fn build_projection_from_esri(
         identifiers: Vec::new(),
         method: OperationMethod {
             name: wkt2_mapping.wkt2_name.to_string(),
+            approximate_transverse_mercator: false,
             identifiers: identifiers_of_code(wkt2_mapping.epsg_code),
         },
         parameter_values,
@@ -3764,6 +3770,7 @@ pub(in crate::iso19111) fn transformation_for_bound_crs(
     Ok(Transformation {
         method: OperationMethod {
             name: HEIGHT_TO_GEOGRAPHIC_3D.to_string(),
+            approximate_transverse_mercator: false,
             identifiers: Vec::new(),
         },
         parameter_values: vec![epsg_parameter(

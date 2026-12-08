@@ -403,6 +403,43 @@ impl DerivedVerticalCrs {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ExtractedVerticalCrs<'a> {
+    Vertical(&'a VerticalCrs),
+    DerivedVertical(&'a DerivedVerticalCrs),
+}
+
+impl<'a> ExtractedVerticalCrs<'a> {
+    pub fn name(&self) -> &'a str {
+        match self {
+            Self::Vertical(crs) => &crs.name,
+            Self::DerivedVertical(crs) => &crs.name,
+        }
+    }
+
+    pub fn datum(&self) -> &'a VerticalDatum {
+        // crs.cpp builds a DerivedVerticalCRS on its base CRS's datum
+        match self {
+            Self::Vertical(crs) => &crs.datum,
+            Self::DerivedVertical(crs) => &crs.base_crs.datum,
+        }
+    }
+
+    pub fn coordinate_system(&self) -> &'a VerticalCs {
+        match self {
+            Self::Vertical(crs) => &crs.coordinate_system,
+            Self::DerivedVertical(crs) => &crs.coordinate_system,
+        }
+    }
+
+    pub fn geoid_models(&self) -> &'a [GeoidModel] {
+        match self {
+            Self::Vertical(crs) => &crs.geoid_models,
+            Self::DerivedVertical(_) => &[],
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoundCrs {
     pub name: String,
@@ -708,10 +745,11 @@ impl Crs {
         }
     }
 
-    pub fn extract_vertical_crs(&self) -> Option<&VerticalCrs> {
+    pub fn extract_vertical_crs(&self) -> Option<ExtractedVerticalCrs<'_>> {
         // proj's CRS::extractVerticalCRS
         match self {
-            Self::Vertical(crs) => Some(crs),
+            Self::Vertical(crs) => Some(ExtractedVerticalCrs::Vertical(crs)),
+            Self::DerivedVertical(crs) => Some(ExtractedVerticalCrs::DerivedVertical(crs)),
             Self::Bound(crs) => crs.source_crs.extract_vertical_crs(),
             Self::Compound(crs) => crs.components.iter().find_map(Crs::extract_vertical_crs),
             Self::Geographic(_)
@@ -721,8 +759,6 @@ impl Crs {
             | Self::DerivedProjected(_)
             | Self::DerivedGeographic(_)
             | Self::DerivedGeodetic(_) => None,
-            // TODO: proj's extractVerticalCRS gives a DerivedVerticalCRS itself, which is a VerticalCRS
-            Self::DerivedVertical(_) => None,
         }
     }
 }

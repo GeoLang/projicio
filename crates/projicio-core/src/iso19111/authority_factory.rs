@@ -1121,6 +1121,7 @@ pub fn create_conversion(code: u32) -> Result<Conversion, Error> {
     let record = registry::conversion(code).ok_or_else(|| not_found("conversion", code))?;
     Ok(Conversion {
         name: record.name.to_string(),
+        interpolation_crs: None,
         identifiers: epsg_identifiers(code),
         method: epsg_method(&record.method),
         parameter_values: record_parameter_values(&record.parameters)?,
@@ -1133,6 +1134,7 @@ fn create_conversion_of(code: ObjectCode<'_>) -> Result<Conversion, Error> {
             .ok_or_else(|| authority_not_found("conversion", code))?;
         return Ok(Conversion {
             name: record.name.to_string(),
+            interpolation_crs: None,
             identifiers: object_identifiers(code),
             method: OperationMethod {
                 name: record.method.name.to_string(),
@@ -1427,6 +1429,7 @@ fn conversion_filed_as_transformation(
     Ok(CoordinateOperation::Conversion {
         conversion: Conversion {
             name: common.name,
+            interpolation_crs: None,
             identifiers: common.identifiers,
             method: epsg_method(&parameters.method),
             parameter_values,
@@ -2572,6 +2575,7 @@ fn geographic_geocentric_conversion(source: &Crs, target: &Crs) -> ChainStep {
     ChainStep::Conversion {
         conversion: Conversion {
             name: build_operation_name("Conversion", source, target),
+            interpolation_crs: None,
             identifiers: Vec::new(),
             method: OperationMethod {
                 name: "Geographic/geocentric conversions".to_string(),

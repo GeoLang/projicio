@@ -68,6 +68,7 @@ pub(in crate::iso19111) fn conversion_from_mapping(
         .collect();
     Conversion {
         name: mapping.wkt2_name.to_string(),
+        interpolation_crs: None,
         identifiers: Vec::new(),
         method: OperationMethod {
             name: mapping.wkt2_name.to_string(),

@@ -677,6 +677,7 @@ impl Conversion {
         let inverse = match method_code {
             _ if self_inverse => Conversion {
                 name: inverse_conversion_name(&self.name),
+                interpolation_crs: self.interpolation_crs.clone(),
                 identifiers: modified_identifiers(&self.identifiers, true, false),
                 method: self.method.clone(),
                 parameter_values: self.parameter_values.clone(),
@@ -685,6 +686,7 @@ impl Conversion {
             | METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR
             | METHOD_HEIGHT_DEPTH_REVERSAL => Conversion {
                 name: inverse_conversion_name(&self.name),
+                interpolation_crs: self.interpolation_crs.clone(),
                 identifiers: modified_identifiers(&self.identifiers, true, false),
                 method: self.method.clone(),
                 parameter_values: inverted_scale(&self.parameter_values),
@@ -692,6 +694,7 @@ impl Conversion {
             // proj's InverseConversion, written as a Conversion with inverted names
             _ => Conversion {
                 name: inverse_conversion_name(&self.name),
+                interpolation_crs: self.interpolation_crs.clone(),
                 identifiers: modified_identifiers(&self.identifiers, true, false),
                 method: inverse_method(&self.method),
                 parameter_values: self.parameter_values.clone(),
@@ -931,6 +934,7 @@ mod tests {
     fn change_of_vertical_unit_with_a_zero_factor_has_no_inverse() {
         let unit_change = |factor: f64| Conversion {
             name: "Change of vertical unit".to_string(),
+            interpolation_crs: None,
             identifiers: Vec::new(),
             method: OperationMethod {
                 name: "Change of Vertical Unit".to_string(),

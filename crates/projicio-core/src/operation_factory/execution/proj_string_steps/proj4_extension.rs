@@ -160,8 +160,8 @@ fn projected_texts(projected: &ProjectedCrs, shift: &DatumShift) -> Result<Vec<S
     let mut projection = projection_step_text(
         &projected.conversion,
         Some(ProjectionStepCrs {
-            projected,
-            source_ellipsoid: &source_ellipsoid,
+            projected: Some(projected),
+            source_ellipsoid: Some(&source_ellipsoid),
             target_datum_parameters: &datum,
         }),
     )?;

@@ -33,8 +33,8 @@ pub use coordinate_operation::{
 };
 pub use crs::{
     BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticCrs, DerivedGeographicCrs,
-    DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs,
-    GeographicCrs, GeoidModel, ProjectedCrs, VerticalCrs,
+    DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, ExtractedVerticalCrs, GeodeticBaseCrs,
+    GeodeticCrs, GeographicCrs, GeoidModel, ProjectedCrs, VerticalCrs,
 };
 pub use geotiff_reader::{GeoKey, GeoKeyDirectory, GeoKeyValue};
 pub use identify::IdentifiedCrs;
@@ -46,8 +46,8 @@ pub(crate) use proj_string::{
     remarks_with_proj_string_extension,
 };
 pub(crate) use wkt::{
-    ProjectionByName, ProjectionStepCrs, as_double, mapping_for_method, method_epsg_code,
-    nadgrids_filename, parameter_si_value, parameter_value_in_unit, projection_by_name,
-    projection_step_text, web_mercator_extension,
+    METHOD_POLE_ROTATION_GRIB, METHOD_POLE_ROTATION_NETCDF, ProjectionByName, ProjectionStepCrs,
+    as_double, mapping_for_method, method_epsg_code, nadgrids_filename, parameter_si_value,
+    parameter_value_in_unit, projection_by_name, projection_step_text, web_mercator_extension,
 };
 pub use wkt::{WktDialect, WktLayout};

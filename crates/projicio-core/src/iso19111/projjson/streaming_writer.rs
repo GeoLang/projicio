@@ -186,6 +186,10 @@ pub(crate) fn format_general(value: f64, precision: usize) -> String {
 }
 
 pub(crate) fn proj_to_string(value: f64, precision: usize) -> String {
+    // sqlite3_snprintf, which proj's internal::toString calls, writes negative zero as 0
+    if value == 0.0 {
+        return "0".to_string();
+    }
     // proj's internal::toString retries with 14 digits when 15 show ten nines in a row
     let text = format_general(value, precision);
     if precision == 15 && text.contains("9999999999") {

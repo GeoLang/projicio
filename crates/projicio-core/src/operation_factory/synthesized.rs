@@ -248,6 +248,7 @@ pub(crate) fn conversion(
             identifiers: Vec::new(),
             method,
             parameter_values: Vec::new(),
+            interpolation_crs: None,
         },
         source_crs: Arc::new(source.clone()),
         target_crs: Arc::new(target.clone()),

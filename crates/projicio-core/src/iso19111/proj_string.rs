@@ -7,7 +7,9 @@ use super::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_inte
 use super::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, GeodeticCs,
 };
-use super::crs::{Crs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, ProjectedCrs};
+use super::crs::{
+    Crs, DerivedGeographicCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, ProjectedCrs,
+};
 use super::crs_proj_string::crs_proj4_definition;
 use super::datum::{
     EARTH, Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
@@ -1911,6 +1913,7 @@ fn conversion_without_mapping(step: &Step) -> Result<Conversion, Error> {
     }
     Ok(Conversion {
         name: UNKNOWN.to_string(),
+        interpolation_crs: None,
         identifiers: Vec::new(),
         method: OperationMethod {
             name: method_name,
@@ -1955,7 +1958,7 @@ const ROTATED_GEOGRAPHIC_METHOD_PREFIXES: [&str; 4] = [
     "PROJ ob_tran o_proj=latlong",
 ];
 
-fn projected_crs(step: &Step, title: &str) -> Result<(ProjectedCrs, bool), Error> {
+fn projected_crs(step: &Step, title: &str) -> Result<(Crs, bool), Error> {
     // PROJStringParser::Private::buildProjectedCRS over buildGeodeticCRS of the same step
     if step.name == "topocentric" {
         // TODO: io.cpp builds topocentric East, North and Up axes on a geocentric base CRS
@@ -1976,15 +1979,21 @@ fn projected_crs(step: &Step, title: &str) -> Result<(ProjectedCrs, bool), Error
         _ if step.name == "utm" => utm_conversion(step)?,
         None => {
             let conversion = conversion_without_mapping(step)?;
-            // io.cpp builds a DerivedGeographicCRS for ob_tran rotating a geographic CRS
             let rotates_geographic = ROTATED_GEOGRAPHIC_METHOD_PREFIXES
                 .iter()
                 .any(|prefix| conversion.method.name.starts_with(prefix));
             if rotates_geographic {
-                return Err(unsupported(format!(
-                    "the derived geographic CRS {} makes is not ported",
-                    conversion.method.name
-                )));
+                // buildProjectedCRS builds a DerivedGeographicCRS named unknown, whose coordinate system reads +axis
+                let derived = DerivedGeographicCrs {
+                    name: UNKNOWN.to_string(),
+                    identifiers: Vec::new(),
+                    remarks: String::new(),
+                    domains: Vec::new(),
+                    coordinate_system: geographic_crs(step, "", false)?.coordinate_system,
+                    base_crs: Box::new(GeodeticBaseCrs::Geographic(base)),
+                    deriving_conversion: conversion,
+                };
+                return Ok((Crs::DerivedGeographic(derived), choice.ignore_nadgrids));
             }
             conversion
         }
@@ -2042,7 +2051,7 @@ fn projected_crs(step: &Step, title: &str) -> Result<(ProjectedCrs, bool), Error
             coordinate_system_is_implicit: true,
             wkt1_compound_form: None,
         };
-        return Ok((crs, choice.ignore_nadgrids));
+        return Ok((Crs::Projected(crs), choice.ignore_nadgrids));
     }
     let crs = ProjectedCrs {
         name: if title.is_empty() {
@@ -2060,7 +2069,7 @@ fn projected_crs(step: &Step, title: &str) -> Result<(ProjectedCrs, bool), Error
         coordinate_system_is_implicit: true,
         wkt1_compound_form: None,
     };
-    Ok((crs, choice.ignore_nadgrids))
+    Ok((Crs::Projected(crs), choice.ignore_nadgrids))
 }
 
 fn bound_if_needed(step: &Step, crs: Crs, ignore_nadgrids: bool) -> Result<Crs, Error> {
@@ -2287,21 +2296,16 @@ fn read_proj_string(text: &str, rules: Proj4InitRules) -> Result<Crs, Error> {
                 false,
             )
         }
-        _ => {
-            let (projected, ignore_nadgrids) = projected_crs(&step, &title)?;
-            let remarks = if has_unused_parameters(&step) {
-                proj_string_remarks(&step)
-            } else {
-                String::new()
-            };
-            (
+        _ => match projected_crs(&step, &title)? {
+            (Crs::Projected(projected), ignore_nadgrids) if has_unused_parameters(&step) => (
                 Crs::Projected(ProjectedCrs {
-                    remarks,
+                    remarks: proj_string_remarks(&step),
                     ..projected
                 }),
                 ignore_nadgrids,
-            )
-        }
+            ),
+            built => built,
+        },
     };
     bound_if_needed(&step, crs, ignore_nadgrids)
 }

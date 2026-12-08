@@ -26,9 +26,9 @@ use crate::iso19111::method_and_parameter_codes::{
 };
 use crate::iso19111::operation::{Conversion, OperationParameterValue, ParameterValue};
 use crate::iso19111::{
-    BoundCrs, CompoundCrs, CoordinateOperation, Criterion, Crs, GeodeticBaseCrs, GeographicCrs,
-    NameTable, ProjBasedOperation, ProjectedCrs, VerticalCrs, VerticalHorizontalCrs,
-    first_epsg_geographic_crs_named, objects_named, proj_to_string,
+    BoundCrs, CompoundCrs, CoordinateOperation, Criterion, Crs, ExtractedVerticalCrs,
+    GeodeticBaseCrs, GeographicCrs, NameTable, ProjBasedOperation, ProjectedCrs, VerticalCrs,
+    VerticalHorizontalCrs, first_epsg_geographic_crs_named, objects_named, proj_to_string,
 };
 use crate::operation_factory::candidate::{
     BALLPARK_VERTICAL_TRANSFORMATION, CandidateOperation, INVERSE_OF, NULL_GEOGRAPHIC_OFFSET,
@@ -319,6 +319,7 @@ fn vertical_conversion(
             identifiers: Vec::new(),
             method,
             parameter_values,
+            interpolation_crs: None,
         },
         source_crs: Arc::new(source.clone()),
         target_crs: Arc::new(target.clone()),
@@ -689,11 +690,13 @@ fn operation_interpolation_crs(operation: &CoordinateOperation) -> Option<&Crs> 
         CoordinateOperation::Transformation(transformation) => {
             transformation.interpolation_crs.as_deref()
         }
+        CoordinateOperation::Conversion { conversion, .. } => {
+            conversion.interpolation_crs.as_deref()
+        }
         CoordinateOperation::Concatenated(concatenated) => {
             concatenated_interpolation_crs(&concatenated.steps)
         }
-        CoordinateOperation::Conversion { .. }
-        | CoordinateOperation::PointMotion(_)
+        CoordinateOperation::PointMotion(_)
         | CoordinateOperation::ProjBased(_)
         | CoordinateOperation::ProjString(_) => None,
     }
@@ -971,6 +974,15 @@ fn vertical_crs_codes_with_datum(
 fn identified_by_name_only(identifiers: &[Identifier], name: &str) -> bool {
     // proj's lookup by name applies to a vertical CRS or datum with no identifier, unless the name is unknown or unnamed
     identifiers.is_empty() && name != "unknown" && name != "unnamed"
+}
+
+fn vertical_with_datum(crs: &Crs) -> Option<&VerticalCrs> {
+    // proj's DerivedVerticalCRS is a VerticalCRS on its base CRS's datum, the only part of it the search through an intermediate vertical CRS reads
+    match crs {
+        Crs::Vertical(vertical) => Some(vertical),
+        Crs::DerivedVertical(derived) => Some(&derived.base_crs),
+        _ => None,
+    }
 }
 
 impl Search<'_> {
@@ -1306,8 +1318,8 @@ impl Search<'_> {
         }
 
         if found.is_empty() && !self.in_vertical_to_vertical_with_intermediate_vertical {
-            if let (Crs::Vertical(source_vertical), Crs::Vertical(target_vertical)) =
-                (source, target)
+            if let (Some(source_vertical), Some(target_vertical)) =
+                (vertical_with_datum(source), vertical_with_datum(target))
             {
                 *found = self.vertical_to_vertical_with_intermediate_vertical(
                     source,
@@ -2326,23 +2338,26 @@ impl Search<'_> {
     }
 }
 
-fn has_geoid_model_to_go_through(source: &VerticalCrs, target: &VerticalCrs) -> bool {
+fn has_geoid_model_to_go_through(
+    source: ExtractedVerticalCrs<'_>,
+    target: ExtractedVerticalCrs<'_>,
+) -> bool {
     // proj's search goes through a geoid model, except from CGVD28 with HT2 to the CGVD2013a height of the same year and back
-    if source.geoid_models.is_empty() && target.geoid_models.is_empty() {
+    if source.geoid_models().is_empty() && target.geoid_models().is_empty() {
         return false;
     }
-    let first_model = |vertical: &VerticalCrs| {
+    let first_model = |vertical: ExtractedVerticalCrs<'_>| {
         vertical
-            .geoid_models
+            .geoid_models()
             .first()
             .map(|model| model.name.clone())
     };
-    let ht2_pair = |from: &VerticalCrs, to: &VerticalCrs| {
+    let ht2_pair = |from: ExtractedVerticalCrs<'_>, to: ExtractedVerticalCrs<'_>| {
         ["1997", "2002", "2010"].iter().any(|year| {
-            from.name == "CGVD28 height"
+            from.name() == "CGVD28 height"
                 && first_model(from).is_some_and(|name| name == format!("HT2_{year}"))
-                && to.name == format!("CGVD2013a({year}) height")
-                && to.geoid_models.is_empty()
+                && to.name() == format!("CGVD2013a({year}) height")
+                && to.geoid_models().is_empty()
         })
     };
     !ht2_pair(source, target) && !ht2_pair(target, source)

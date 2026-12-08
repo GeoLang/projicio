@@ -1855,6 +1855,7 @@ fn conversion_from_mapping(
     };
     Ok(Conversion {
         name: mapping.wkt2_name.to_string(),
+        interpolation_crs: None,
         identifiers: Vec::new(),
         method: OperationMethod {
             name: mapping.wkt2_name.to_string(),

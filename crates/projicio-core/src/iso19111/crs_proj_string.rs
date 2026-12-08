@@ -144,8 +144,8 @@ pub(crate) fn crs_proj4_definition(crs: &Crs) -> Result<String, Error> {
             let projection = projection_step_text(
                 &projected.conversion,
                 Some(ProjectionStepCrs {
-                    projected,
-                    source_ellipsoid: &source_ellipsoid,
+                    projected: Some(projected),
+                    source_ellipsoid: Some(&source_ellipsoid),
                     target_datum_parameters: &datum,
                 }),
             )?;

@@ -132,8 +132,10 @@ fn registered_by_first_identifier(crs: &Crs) -> Result<Option<Arc<Crs>>, Error> 
     // createGeographicCRS, createProjectedCRS and createCompoundCRS raise for a code of another kind
     let same_kind = matches!(
         (crs, registered.as_ref()),
-        (Crs::Geographic(_), Crs::Geographic(_))
-            | (Crs::Projected(_), Crs::Projected(_))
+        (
+            Crs::Geographic(_) | Crs::DerivedGeographic(_),
+            Crs::Geographic(_)
+        ) | (Crs::Projected(_), Crs::Projected(_))
             | (Crs::Compound(_), Crs::Compound(_))
     );
     Ok(same_kind.then_some(registered))
@@ -191,16 +193,18 @@ fn resolved_crs(crs: &Crs, authority: OperationAuthority) -> Result<ResolvedCrs,
         Crs::Geographic(geographic) if geographic.coordinate_system.axes.len() == 2 => {
             NameTable::Geographic2dCrs
         }
-        Crs::Geographic(_) => NameTable::Geographic3dCrs,
+        // proj's DerivedGeographicCRS is a GeographicCRS
+        Crs::DerivedGeographic(derived) if derived.coordinate_system.axes.len() == 2 => {
+            NameTable::Geographic2dCrs
+        }
+        Crs::Geographic(_) | Crs::DerivedGeographic(_) => NameTable::Geographic3dCrs,
         Crs::Projected(_) => NameTable::ProjectedCrs,
         Crs::Compound(_) => NameTable::CompoundCrs,
-        // TODO: proj's getResolvedCRS looks a DerivedGeographicCRS up by name as a GeographicCRS
         Crs::Geodetic(_)
         | Crs::Bound(_)
         | Crs::Vertical(_)
         | Crs::Engineering(_)
         | Crs::DerivedProjected(_)
-        | Crs::DerivedGeographic(_)
         | Crs::DerivedGeodetic(_)
         | Crs::DerivedVertical(_) => {
             return Ok(ResolvedCrs {
@@ -293,7 +297,7 @@ pub(super) fn accepts_coordinate_epoch(crs: &Crs) -> Result<bool, Error> {
         GeodeticDatum::Ensemble(ensemble) => ensemble.name == "World Geodetic System 1984 ensemble",
     });
     let dynamic_vertical = crs.extract_vertical_crs().is_some_and(|vertical| {
-        matches!(&vertical.datum, VerticalDatum::ReferenceFrame(frame) if frame.dynamic.is_some())
+        matches!(vertical.datum(), VerticalDatum::ReferenceFrame(frame) if frame.dynamic.is_some())
     });
     if dynamic_geodetic || dynamic_vertical {
         return Ok(true);
@@ -1303,7 +1307,9 @@ impl<'a> Search<'a> {
         let same_geodetic_datum = geodetic.is_some_and(|(source_datum, target_datum)| {
             is_same_geodetic_datum(source_datum, target_datum)
         });
-        let vertical_end = matches!(source, Crs::Vertical(_)) || matches!(target, Crs::Vertical(_));
+        // proj's DerivedVerticalCRS is a VerticalCRS
+        let is_vertical = |crs: &Crs| matches!(crs, Crs::Vertical(_) | Crs::DerivedVertical(_));
+        let vertical_end = is_vertical(source) || is_vertical(target);
         if vertical_end {
             if found.is_empty() {
                 let promoted = match (source, target) {

@@ -475,18 +475,21 @@ impl Parser {
             return self.apply_horizontal_bound_crs_parameters(crs).map(Some);
         }
         if is_keyword(name, &["PROJCS", "PROJCRS", "PROJECTEDCRS"]) {
-            // io.cpp reads these as a DerivedGeographicCRS
-            let ob_tran = extension_proj4(node).is_some_and(|proj_string| {
+            // io.cpp reads the DerivedGeographicCRS of this PROJ string in place of the projected CRS
+            let rotated_geographic = extension_proj4(node).filter(|proj_string| {
                 ["longlat", "lonlat", "latlong", "latlon"]
                     .iter()
                     .any(|geographic| {
                         proj_string.starts_with(&format!("+proj=ob_tran +o_proj={geographic}"))
                     })
             });
-            if ob_tran {
-                return Err(unsupported("DerivedGeographicCRS"));
-            }
-            let crs = Crs::Projected(self.build_projected_crs(node)?);
+            let crs = match rotated_geographic {
+                Some(proj_string) if proj_string.contains(" +type=crs") => {
+                    Crs::from_proj_string(&proj_string)?
+                }
+                Some(proj_string) => Crs::from_proj_string(&format!("{proj_string} +type=crs"))?,
+                None => Crs::Projected(self.build_projected_crs(node)?),
+            };
             return self.apply_horizontal_bound_crs_parameters(crs).map(Some);
         }
         if is_keyword(name, &["VERT_CS", "VERTCS", "VERTCRS", "VERTICALCRS"]) {
@@ -2233,8 +2236,9 @@ impl Parser {
         if method_node.children.is_empty() {
             return Err(not_enough_children("METHOD"));
         }
-        let parameter_values =
+        let mut parameter_values =
             self.consume_parameters(node, false, default_linear_unit, default_angular_unit)?;
+        let interpolation_crs = interpolation_crs_from_epsg_code_parameter(&mut parameter_values)?;
         let (name, identifiers) = self
             .build_properties(node, true)?
             .without_usage(&node.value)?;
@@ -2253,6 +2257,7 @@ impl Parser {
                 identifiers: method_identifiers,
             },
             parameter_values,
+            interpolation_crs,
         })
     }
 
@@ -2572,6 +2577,7 @@ impl Parser {
 
         Ok(identified(Conversion {
             name: "unknown".to_string(),
+            interpolation_crs: None,
             identifiers: Vec::new(),
             method,
             parameter_values,
@@ -3781,6 +3787,7 @@ fn build_projection_from_esri(
     };
     Ok(identified(Conversion {
         name: name.to_string(),
+        interpolation_crs: None,
         identifiers: Vec::new(),
         method: OperationMethod {
             name: wkt2_mapping.wkt2_name.to_string(),

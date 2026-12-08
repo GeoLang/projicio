@@ -197,6 +197,7 @@ pub struct Conversion {
     pub identifiers: Vec<Identifier>,
     pub method: OperationMethod,
     pub parameter_values: Vec<OperationParameterValue>,
+    pub interpolation_crs: Option<Arc<Crs>>,
 }
 
 impl Conversion {
@@ -667,6 +668,7 @@ mod tests {
     fn lcc(first_parallel: f64, second_parallel: f64) -> Conversion {
         Conversion {
             name: "unknown".to_string(),
+            interpolation_crs: None,
             identifiers: Vec::new(),
             method: OperationMethod {
                 name: "Lambert Conic Conformal (2SP)".to_string(),

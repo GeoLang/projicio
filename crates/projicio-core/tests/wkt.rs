@@ -2032,3 +2032,52 @@ fn operations_from_wkt1_with_a_proj4_extension_run_it() {
     assert!((point.x - 4445792.388695).abs() < 1e-6, "{point:?}");
     assert!((point.y - 1672307.202519).abs() < 1e-6, "{point:?}");
 }
+
+#[test]
+fn ob_tran_on_longlat_reads_as_the_derived_geographic_crs_projinfo_builds() {
+    let expected = include_str!("data/wkt/projjson/ob_tran_longlat.json").trim_end_matches('\n');
+    // projinfo 9.9.0 "+proj=ob_tran +o_proj=longlat +o_lon_p=-25 +o_lat_p=52 +lon_0=150 +ellps=WGS84 +type=crs" -o PROJJSON -q
+    let from_proj_string = Crs::from_user_input(
+        "+proj=ob_tran +o_proj=longlat +o_lon_p=-25 +o_lat_p=52 +lon_0=150 +ellps=WGS84 +type=crs",
+    )
+    .unwrap();
+    assert_eq!(from_proj_string.to_projjson(), expected);
+    // projinfo 9.9.0 @ob_tran_longlat_extension.wkt -o PROJJSON -q, the same CRS from a PROJCS with that EXTENSION
+    let from_wkt1 = Crs::from_wkt(include_str!(
+        "data/wkt/wkt1_gdal/ob_tran_longlat_extension.wkt"
+    ))
+    .unwrap();
+    assert_eq!(from_wkt1.to_projjson(), expected);
+    // echo 10 20 | cs2cs 9.9.0 -f %.9f "$(cat ob_tran_longlat_extension.wkt)" EPSG:4326
+    let point = Transform::new(
+        include_str!("data/wkt/wkt1_gdal/ob_tran_longlat_extension.wkt"),
+        "EPSG:4326",
+    )
+    .and_then(|transform| transform.convert(Coord3d::new(10.0, 20.0, 0.0)))
+    .unwrap();
+    assert!((point.y - 48.023_710_702).abs() < 1e-8, "{point:?}");
+    assert!((point.x - -156.305_474_914).abs() < 1e-8, "{point:?}");
+}
+
+#[test]
+fn derived_vertical_crs_writes_its_interpolation_crs_back_as_the_epsg_code_for_horizontal_crs() {
+    let wkt = include_str!("data/wkt/wkt2_2019/derived_vertical_crs_offset_and_slope.wkt");
+    let crs = Crs::from_wkt(wkt).unwrap();
+    let Crs::DerivedVertical(derived) = &crs else {
+        panic!("{crs:?}");
+    };
+    assert_eq!(
+        derived
+            .deriving_conversion
+            .interpolation_crs
+            .as_ref()
+            .map(|interpolation| interpolation.name()),
+        Some("CH1903+")
+    );
+    // projinfo 9.9.0 @derived_vertical_crs_offset_and_slope.wkt -o WKT2_2019 -q, which is the file
+    assert_eq!(
+        crs.to_wkt(WktDialect::Wkt2_2019, WktLayout::MultiLine)
+            .unwrap(),
+        wkt.trim_end_matches('\n')
+    );
+}

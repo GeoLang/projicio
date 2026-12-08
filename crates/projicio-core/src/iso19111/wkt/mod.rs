@@ -23,13 +23,14 @@ pub(super) use methods::{
     METHOD_POLAR_STEREOGRAPHIC_VARIANT_B, METHOD_TRANSVERSE_MERCATOR, mapping_by_code,
     mapping_by_wkt2_name,
 };
+pub(crate) use methods::{
+    METHOD_POLE_ROTATION_GRIB, METHOD_POLE_ROTATION_NETCDF, ProjectionByName, ProjectionStepCrs,
+    mapping_for_method, method_epsg_code, parameter_si_value, parameter_value_in_unit,
+    projection_by_name, projection_step_text,
+};
 pub(super) use methods::{
     METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR, METHOD_TRANSVERSE_MERCATOR_SOUTH_ORIENTATED,
     PARAMETER_FALSE_EASTING, parameter_measure, parameter_value_by_name_or_code,
-};
-pub(crate) use methods::{
-    ProjectionByName, ProjectionStepCrs, mapping_for_method, method_epsg_code, parameter_si_value,
-    parameter_value_in_unit, projection_by_name, projection_step_text,
 };
 pub(crate) use node::as_double;
 pub(super) use node::{WktNode, is_space, strip_quotes};
@@ -47,7 +48,7 @@ pub(super) use reader::{
     wgs84_geographic_crs, with_meridian,
 };
 pub(super) use writer::{demoted_projected_crs, esri_method_name_and_params};
-pub(crate) use writer::{nadgrids_filename, web_mercator_extension};
+pub(crate) use writer::{interpolation_crs_parameter, nadgrids_filename, web_mercator_extension};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WktDialect {

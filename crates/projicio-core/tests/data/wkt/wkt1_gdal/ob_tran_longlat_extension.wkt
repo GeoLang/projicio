@@ -1,0 +1,1 @@
+PROJCS["unnamed",GEOGCS["WGS 84",DATUM["unknown",SPHEROID["WGS84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["custom_proj4"],UNIT["Meter",1],EXTENSION["PROJ4","+proj=ob_tran +o_proj=longlat +o_lon_p=-25 +o_lat_p=52 +lon_0=150 +ellps=WGS84 +wktext +no_defs"]]

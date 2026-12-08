@@ -312,7 +312,7 @@ fn test_nad27_codes_before_and_after_registering_conus() {
 
 #[test]
 fn missing_grids_raises_for_a_spec_it_cannot_read() {
-    assert!(missing_grids("+proj=robin +datum=WGS84").is_err());
+    assert!(missing_grids("+proj=nonexistent +datum=WGS84").is_err());
 }
 
 #[test]

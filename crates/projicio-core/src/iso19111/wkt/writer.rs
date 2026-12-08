@@ -1319,6 +1319,13 @@ fn write_conversion(
             }
             write_parameter_value(f, parameter_value, mapping)?;
         }
+        if let Some(parameter_value) = interpolation_crs_parameter(
+            &conversion.method,
+            values,
+            conversion.interpolation_crs.as_deref(),
+        ) {
+            write_parameter_value(f, &parameter_value, mapping)?;
+        }
     }
 
     if wkt2 {
@@ -1374,8 +1381,8 @@ fn write_extension_node(f: &mut Formatter, crs: &ProjectedCrs) -> Result<(), Err
         let projection = projection_step_text(
             &crs.conversion,
             Some(ProjectionStepCrs {
-                projected: crs,
-                source_ellipsoid: &crate::Ellipsoid::from(datum.ellipsoid()),
+                projected: Some(crs),
+                source_ellipsoid: Some(&crate::Ellipsoid::from(datum.ellipsoid())),
                 target_datum_parameters: &crs_export_datum_parameters(datum),
             }),
         )?;
@@ -1954,6 +1961,30 @@ pub(crate) fn nadgrids_filename(transformation: &Transformation) -> Option<Strin
     None
 }
 
+pub(crate) fn interpolation_crs_parameter(
+    method: &OperationMethod,
+    parameter_values: &[OperationParameterValue],
+    interpolation_crs: Option<&Crs>,
+) -> Option<OperationParameterValue> {
+    // singleoperation.cpp and conversion.cpp write an interpolation CRS with an EPSG code as the parameter createOperationParameterValueFromInterpolationCRS builds, unless a parameter gives it
+    let has_parameter = parameter_values.iter().any(|parameter_value| {
+        matches!(
+            parameter_value.parameter.epsg_code(),
+            PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS | PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS
+        )
+    });
+    let crs_code = epsg_code(interpolation_crs?.identifiers());
+    if has_parameter || crs_code == 0 {
+        return None;
+    }
+    let code = if method_epsg_code(method) == METHOD_VERTICAL_OFFSET_AND_SLOPE {
+        PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS
+    } else {
+        PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS
+    };
+    Some(epsg_parameter(code, ParameterValue::Integer(crs_code)))
+}
+
 fn write_transformation(f: &mut Formatter, transformation: &Transformation) -> Result<(), Error> {
     // SingleOperation::exportTransformationToWKT for the abridged transformation of a BoundCRS
     f.start_node(
@@ -1962,25 +1993,14 @@ fn write_transformation(f: &mut Formatter, transformation: &Transformation) -> R
     );
     f.add_quoted_string(&transformation.name);
     write_method(f, &transformation.method)?;
-    let mut has_interpolation_crs_parameter = false;
     for parameter_value in &transformation.parameter_values {
-        let code = parameter_value.parameter.epsg_code();
-        has_interpolation_crs_parameter |= code == PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS
-            || code == PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS;
         write_parameter_value(f, parameter_value, None)?;
     }
-    let interpolation_crs_code = transformation
-        .interpolation_crs
-        .as_ref()
-        .map_or(0, |crs| epsg_code(crs.identifiers()));
-    if !has_interpolation_crs_parameter && interpolation_crs_code != 0 {
-        // SingleOperation::createOperationParameterValueFromInterpolationCRS
-        let code = if method_epsg_code(&transformation.method) == METHOD_VERTICAL_OFFSET_AND_SLOPE {
-            PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS
-        } else {
-            PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS
-        };
-        let parameter_value = epsg_parameter(code, ParameterValue::Integer(interpolation_crs_code));
+    if let Some(parameter_value) = interpolation_crs_parameter(
+        &transformation.method,
+        &transformation.parameter_values,
+        transformation.interpolation_crs.as_deref(),
+    ) {
         write_parameter_value(f, &parameter_value, None)?;
     }
     write_usage(f, &[], &transformation.identifiers, "");

@@ -12,20 +12,20 @@ use super::vertical::{
     vertical_velocity_grid,
 };
 use super::{
-    CandidateOperation, CoordinateOperation, ExecutableStep, GeodeticEnd, GeographicAxes,
-    GeoidModelGrid, GridPosition, METHOD_AFFINE_PARAMETRIC, METHOD_AXIS_ORDER_REVERSAL_2D,
-    METHOD_AXIS_ORDER_REVERSAL_3D, METHOD_CHANGE_VERTICAL_UNIT,
+    CandidateOperation, ConversionEnd, ConversionTargetDatum, CoordinateOperation, ExecutableStep,
+    GeodeticEnd, GeographicAxes, GeoidModelGrid, GridPosition, METHOD_AFFINE_PARAMETRIC,
+    METHOD_AXIS_ORDER_REVERSAL_2D, METHOD_AXIS_ORDER_REVERSAL_3D, METHOD_CHANGE_VERTICAL_UNIT,
     METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN, METHOD_GEOGRAPHIC_2D_OFFSETS,
     METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS, METHOD_GEOGRAPHIC_3D_OFFSETS,
     METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_LONGITUDE_ROTATION,
     METHOD_NADCON, METHOD_NADCON5_2D, METHOD_NTV1, METHOD_NTV2,
     METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_MINUS_90, METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_PLUS_90,
     METHOD_SIMILARITY, METHOD_VERTICAL_OFFSET, MethodCode, NotExecutable, NotExecutableKind,
-    PlanarAxes, VerticalGridFile, compile_step, degree_geographic_axis_swap, flattened_steps,
-    general_shift_direction, general_shift_file, geographic_axes, grid_files, method_code,
-    method_code_with_proj_names, planar_axes, proj_based_with_run_order_steps,
-    proj_cart_pair_cancels, proj_step_back, projected_component, si_parameters,
-    transformation_method_code, vertical_grid_file,
+    PlanarAxes, ProjectionStepParts, VerticalGridFile, compile_step, conversion_method_code,
+    conversion_target_datum, degree_geographic_axis_swap, flattened_steps, general_shift_direction,
+    general_shift_file, geographic_axes, grid_files, method_code, method_code_with_proj_names,
+    planar_axes, proj_based_with_run_order_steps, proj_cart_pair_cancels, proj_step_back,
+    projected_component, si_parameters, transformation_method_code, vertical_grid_file,
 };
 use crate::datum_transformation::Helmert;
 use crate::horizontal_shift_grid::{InterpolationCrs, interpolation_crs_side};
@@ -57,8 +57,8 @@ use crate::iso19111::method_and_parameter_codes::{
 use crate::iso19111::operation::{Conversion, OperationParameterValue, Transformation};
 use crate::iso19111::proj_pipeline::{PipelineStep, parse_pipeline, step_text, written};
 use crate::iso19111::{
-    Crs, PointMotionOperation, ProjBasedOperation, ProjectedCrs, ProjectionStepCrs,
-    VerticalHorizontalCrs, defining_semi_minor_axis, parameter_si_value, parameter_value_in_unit,
+    Crs, PointMotionOperation, ProjBasedOperation, ProjectionStepCrs, VerticalHorizontalCrs,
+    defining_semi_minor_axis, parameter_si_value, parameter_value_in_unit,
     proj_datum_ellipsoid_parameters, proj_ellipsoid_parameters, proj_linear_unit_metres,
     proj_linear_unit_name, proj_named_ellipsoid, proj_prime_meridian_parameter, proj_string_number,
     proj_to_string, proj_well_known_prime_meridian, projection_step_text,
@@ -134,8 +134,8 @@ enum ProjStringStep<'a> {
     Projection {
         method_code: i32,
         conversion: &'a Conversion,
-        projected: &'a ProjectedCrs,
-        ellipsoid: Ellipsoid,
+        forward_target_crs: &'a Crs,
+        source_ellipsoid: Option<Ellipsoid>,
         inverted: bool,
     },
     Affine {
@@ -331,15 +331,13 @@ fn planar_steps(planar: &PlanarAxes, projection_writes_axis: bool) -> Vec<ProjSt
     steps
 }
 
-fn inverse_planar_steps(
-    planar: &PlanarAxes,
-    projection_writes_axis: bool,
-) -> Vec<ProjStringStep<'static>> {
-    // proj's stopInversion reverses the order of the steps it inverts, and toString writes an inverted unitconvert with its units swapped
-    planar_steps(planar, projection_writes_axis)
+fn inverted_steps(steps: Vec<ProjStringStep>) -> Vec<ProjStringStep> {
+    // io.cpp PROJStringFormatter::stopInversion reverses the steps and toggles their inversion, and toString writes an inverted unitconvert with its units swapped and an inverted push as a pop
+    steps
         .into_iter()
         .rev()
         .map(|step| match step {
+            ProjStringStep::SwapFirstTwoAxes => ProjStringStep::SwapFirstTwoAxes,
             ProjStringStep::UnitConvert {
                 horizontal_input_output,
                 height_input_output,
@@ -348,12 +346,152 @@ fn inverse_planar_steps(
                     .map(|[input, output]| [output, input]),
                 height_input_output: height_input_output.map(|[input, output]| [output, input]),
             },
+            ProjStringStep::LongLat {
+                ellipsoid,
+                prime_meridian,
+                inverted,
+            } => ProjStringStep::LongLat {
+                ellipsoid,
+                prime_meridian,
+                inverted: !inverted,
+            },
+            ProjStringStep::Geoc {
+                ellipsoid,
+                prime_meridian,
+                inverted,
+            } => ProjStringStep::Geoc {
+                ellipsoid,
+                prime_meridian,
+                inverted: !inverted,
+            },
+            ProjStringStep::Push => ProjStringStep::Pop,
+            ProjStringStep::Pop => ProjStringStep::Push,
+            ProjStringStep::Cart {
+                ellipsoid,
+                inverted,
+            } => ProjStringStep::Cart {
+                ellipsoid,
+                inverted: !inverted,
+            },
+            // Transformation::inverse writes the inverse of a geocentric translation as the negated translation
+            ProjStringStep::Translation(translation) => {
+                ProjStringStep::Translation(translation.map(|value| -value))
+            }
+            ProjStringStep::Helmert { helmert, inverted } => ProjStringStep::Helmert {
+                helmert,
+                inverted: !inverted,
+            },
+            ProjStringStep::GridShift {
+                grid,
+                step,
+                inverted,
+            } => ProjStringStep::GridShift {
+                grid,
+                step,
+                inverted: !inverted,
+            },
+            ProjStringStep::Projection {
+                method_code,
+                conversion,
+                forward_target_crs,
+                source_ellipsoid,
+                inverted,
+            } => ProjStringStep::Projection {
+                method_code,
+                conversion,
+                forward_target_crs,
+                source_ellipsoid,
+                inverted: !inverted,
+            },
+            ProjStringStep::Affine {
+                offsets,
+                matrix,
+                inverted,
+            } => ProjStringStep::Affine {
+                offsets,
+                matrix,
+                inverted: !inverted,
+            },
+            ProjStringStep::Affine3d {
+                offsets,
+                matrix,
+                inverted,
+            } => ProjStringStep::Affine3d {
+                offsets,
+                matrix,
+                inverted: !inverted,
+            },
             ProjStringStep::NeverCancelled(text) => {
                 ProjStringStep::NeverCancelled(inverted_text(&text))
             }
-            step => step,
         })
         .collect()
+}
+
+fn conversion_source_steps(end: &ConversionEnd) -> Vec<ProjStringStep<'static>> {
+    // conversion.cpp writes a geographic source CRS's export and a projected one's addUnitConvertAndAxisSwap between startInversion and stopInversion
+    match end {
+        ConversionEnd::Geographic(axes) => {
+            let mut steps = to_radians(axes);
+            steps.extend(prime_meridian_step(axes, true));
+            steps
+        }
+        ConversionEnd::Planar(planar) => inverted_steps(planar_steps(planar, false)),
+    }
+}
+
+fn conversion_target_steps(
+    end: &ConversionEnd,
+    method_writes_axis: bool,
+) -> Vec<ProjStringStep<'static>> {
+    match end {
+        ConversionEnd::Planar(planar) => planar_steps(planar, method_writes_axis),
+        // addAngularUnitConvertAndAxisSwap writes no longlat step for the prime meridian
+        ConversionEnd::Geographic(axes) => from_radians(axes),
+    }
+}
+
+fn conversion_datum_parameters(target_datum: &ConversionTargetDatum) -> String {
+    let datum = target_datum.datum;
+    let mut parameters = proj_datum_ellipsoid_parameters(datum.ellipsoid());
+    let prime_meridian = datum.prime_meridian().longitude.si_value();
+    // PrimeMeridian::_exportToPROJString writes no pm for Greenwich
+    if target_datum.geographic && prime_meridian != 0.0 {
+        parameters.push(' ');
+        parameters.push_str(&proj_prime_meridian_parameter(prime_meridian));
+    }
+    parameters
+}
+
+fn forward_conversion_target(operation: &CoordinateOperation, inverse: bool) -> Option<&Crs> {
+    // InverseConversion::_exportToPROJString writes its forward conversion, whose target is the step's source
+    let CoordinateOperation::Conversion {
+        source_crs,
+        target_crs,
+        ..
+    } = operation
+    else {
+        return None;
+    };
+    Some(if inverse { source_crs } else { target_crs })
+}
+
+fn with_conversion_datum_parameters<'a>(
+    step: ProjStringStep<'a>,
+    operation: &CoordinateOperation,
+    inverse: bool,
+) -> Option<ProjStringStep<'a>> {
+    // conversion.cpp appends the target CRS's ellipsoid to the last step SingleOperation::exportToPROJStringGeneric writes
+    let Some(target_datum) =
+        forward_conversion_target(operation, inverse).and_then(conversion_target_datum)
+    else {
+        return Some(step);
+    };
+    Some(ProjStringStep::NeverCancelled(format!(
+        "{} {}",
+        written_step(&step, &[]).ok()?,
+        conversion_datum_parameters(&target_datum)
+    )))
 }
 
 fn helmert_steps(helmert: &Helmert, inverted: bool) -> Vec<ProjStringStep<'_>> {
@@ -858,59 +996,39 @@ fn deformation_steps(operation: &CoordinateOperation) -> Option<Vec<ProjStringSt
     }
 }
 
-fn projection_steps<'a>(
-    operation: &'a CoordinateOperation,
-    geographic: &GeographicAxes,
-    planar: &PlanarAxes,
-    inverse: bool,
-) -> Option<Vec<ProjStringStep<'a>>> {
-    let CoordinateOperation::Conversion {
-        conversion,
-        source_crs,
-        target_crs,
-    } = operation
-    else {
-        return None;
+fn projection_steps<'a>(parts: &ProjectionStepParts<'a>, inverse: bool) -> Vec<ProjStringStep<'a>> {
+    let source_ellipsoid = match parts.forward_source {
+        ConversionEnd::Geographic(axes) => Some(axes.ellipsoid),
+        ConversionEnd::Planar(_) => None,
     };
-    let method = method_code(&conversion.method).ok()?;
-    let (_, projected_crs) = method.forward(source_crs, target_crs);
-    let projection = ProjStringStep::Projection {
-        method_code: method.code,
-        conversion,
-        projected: projected_component(projected_crs)?,
-        ellipsoid: geographic.ellipsoid,
-        inverted: inverse,
-    };
-    let projection_writes_axis = PROJECTIONS_WITH_AXIS_PARAMETER.contains(&method.code);
-    let mut steps = Vec::new();
+    let mut steps = conversion_source_steps(&parts.forward_source);
+    steps.push(ProjStringStep::Projection {
+        method_code: parts.method_code,
+        conversion: parts.conversion,
+        forward_target_crs: parts.forward_target_crs,
+        source_ellipsoid,
+        inverted: false,
+    });
+    steps.extend(conversion_target_steps(
+        &parts.forward_target,
+        PROJECTIONS_WITH_AXIS_PARAMETER.contains(&parts.method_code),
+    ));
     if inverse {
-        steps.extend(inverse_planar_steps(planar, projection_writes_axis));
-        steps.push(projection);
-        steps.extend(prime_meridian_step(geographic, false));
-        steps.extend(from_radians(geographic));
+        inverted_steps(steps)
     } else {
-        steps.extend(to_radians(geographic));
-        steps.extend(prime_meridian_step(geographic, true));
-        steps.push(projection);
-        steps.extend(planar_steps(planar, projection_writes_axis));
+        steps
     }
-    Some(steps)
 }
 
-pub(crate) fn proj_named_conversion_text(
-    conversion: &Conversion,
-    projected: &ProjectedCrs,
-    geographic: &GeographicAxes,
-    planar: &PlanarAxes,
+pub(super) fn projection_pipeline_text(
+    parts: &ProjectionStepParts,
+    inverse: bool,
 ) -> Result<String, Error> {
-    // conversion.cpp Conversion::_exportToPROJString with the unit conversions and axis swaps of both CRSs, for a method from_epsg_method does not run
-    let projection = projection_text(conversion, projected, &geographic.ellipsoid, false)?;
-    let projection_writes_axis = projection.contains("+axis=");
-    let mut steps = to_radians(geographic);
-    steps.extend(prime_meridian_step(geographic, true));
-    steps.push(ProjStringStep::NeverCancelled(projection));
-    steps.extend(planar_steps(planar, projection_writes_axis));
-    Ok(written(pipeline_steps(&steps, &[])?))
+    // conversion.cpp Conversion::_exportToPROJString, for a method from_epsg_method does not run
+    Ok(written(pipeline_steps(
+        &projection_steps(parts, inverse),
+        &[],
+    )?))
 }
 
 fn proj_string_steps<'a>(
@@ -932,12 +1050,28 @@ fn proj_string_steps<'a>(
                 steps.extend(from_radians(target));
             }
             ExecutableStep::Projection {
-                geographic,
-                planar,
+                forward_source,
+                forward_target,
                 inverse,
                 ..
             } => {
-                steps.extend(projection_steps(operation, geographic, planar, *inverse)?);
+                let CoordinateOperation::Conversion {
+                    conversion,
+                    source_crs,
+                    target_crs,
+                } = operation
+                else {
+                    return None;
+                };
+                let method = conversion_method_code(&conversion.method).ok()?;
+                let parts = ProjectionStepParts {
+                    conversion,
+                    method_code: method.code,
+                    forward_target_crs: method.forward(source_crs, target_crs).1,
+                    forward_source: *forward_source,
+                    forward_target: *forward_target,
+                };
+                steps.extend(projection_steps(&parts, *inverse));
             }
             ExecutableStep::GeographicGeocentric { source, target } => {
                 steps.extend(geodetic_source(source, false));
@@ -970,9 +1104,22 @@ fn proj_string_steps<'a>(
                 inverse,
                 keep_input_height,
             } => {
-                steps.extend(geodetic_source(source, *keep_input_height));
-                steps.extend(helmert_steps(helmert, *inverse));
-                steps.extend(geodetic_target(target, *keep_input_height));
+                let (forward_source, forward_target) = if *inverse {
+                    (target, source)
+                } else {
+                    (source, target)
+                };
+                let mut forward = geodetic_source(forward_source, *keep_input_height);
+                forward.extend(helmert_steps(helmert, false));
+                forward.extend(geodetic_target(forward_target, *keep_input_height));
+                if let Some(last) = forward.pop() {
+                    forward.push(with_conversion_datum_parameters(last, operation, *inverse)?);
+                }
+                steps.extend(if *inverse {
+                    inverted_steps(forward)
+                } else {
+                    forward
+                });
             }
             ExecutableStep::GeocentricShifts(_)
             | ExecutableStep::DeformationModel(_)
@@ -994,39 +1141,40 @@ fn proj_string_steps<'a>(
                     steps.push(affine);
                     steps.extend(planar_steps(forward_source_axes, false));
                 } else {
-                    steps.extend(inverse_planar_steps(forward_source_axes, false));
+                    steps.extend(inverted_steps(planar_steps(forward_source_axes, false)));
                     steps.push(affine);
                 }
             }
             ExecutableStep::Affine3d {
                 offsets,
                 matrix,
-                forward_source_axes,
-                forward_target_axes,
+                forward_source,
+                forward_target,
                 inverse,
                 ..
             } => {
                 let affine = ProjStringStep::Affine3d {
                     offsets: *offsets,
                     matrix: *matrix,
-                    inverted: *inverse,
+                    inverted: false,
                 };
-                if *inverse {
-                    steps.extend(inverse_planar_steps(forward_target_axes, false));
-                    steps.push(affine);
-                    steps.extend(planar_steps(forward_source_axes, false));
+                let mut forward = conversion_source_steps(forward_source);
+                forward.push(with_conversion_datum_parameters(
+                    affine, operation, *inverse,
+                )?);
+                forward.extend(conversion_target_steps(forward_target, false));
+                steps.extend(if *inverse {
+                    inverted_steps(forward)
                 } else {
-                    steps.extend(inverse_planar_steps(forward_source_axes, false));
-                    steps.push(affine);
-                    steps.extend(planar_steps(forward_target_axes, false));
-                }
+                    forward
+                });
             }
             ExecutableStep::CartesianGridOffsets {
                 source,
                 target,
                 offsets,
             } => {
-                steps.extend(inverse_planar_steps(source, false));
+                steps.extend(inverted_steps(planar_steps(source, false)));
                 // singleoperation.cpp writes the affine step only for a nonzero offset
                 if *offsets != [0.0, 0.0] {
                     steps.push(ProjStringStep::NeverCancelled(format!(
@@ -1140,14 +1288,14 @@ fn exact_inverse(previous: &ProjStringStep, current: &ProjStringStep) -> bool {
             ProjStringStep::Projection {
                 method_code: previous_method,
                 conversion: previous_conversion,
-                ellipsoid: previous_ellipsoid,
+                source_ellipsoid: previous_ellipsoid,
                 inverted: previous_inverted,
                 ..
             },
             ProjStringStep::Projection {
                 method_code: current_method,
                 conversion: current_conversion,
-                ellipsoid: current_ellipsoid,
+                source_ellipsoid: current_ellipsoid,
                 inverted: current_inverted,
                 ..
             },
@@ -1426,7 +1574,7 @@ fn tin_shift_steps(operation: &CoordinateOperation) -> Option<Vec<ProjStringStep
         }
         _ => return None,
     };
-    let mut steps = inverse_planar_steps(&source, false);
+    let mut steps = inverted_steps(planar_steps(&source, false));
     steps.push(tin_shift);
     steps.extend(planar_steps(&target, false));
     Some(steps)
@@ -1782,7 +1930,7 @@ fn horizontal_vertical_horizontal_steps<'a>(
         Crs::Projected(projected) => {
             let planar = planar_axes(&projected.coordinate_system.axes);
             (
-                inverse_planar_steps(&planar, false),
+                inverted_steps(planar_steps(&planar, false)),
                 planar_steps(&planar, false),
             )
         }
@@ -2164,8 +2312,8 @@ fn ellipsoid_text(ellipsoid: &Ellipsoid, definitions: &[SemiMinorAxisDefinition]
 
 fn projection_text(
     conversion: &Conversion,
-    projected: &ProjectedCrs,
-    source_ellipsoid: &Ellipsoid,
+    forward_target_crs: &Crs,
+    source_ellipsoid: Option<&Ellipsoid>,
     inverted: bool,
 ) -> Result<String, Error> {
     // conversion.cpp InverseConversion::_exportToPROJString writes the forward conversion inverted
@@ -2174,20 +2322,18 @@ fn projection_text(
     } else {
         Cow::Borrowed(conversion)
     };
-    let datum = &projected.base_crs.datum();
-    let mut target_datum_parameters = proj_datum_ellipsoid_parameters(datum.ellipsoid());
-    let prime_meridian = datum.prime_meridian().longitude.si_value();
-    // PrimeMeridian::_exportToPROJString writes no pm for Greenwich
-    if prime_meridian != 0.0 {
-        target_datum_parameters.push(' ');
-        target_datum_parameters.push_str(&proj_prime_meridian_parameter(prime_meridian));
-    }
+    let target_datum = conversion_target_datum(forward_target_crs).ok_or_else(|| {
+        Error::UnsupportedCrs(format!(
+            "{} has no geodetic CRS for the projection",
+            forward_target_crs.name()
+        ))
+    })?;
     projection_step_text(
         &forward,
         Some(ProjectionStepCrs {
-            projected,
+            projected: projected_component(forward_target_crs),
             source_ellipsoid,
-            target_datum_parameters: &target_datum_parameters,
+            target_datum_parameters: &conversion_datum_parameters(&target_datum),
         }),
     )
 }
@@ -2282,13 +2428,18 @@ fn written_step(
         }
         ProjStringStep::Projection {
             conversion,
-            projected,
-            ellipsoid,
+            forward_target_crs,
+            source_ellipsoid,
             inverted,
             ..
         } => (
             *inverted,
-            projection_text(conversion, projected, ellipsoid, *inverted)?,
+            projection_text(
+                conversion,
+                forward_target_crs,
+                source_ellipsoid.as_ref(),
+                *inverted,
+            )?,
         ),
         ProjStringStep::Affine {
             offsets,

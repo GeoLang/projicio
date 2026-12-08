@@ -1813,7 +1813,7 @@ fn utm_grid_system_converts_as_cs2cs() {
     }
 }
 
-fn derived_projected_crs(file_name: &str) -> Crs {
+fn wkt2_2019_crs(file_name: &str) -> Crs {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/data/wkt/wkt2_2019")
         .join(file_name);
@@ -1845,7 +1845,7 @@ fn only_operation(source: &Crs, target: &Crs) -> CandidateOperation {
 
 #[test]
 fn derived_projected_crs_runs_its_inverse_deriving_conversion_then_its_base_as_proj() {
-    let derived = derived_projected_crs("derived_projected_crs.wkt");
+    let derived = wkt2_2019_crs("derived_projected_crs.wkt");
     let operation = only_operation(&derived, &crs(4326));
     // projinfo 9.9.0 -s @derived_projected_crs.wkt -t EPSG:4326 -o PROJ --single-line
     assert_eq!(
@@ -1876,7 +1876,7 @@ fn derived_projected_crs_runs_its_inverse_deriving_conversion_then_its_base_as_p
 
 #[test]
 fn derived_projected_crs_on_a_northing_easting_base_swaps_after_its_affine_step_as_proj() {
-    let derived = derived_projected_crs("derived_projected_crs_gauss_kruger.wkt");
+    let derived = wkt2_2019_crs("derived_projected_crs_gauss_kruger.wkt");
     let operation = only_operation(&derived, &crs(4314));
     // projinfo 9.9.0 -s @derived_projected_crs_gauss_kruger.wkt -t EPSG:4314 -o PROJ --single-line
     assert_eq!(
@@ -1893,7 +1893,7 @@ fn derived_projected_crs_on_a_northing_easting_base_swaps_after_its_affine_step_
 
 #[test]
 fn derived_projected_crs_places_the_areas_of_several_candidates_as_cs2cs() {
-    let derived = derived_projected_crs("derived_projected_crs_gauss_kruger.wkt");
+    let derived = wkt2_2019_crs("derived_projected_crs_gauss_kruger.wkt");
     let wgs84 = crs(4326);
     // PROJ_DATA=<directory holding only proj.db> cs2cs 9.9.0 -f %.9f "$(cat derived_projected_crs_gauss_kruger.wkt)" EPSG:4326, which picks DHDN to WGS 84 (2) among four candidates
     assert_within(
@@ -1918,7 +1918,7 @@ fn derived_projected_crs_places_the_areas_of_several_candidates_as_cs2cs() {
 #[test]
 fn derived_projected_crs_by_a_3d_affine_conversion_converts_both_crs_units_and_axes_as_proj() {
     // derived_projected_crs_gauss_kruger.wkt with a 3D Affine parametric transformation and easting, northing and height axes in US survey feet
-    let derived = derived_projected_crs("derived_projected_crs_3d_affine.wkt");
+    let derived = wkt2_2019_crs("derived_projected_crs_3d_affine.wkt");
     let operation = only_operation(&derived, &crs(4314));
     // projinfo 9.9.0 -s @derived_projected_crs_3d_affine.wkt -t EPSG:4314 -o PROJ --single-line
     assert_eq!(
@@ -1999,4 +1999,243 @@ fn derived_geographic_crs_chains_the_inverse_of_its_deriving_conversion_with_its
     );
     // projinfo 9.9.0 -s EPSG:4326 -t <urn> --summary
     assert_eq!(only_operation(&crs(4326), &derived).name(), "UTM zone 31N");
+}
+
+const UTM_DERIVED_GEOGRAPHIC_URN: &str =
+    "urn:ogc:def:crs,crs:EPSG::4326,cs:EPSG::6422,coordinateOperation:EPSG::16031";
+
+#[test]
+fn derived_geographic_crs_by_utm_writes_proj_string_and_refuses_to_run_as_cs2cs() {
+    let derived = crs_of_urn(UTM_DERIVED_GEOGRAPHIC_URN);
+    let operation = only_operation(&crs(4326), &derived);
+    // projinfo 9.9.0 -s EPSG:4326 -t <urn> -o PROJ --single-line -q
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=utm +zone=31 +ellps=WGS84 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+    );
+    // echo 50 2 | cs2cs 9.9.0 EPSG:4326 <urn> prints "pipeline: Pipeline: Mismatched units between step 3 and 4"
+    let error = operation.convert([50.0, 2.0, 0.0]).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Pipeline: Mismatched units between step 3 and 4"),
+        "{error}"
+    );
+    // projinfo 9.9.0 -s <urn> -t EPSG:4258 -o PROJ --single-line -q
+    assert_eq!(
+        proj_string_text(only_operation(&derived, &crs(4258)).operation()).unwrap(),
+        "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=utm +zone=31 +ellps=WGS84 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+    );
+    // projinfo 9.9.0 -s <urn> -t EPSG:32631 -o PROJ --single-line -q, where the two UTM steps cancel
+    assert_eq!(
+        proj_string_text(only_operation(&derived, &crs(32631)).operation()).unwrap(),
+        "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad"
+    );
+}
+
+#[test]
+fn derived_geographic_crs_on_a_paris_meridian_base_writes_the_meridian_on_the_utm_step_as_proj() {
+    let derived =
+        crs_of_urn("urn:ogc:def:crs,crs:EPSG::4807,cs:EPSG::6422,coordinateOperation:EPSG::16031");
+    // projinfo 9.9.0 -s <urn> -t EPSG:4326 -o PROJ --single-line -q
+    assert_eq!(
+        proj_string_text(only_operation(&derived, &crs(4326)).operation()).unwrap(),
+        "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=utm +zone=31 +ellps=clrk80ign +pm=paris +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+    );
+}
+
+#[test]
+fn derived_geodetic_crs_by_utm_runs_the_inverse_utm_step_alone_as_cs2cs() {
+    let derived =
+        crs_of_urn("urn:ogc:def:crs,crs:EPSG::4978,cs:EPSG::6500,coordinateOperation:EPSG::16031");
+    let operation = only_operation(&derived, &crs(4978));
+    // projinfo 9.9.0 -s <urn> -t EPSG:4978 -o PROJ --single-line -q
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +inv +proj=utm +zone=31 +ellps=WGS84"
+    );
+    // echo 400000 5000000 0 | cs2cs 9.9.0 -f %.9f <urn> EPSG:4978
+    assert_within(
+        operation.convert([400_000.0, 5_000_000.0, 0.0]).unwrap(),
+        [0.030_158_714, 0.787_953_201, 0.0],
+        DEGREE_TOLERANCE,
+    );
+    // echo 400000 5000000 0 | cs2cs 9.9.0 <urn> EPSG:4326 prints "pipeline: Pipeline: Mismatched units between step 1 and 2"
+    let error = only_operation(&derived, &crs(4326))
+        .convert([400_000.0, 5_000_000.0, 0.0])
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Pipeline: Mismatched units between step 1 and 2"),
+        "{error}"
+    );
+}
+
+#[test]
+fn derived_geodetic_crs_by_a_helmert_appends_its_ellipsoid_to_the_helmert_step_as_proj() {
+    // the Helmert of this fixture has no scale difference, which proj reads as 0
+    let derived = wkt2_2019_crs("derived_geodetic_crs_geocentric_base.wkt");
+    let operation = only_operation(&derived, &crs(4326));
+    // projinfo 9.9.0 -s @derived_geodetic_crs_geocentric_base.wkt -t EPSG:4326 -o PROJ --single-line -q
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +inv +proj=helmert +x=10 +y=20 +z=1 +rx=0 +ry=0 +rz=0 +s=0 +convention=position_vector +ellps=WGS84 +step +inv +proj=cart +ellps=WGS84 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+    );
+    // echo 4000000 100000 4000000 | cs2cs 9.9.0 -f %.9f "$(cat derived_geodetic_crs_geocentric_base.wkt)" EPSG:4326
+    assert_within(
+        operation
+            .convert([4_000_000.0, 100_000.0, 4_000_000.0])
+            .unwrap(),
+        [45.207_678_054, 1.431_813_462, -709_686.596_322_266],
+        METRE_TOLERANCE,
+    );
+    let operation = only_operation(&crs(4326), &derived);
+    // projinfo 9.9.0 -s EPSG:4326 -t @derived_geodetic_crs_geocentric_base.wkt -o PROJ --single-line -q
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=cart +ellps=WGS84 +step +proj=helmert +x=10 +y=20 +z=1 +rx=0 +ry=0 +rz=0 +s=0 +convention=position_vector +ellps=WGS84"
+    );
+    // echo 50 2 10 | cs2cs 9.9.0 -f %.9f EPSG:4326 "$(cat derived_geodetic_crs_geocentric_base.wkt)"
+    assert_within(
+        operation.convert([50.0, 2.0, 10.0]).unwrap(),
+        [
+            4_105_378.115_353_602,
+            143_382.613_635_034,
+            4_862_797.698_150_864,
+        ],
+        METRE_TOLERANCE,
+    );
+}
+
+#[test]
+fn derived_geographic_crs_by_a_grib_pole_rotation_runs_ob_tran_as_cs2cs() {
+    let derived = wkt2_2019_crs("derived_geographic_crs_grib_pole_rotation.wkt");
+    let operation = only_operation(&derived, &crs(4326));
+    // projinfo 9.9.0 -s @derived_geographic_crs_grib_pole_rotation.wkt -t EPSG:4326 -o PROJ --single-line -q
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=ob_tran +o_proj=longlat +o_lon_p=0 +o_lat_p=30 +lon_0=-15 +R=6367470 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+    );
+    // echo 10 20 | cs2cs 9.9.0 -f %.9f "$(cat derived_geographic_crs_grib_pole_rotation.wkt)" EPSG:4326
+    assert_within(
+        operation.convert([10.0, 20.0, 0.0]).unwrap(),
+        [62.655_201_907, 32.161_375_413, 0.0],
+        DEGREE_TOLERANCE,
+    );
+    // echo 10 20 | cs2cs 9.9.0 -f %.9f EPSG:4326 "$(cat derived_geographic_crs_grib_pole_rotation.wkt)"
+    assert_within(
+        only_operation(&crs(4326), &derived)
+            .convert([10.0, 20.0, 0.0])
+            .unwrap(),
+        [-37.720_124_628, 45.569_822_071, 0.0],
+        DEGREE_TOLERANCE,
+    );
+}
+
+#[test]
+fn derived_geographic_crs_by_a_3d_affine_conversion_converts_the_geographic_axes_and_appends_the_ellipsoid_as_proj()
+ {
+    let derived = wkt2_2019_crs("derived_geographic_crs_3d_affine.wkt");
+    let operation = only_operation(&crs(4314), &derived);
+    // projinfo 9.9.0 -s EPSG:4314 -t @derived_geographic_crs_3d_affine.wkt -o PROJ --single-line -q and --summary
+    assert_eq!(
+        operation.name(),
+        "Null geographic offset from DHDN (geog2D) to DHDN (geog3D) + site grid"
+    );
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=m +step +proj=affine +xoff=1 +s11=1 +s12=0.001 +s13=0 +yoff=2 +s21=0 +s22=1 +s23=0 +zoff=3 +s31=0 +s32=0 +s33=1 +ellps=bessel +step +proj=unitconvert +xy_in=rad +z_in=m +xy_out=deg +z_out=m +step +proj=axisswap +order=2,1"
+    );
+    // echo 48.73 10.36 0 | cs2cs 9.9.0 -f %.9f EPSG:4314 "$(cat derived_geographic_crs_3d_affine.wkt)"
+    assert_within(
+        operation.convert([48.73, 10.36, 0.0]).unwrap(),
+        [163.321_559_026, 67.704_509_513, 3.0],
+        DEGREE_TOLERANCE,
+    );
+    let operation = only_operation(&derived, &crs(4314));
+    // projinfo 9.9.0 -s @derived_geographic_crs_3d_affine.wkt -t EPSG:4314 -o PROJ --single-line -q
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=m +step +inv +proj=affine +xoff=1 +s11=1 +s12=0.001 +s13=0 +yoff=2 +s21=0 +s22=1 +s23=0 +zoff=3 +s31=0 +s32=0 +s33=1 +ellps=bessel +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+    );
+    // echo 163.32155902616464 67.70450951308233 3 | cs2cs 9.9.0 -f %.9f "$(cat derived_geographic_crs_3d_affine.wkt)" EPSG:4314
+    assert_within(
+        operation
+            .convert([163.321_559_026_164_64, 67.704_509_513_082_33, 3.0])
+            .unwrap(),
+        [48.73, 10.36, 0.0],
+        DEGREE_TOLERANCE,
+    );
+}
+
+#[test]
+fn derived_vertical_crs_to_a_vertical_crs_goes_through_the_vertical_crss_of_its_datum_as_proj() {
+    let feet =
+        crs_of_urn("urn:ogc:def:crs,crs:EPSG::5703,cs:EPSG::1030,coordinateOperation:EPSG::7813");
+    let operations = create_operations(
+        &feet,
+        &crs(6360),
+        &OperationContext::new(OperationAuthority::Any),
+    )
+    .unwrap();
+    // projinfo 9.9.0 -s <urn> -t EPSG:6360 --summary
+    assert_eq!(
+        names(&operations),
+        [
+            "Inverse of Vertical Axis Unit Conversion + Conversion from NAVD88 height to NAVD88 height (ftUS)",
+            "Inverse of Vertical Axis Unit Conversion + Conversion from NAVD88 height to NAVD88 height (ft) + Conversion from NAVD88 height (ft) to NAVD88 height (ftUS)",
+            "Inverse of Vertical Axis Unit Conversion + Conversion from NAVD88 height to NAVD88 depth + Conversion from NAVD88 depth to NAVD88 height (ftUS)",
+            "Inverse of Vertical Axis Unit Conversion + Conversion from NAVD88 height to NAVD88 depth (ftUS) + Conversion from NAVD88 depth (ftUS) to NAVD88 height (ftUS)",
+        ]
+    );
+}
+
+#[test]
+fn derived_vertical_crs_by_a_vertical_offset_and_slope_runs_vertoffset_as_cs2cs() {
+    let derived = wkt2_2019_crs("derived_vertical_crs_offset_and_slope.wkt");
+    let operation = only_operation(&derived, &crs(5728));
+    // projinfo 9.9.0 -s @derived_vertical_crs_offset_and_slope.wkt -t EPSG:5728 -o PROJ --single-line -q
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +inv +proj=vertoffset +lat_0=46.9 +lon_0=7.4 +dh=0.5 +slope_lat=0.1 +slope_lon=0.2"
+    );
+    // echo 0 0 10 | cs2cs 9.9.0 -f %.9f "$(cat derived_vertical_crs_offset_and_slope.wkt)" EPSG:5728
+    assert_within(
+        operation.convert([0.0, 0.0, 10.0]).unwrap(),
+        [0.0, 0.0, 12.827_905_273],
+        METRE_TOLERANCE,
+    );
+}
+
+#[test]
+fn derived_vertical_crs_takes_its_epsg_code_for_horizontal_crs_as_the_interpolation_crs_as_proj() {
+    // CH1903+ with derived_vertical_crs_offset_and_slope.wkt, whose EPSG code for Horizontal CRS is 4326
+    let compound = wkt2_2019_crs("compound_crs_derived_vertical_wgs84_horizontal_crs.wkt");
+    let target = Crs::from_user_input("EPSG:4150+5728").unwrap();
+    let operations = create_operations(
+        &compound,
+        &target,
+        &OperationContext::new(OperationAuthority::Any),
+    )
+    .unwrap();
+    // projinfo 9.9.0 -s @compound_crs_derived_vertical_wgs84_horizontal_crs.wkt -t EPSG:4150+5728 --summary
+    assert_eq!(
+        names(&operations),
+        [
+            "Inverse of local offset and slope using CH1903+ to WGS 84 (1)",
+            "Inverse of local offset and slope using Ballpark geographic offset from CH1903+ to WGS 84",
+        ]
+    );
+    // projinfo 9.9.0 -s @compound_crs_derived_vertical_wgs84_horizontal_crs.wkt -t EPSG:4150+5728 -o PROJ --single-line -q
+    assert_eq!(
+        proj_string_text(operations[0].operation()).unwrap(),
+        "+proj=pipeline +step +proj=push +v_1 +v_2 +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=push +v_3 +step +proj=cart +ellps=bessel +step +proj=helmert +x=674.374 +y=15.056 +z=405.346 +step +inv +proj=cart +ellps=WGS84 +step +proj=pop +v_3 +step +inv +proj=vertoffset +lat_0=46.9 +lon_0=7.4 +dh=0.5 +slope_lat=0.1 +slope_lon=0.2 +step +proj=push +v_3 +step +proj=cart +ellps=WGS84 +step +proj=helmert +x=-674.374 +y=-15.056 +z=-405.346 +step +inv +proj=cart +ellps=bessel +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1 +step +proj=pop +v_1 +v_2"
+    );
+    // echo 46 7 10 | cs2cs 9.9.0 -f %.9f "$(cat compound_crs_derived_vertical_wgs84_horizontal_crs.wkt)" EPSG:4150+5728
+    assert_within(
+        operations[0].convert([46.0, 7.0, 10.0]).unwrap(),
+        [46.0, 7.0, 9.578_683_585],
+        METRE_TOLERANCE,
+    );
 }

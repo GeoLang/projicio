@@ -17,7 +17,7 @@ use crate::iso19111::method_and_parameter_codes::{
     PARAMETER_VERTICAL_OFFSET,
 };
 use crate::iso19111::operation::{OperationParameterValue, Transformation};
-use crate::iso19111::{Criterion, Crs, ProjBasedOperation, VerticalCrs, VerticalHorizontalCrs};
+use crate::iso19111::{Criterion, Crs, ProjBasedOperation, VerticalHorizontalCrs};
 use crate::projection::epsg_method::math::{adjlon, prepare_angular_input};
 use crate::{Ellipsoid, Error};
 
@@ -308,11 +308,12 @@ pub(super) fn vertical_unit_change_from_crs(
     )
 }
 
-fn vertical_pair<'a>(
+fn vertical_pair<'a, Part>(
     source: &'a Crs,
     target: &'a Crs,
     method_name: &str,
-) -> Result<(&'a VerticalCrs, &'a VerticalCrs), NotExecutable> {
+    vertical_part: impl Fn(&'a Crs) -> Option<Part>,
+) -> Result<(Part, Part), NotExecutable> {
     // singleoperation.cpp runs these methods between the vertical components of two compound CRSs with an equivalent horizontal CRS
     let (source, target) = match (source, target) {
         (Crs::Compound(source_compound), Crs::Compound(target_compound))
@@ -326,10 +327,8 @@ fn vertical_pair<'a>(
         }
         _ => (source, target),
     };
-    match (source, target) {
-        (Crs::Vertical(source_vertical), Crs::Vertical(target_vertical)) => {
-            Ok((source_vertical, target_vertical))
-        }
+    match (vertical_part(source), vertical_part(target)) {
+        (Some(source_vertical), Some(target_vertical)) => Ok((source_vertical, target_vertical)),
         _ => Err(NotExecutable::without_proj(format!(
             "singleoperation.cpp applies {method_name} only to vertical CRSs, not {} and {}",
             source.name(),
@@ -345,12 +344,16 @@ pub(super) fn vertical_offset(
     target: &Crs,
 ) -> Result<VerticalStep, NotExecutable> {
     let (forward_source, forward_target) = method.forward(source, target);
-    let (source_vertical, target_vertical) =
-        vertical_pair(forward_source, forward_target, "Vertical Offset")?;
+    let (source_vertical, target_vertical) = vertical_pair(
+        forward_source,
+        forward_target,
+        "Vertical Offset",
+        vertical_coordinate_system,
+    )?;
     let offset = LinearOffset {
-        metres_per_source_unit: vertical_axis(&source_vertical.coordinate_system).metres_per_unit,
+        metres_per_source_unit: vertical_axis(source_vertical).metres_per_unit,
         offset: parameter_measure(parameter_values, PARAMETER_VERTICAL_OFFSET)?.si_value(),
-        metres_per_target_unit: vertical_axis(&target_vertical.coordinate_system).metres_per_unit,
+        metres_per_target_unit: vertical_axis(target_vertical).metres_per_unit,
     };
     Ok(VerticalStep::Offset(offset.directed(method.inverse)))
 }
@@ -392,8 +395,12 @@ pub(super) fn vertical_offset_and_slope(
     position: GridPosition<'_>,
 ) -> Result<VerticalStep, NotExecutable> {
     let (forward_source, forward_target) = method.forward(source, target);
-    let (source_vertical, target_vertical) =
-        vertical_pair(forward_source, forward_target, "Vertical Offset and Slope")?;
+    let (source_vertical, target_vertical) = vertical_pair(
+        forward_source,
+        forward_target,
+        "Vertical Offset and Slope",
+        vertical_coordinate_system,
+    )?;
     let si = |code: i32| -> Result<f64, NotExecutable> {
         Ok(parameter_measure(parameter_values, code)?.si_value())
     };
@@ -405,8 +412,8 @@ pub(super) fn vertical_offset_and_slope(
     let one_minus_es_sine_squared = 1.0 - eccentricity_squared * (sine_origin * sine_origin);
     let offset = SlopedOffset {
         position: position.resolve(HorizontalPosition::LONGITUDE_LATITUDE_DEGREES)?,
-        metres_per_source_unit: vertical_axis(&source_vertical.coordinate_system).metres_per_unit,
-        metres_per_target_unit: vertical_axis(&target_vertical.coordinate_system).metres_per_unit,
+        metres_per_source_unit: vertical_axis(source_vertical).metres_per_unit,
+        metres_per_target_unit: vertical_axis(target_vertical).metres_per_unit,
         latitude_origin,
         longitude_origin: si(PARAMETER_ORDINATE_2_EVAL_POINT)?,
         offset: si(PARAMETER_VERTICAL_OFFSET)?,
@@ -445,7 +452,7 @@ pub(super) fn vertical_grid(
         // singleoperation.cpp reverses the height for a depth target whatever the method
         (
             HorizontalPosition::from_geographic_axes(&source_axes),
-            vertical_axis(&target_vertical.coordinate_system).down,
+            vertical_axis(target_vertical.coordinate_system()).down,
         )
     };
     let position = position.resolve(step_position)?;
@@ -477,8 +484,15 @@ pub(super) fn vertical_velocity_grid<'a>(
     let method_name = &transformation.method.name;
     let (forward_source, forward_target) =
         method.forward(&transformation.source_crs, &transformation.target_crs);
-    let (source_vertical, target_vertical) =
-        vertical_pair(forward_source, forward_target, method_name)?;
+    let (source_vertical, target_vertical) = vertical_pair(
+        forward_source,
+        forward_target,
+        method_name,
+        |crs| match crs {
+            Crs::Vertical(vertical) => Some(vertical),
+            _ => None,
+        },
+    )?;
     let interpolation = transformation.interpolation_crs.as_deref().ok_or_else(|| {
         NotExecutable::without_proj(format!("InterpolationCRS required for {method_name}"))
     })?;

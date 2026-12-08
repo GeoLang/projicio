@@ -19,6 +19,7 @@ use crate::iso19111::metadata::{Identifier, authority_and_version};
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
 };
+use crate::iso19111::wkt::interpolation_crs_parameter;
 use crate::operation_factory::proj_string_text;
 
 const PROJJSON_SCHEMA: &str = "https://proj.org/schemas/v0.7/projjson.schema.json";
@@ -677,8 +678,19 @@ fn write_conversion(f: &mut Formatter, conversion: &Conversion) {
             f.omit_type_in_immediate_child = true;
             f.allow_id_in_immediate_child = true;
             write_method(f, &conversion.method);
-            if !conversion.parameter_values.is_empty() {
-                write_parameter_values(f, &conversion.parameter_values);
+            let interpolation_parameter = interpolation_crs_parameter(
+                &conversion.method,
+                &conversion.parameter_values,
+                conversion.interpolation_crs.as_deref(),
+            );
+            let parameter_values: Vec<OperationParameterValue> = conversion
+                .parameter_values
+                .iter()
+                .cloned()
+                .chain(interpolation_parameter)
+                .collect();
+            if !conversion.parameter_values.is_empty() || conversion.interpolation_crs.is_some() {
+                write_parameter_values(f, &parameter_values);
             }
             if f.output_id() {
                 write_ids(f, &conversion.identifiers);

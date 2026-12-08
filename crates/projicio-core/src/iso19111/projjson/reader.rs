@@ -6,6 +6,9 @@ use serde_json::{Map, Value};
 
 use super::streaming_writer::format_general;
 use crate::Error;
+use crate::iso19111::authority_factory::{
+    create_geodetic_datum_of, create_vertical_datum_of, object_code,
+};
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use crate::iso19111::coordinate_operation::{
     ConcatenatedOperation, CoordinateOperation, PointMotionOperation,
@@ -36,6 +39,9 @@ use crate::iso19111::wkt::{
     interpolation_crs_from_epsg_code_parameter, is_epsg_code_for_interpolation_parameter,
     transformation_for_bound_crs,
 };
+use crate::iso19111::{NameSearch, NameTable, objects_named};
+use crate::operation_factory::OperationAuthority;
+use crate::registry::ObjectCode;
 
 type Object = Map<String, Value>;
 
@@ -451,11 +457,39 @@ fn build_reference_frame(
     })
 }
 
+fn registered_member<Member>(
+    member: &Object,
+    table: NameTable,
+    create_datum: impl Fn(ObjectCode<'_>) -> Result<Member, Error>,
+) -> Result<Option<Member>, Error> {
+    // JSONParser::buildDatumEnsemble takes the database datum of a member's id, then the first datum of its exact name
+    if member.contains_key("id") {
+        let identifiers = build_identifiers(member)?;
+        let created = object_code("datum", &identifiers[0].code_space, &identifiers[0].code)
+            .and_then(&create_datum);
+        match created {
+            Ok(datum) => return Ok(Some(datum)),
+            // buildDatumEnsemble ignores a code proj.db does not hold, which a newer ensemble member can have
+            Err(Error::NoSuchAuthorityCode { .. } | Error::Factory { .. }) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let name = get_string(member, "name")?;
+    let search = NameSearch {
+        authority: OperationAuthority::Any,
+        approximate: false,
+        limit: None,
+    };
+    let Some(found) = objects_named(table, &name, search).into_iter().next() else {
+        return Ok(None);
+    };
+    create_datum(object_code("datum", found.code_space, found.code)?).map(Some)
+}
+
 fn build_ensemble<Member>(
     j: &Object,
-    build_member: impl Fn(Usage) -> Member,
+    build_member: impl Fn(&Object) -> Result<Member, Error>,
 ) -> Result<DatumEnsemble<Member>, Error> {
-    // JSONParser::buildDatumEnsemble without a database, which builds each member from its name and id
     let name = get_string(j, "name")?;
     if !j.contains_key("members") {
         return Err(parse_error(format!(
@@ -468,7 +502,7 @@ fn build_ensemble<Member>(
             let member = member
                 .as_object()
                 .ok_or_else(|| parse_error("Unexpected type for value of a \"members\" member"))?;
-            Ok(build_member(build_usage(member)?))
+            build_member(member)
         })
         .collect::<Result<Vec<_>, Error>>()?;
     if members.len() < 2 {
@@ -489,16 +523,26 @@ fn build_datum_ensemble(j: &Object) -> Result<DatumEnsemble, Error> {
         ));
     }
     let ellipsoid = build_ellipsoid(get_object(j, "ellipsoid")?)?;
-    build_ensemble(j, |usage| GeodeticReferenceFrame {
-        name: usage.name,
-        identifiers: usage.identifiers,
-        remarks: usage.remarks,
-        domains: usage.domains,
-        anchor: None,
-        anchor_epoch: None,
-        ellipsoid: ellipsoid.clone(),
-        prime_meridian: PrimeMeridian::greenwich(),
-        dynamic: None,
+    build_ensemble(j, |member| {
+        if let Some(registered) = registered_member(
+            member,
+            NameTable::GeodeticReferenceFrame,
+            create_geodetic_datum_of,
+        )? {
+            return Ok(registered);
+        }
+        let usage = build_usage(member)?;
+        Ok(GeodeticReferenceFrame {
+            name: usage.name,
+            identifiers: usage.identifiers,
+            remarks: usage.remarks,
+            domains: usage.domains,
+            anchor: None,
+            anchor_epoch: None,
+            ellipsoid: ellipsoid.clone(),
+            prime_meridian: PrimeMeridian::greenwich(),
+            dynamic: None,
+        })
     })
 }
 
@@ -510,15 +554,25 @@ fn build_vertical_datum_ensemble(
             "Ensemble should contain VerticalReferenceFrame",
         ));
     }
-    build_ensemble(j, |usage| VerticalReferenceFrame {
-        name: usage.name,
-        identifiers: usage.identifiers,
-        remarks: usage.remarks,
-        domains: usage.domains,
-        anchor: None,
-        anchor_epoch: None,
-        dynamic: None,
-        wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
+    build_ensemble(j, |member| {
+        if let Some(registered) = registered_member(
+            member,
+            NameTable::VerticalReferenceFrame,
+            create_vertical_datum_of,
+        )? {
+            return Ok(registered);
+        }
+        let usage = build_usage(member)?;
+        Ok(VerticalReferenceFrame {
+            name: usage.name,
+            identifiers: usage.identifiers,
+            remarks: usage.remarks,
+            domains: usage.domains,
+            anchor: None,
+            anchor_epoch: None,
+            dynamic: None,
+            wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
+        })
     })
 }
 
@@ -990,7 +1044,7 @@ fn build_parameter(j: &Value) -> Result<(&Object, OperationParameter), Error> {
 
 fn build_conversion(j: &Object) -> Result<Conversion, Error> {
     let method = build_method(get_object(j, "method")?)?;
-    let parameter_values = if j.contains_key("parameters") {
+    let mut parameter_values = if j.contains_key("parameters") {
         get_array(j, "parameters")?
             .iter()
             .map(|parameter| {
@@ -1006,9 +1060,11 @@ fn build_conversion(j: &Object) -> Result<Conversion, Error> {
     } else {
         Vec::new()
     };
+    let interpolation_crs = interpolation_crs_from_epsg_code_parameter(&mut parameter_values)?;
     // TODO: PROJ builds the inverse conversion when both names start with "Inverse of "
     Ok(Conversion {
         name: get_string(j, "name")?,
+        interpolation_crs,
         identifiers: build_identifiers(j)?,
         method,
         parameter_values,

@@ -217,9 +217,49 @@ fn custom_proj_method_text(custom: &str, conversion: &Conversion) -> String {
 
 #[derive(Clone, Copy)]
 pub(crate) struct ProjectionStepCrs<'a> {
-    pub(crate) projected: &'a ProjectedCrs,
-    pub(crate) source_ellipsoid: &'a crate::Ellipsoid,
+    // conversion.cpp reads the axes only of a projected target CRS
+    pub(crate) projected: Option<&'a ProjectedCrs>,
+    // conversion.cpp leaves out f=0 and R_A only for a geographic source CRS on a sphere
+    pub(crate) source_ellipsoid: Option<&'a crate::Ellipsoid>,
     pub(crate) target_datum_parameters: &'a str,
+}
+
+pub(crate) const METHOD_POLE_ROTATION_GRIB: &str = "Pole rotation (GRIB convention)";
+pub(crate) const METHOD_POLE_ROTATION_NETCDF: &str = "Pole rotation (netCDF CF convention)";
+
+fn named_parameter_degrees(values: &[OperationParameterValue], name: &str) -> f64 {
+    // SingleOperation::parameterValueNumeric(name, unit), zero when the parameter is missing
+    match parameter_value_by_name_or_code(values, name, 0) {
+        Some(ParameterValue::Measure(measure)) => measure.convert_to_unit(&UnitOfMeasure::degree()),
+        _ => 0.0,
+    }
+}
+
+fn pole_rotation_text(conversion: &Conversion) -> Option<String> {
+    // conversion.cpp writes both pole rotations as ob_tran on longlat
+    let degrees = |name: &str| named_parameter_degrees(&conversion.parameter_values, name);
+    let method = &conversion.method.name;
+    let [o_lon_p, o_lat_p, lon_0] = if method.eq_ignore_ascii_case(METHOD_POLE_ROTATION_GRIB) {
+        [
+            -degrees("Axis rotation (GRIB convention)"),
+            -degrees("Latitude of the southern pole (GRIB convention)"),
+            degrees("Longitude of the southern pole (GRIB convention)"),
+        ]
+    } else if method.eq_ignore_ascii_case(METHOD_POLE_ROTATION_NETCDF) {
+        [
+            degrees("North pole grid longitude (netCDF CF convention)"),
+            degrees("Grid north pole latitude (netCDF CF convention)"),
+            180.0 + degrees("Grid north pole longitude (netCDF CF convention)"),
+        ]
+    } else {
+        return None;
+    };
+    Some(format!(
+        "+proj=ob_tran +o_proj=longlat +o_lon_p={} +o_lat_p={} +lon_0={}",
+        proj_string_number(o_lon_p),
+        proj_string_number(o_lat_p),
+        proj_string_number(lon_0)
+    ))
 }
 
 pub(crate) fn projection_step_text(
@@ -236,12 +276,15 @@ pub(crate) fn projection_step_text(
             custom, conversion,
         )));
     }
+    if let Some(pole_rotation) = pole_rotation_text(conversion) {
+        return Ok(with_target_datum(pole_rotation));
+    }
     let values = &conversion.parameter_values;
     let degrees = |code: i32| parameter_value_in_unit(values, code, &UnitOfMeasure::degree());
     let unsupported_value =
         |name: &str| Error::UnsupportedProjString(format!("Unsupported value for {name}"));
-    let directions = crs.map(|crs| {
-        let axes = &crs.projected.coordinate_system.axes;
+    let directions = crs.and_then(|crs| crs.projected).map(|projected| {
+        let axes = &projected.coordinate_system.axes;
         [axes[0].direction, axes[1].direction]
     });
     let method_code = method_epsg_code(&conversion.method);
@@ -357,7 +400,9 @@ pub(crate) fn projection_step_text(
             && directions == Some([AxisDirection::West, AxisDirection::South]);
         // conversion.cpp writes no f=0 or R_A for a sphere
         let sphere_parameter = matches!(auxiliary, "f=0" | "R_A")
-            && crs.is_some_and(|crs| crs.source_ellipsoid.f == 0.0);
+            && crs
+                .and_then(|crs| crs.source_ellipsoid)
+                .is_some_and(|ellipsoid| ellipsoid.f == 0.0);
         if czech_axes {
             words.push("+czech".to_string());
         } else if !sphere_parameter {

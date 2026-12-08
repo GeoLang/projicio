@@ -397,3 +397,18 @@ fn engineering_crs_keeps_its_local_axes() {
     assert_eq!(directions, [AxisDirection::North, AxisDirection::West]);
     assert_eq!(astra_minas.coordinate_system.wkt2_type(), "Cartesian");
 }
+
+#[test]
+fn datum_ensemble_members_take_the_registry_identifiers_projinfo_fills_in() {
+    // projinfo -q -o PROJJSON EPSG:4326 without member ids, with the second member renamed and the third given the code 999999
+    let crs = Crs::from_projjson(include_str!(
+        "data/projjson/epsg_4326_ensemble_members_without_ids.json"
+    ))
+    .unwrap();
+    // projinfo 9.9.0 @epsg_4326_ensemble_members_without_ids.json -o PROJJSON -q
+    assert_eq!(
+        crs.to_projjson(),
+        include_str!("data/projjson/epsg_4326_ensemble_members_without_ids_projinfo.json")
+            .trim_end_matches('\n')
+    );
+}

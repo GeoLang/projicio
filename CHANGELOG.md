@@ -27,6 +27,33 @@ All notable changes to this project will be documented in this file.
   PROJ's geoc step. `Crs::identify_in` finds IAU_2015 CRSs on a spherical coordinate system
   and the projected CRSs on them, as `projinfo --identify` does. The registry grows by 9526
   bytes.
+- 2026-12-08: Operations to and from a DerivedGeographicCRS or DerivedGeodeticCRS write their
+  PROJ string and run, as conversion.cpp writes the deriving conversion. A map projection
+  step follows the base CRS's unit conversion and axis swap and takes the ellipsoid of the
+  derived CRS, and for a DerivedGeographicCRS the radian to degree unitconvert and axisswap
+  follow it. A Helmert method is written as for a transformation, with the ellipsoid appended
+  to its last step and a missing parameter read as 0. The GRIB and netCDF CF pole rotations
+  and `PROJ ob_tran o_proj=longlat` are written as ob_tran. Where pipeline.cpp refuses the
+  units of the PROJ string, as for the UTM CRS
+  `urn:ogc:def:crs,crs:EPSG::4326,cs:EPSG::6422,coordinateOperation:EPSG::16031`, `convert`
+  raises `Pipeline: Mismatched units between step 3 and 4`, as cs2cs does.
+- 2026-12-08: A 3D Affine parametric conversion from a geographic CRS writes the geographic
+  unit conversion and axis swap before the affine step and `+ellps` on it, and runs to a CRS
+  on a geodetic CRS, where it raised unless the target was a DerivedProjectedCRS.
+- 2026-12-08: A conversion by Vertical Offset or Vertical Offset and Slope, as a
+  DerivedVerticalCRS derives from its base, writes and runs `vertoffset` or `geogoffset`.
+  `Conversion::interpolation_crs` holds the geographic CRS of an `EPSG code for Interpolation
+  CRS` or `EPSG code for Horizontal CRS` parameter, as io.cpp `buildConversion` reads it from
+  WKT and PROJJSON, which write it back as that parameter, and operations from a compound CRS
+  with such a derived vertical CRS go through it, as projinfo does.
+- 2026-12-08: The operation search treats a DerivedVerticalCRS as a vertical CRS, so the
+  `NAVD88 height (ft)` URN to EPSG:6360 finds the 4 operations projinfo finds, where it found
+  1, and getResolvedCRS looks a DerivedGeographicCRS up by name as a geographic CRS.
+- 2026-12-08: `Crs::from_proj_string` reads `+proj=ob_tran` with a geographic `+o_proj`, and
+  `Crs::from_wkt` a PROJCS with that string as `EXTENSION["PROJ4",...]`, as the
+  DerivedGeographicCRS io.cpp builds, where they raised.
+- 2026-12-08: `Crs::from_projjson` gives a datum ensemble member without an id, or with a code
+  proj.db does not hold, the registry datum of its name, as projinfo does.
 - 2026-12-08: `Ellipsoid::celestial_body` holds the name of the body an ellipsoid is on:
   proj.db's celestial body for a registry ellipsoid, and for one read from WKT, PROJJSON, a
   PROJ string or GeoTIFF keys the body PROJ 9.9.0's `Ellipsoid::guessBodyName` gives it from
@@ -46,8 +73,7 @@ All notable changes to this project will be documented in this file.
   a vertical unit change or a height and depth reversal, which WKT1 writes as a VERT_CS, as
   projinfo does. A GEODCRS derived by a geocentric Helmert method from a BASEGEODCRS with no
   CS has a geocentric base CRS, as in io.cpp. Operations run from and to them through their
-  base CRS, as `createOperationsDerivedTo` builds them. Running the deriving conversion of a
-  derived geographic or geodetic CRS is not ported.
+  base CRS, as `createOperationsDerivedTo` builds them.
 - 2026-12-08: `create_coordinate_reference_system_from_urn` reads the OGC 07-092r2 7.5.4 URN of
   a derived geographic, geodetic or vertical CRS as io.cpp's `createFromUserInput` builds it,
   where it raised. A derived vertical CRS is named by its unit or by height and depth, so
@@ -71,8 +97,7 @@ All notable changes to this project will be documented in this file.
 - 2026-12-08: `Crs::from_wkt` reads `EXTENSION["PROJ4",...]` on GEOGCS, GEOCCS and PROJCS as
   PROJ 9.9.0's io.cpp does, where it raised. The CRS keeps the PROJ string in its remarks,
   and a PROJCS takes its conversion from the projected CRS the string defines, so a WKT1
-  export reads back and runs as the PROJ string does. Only `+proj=ob_tran` with a
-  geographic `+o_proj` raises, as a DerivedGeographicCRS, where every `+o_proj=l...` did.
+  export reads back and runs as the PROJ string does.
 - 2026-12-08: `Crs::from_proj_string_with_proj4_init_rules` and `CrsToCrsOptions {
   proj4_init_rules: true }` read `+init=epsg:` and `+init=IGNF:` CRSs as PROJ 9.9.0's io.cpp
   does under the PROJ.4 init rules: the registry CRS under the title, in longitude, latitude
@@ -732,6 +757,12 @@ All notable changes to this project will be documented in this file.
   writes `AUTHORITY["IAU","49900"]`.
 - 2026-12-08: A WKT base CRS whose identifier names a geographic CRS of any authority takes
   that CRS's coordinate system, as io.cpp's `buildGeodeticCRS` does, where only EPSG ones did.
+- 2026-12-08: `Crs::extract_vertical_crs` returns an `ExtractedVerticalCrs`, a vertical CRS or
+  a DerivedVerticalCRS, as proj's extractVerticalCRS gives a DerivedVerticalCRS itself, so an
+  operation from a compound CRS with a derived vertical CRS converts its height, where it left
+  the height unchanged.
+- 2026-12-08: PROJ strings write a negative zero as 0, as sqlite3_snprintf does in proj's
+  internal::toString.
 - 2026-12-08: `Crs::identify()` is `Crs::identify_in(authority)`. `OperationAuthority::Any`
   searches the geodetic, projected, vertical and compound CRSs of every proj.db authority,
   as `projinfo --identify` does, so `+proj=longlat +ellps=GRS80` finds projinfo's 287 EPSG,

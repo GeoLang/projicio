@@ -198,6 +198,10 @@ pub fn engineering_datum(code: u32) -> Option<&'static EngineeringDatumRecord<'s
     find_by_code(&registry().engineering_datums, code, |datum| datum.code)
 }
 
+pub fn engineering_datums() -> &'static [EngineeringDatumRecord<'static>] {
+    &registry().engineering_datums
+}
+
 pub fn coordinate_system(code: u32) -> Option<&'static CoordinateSystemRecord<'static>> {
     find_by_code(&registry().coordinate_systems, code, |system| system.code)
 }
@@ -234,6 +238,10 @@ pub fn nkg_geodetic_crs(code: &str) -> Option<&'static NkgGeodeticCrsRecord<'sta
 
 pub fn conversion(code: u32) -> Option<&'static ConversionRecord<'static>> {
     find_by_code(&registry().conversions, code, |conversion| conversion.code)
+}
+
+pub fn conversions() -> &'static [ConversionRecord<'static>] {
+    &registry().conversions
 }
 
 pub fn authority_unit_of_measure(
@@ -294,6 +302,10 @@ pub fn authority_conversion(
     })
 }
 
+pub fn authority_conversions() -> &'static [AuthorityConversionRecord<'static>] {
+    &registry().authority_conversions
+}
+
 pub fn authority_crs(code: AuthorityCode<'_>) -> Option<&'static AuthorityCrsRecord<'static>> {
     find_by_code(&registry().authority_crs, code, |definition| {
         definition.code
@@ -322,6 +334,10 @@ pub fn allowed_authorities(source_authority: &str, target_authority: &str) -> Ve
 
 pub fn coordinate_operation(code: OperationCode<'_>) -> Option<&'static OperationRecord<'static>> {
     find_operation(&registry().operations, code)
+}
+
+pub fn coordinate_operations() -> &'static [OperationRecord<'static>] {
+    &registry().operations
 }
 
 pub fn non_geodetic_operation(

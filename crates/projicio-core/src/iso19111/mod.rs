@@ -16,6 +16,7 @@ pub(crate) mod proj_init;
 pub(crate) mod proj_pipeline;
 mod proj_string;
 mod projjson;
+mod user_input;
 mod wkt;
 
 pub(crate) use proj_string::{

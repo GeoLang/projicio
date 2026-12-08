@@ -13,8 +13,9 @@ Transform execution runs in pure Rust.
 
 ## Features
 
-- **EPSG codes, OGC URNs, WKT, PROJJSON and PROJ strings**: `Transform::new("EPSG:4326", "EPSG:3857")`
-  reads either side as an EPSG code, an OGC URN, WKT1 or WKT2 (a `.prj` file's content), PROJJSON, or a
+- **Authority codes, CRS names, OGC URNs, WKT, PROJJSON and PROJ strings**: `Transform::new("EPSG:4326", "EPSG:3857")`
+  reads either side as PROJ's `createFromUserInput` does: an authority code, a CRS name such as
+  `"WGS 84"`, an OGC URN or CRS URL, WKT1 or WKT2 (a `.prj` file's content), PROJJSON, or a
   PROJ string, which is legacy input read into the same model and never produced
 - **ISO 19111 model ported from PROJ**: geodetic, projected, vertical, compound and
   engineering CRSs with PROJJSON, WKT1 and WKT2 read and write, an authority factory, and

@@ -87,7 +87,7 @@ fn is_keyword(name: &str, keywords: &[&str]) -> bool {
         .any(|keyword| name.eq_ignore_ascii_case(keyword))
 }
 
-fn starts_with_ignoring_case(text: &str, prefix: &str) -> bool {
+pub(in crate::iso19111) fn starts_with_ignoring_case(text: &str, prefix: &str) -> bool {
     text.get(..prefix.len())
         .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
 }
@@ -391,17 +391,10 @@ fn read_wkt(text: &str, unset_identifiers_if_incompatible_definition: bool) -> R
                 let horizontal = parser.build_crs(&root)?;
                 let (vertical_node, _) = WktNode::parse_prefix(vertical_text)?;
                 let vertical = parser.build_vertical_crs(&vertical_node)?;
-                let properties = Properties {
-                    name: format!("{} + {}", horizontal.name(), vertical.name),
-                    identifiers: Vec::new(),
-                    remarks: String::new(),
-                    domains: Vec::new(),
-                    deprecated: false,
-                };
-                return create_compound_crs_lax(
-                    properties,
-                    vec![horizontal, Crs::Vertical(vertical)],
-                );
+                return create_compound_crs_lax_named_by_components(vec![
+                    horizontal,
+                    Crs::Vertical(vertical),
+                ]);
             }
         }
     }
@@ -2963,6 +2956,32 @@ fn create_compound_crs(properties: Properties, components: Vec<Crs>) -> Result<C
         domains: properties.domains,
         components,
     })
+}
+
+fn properties_named_by_components(components: &[Crs]) -> Properties {
+    Properties {
+        name: components
+            .iter()
+            .map(Crs::name)
+            .collect::<Vec<_>>()
+            .join(" + "),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        deprecated: false,
+    }
+}
+
+pub(in crate::iso19111) fn create_compound_crs_named_by_components(
+    components: Vec<Crs>,
+) -> Result<Crs, Error> {
+    create_compound_crs(properties_named_by_components(&components), components).map(Crs::Compound)
+}
+
+pub(in crate::iso19111) fn create_compound_crs_lax_named_by_components(
+    components: Vec<Crs>,
+) -> Result<Crs, Error> {
+    create_compound_crs_lax(properties_named_by_components(&components), components)
 }
 
 fn promoted_with_wkt1_compound_form(

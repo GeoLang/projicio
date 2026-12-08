@@ -24,8 +24,8 @@ use super::operation::{
     PARAMETER_LATITUDE_2ND_STD_PARALLEL, ParameterValue, Transformation, towgs84_parameters,
 };
 use super::wkt::{
-    DatumSearchRow, UtmZone, canonicalize_name, geodetic_datum_rows, identified, method_epsg_code,
-    utm_zone,
+    DatumSearchRow, UtmZone, canonicalize_name, ellipsoid_aliases, geodetic_datum_rows, identified,
+    method_epsg_code, utm_zone,
 };
 use crate::Error;
 use crate::operation_factory::{
@@ -36,7 +36,7 @@ use crate::operation_factory::{
 };
 use crate::registry::{
     self, Authority, AuthorityCode, AuthorityCrsKind, CrsCode, CrsDefinitionKind, GeodeticCrsType,
-    ObjectCode, ObjectNameRecord, ObjectNameTable,
+    ObjectCode, ObjectNameRecord, ObjectNameTable, OperationKind,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -820,6 +820,10 @@ pub(crate) enum NameTable {
     CompoundCrs,
     GeodeticReferenceFrame,
     VerticalReferenceFrame,
+    // the tables createObjectsFromNameEx selects for ObjectType::CRS
+    Crs,
+    // the tables createObjectsFromNameEx selects for ObjectType::ELLIPSOID, DATUM, DATUM_ENSEMBLE and COORDINATE_OPERATION
+    EllipsoidsDatumsEnsemblesAndOperations,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -829,15 +833,21 @@ enum ObjectType {
     ProjectedCrs,
     VerticalCrs,
     CompoundCrs,
+    Ellipsoid,
     GeodeticReferenceFrame,
     DynamicGeodeticReferenceFrame,
     VerticalReferenceFrame,
     DynamicVerticalReferenceFrame,
+    EngineeringDatum,
+    DatumEnsemble,
+    Conversion,
+    Transformation,
+    ConcatenatedOperation,
 }
 
 pub(crate) struct NameRow {
     pub(crate) name: &'static str,
-    official_name: &'static str,
+    pub(crate) official_name: &'static str,
     pub(crate) code_space: &'static str,
     pub(crate) code: &'static str,
     pub(crate) deprecated: bool,
@@ -848,6 +858,26 @@ impl NameRow {
     pub(in crate::iso19111) fn epsg_code(&self) -> u32 {
         assert_eq!(self.code_space, EPSG, "{} is not an EPSG object", self.name);
         self.code.parse().expect("EPSG codes are numbers")
+    }
+
+    pub(in crate::iso19111) fn object_kind(&self) -> &'static str {
+        match self.object_type {
+            ObjectType::GeographicCrs => "geographic CRS",
+            ObjectType::GeodeticCrs => "geodetic CRS",
+            ObjectType::ProjectedCrs => "projected CRS",
+            ObjectType::VerticalCrs => "vertical CRS",
+            ObjectType::CompoundCrs => "compound CRS",
+            ObjectType::Ellipsoid => "ellipsoid",
+            ObjectType::GeodeticReferenceFrame => "geodetic reference frame",
+            ObjectType::DynamicGeodeticReferenceFrame => "dynamic geodetic reference frame",
+            ObjectType::VerticalReferenceFrame => "vertical reference frame",
+            ObjectType::DynamicVerticalReferenceFrame => "dynamic vertical reference frame",
+            ObjectType::EngineeringDatum => "engineering datum",
+            ObjectType::DatumEnsemble => "datum ensemble",
+            ObjectType::Conversion => "conversion",
+            ObjectType::Transformation => "transformation",
+            ObjectType::ConcatenatedOperation => "concatenated operation",
+        }
     }
 }
 
@@ -932,7 +962,7 @@ fn record_name_rows(tables: &[ObjectNameTable]) -> NameRows {
         .filter(|record| !record.is_alias)
         .map(|record| ((record.auth_name, record.code), record.name))
         .collect();
-    let mut rows: Vec<(bool, NameRow)> = records
+    let rows: Vec<(bool, NameRow)> = records
         .iter()
         .map(|record| {
             let row = NameRow {
@@ -946,6 +976,11 @@ fn record_name_rows(tables: &[ObjectNameTable]) -> NameRows {
             (record.is_alias, row)
         })
         .collect();
+    sorted_name_rows(rows)
+}
+
+fn sorted_name_rows(mut rows: Vec<(bool, NameRow)>) -> NameRows {
+    // ORDER BY deprecated, is_alias, length(name), name
     rows.sort_by(|(is_alias, row), (other_is_alias, other_row)| {
         (row.deprecated, *is_alias, row.name.chars().count())
             .cmp(&(
@@ -1000,6 +1035,204 @@ fn geodetic_datum_name_rows() -> NameRows {
     NameRows::new(rows)
 }
 
+struct NamedObjectRecord {
+    name: &'static str,
+    official_name: &'static str,
+    code_space: &'static str,
+    code: String,
+    deprecated: bool,
+    is_alias: bool,
+    object_type: ObjectType,
+}
+
+fn named_object_record(
+    name: &'static str,
+    code_space: &'static str,
+    code: String,
+    object_type: ObjectType,
+) -> NamedObjectRecord {
+    // TODO: the registry has no deprecated flag for ellipsoids, engineering datums, conversions and operations, and no aliases of operations
+    NamedObjectRecord {
+        name,
+        official_name: name,
+        code_space,
+        code,
+        deprecated: false,
+        is_alias: false,
+        object_type,
+    }
+}
+
+fn operation_object_type(kind: &OperationKind<'_>) -> ObjectType {
+    match kind {
+        OperationKind::ConcatenatedOperation(_) => ObjectType::ConcatenatedOperation,
+        OperationKind::HelmertTransformation(_)
+        | OperationKind::GridTransformation(_)
+        | OperationKind::OtherTransformation(_)
+        | OperationKind::ProjStringTransformation(_) => ObjectType::Transformation,
+    }
+}
+
+fn geodetic_datum_object_type(row: &DatumSearchRow) -> ObjectType {
+    let is_ensemble = row.code_space == EPSG
+        && row
+            .code
+            .parse()
+            .ok()
+            .and_then(registry::geodetic_datum)
+            .is_some_and(|datum| datum.ensemble.is_some());
+    if is_ensemble {
+        ObjectType::DatumEnsemble
+    } else if is_dynamic_geodetic_datum(row) {
+        ObjectType::DynamicGeodeticReferenceFrame
+    } else {
+        ObjectType::GeodeticReferenceFrame
+    }
+}
+
+fn vertical_datum_object_type(record: &ObjectNameRecord) -> ObjectType {
+    // proj.db 9.9.0 has vertical datum ensembles under EPSG only
+    let is_ensemble = record.auth_name == EPSG
+        && record
+            .code
+            .parse()
+            .ok()
+            .and_then(registry::vertical_datum)
+            .is_some_and(|datum| datum.ensemble.is_some());
+    if is_ensemble {
+        ObjectType::DatumEnsemble
+    } else {
+        record_object_type(record)
+    }
+}
+
+fn ellipsoid_datum_ensemble_and_operation_records() -> &'static [NamedObjectRecord] {
+    // the rows createObjectsFromNameEx selects from ellipsoid, geodetic_datum, vertical_datum, engineering_datum and the operation tables, and their aliases, of every authority the registry holds
+    static RECORDS: OnceLock<Vec<NamedObjectRecord>> = OnceLock::new();
+    RECORDS.get_or_init(|| {
+        let ellipsoids = registry::ellipsoids().iter().map(|record| {
+            named_object_record(
+                record.name,
+                EPSG,
+                record.code.to_string(),
+                ObjectType::Ellipsoid,
+            )
+        });
+        let authority_ellipsoids = registry::authority_ellipsoids().iter().map(|record| {
+            named_object_record(
+                record.name,
+                record.code.authority(),
+                record.code.code_text(),
+                ObjectType::Ellipsoid,
+            )
+        });
+        let ellipsoid_aliases = ellipsoid_aliases()
+            .into_iter()
+            .map(|alias| NamedObjectRecord {
+                name: alias.alias,
+                official_name: alias.official_name,
+                code_space: alias.code_space,
+                code: alias.code.to_string(),
+                deprecated: false,
+                is_alias: true,
+                object_type: ObjectType::Ellipsoid,
+            });
+        let geodetic_datums = geodetic_datum_rows().iter().map(|row| NamedObjectRecord {
+            name: row.name,
+            official_name: row.official_name,
+            code_space: row.code_space,
+            code: row.code.to_string(),
+            deprecated: row.deprecated,
+            is_alias: row.name != row.official_name,
+            object_type: geodetic_datum_object_type(row),
+        });
+        let vertical_datum_records: Vec<&'static ObjectNameRecord> =
+            registry::crs_and_vertical_datum_names()
+                .iter()
+                .filter(|record| record.table == ObjectNameTable::VerticalDatum)
+                .collect();
+        let vertical_official_names: HashMap<(&str, &str), &'static str> = vertical_datum_records
+            .iter()
+            .filter(|record| !record.is_alias)
+            .map(|record| ((record.auth_name, record.code), record.name))
+            .collect();
+        let vertical_datums = vertical_datum_records
+            .iter()
+            .map(|record| NamedObjectRecord {
+                name: record.name,
+                official_name: vertical_official_names[&(record.auth_name, record.code)],
+                code_space: record.auth_name,
+                code: record.code.to_string(),
+                deprecated: record.deprecated,
+                is_alias: record.is_alias,
+                object_type: vertical_datum_object_type(record),
+            });
+        let engineering_datums = registry::engineering_datums().iter().map(|record| {
+            named_object_record(
+                record.name,
+                EPSG,
+                record.code.to_string(),
+                ObjectType::EngineeringDatum,
+            )
+        });
+        let conversions = registry::conversions().iter().map(|record| {
+            named_object_record(
+                record.name,
+                EPSG,
+                record.code.to_string(),
+                ObjectType::Conversion,
+            )
+        });
+        let authority_conversions = registry::authority_conversions().iter().map(|record| {
+            named_object_record(
+                record.name,
+                record.code.authority(),
+                record.code.code_text(),
+                ObjectType::Conversion,
+            )
+        });
+        let operations = registry::coordinate_operations()
+            .iter()
+            .chain(registry::non_geodetic_operations())
+            .map(|record| {
+                named_object_record(
+                    record.name,
+                    record.code.authority(),
+                    record.code.code_text(),
+                    operation_object_type(&record.kind),
+                )
+            });
+        ellipsoids
+            .chain(authority_ellipsoids)
+            .chain(ellipsoid_aliases)
+            .chain(geodetic_datums)
+            .chain(vertical_datums)
+            .chain(engineering_datums)
+            .chain(conversions)
+            .chain(authority_conversions)
+            .chain(operations)
+            .collect()
+    })
+}
+
+fn ellipsoid_datum_ensemble_and_operation_name_rows() -> NameRows {
+    let rows = ellipsoid_datum_ensemble_and_operation_records()
+        .iter()
+        .map(|record| {
+            let row = NameRow {
+                name: record.name,
+                official_name: record.official_name,
+                code_space: record.code_space,
+                code: &record.code,
+                deprecated: record.deprecated,
+                object_type: record.object_type,
+            };
+            (record.is_alias, row)
+        })
+        .collect();
+    sorted_name_rows(rows)
+}
+
 fn name_rows(table: NameTable) -> &'static NameRows {
     static GEODETIC_CRS: OnceLock<NameRows> = OnceLock::new();
     static GEOGRAPHIC_2D_CRS: OnceLock<NameRows> = OnceLock::new();
@@ -1009,6 +1242,8 @@ fn name_rows(table: NameTable) -> &'static NameRows {
     static COMPOUND_CRS: OnceLock<NameRows> = OnceLock::new();
     static GEODETIC_DATUM: OnceLock<NameRows> = OnceLock::new();
     static VERTICAL_DATUM: OnceLock<NameRows> = OnceLock::new();
+    static CRS: OnceLock<NameRows> = OnceLock::new();
+    static ELLIPSOID_DATUM_ENSEMBLE_AND_OPERATION: OnceLock<NameRows> = OnceLock::new();
     match table {
         NameTable::GeodeticCrs => GEODETIC_CRS.get_or_init(|| {
             record_name_rows(&[
@@ -1037,6 +1272,20 @@ fn name_rows(table: NameTable) -> &'static NameRows {
         NameTable::VerticalReferenceFrame => {
             VERTICAL_DATUM.get_or_init(|| record_name_rows(&[ObjectNameTable::VerticalDatum]))
         }
+        // TODO: the registry has no names of proj.db's engineering CRSs
+        NameTable::Crs => CRS.get_or_init(|| {
+            record_name_rows(&[
+                ObjectNameTable::Geographic2dCrs,
+                ObjectNameTable::Geographic3dCrs,
+                ObjectNameTable::GeocentricCrs,
+                ObjectNameTable::OtherGeodeticCrs,
+                ObjectNameTable::ProjectedCrs,
+                ObjectNameTable::VerticalCrs,
+                ObjectNameTable::CompoundCrs,
+            ])
+        }),
+        NameTable::EllipsoidsDatumsEnsemblesAndOperations => ELLIPSOID_DATUM_ENSEMBLE_AND_OPERATION
+            .get_or_init(ellipsoid_datum_ensemble_and_operation_name_rows),
     }
 }
 
@@ -1071,8 +1320,19 @@ pub(crate) fn objects_named(
     }
     let table_rows = name_rows(table);
     let epsg_only = search.authority == OperationAuthority::Epsg;
+    // createObjectsFromNameEx leaves vertical_datum and engineering_datum out of a DATUM search for a name starting with "D_", where DATUM_ENSEMBLE still selects the vertical ensembles
+    let leaves_out_vertical_and_engineering_datums = table
+        == NameTable::EllipsoidsDatumsEnsemblesAndOperations
+        && searched_name.starts_with("D_");
     let in_where_clause = |row: &NameRow| {
-        (row.deprecated || !deprecated_only) && (row.code_space == EPSG || !epsg_only)
+        let left_out = leaves_out_vertical_and_engineering_datums
+            && matches!(
+                row.object_type,
+                ObjectType::VerticalReferenceFrame
+                    | ObjectType::DynamicVerticalReferenceFrame
+                    | ObjectType::EngineeringDatum
+            );
+        (row.deprecated || !deprecated_only) && (row.code_space == EPSG || !epsg_only) && !left_out
     };
     let selected: Vec<&'static NameRow> = if search.approximate {
         let lowercase_searched = searched.to_ascii_lowercase();

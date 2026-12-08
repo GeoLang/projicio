@@ -6,6 +6,16 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-08: `Crs::from_user_input` and `Crs::from_user_input_with_proj4_init_rules` read a
+  CRS from the text PROJ 9.9.0's io.cpp `createFromUserInput` reads, and `Transform` and
+  `missing_grids` read their CRSs through them: PROJJSON, WKT, PROJ strings, OGC URNs, OGC CRS
+  URLs with the `crs-compound` form, `AUTO:42001,-117,33`, `AUTH:CODE` with the authority in
+  any case, `EPSG:102100` as `ESRI:102100` and `IAU:` as `IAU_2015:`, the compounds
+  `EPSG:4326+3855` and `ESRI:103668+EPSG:5703`, and CRS names, exact or approximate, with
+  `WGS 84 + EGM96 height` read as two names. A URN with a space reads as a name, as in PROJ.
+  The name of an ellipsoid, datum, datum ensemble or operation raises as not a CRS, and a `@`
+  coordinate epoch raises, a CRS at an epoch being a CoordinateMetadata. A bare code, `4326`,
+  raises as in PROJ, where `Transform::new` read it as an EPSG code.
 - 2026-12-08: `Crs::from_wkt` reads `EXTENSION["PROJ4",...]` on GEOGCS, GEOCCS and PROJCS as
   PROJ 9.9.0's io.cpp does, where it raised. The CRS keeps the PROJ string in its remarks,
   and a PROJCS takes its conversion from the projected CRS the string defines, so a WKT1

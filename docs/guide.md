@@ -6,17 +6,24 @@ How projicio resolves CRSs, what it embeds, how datum shifts and grids work, how
 
 `Transform::new(from, to)` reads each side into the ISO 19111 model and builds the
 candidate operations using the port of PROJ 9.9.0's `proj_create_crs_to_crs`, see
-[choosing an operation](#choosing-an-operation-between-two-crss). A side is one of:
+[choosing an operation](#choosing-an-operation-between-two-crss). Each side is read by
+`Crs::from_user_input`, the port of PROJ's `createFromUserInput`, and is one of:
 
-- an EPSG code, `"EPSG:27700"` or `"27700"`, built from the embedded registry, which holds
-  8,004 EPSG CRSs, including deprecated entries
+- an authority code, `"EPSG:27700"`, `"ESRI:102100"` or `"IGNF:LAMB93"`, built from the
+  embedded registry, which holds 8,004 EPSG CRSs, including deprecated entries. Two codes,
+  `"EPSG:4326+3855"` or `"ESRI:103668+EPSG:5703"`, make a compound CRS. A bare `"27700"`
+  raises, as in PROJ
 - WKT1 (GDAL or ESRI) or WKT2, such as the content of a `.prj` file
 - PROJJSON
 - a PROJ string, legacy input read as PROJ's `PROJStringParser` reads it
 - an OGC URN, `"urn:ogc:def:crs:EPSG::4326"`, or the combined URN of a compound CRS,
-  `"urn:ogc:def:crs,crs:EPSG::4326,crs:EPSG::5773"`, read as PROJ's `createFromUserInput`
-  reads them. The combined URN of a derived CRS, with `cs:` and `coordinateOperation:` parts,
-  raises
+  `"urn:ogc:def:crs,crs:EPSG::4326,crs:EPSG::5773"`. The combined URN of a derived CRS, with
+  `cs:` and `coordinateOperation:` parts, raises
+- an OGC CRS URL, `"http://www.opengis.net/def/crs/EPSG/0/4326"`, or a `crs-compound` one
+- a WMS AUTO code, `"AUTO:42001,-117,33"`
+- a CRS name from the registry, `"WGS 84"` or `"NAD83 / UTM zone 15N"`, matched
+  approximately as PROJ matches it, or two names joined by `" + "` for a compound CRS. A
+  name that matches several CRSs, or names an ellipsoid, datum or operation, raises
 
 `convert(Coord3d { x, y, z })` converts three coordinates as `proj_trans` does, and
 `convert_batch` a slice of them. It swaps the first two axes of a CRS whose first axis points

@@ -64,8 +64,8 @@ use super::proj_pipeline::parse_pipeline;
 use super::projjson::proj_to_string;
 use super::utm_zone_conversion;
 use super::wkt::{
-    conversion_from_method_code, conversion_from_method_name, easting_northing,
-    wgs84_geographic_crs,
+    conversion_from_method_code, conversion_from_method_name,
+    create_compound_crs_named_by_components, easting_northing, wgs84_geographic_crs,
 };
 use crate::operation_factory::{CandidateOperation, concatenate};
 use crate::registry::{
@@ -1510,16 +1510,15 @@ pub fn create_coordinate_operation(code: OperationCode<'_>) -> Result<Coordinate
     Ok(create_operation_with_known_inverse(code, GridNames::ProjAlternatives)?.operation)
 }
 
-struct OgcUrnPart<'a> {
+pub(in crate::iso19111) struct OgcUrnPart<'a> {
     object_type: &'a str,
     authority: &'a str,
     code: &'a str,
 }
 
-fn ogc_urn_part(urn: &str) -> Option<OgcUrnPart<'_>> {
+pub(in crate::iso19111) fn ogc_urn_part<'a>(tokens: &[&'a str]) -> Option<OgcUrnPart<'a>> {
     // io.cpp createFromUserInput, whose createFromURNPart tries the authority without its version first, and proj.db has no versioned authority
-    let tokens: Vec<&str> = urn.split(':').collect();
-    let (object_type, authority, code) = match tokens.as_slice() {
+    let (object_type, authority, code) = match tokens {
         [first, _, _, object_type, authority, _, code] if first.eq_ignore_ascii_case("urn") => {
             // createFromUserInput reads the object type CRS as crs in this form only
             let object_type = if *object_type == "CRS" {
@@ -1542,11 +1541,11 @@ fn ogc_urn_part(urn: &str) -> Option<OgcUrnPart<'_>> {
     })
 }
 
-fn invalid_urn(urn: &str, reason: String) -> Error {
+pub(in crate::iso19111) fn wrong_syntax_error(text: &str, reason: String) -> Error {
     // c_api.cpp proj_create sets this error code for the ParsingException createFromUserInput throws
     Error::Proj {
         code: ProjErrorCode::InvalidOpWrongSyntax,
-        reason: format!("{urn}: {reason}"),
+        reason: format!("{text}: {reason}"),
     }
 }
 
@@ -1561,13 +1560,13 @@ fn combined_urn_objects<'a, T>(
         .map(|part| {
             let tokens: Vec<&'a str> = part.split(':').collect();
             let [part_type, authority, _, code] = tokens.as_slice() else {
-                return Err(invalid_urn(
+                return Err(wrong_syntax_error(
                     urn,
                     format!("invalid {object_type} component: {part}"),
                 ));
             };
             if *part_type != object_type {
-                return Err(invalid_urn(
+                return Err(wrong_syntax_error(
                     urn,
                     format!("unexpected object type: {part_type}"),
                 ));
@@ -1681,7 +1680,7 @@ pub fn create_coordinate_operation_from_urn(text: &str) -> Result<CoordinateOper
         return concatenated_operation_from_combined_urn(urn);
     }
     let invalid = |reason: String| cannot_build("coordinate operation", urn, reason);
-    let Some(part) = ogc_urn_part(urn) else {
+    let Some(part) = ogc_urn_part(&urn.split(':').collect::<Vec<_>>()) else {
         return Err(invalid("it is not an OGC URN".to_string()));
     };
     if part.object_type != "coordinateOperation" {
@@ -1716,7 +1715,7 @@ fn derived_crs_part<'a>(urn: &str, part: &'a str, kind: &str) -> Result<(&'a str
     // io.cpp createFromUserInput splits each part of a derived CRS URN into type, authority, version and code
     let tokens: Vec<&'a str> = part.split(':').collect();
     let [_, authority, _, code] = tokens.as_slice() else {
-        return Err(invalid_urn(
+        return Err(wrong_syntax_error(
             urn,
             format!("invalid {kind} component: {part}"),
         ));
@@ -1744,7 +1743,7 @@ fn derived_crs_from_combined_urn(
         other => registry::authority_conversion(other).is_some(),
     };
     let unsupported_combination = || {
-        invalid_urn(
+        wrong_syntax_error(
             urn,
             "unsupported combination of baseCRS, CS and coordinateOperation for a DerivedCRS"
                 .to_string(),
@@ -1814,19 +1813,7 @@ fn compound_crs_from_combined_urn(urn: &str) -> Result<Crs, Error> {
     let components = combined_urn_objects(urn, "crs", |authority, code| {
         create_coordinate_reference_system_of(crs_code(authority, code)?)
     })?;
-    CompoundCrs::check_components(&components)?;
-    let name = components
-        .iter()
-        .map(Crs::name)
-        .collect::<Vec<_>>()
-        .join(" + ");
-    Ok(Crs::Compound(CompoundCrs {
-        name,
-        identifiers: Vec::new(),
-        remarks: String::new(),
-        domains: Vec::new(),
-        components,
-    }))
+    create_compound_crs_named_by_components(components)
 }
 
 const WMS_AUTO_MOLLWEIDE: i32 = 42005;
@@ -1912,6 +1899,16 @@ pub(in crate::iso19111) fn wms_auto_crs(definition: &str) -> Result<Crs, Error> 
     }))
 }
 
+pub(in crate::iso19111) fn is_wms_auto_urn(tokens: &[&str]) -> bool {
+    // io.cpp createFromUserInput, urn:ogc:def:crs:OGC::AUTO42001:-117:33
+    tokens.len() > 7
+        && tokens[0] == "urn"
+        && tokens[4] == "OGC"
+        && tokens[6]
+            .get(..4)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("AUTO"))
+}
+
 pub fn create_coordinate_reference_system_from_urn(text: &str) -> Result<Crs, Error> {
     // io.cpp createFromUserInput and createFromURNPart for the URN of a CRS
     let urn = text.trim_start_matches([' ', '\t', '\r', '\n']);
@@ -1919,18 +1916,12 @@ pub fn create_coordinate_reference_system_from_urn(text: &str) -> Result<Crs, Er
         return compound_crs_from_combined_urn(urn);
     }
     let tokens: Vec<&str> = urn.split(':').collect();
-    let is_wms_auto = tokens.len() > 7
-        && tokens[0] == "urn"
-        && tokens[4] == "OGC"
-        && tokens[6]
-            .get(..4)
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("AUTO"));
-    if is_wms_auto {
+    if is_wms_auto_urn(&tokens) {
         let after_auto = &urn[urn.find(":AUTO").map_or(urn.len(), |start| start + 5)..];
         return wms_auto_crs(&after_auto.replace(':', ","));
     }
     let invalid = |reason: String| cannot_build("CRS", urn, reason);
-    let Some(part) = ogc_urn_part(urn) else {
+    let Some(part) = ogc_urn_part(&tokens) else {
         return Err(invalid("it is not an OGC URN".to_string()));
     };
     if part.object_type != "crs" {

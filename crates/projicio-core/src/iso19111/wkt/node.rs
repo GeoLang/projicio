@@ -20,7 +20,7 @@ pub(super) fn parse_error(message: impl Into<String>) -> Error {
     Error::InvalidWkt(message.into())
 }
 
-fn is_space(byte: u8) -> bool {
+pub(in crate::iso19111) fn is_space(byte: u8) -> bool {
     // C isspace in the C locale
     matches!(byte, b' ' | b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r')
 }

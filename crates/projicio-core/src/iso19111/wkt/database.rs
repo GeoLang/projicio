@@ -152,6 +152,31 @@ pub(in crate::iso19111) fn esri_alias_of_code(
     lookup(&esri_names().alias_by_code, table, &code_key(identifier))
 }
 
+pub(in crate::iso19111) struct EllipsoidAlias {
+    pub(in crate::iso19111) alias: &'static str,
+    pub(in crate::iso19111) official_name: &'static str,
+    pub(in crate::iso19111) code_space: &'static str,
+    pub(in crate::iso19111) code: &'static str,
+}
+
+pub(in crate::iso19111) fn ellipsoid_aliases() -> Vec<EllipsoidAlias> {
+    // proj.db's ellipsoid aliases, all of them from ESRI
+    esri_names().official_by_alias["ellipsoid"]
+        .iter()
+        .map(|(&alias, &(official_name, code_key))| {
+            let (code_space, code) = code_key.split_once(':').unwrap_or_else(|| {
+                panic!("esri_names.tsv has a malformed ellipsoid code: {code_key}")
+            });
+            EllipsoidAlias {
+                alias,
+                official_name,
+                code_space,
+                code,
+            }
+        })
+        .collect()
+}
+
 pub(super) fn esri_alias_from_official_name(name: &str, table: &str) -> Option<&'static str> {
     // DatabaseContext::getAliasFromOfficialName(name, table, "ESRI"), where "geodetic_crs" means geographic 2D
     let table = if table == "geodetic_crs" {

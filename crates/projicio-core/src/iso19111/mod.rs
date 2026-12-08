@@ -37,6 +37,7 @@ pub use crs::{
 pub use geotiff_reader::{GeoKey, GeoKeyDirectory, GeoKeyValue};
 pub use identify::IdentifiedCrs;
 pub(crate) use identify::{NameSearch, NameTable, first_epsg_geographic_crs_named, objects_named};
+use proj_string::utm_zone_conversion;
 pub(crate) use proj_string::words;
 pub(crate) use proj_string::{
     dmstor, proj_name_has_epsg_method, proj_prime_meridian_definition, proj_string_extension,

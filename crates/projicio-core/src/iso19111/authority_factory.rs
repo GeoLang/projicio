@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use std::sync::{Arc, Mutex};
 
-use super::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, epsg_code};
+use super::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, epsg_code, leading_integer};
 use super::coordinate_operation::{
     ConcatenatedOperation, CoordinateOperation, PARAMETER_GEOCENTRIC_TRANSLATION_FILE,
     PARAMETER_LATITUDE_DIFFERENCE_FILE, PARAMETER_LONGITUDE_DIFFERENCE_FILE,
@@ -25,8 +25,8 @@ use super::coordinate_system::{
     VerticalCs,
 };
 use super::crs::{
-    CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticCrs, GeographicCrs, ProjectedCrs,
-    VerticalCrs,
+    CompoundCrs, Criterion, Crs, DerivedProjectedCrs, EngineeringCrs, GeodeticCrs, GeographicCrs,
+    ProjectedCrs, VerticalCrs,
 };
 use super::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
@@ -62,6 +62,11 @@ use super::operation::{
 };
 use super::proj_pipeline::parse_pipeline;
 use super::projjson::proj_to_string;
+use super::utm_zone_conversion;
+use super::wkt::{
+    conversion_from_method_code, conversion_from_method_name, easting_northing,
+    wgs84_geographic_crs,
+};
 use crate::operation_factory::{CandidateOperation, concatenate};
 use crate::registry::{
     self, Authority, AuthorityCode, AuthorityCrsKind, CoordinateSystemKind, CrsCode,
@@ -1323,6 +1328,7 @@ fn create_interpolation_crs(
 fn grid_transformation(
     record: &OperationRecord<'static>,
     parameters: &TransformationParameters<'_>,
+    grid_names: GridNames,
 ) -> Result<KnownInverse<CoordinateOperation>, Error> {
     let mut parameter_values = grid_parameter_values(parameters);
     parameter_values.extend(record_parameter_values(&parameters.parameters)?);
@@ -1353,13 +1359,26 @@ fn grid_transformation(
             accuracies: common.accuracies,
             coordinate_epochs: None,
         };
+        let operation = match grid_names {
+            GridNames::ProjAlternatives => substitute_point_motion_grid_names(operation),
+            GridNames::Official => operation,
+        };
         return Ok(KnownInverse::alone(CoordinateOperation::PointMotion(
-            substitute_point_motion_grid_names(operation),
+            operation,
         )));
     }
     let transformation = build_transformation(common, interpolation_crs, method, parameter_values);
-    Ok(substitute_proj_alternative_grid_names(transformation)?
-        .map(CoordinateOperation::Transformation))
+    Ok(with_grid_names(transformation, grid_names)?.map(CoordinateOperation::Transformation))
+}
+
+fn with_grid_names(
+    transformation: Transformation,
+    grid_names: GridNames,
+) -> Result<KnownInverse<Transformation>, Error> {
+    match grid_names {
+        GridNames::ProjAlternatives => substitute_proj_alternative_grid_names(transformation),
+        GridNames::Official => Ok(KnownInverse::alone(transformation)),
+    }
 }
 
 // methods proj turns into a Conversion even when proj.db files them as transformations
@@ -1394,6 +1413,7 @@ fn conversion_filed_as_transformation(
 fn other_transformation(
     record: &OperationRecord<'static>,
     parameters: &TransformationParameters<'_>,
+    grid_names: GridNames,
 ) -> Result<KnownInverse<Transformation>, Error> {
     let mut parameter_values = record_parameter_values(&parameters.parameters)?;
     parameter_values.extend(grid_parameter_values(parameters));
@@ -1403,7 +1423,7 @@ fn other_transformation(
         epsg_method(&parameters.method),
         parameter_values,
     );
-    substitute_proj_alternative_grid_names(transformation)
+    with_grid_names(transformation, grid_names)
 }
 
 struct KnownInverse<T> {
@@ -1428,8 +1448,16 @@ impl<T> KnownInverse<T> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GridNames {
+    // factory.cpp createCoordinateOperation with usePROJAlternativeGridNames names proj-data's copy of each grid
+    ProjAlternatives,
+    Official,
+}
+
 fn create_operation_with_known_inverse(
     code: OperationCode<'_>,
+    grid_names: GridNames,
 ) -> Result<KnownInverse<CoordinateOperation>, Error> {
     let record =
         registry::operation_in_either_section(code).ok_or_else(|| Error::NoSuchAuthorityCode {
@@ -1440,7 +1468,9 @@ fn create_operation_with_known_inverse(
         OperationKind::HelmertTransformation(helmert) => Ok(KnownInverse::alone(
             CoordinateOperation::Transformation(helmert_transformation(record, helmert)?),
         )),
-        OperationKind::GridTransformation(parameters) => grid_transformation(record, parameters),
+        OperationKind::GridTransformation(parameters) => {
+            grid_transformation(record, parameters, grid_names)
+        }
         OperationKind::OtherTransformation(parameters)
             if CONVERSION_METHODS_FILED_AS_TRANSFORMATIONS
                 .contains(&(parameters.method.code as i32)) =>
@@ -1450,10 +1480,11 @@ fn create_operation_with_known_inverse(
             )?))
         }
         OperationKind::OtherTransformation(parameters) => {
-            Ok(other_transformation(record, parameters)?.map(CoordinateOperation::Transformation))
+            Ok(other_transformation(record, parameters, grid_names)?
+                .map(CoordinateOperation::Transformation))
         }
         OperationKind::ConcatenatedOperation(steps) => Ok(KnownInverse::alone(
-            CoordinateOperation::Concatenated(concatenated_operation(record, steps)?),
+            CoordinateOperation::Concatenated(concatenated_operation(record, steps, grid_names)?),
         )),
         OperationKind::ProjStringTransformation(proj_string) => {
             let common = operation_common(record)?;
@@ -1476,7 +1507,7 @@ fn create_operation_with_known_inverse(
 }
 
 pub fn create_coordinate_operation(code: OperationCode<'_>) -> Result<CoordinateOperation, Error> {
-    Ok(create_operation_with_known_inverse(code)?.operation)
+    Ok(create_operation_with_known_inverse(code, GridNames::ProjAlternatives)?.operation)
 }
 
 struct OgcUrnPart<'a> {
@@ -1588,8 +1619,9 @@ fn combined_urn_operation(
     let operation_code = operation_code(authority, code)?;
     let is_conversion =
         matches!(operation_code, OperationCode::Epsg(code) if registry::conversion(code).is_some());
-    match create_coordinate_operation(operation_code) {
-        Ok(operation) => Ok(Some(operation)),
+    // io.cpp createFromUserInput builds each part with createCoordinateOperation(code, false), which keeps the EPSG grid file names
+    match create_operation_with_known_inverse(operation_code, GridNames::Official) {
+        Ok(built) => Ok(Some(built.operation)),
         // factory.cpp createCoordinateOperation builds the code of a conversion as a conversion with no CRS
         Err(Error::NoSuchAuthorityCode { .. }) if is_conversion => Ok(None),
         Err(error) => Err(error),
@@ -1661,19 +1693,123 @@ pub fn create_coordinate_operation_from_urn(text: &str) -> Result<CoordinateOper
     create_coordinate_operation(operation_code(part.authority, part.code)?)
 }
 
+fn object_code<'a>(
+    kind: &'static str,
+    authority: &str,
+    code: &'a str,
+) -> Result<ObjectCode<'a>, Error> {
+    let not_found = || Error::NoSuchAuthorityCode {
+        kind,
+        code: format!("{authority}:{code}"),
+    };
+    match authority {
+        "EPSG" => code.parse().map(ObjectCode::Epsg).map_err(|_| not_found()),
+        "PROJ" => Ok(ObjectCode::Proj(code)),
+        other => Ok(ObjectCode::Authority(AuthorityCode {
+            authority: Authority::from_name(other).ok_or_else(not_found)?,
+            code,
+        })),
+    }
+}
+
+fn derived_crs_part<'a>(urn: &str, part: &'a str, kind: &str) -> Result<(&'a str, &'a str), Error> {
+    // io.cpp createFromUserInput splits each part of a derived CRS URN into type, authority, version and code
+    let tokens: Vec<&'a str> = part.split(':').collect();
+    let [_, authority, _, code] = tokens.as_slice() else {
+        return Err(invalid_urn(
+            urn,
+            format!("invalid {kind} component: {part}"),
+        ));
+    };
+    Ok((authority, code))
+}
+
+fn derived_crs_from_combined_urn(
+    urn: &str,
+    crs_part: &str,
+    cs_part: &str,
+    operation_part: &str,
+) -> Result<Crs, Error> {
+    // io.cpp createFromUserInput, OGC 07-092r2 7.5.4
+    let (authority, code) = derived_crs_part(urn, crs_part, "crs")?;
+    let base = create_coordinate_reference_system_of(crs_code(authority, code)?)?;
+    let (authority, code) = derived_crs_part(urn, cs_part, "cs")?;
+    let coordinate_system =
+        create_coordinate_system_of(object_code("coordinate system", authority, code)?)?;
+    let (authority, code) = derived_crs_part(urn, operation_part, "coordinateOperation")?;
+    // factory.cpp createCoordinateOperation builds the code of a conversion as a conversion
+    let conversion_code = object_code("coordinate operation", authority, code)?;
+    let is_conversion = match conversion_code {
+        ObjectCode::Epsg(code) => registry::conversion(code).is_some(),
+        other => registry::authority_conversion(other).is_some(),
+    };
+    let unsupported_combination = || {
+        invalid_urn(
+            urn,
+            "unsupported combination of baseCRS, CS and coordinateOperation for a DerivedCRS"
+                .to_string(),
+        )
+    };
+    if !is_conversion {
+        create_coordinate_operation(operation_code(authority, code)?)?;
+        return Err(unsupported_combination());
+    }
+    let conversion = create_conversion_of(conversion_code)?;
+    let geographic_3d_without_3d_name = matches!(
+        &base,
+        Crs::Geographic(geographic)
+            if geographic.coordinate_system.axes.len() == 3 && !geographic.name.contains("3D")
+    );
+    let name = if geographic_3d_without_3d_name {
+        format!("{} (3D) / {}", base.name(), conversion.name)
+    } else {
+        format!("{} / {}", base.name(), conversion.name)
+    };
+    match (base, coordinate_system) {
+        (Crs::Geographic(base), CoordinateSystem::Cartesian(coordinate_system)) => {
+            Ok(Crs::Projected(ProjectedCrs {
+                name,
+                identifiers: Vec::new(),
+                remarks: String::new(),
+                domains: Vec::new(),
+                deprecated: false,
+                base_crs: Box::new(base),
+                conversion,
+                coordinate_system,
+                coordinate_system_is_implicit: false,
+                wkt1_compound_form: None,
+            }))
+        }
+        (Crs::Projected(base), coordinate_system) => {
+            Ok(Crs::DerivedProjected(DerivedProjectedCrs {
+                name,
+                identifiers: Vec::new(),
+                remarks: String::new(),
+                domains: Vec::new(),
+                base_crs: Box::new(base),
+                deriving_conversion: conversion,
+                coordinate_system,
+            }))
+        }
+        // TODO: io.cpp builds a DerivedGeographicCRS, DerivedGeodeticCRS or DerivedVerticalCRS here, which projicio's model has no type for
+        (Crs::Geographic(_), CoordinateSystem::Ellipsoidal(_))
+        | (Crs::Geodetic(_), CoordinateSystem::Cartesian(_))
+        | (Crs::Vertical(_), CoordinateSystem::Vertical(_)) => Err(Error::UnsupportedCrs(format!(
+            "{urn}: the derived geographic, geodetic and vertical CRSs of OGC 07-092r2 7.5.4 are not ported"
+        ))),
+        _ => Err(unsupported_combination()),
+    }
+}
+
 fn compound_crs_from_combined_urn(urn: &str) -> Result<Crs, Error> {
     // io.cpp createFromUserInput, OGC 07-092r2 7.5.2, then CompoundCRS::create
-    let derived_crs_parts = matches!(
-        urn.split(',').collect::<Vec<_>>().as_slice(),
-        [_, crs, cs, operation]
-            if crs.starts_with("crs:")
-                && cs.starts_with("cs:")
-                && operation.starts_with("coordinateOperation:")
-    );
-    if derived_crs_parts {
-        return Err(Error::UnsupportedCrs(format!(
-            "{urn}: the URN combined reference of a derived CRS, OGC 07-092r2 7.5.4, is not ported"
-        )));
+    if let [_, crs_part, cs_part, operation_part] = urn.split(',').collect::<Vec<_>>().as_slice() {
+        let derived_crs_parts = crs_part.starts_with("crs:")
+            && cs_part.starts_with("cs:")
+            && operation_part.starts_with("coordinateOperation:");
+        if derived_crs_parts {
+            return derived_crs_from_combined_urn(urn, crs_part, cs_part, operation_part);
+        }
     }
     let components = combined_urn_objects(urn, "crs", |authority, code| {
         create_coordinate_reference_system_of(crs_code(authority, code)?)
@@ -1693,6 +1829,89 @@ fn compound_crs_from_combined_urn(urn: &str) -> Result<Crs, Error> {
     }))
 }
 
+const WMS_AUTO_MOLLWEIDE: i32 = 42005;
+
+pub(in crate::iso19111) fn wms_auto_crs(definition: &str) -> Result<Crs, Error> {
+    // io.cpp importFromWMSAUTO, over the text after "AUTO:", turning every failure into one ParsingException
+    let invalid = || Error::Proj {
+        code: ProjErrorCode::InvalidOpWrongSyntax,
+        reason: format!("AUTO:{definition}: invalid WMS AUTO CRS definition"),
+    };
+    let integer = |text: &str| leading_integer(text).ok_or_else(invalid);
+    let number = |text: &str| text.parse::<f64>().map_err(|_| invalid());
+    let parts: Vec<&str> = definition.split(',').collect();
+    let projection = integer(parts[0])?;
+    let (units, longitude, latitude) = match parts.as_slice() {
+        [_, units, longitude, latitude] => (integer(units)?, number(longitude)?, number(latitude)?),
+        [_, units, longitude] if projection == WMS_AUTO_MOLLWEIDE => {
+            (integer(units)?, number(longitude)?, 0.0)
+        }
+        [_, longitude, latitude] => (9001, number(longitude)?, number(latitude)?),
+        [_, longitude] if projection == WMS_AUTO_MOLLWEIDE => (9001, number(longitude)?, 0.0),
+        _ => return Err(invalid()),
+    };
+    let degree = |value: f64| Measure::new(value, UnitOfMeasure::degree());
+    let metre = |value: f64| Measure::new(value, UnitOfMeasure::metre());
+    let conversion = match projection {
+        42001 => {
+            if !(-180.0..180.0).contains(&longitude) {
+                return Err(invalid());
+            }
+            let zone = ((longitude + 180.0) / 6.0).floor() as i32 + 1;
+            utm_zone_conversion(zone, latitude >= 0.0)
+        }
+        42002 => {
+            let false_northing = if latitude >= 0.0 { 0.0 } else { 10_000_000.0 };
+            conversion_from_method_code(
+                9807,
+                vec![
+                    degree(0.0),
+                    degree(longitude),
+                    Measure::new(0.9996, UnitOfMeasure::scale_unity()),
+                    metre(500_000.0),
+                    metre(false_northing),
+                ],
+            )
+        }
+        42003 => conversion_from_method_code(
+            9840,
+            vec![degree(latitude), degree(longitude), metre(0.0), metre(0.0)],
+        ),
+        // Conversion::createEquidistantCylindrical passes a latitude of natural origin of 0
+        42004 => conversion_from_method_code(
+            1028,
+            vec![
+                degree(latitude),
+                degree(0.0),
+                degree(longitude),
+                metre(0.0),
+                metre(0.0),
+            ],
+        ),
+        WMS_AUTO_MOLLWEIDE => conversion_from_method_name(
+            "Mollweide",
+            vec![degree(longitude), metre(0.0), metre(0.0)],
+        ),
+        _ => return Err(invalid()),
+    };
+    if ![9001, 9002, 9003].contains(&units) {
+        return Err(invalid());
+    }
+    let unit = create_unit_of_measure(units as u32)?;
+    Ok(Crs::Projected(ProjectedCrs {
+        name: "unknown".to_string(),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        deprecated: false,
+        base_crs: Box::new(wgs84_geographic_crs()),
+        conversion,
+        coordinate_system: easting_northing(&unit),
+        coordinate_system_is_implicit: false,
+        wkt1_compound_form: None,
+    }))
+}
+
 pub fn create_coordinate_reference_system_from_urn(text: &str) -> Result<Crs, Error> {
     // io.cpp createFromUserInput and createFromURNPart for the URN of a CRS
     let urn = text.trim_start_matches([' ', '\t', '\r', '\n']);
@@ -1707,9 +1926,8 @@ pub fn create_coordinate_reference_system_from_urn(text: &str) -> Result<Crs, Er
             .get(..4)
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("AUTO"));
     if is_wms_auto {
-        return Err(Error::UnsupportedCrs(format!(
-            "{urn}: the WMS AUTO projections of io.cpp importFromWMSAUTO are not ported"
-        )));
+        let after_auto = &urn[urn.find(":AUTO").map_or(urn.len(), |start| start + 5)..];
+        return wms_auto_crs(&after_auto.replace(':', ","));
     }
     let invalid = |reason: String| cannot_build("CRS", urn, reason);
     let Some(part) = ogc_urn_part(urn) else {
@@ -2524,14 +2742,14 @@ fn fix_steps(
     Ok(())
 }
 
-fn chain_step(step: &OperationStep<'_>) -> Result<ChainStep, Error> {
+fn chain_step(step: &OperationStep<'_>, grid_names: GridNames) -> Result<ChainStep, Error> {
     let chain_step = match step.reference {
         StepReference::Conversion(code) => ChainStep::Conversion {
             conversion: create_conversion(code)?,
             crs: None,
         },
         StepReference::Operation(code) => {
-            let built = create_operation_with_known_inverse(code)?;
+            let built = create_operation_with_known_inverse(code, grid_names)?;
             if matches!(built.operation, CoordinateOperation::Concatenated(_)) {
                 return Err(cannot_build(
                     "concatenated operation step",
@@ -2574,6 +2792,7 @@ fn summed_accuracy(steps: &[CoordinateOperation]) -> Vec<String> {
 fn concatenated_operation(
     record: &OperationRecord<'static>,
     record_steps: &[OperationStep<'_>],
+    grid_names: GridNames,
 ) -> Result<ConcatenatedOperation, Error> {
     let code = record.code;
     let explicit_directions = record_steps
@@ -2585,7 +2804,7 @@ fn concatenated_operation(
     }
     let mut chain = record_steps
         .iter()
-        .map(chain_step)
+        .map(|step| chain_step(step, grid_names))
         .collect::<Result<Vec<_>, Error>>()?;
     let source_crs = shared_coordinate_reference_system_of(record.source_crs_code)?;
     let target_crs = shared_coordinate_reference_system_of(record.target_crs_code)?;

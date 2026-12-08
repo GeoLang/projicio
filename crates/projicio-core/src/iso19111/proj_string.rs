@@ -1886,8 +1886,13 @@ fn utm_conversion(step: &Step) -> Result<Conversion, Error> {
     if !(1..=60).contains(&zone) {
         return Err(unsupported("invalid UTM zone number"));
     }
-    let false_northing = if step.has("south") { 10_000_000.0 } else { 0.0 };
-    Ok(identified(conversion_from_method_code(
+    Ok(utm_zone_conversion(zone, !step.has("south")))
+}
+
+pub(in crate::iso19111) fn utm_zone_conversion(zone: i32, north: bool) -> Conversion {
+    // Conversion::createUTM
+    let false_northing = if north { 0.0 } else { 10_000_000.0 };
+    identified(conversion_from_method_code(
         9807,
         vec![
             Measure::new(0.0, UnitOfMeasure::degree()),
@@ -1896,7 +1901,7 @@ fn utm_conversion(step: &Step) -> Result<Conversion, Error> {
             metre(500_000.0),
             metre(false_northing),
         ],
-    )))
+    ))
 }
 
 // from_epsg_method has no projection for Mercator (Spherical)

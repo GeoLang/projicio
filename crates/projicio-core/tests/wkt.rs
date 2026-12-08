@@ -1,10 +1,10 @@
-use projicio_core::Error;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
 use projicio_core::iso19111::common::UnitOfMeasure;
 use projicio_core::iso19111::coordinate_system::AxisDirection;
 use projicio_core::iso19111::datum::{EllipsoidShape, GeodeticDatum, VerticalDatum};
 use projicio_core::iso19111::operation::ParameterValue;
 use projicio_core::iso19111::{Criterion, Crs, ProjectedCrs, WktDialect, WktLayout};
+use projicio_core::{Coord3d, Error, Transform};
 
 struct Fixture {
     code: &'static str,
@@ -748,10 +748,17 @@ const WKT1_GEOGRAPHIC_WITH_PROJ4_EXTENSION: &str = concat!(
 );
 
 #[test]
-fn proj4_extension_the_model_cannot_hold_is_refused() {
-    let err = Crs::from_wkt(WKT1_GEOGRAPHIC_WITH_PROJ4_EXTENSION).unwrap_err();
-    assert!(matches!(err, Error::UnsupportedCrs(_)), "{err}");
-    assert!(err.to_string().contains("EXTENSION PROJ4"), "{err}");
+fn geographic_proj4_extension_writes_back_to_wkt1_only() {
+    let crs = Crs::from_wkt(WKT1_GEOGRAPHIC_WITH_PROJ4_EXTENSION).unwrap();
+    assert_eq!(
+        crs.to_wkt(WktDialect::Wkt1Gdal, WktLayout::MultiLine)
+            .unwrap(),
+        WKT1_GEOGRAPHIC_WITH_PROJ4_EXTENSION
+    );
+    for dialect in [WktDialect::Wkt2_2019, WktDialect::Wkt1Esri] {
+        let wkt = crs.to_wkt(dialect, WktLayout::SingleLine).unwrap();
+        assert!(!wkt.contains("EXTENSION"), "{wkt}");
+    }
 }
 
 // PROJ test/unit/test_io.cpp wkt_parse.dynamic_geodetic_reference_frame_with_model
@@ -1854,4 +1861,50 @@ fn ordinal_coordinate_system_reads_and_writes_as_projinfo_does() {
         from_wkt.to_projjson(),
         projinfo_text(ORDINAL_BIN_GRID_PROJJSON)
     );
+}
+
+#[test]
+fn wkt1_proj4_extensions_read_as_projinfo_reads_them() {
+    // proj990.sh projinfo -o WKT1_GDAL on +proj=longlat +lon_wrap, +proj=geocent +lon_0, tmerc and utm +approx and lsat, then projinfo -o WKT2_2019 --single-line on each WKT1
+    let expected = [
+        (
+            r#"GEOGCS["unknown",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],AUTHORITY["EPSG","6326"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],EXTENSION["PROJ4","+proj=longlat +datum=WGS84 +lon_wrap=180"]]"#,
+            r#"GEOGCRS["unknown",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]],ID["EPSG",6326]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8901]],CS[ellipsoidal,2],AXIS["longitude",east,ORDER[1],ANGLEUNIT["degree",0.0174532925199433,ID["EPSG",9122]]],AXIS["latitude",north,ORDER[2],ANGLEUNIT["degree",0.0174532925199433,ID["EPSG",9122]]],REMARK["PROJ CRS string: +proj=longlat +datum=WGS84 +lon_wrap=180"]]"#,
+        ),
+        (
+            r#"GEOCCS["unknown",DATUM["Unknown based on GRS 1980 ellipsoid",SPHEROID["GRS 1980",6378137,298.257222101,AUTHORITY["EPSG","7019"]]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Geocentric X",OTHER],AXIS["Geocentric Y",OTHER],AXIS["Geocentric Z",NORTH],EXTENSION["PROJ4","+proj=geocent +ellps=GRS80 +lon_0=5"]]"#,
+            r#"GEODCRS["unknown",DATUM["Unknown based on GRS 1980 ellipsoid",ELLIPSOID["GRS 1980",6378137,298.257222101,LENGTHUNIT["metre",1],ID["EPSG",7019]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8901]],CS[Cartesian,3],AXIS["(X)",geocentricX,ORDER[1],LENGTHUNIT["metre",1,ID["EPSG",9001]]],AXIS["(Y)",geocentricY,ORDER[2],LENGTHUNIT["metre",1,ID["EPSG",9001]]],AXIS["(Z)",geocentricZ,ORDER[3],LENGTHUNIT["metre",1,ID["EPSG",9001]]],REMARK["PROJ CRS string: +proj=geocent +ellps=GRS80 +lon_0=5"]]"#,
+        ),
+        (
+            r#"PROJCS["unknown",GEOGCS["unknown",DATUM["Unknown based on GRS 1980 ellipsoid",SPHEROID["GRS 1980",6378137,298.257222101,AUTHORITY["EPSG","7019"]]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",9],PARAMETER["scale_factor",1],PARAMETER["false_easting",0],PARAMETER["false_northing",0],UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Easting",EAST],AXIS["Northing",NORTH],EXTENSION["PROJ4","+proj=tmerc +approx +lat_0=0 +lon_0=9 +k=1 +x_0=0 +y_0=0 +ellps=GRS80 +units=m +no_defs"]]"#,
+            r#"PROJCRS["unknown",BASEGEOGCRS["unknown",DATUM["Unknown based on GRS 1980 ellipsoid",ELLIPSOID["GRS 1980",6378137,298.257222101,LENGTHUNIT["metre",1],ID["EPSG",7019]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8901]]],CONVERSION["unknown",METHOD["Transverse Mercator",ID["EPSG",9807]],PARAMETER["Latitude of natural origin",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8801]],PARAMETER["Longitude of natural origin",9,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8802]],PARAMETER["Scale factor at natural origin",1,SCALEUNIT["unity",1],ID["EPSG",8805]],PARAMETER["False easting",0,LENGTHUNIT["metre",1],ID["EPSG",8806]],PARAMETER["False northing",0,LENGTHUNIT["metre",1],ID["EPSG",8807]]],CS[Cartesian,2],AXIS["(E)",east,ORDER[1],LENGTHUNIT["metre",1,ID["EPSG",9001]]],AXIS["(N)",north,ORDER[2],LENGTHUNIT["metre",1,ID["EPSG",9001]]],REMARK["PROJ CRS string: +proj=tmerc +approx +lat_0=0 +lon_0=9 +k=1 +x_0=0 +y_0=0 +ellps=GRS80 +units=m +no_defs"]]"#,
+        ),
+        (
+            r#"PROJCS["unknown",GEOGCS["unknown",DATUM["Unknown based on GRS 1980 ellipsoid",SPHEROID["GRS 1980",6378137,298.257222101,AUTHORITY["EPSG","7019"]]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",9],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",0],UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Easting",EAST],AXIS["Northing",NORTH],EXTENSION["PROJ4","+proj=utm +zone=32 +approx +ellps=GRS80"]]"#,
+            r#"PROJCRS["unknown",BASEGEOGCRS["unknown",DATUM["Unknown based on GRS 1980 ellipsoid",ELLIPSOID["GRS 1980",6378137,298.257222101,LENGTHUNIT["metre",1],ID["EPSG",7019]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8901]]],CONVERSION["UTM zone 32N",METHOD["Transverse Mercator",ID["EPSG",9807]],PARAMETER["Latitude of natural origin",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8801]],PARAMETER["Longitude of natural origin",9,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8802]],PARAMETER["Scale factor at natural origin",0.9996,SCALEUNIT["unity",1],ID["EPSG",8805]],PARAMETER["False easting",500000,LENGTHUNIT["metre",1],ID["EPSG",8806]],PARAMETER["False northing",0,LENGTHUNIT["metre",1],ID["EPSG",8807]],ID["EPSG",16032]],CS[Cartesian,2],AXIS["(E)",east,ORDER[1],LENGTHUNIT["metre",1,ID["EPSG",9001]]],AXIS["(N)",north,ORDER[2],LENGTHUNIT["metre",1,ID["EPSG",9001]]],REMARK["PROJ CRS string: +proj=utm +zone=32 +approx +ellps=GRS80"]]"#,
+        ),
+        (
+            r#"PROJCS["unknown",GEOGCS["unknown",DATUM["Unknown based on GRS 1980 ellipsoid",SPHEROID["GRS 1980",6378137,298.257222101,AUTHORITY["EPSG","7019"]]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]]],PROJECTION["custom_proj4"],UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Easting",EAST],AXIS["Northing",NORTH],EXTENSION["PROJ4","+proj=lsat +lsat=5 +path=10 +ellps=GRS80"]]"#,
+            r#"PROJCRS["unknown",BASEGEOGCRS["unknown",DATUM["Unknown based on GRS 1980 ellipsoid",ELLIPSOID["GRS 1980",6378137,298.257222101,LENGTHUNIT["metre",1],ID["EPSG",7019]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8901]]],CONVERSION["unknown",METHOD["PROJ lsat"],PARAMETER["lsat",5,SCALEUNIT["unity",1,ID["EPSG",9201]]],PARAMETER["path",10,SCALEUNIT["unity",1,ID["EPSG",9201]]]],CS[Cartesian,2],AXIS["(E)",east,ORDER[1],LENGTHUNIT["metre",1,ID["EPSG",9001]]],AXIS["(N)",north,ORDER[2],LENGTHUNIT["metre",1,ID["EPSG",9001]]],REMARK["PROJ CRS string: +proj=lsat +lsat=5 +path=10 +ellps=GRS80"]]"#,
+        ),
+    ];
+    for (wkt1, wkt2) in expected {
+        let crs = Crs::from_wkt(wkt1).unwrap_or_else(|error| panic!("{wkt1}: {error}"));
+        assert_eq!(
+            crs.to_wkt(WktDialect::Wkt2_2019, WktLayout::SingleLine)
+                .unwrap(),
+            wkt2
+        );
+    }
+}
+
+#[test]
+fn operations_from_wkt1_with_a_proj4_extension_run_it() {
+    // echo "12 47" | proj990.sh cs2cs -d 6 EPSG:4258 "proj=tmerc approx lon_0=9 ellps=GRS80 type=crs" prints 4445792.388695 1672307.202519
+    let wkt1 = r#"PROJCS["unknown",GEOGCS["unknown",DATUM["Unknown based on GRS 1980 ellipsoid",SPHEROID["GRS 1980",6378137,298.257222101,AUTHORITY["EPSG","7019"]]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",9],PARAMETER["scale_factor",1],PARAMETER["false_easting",0],PARAMETER["false_northing",0],UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Easting",EAST],AXIS["Northing",NORTH],EXTENSION["PROJ4","+proj=tmerc +approx +lat_0=0 +lon_0=9 +k=1 +x_0=0 +y_0=0 +ellps=GRS80 +units=m +no_defs"]]"#;
+    let point = Transform::new("EPSG:4258", wkt1)
+        .and_then(|transform| transform.convert(Coord3d::new(47.0, 12.0, 0.0)))
+        .unwrap();
+    assert!((point.x - 4445792.388695).abs() < 1e-6, "{point:?}");
+    assert!((point.y - 1672307.202519).abs() < 1e-6, "{point:?}");
 }

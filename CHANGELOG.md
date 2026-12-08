@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-08: `Crs::from_wkt` reads `EXTENSION["PROJ4",...]` on GEOGCS, GEOCCS and PROJCS as
+  PROJ 9.9.0's io.cpp does, where it raised. The CRS keeps the PROJ string in its remarks,
+  and a PROJCS takes its conversion from the projected CRS the string defines, so a WKT1
+  export reads back and runs as the PROJ string does. Only `+proj=ob_tran` with a
+  geographic `+o_proj` raises, as a DerivedGeographicCRS, where every `+o_proj=l...` did.
 - 2026-12-08: `Crs::from_proj_string_with_proj4_init_rules` and `CrsToCrsOptions {
   proj4_init_rules: true }` read `+init=epsg:` and `+init=IGNF:` CRSs as PROJ 9.9.0's io.cpp
   does under the PROJ.4 init rules: the registry CRS under the title, in longitude, latitude
@@ -25,7 +30,6 @@ All notable changes to this project will be documented in this file.
 - 2026-12-08: `+proj=tmerc +approx` reads as PROJ's approximate Transverse Mercator and runs
   the Evenden-Snyder series, and WKT1 writes it as `EXTENSION["PROJ4",...]`. `+proj=utm
   +approx` keeps `+approx` in the PROJ string extension, as PROJ does.
-
 - 2026-12-03: The PROJ string deformation and xyzgridshift steps take a `+grids` list, as
   PROJ 9.9.0's deformation.cpp and xyzgridshift.cpp do: each point uses the first grid that
   covers it, `@` marks a grid that may be missing and `null` gives no shift.

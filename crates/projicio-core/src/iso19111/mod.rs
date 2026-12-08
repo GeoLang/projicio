@@ -40,6 +40,7 @@ pub(crate) use identify::{NameSearch, NameTable, first_epsg_geographic_crs_named
 pub(crate) use proj_string::words;
 pub(crate) use proj_string::{
     dmstor, proj_name_has_epsg_method, proj_prime_meridian_definition, proj_string_extension,
+    remarks_with_proj_string_extension,
 };
 pub(crate) use wkt::{
     ProjectionByName, as_double, mapping_for_method, method_epsg_code, nadgrids_filename,

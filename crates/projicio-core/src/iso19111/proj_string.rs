@@ -2414,6 +2414,17 @@ fn proj_string_kept(step: &Step) -> String {
     })
 }
 
+pub(crate) fn remarks_with_proj_string_extension(remarks: &str, extension: &str) -> String {
+    // crs.cpp CRS::setProperties puts EXTENSION_PROJ4 before the remarks, unless they already hold a PROJ string
+    if remarks.contains(PROJ_CRS_STRING_PREFIX) {
+        return remarks.to_string();
+    }
+    if remarks.is_empty() {
+        return format!("{PROJ_CRS_STRING_PREFIX}{extension}");
+    }
+    format!("{PROJ_CRS_STRING_PREFIX}{extension}. {remarks}")
+}
+
 pub(crate) fn proj_string_extension(remarks: &str) -> Option<&str> {
     // crs.cpp CRS::setProperties reads EXTENSION_PROJ4 back from the remarks, up to ". " or their end
     let start = remarks.find(PROJ_CRS_STRING_PREFIX)? + PROJ_CRS_STRING_PREFIX.len();

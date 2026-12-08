@@ -68,6 +68,7 @@ use crate::iso19111::operation::{
     ParameterValue, Transformation,
 };
 use crate::iso19111::projjson::bound_crs_transformation_source;
+use crate::iso19111::remarks_with_proj_string_extension;
 
 // io.cpp MAX_PROPERTY_SIZE, the number of property maps one WKT may build
 const MAX_PROPERTY_COUNT: usize = 1024;
@@ -466,8 +467,14 @@ impl Parser {
             return self.apply_horizontal_bound_crs_parameters(crs).map(Some);
         }
         if is_keyword(name, &["PROJCS", "PROJCRS", "PROJECTEDCRS"]) {
-            let ob_tran = extension_proj4(node)
-                .is_some_and(|proj_string| proj_string.starts_with("+proj=ob_tran +o_proj=l"));
+            // io.cpp reads these as a DerivedGeographicCRS
+            let ob_tran = extension_proj4(node).is_some_and(|proj_string| {
+                ["longlat", "lonlat", "latlong", "latlon"]
+                    .iter()
+                    .any(|geographic| {
+                        proj_string.starts_with(&format!("+proj=ob_tran +o_proj={geographic}"))
+                    })
+            });
             if ob_tran {
                 return Err(unsupported("DerivedGeographicCRS"));
             }
@@ -1935,7 +1942,7 @@ impl Parser {
             return Err(parse_error("Datum and DatumEnsemble should not be defined"));
         }
         // built first so that an ESRI name marks the WKT as ESRI before the prime meridian
-        let properties = self.build_properties(node, true)?;
+        let mut properties = self.build_properties(node, true)?;
         let dynamic_node = node.look_for_child(&["DYNAMIC"]);
         let cs_node = node.look_for_child(&["CS"]);
         if cs_node.is_none()
@@ -1965,8 +1972,9 @@ impl Parser {
         if angular_unit.name.is_empty() {
             angular_unit = prime_meridian.longitude.unit.clone();
         }
-        if extension_proj4(node).is_some() {
-            return Err(unsupported("EXTENSION PROJ4 on a geodetic CRS"));
+        if let Some(extension) = extension_proj4(node) {
+            properties.remarks =
+                remarks_with_proj_string_extension(&properties.remarks, &extension);
         }
         let coordinate_system_is_implicit = node.look_for_child(&["AXIS"]).is_none();
 
@@ -2288,9 +2296,20 @@ impl Parser {
                 return Ok(conversion);
             }
             try_to_identify_wkt1_method = false;
-        } else if extension_proj4(projected_node).is_some() {
-            // TODO: PROJ builds the conversion from the PROJ string of the EXTENSION node
-            return Err(unsupported("EXTENSION PROJ4 on a projected CRS"));
+        } else if let Some(proj_string) =
+            extension_proj4(projected_node).filter(|text| text.starts_with("+proj="))
+        {
+            // io.cpp buildProjection takes the conversion of a projected CRS the extension defines, and reads the PROJECTION node when PROJ cannot build the extension
+            let crs_proj_string = if proj_string.contains(" +type=crs") {
+                proj_string
+            } else {
+                format!("{proj_string} +type=crs")
+            };
+            match Crs::from_proj_string(&crs_proj_string) {
+                Ok(Crs::Projected(projected)) => return Ok(projected.conversion),
+                Ok(_) | Err(Error::Proj { .. }) => {}
+                Err(error) => return Err(error),
+            }
         }
 
         let mut mapping = if try_to_identify_wkt1_method {
@@ -2737,13 +2756,14 @@ impl Parser {
             base.identifiers.clear();
             base.deprecated = false;
         }
-        if extension_proj4(node).is_some() && !web_mercator_extension {
-            return Err(unsupported("EXTENSION PROJ4 on a projected CRS"));
-        }
+        let remarks = match extension_proj4(node) {
+            Some(extension) => remarks_with_proj_string_extension(&properties.remarks, &extension),
+            None => properties.remarks,
+        };
         Ok(ProjectedCrs {
             name: properties.name,
             identifiers: properties.identifiers,
-            remarks: properties.remarks,
+            remarks,
             domains: properties.domains,
             deprecated: properties.deprecated,
             base_crs: Box::new(base),

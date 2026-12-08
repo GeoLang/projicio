@@ -7,7 +7,7 @@ use super::candidate::{
     is_null_transformation, operations_strictly_equivalent,
 };
 use super::context::{GridAvailabilityUse, OperationContext};
-use super::execution::{pipeline_key, proj_string_export};
+use super::execution::{pipeline_key, proj_string_export, runs_at_coordinate_epoch};
 use super::extent::{AreaOfUse, pseudo_area};
 use crate::horizontal_shift_grid::NULL_GRID;
 use crate::iso19111::CoordinateOperation;
@@ -283,7 +283,8 @@ fn characteristics(
     Characteristics {
         area,
         accuracy: operation.accuracy_or_unknown(),
-        proj_exportable: proj_string.exportable,
+        proj_exportable: proj_string.exportable
+            && runs_at_coordinate_epoch(operation, context.coordinate_epoch),
         has_grids,
         grids_available,
         grids_known,

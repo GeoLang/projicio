@@ -10,7 +10,7 @@ use projicio_core::iso19111::Crs;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
 use projicio_core::operation_factory::{
     CandidateOperation, CandidateOperations, CrsToCrsOptions, GridAvailabilityUse,
-    crs_to_crs_operations,
+    crs_to_crs_operations, proj_string_text,
 };
 use projicio_core::registry::OperationCode;
 use projicio_core::{Coord3d, Error, GeodeticCoord, Transform};
@@ -772,5 +772,65 @@ fn transform_from_egm96_height_takes_the_operation_axis_order_as_proj_normalizes
     assert_close(
         transform_point(&t, CS2CS_4979_5773),
         [longitude, latitude, height],
+    );
+}
+
+#[test]
+fn grid_step_between_vertical_crss_reads_the_carried_geographic_position_where_proj_stops_on_mismatched_units()
+ {
+    let Some(directory) = installed_proj_data(&[
+        "at_bev_GEOID_GRS80_Oesterreich.tif",
+        "at_bev_GV_Hoehengrid_V1.tif",
+    ]) else {
+        return;
+    };
+    let operation = CandidateOperation::from_registry(OperationCode::Epsg(11505)).unwrap();
+    register_grids_of(directory, &[&operation]);
+    // projinfo -k operation EPSG:11505 -o PROJ -q --single-line with the second vgridshift moved before the steps back to degrees, and cs2cs EPSG:4937 EPSG:5778, which picks EPSG:11505, prints "Mismatched units between step 4 and 5"
+    let pipeline = "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=vgridshift +grids=at_bev_GEOID_GRS80_Oesterreich.tif +multiplier=1 +step +inv +proj=vgridshift +grids=at_bev_GV_Hoehengrid_V1.tif +multiplier=1 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1";
+    assert_eq!(proj_string_text(operation.operation()).unwrap(), pipeline);
+    // cct -d 9 on that pipeline at 47.5 14 500 and 48.2 16.37 300
+    assert_close(
+        operation.convert([47.5, 14.0, 500.0]).unwrap(),
+        [47.5, 14.0, 452.238_948_524],
+    );
+    assert_close(
+        operation.convert([48.2, 16.37, 300.0]).unwrap(),
+        [48.2, 16.37, 255.812_526_654],
+    );
+}
+
+#[test]
+fn geographic_3d_to_depth_gtx_runs_as_the_negated_geoid_height_where_projinfo_refuses_it() {
+    let Some(directory) = installed_proj_data(&["nl_nsgi_nllat2018.tif"]) else {
+        return;
+    };
+    let operation = CandidateOperation::from_registry(OperationCode::Epsg(12217)).unwrap();
+    register_grids_of(directory, &[&operation]);
+    // projinfo -k operation EPSG:12218 -o PROJ -q --single-line, for the Geog3D to Geog2D+Depth (gtx) operation on the same grid
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=vgridshift +grids=nl_nsgi_nllat2018.tif +multiplier=1 +step +proj=axisswap +order=1,2,-3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+    );
+    // projinfo -k operation EPSG:12217 -o PROJ fails with "Unimplemented", and echo 4 53 10 | cct -d 9 -I +proj=vgridshift +grids=nl_nsgi_nllat2018.tif +multiplier=1, the geoid height step, prints the height -31.180999756
+    assert_close(
+        operation.convert([53.0, 4.0, 10.0]).unwrap(),
+        [53.0, 4.0, 31.180_999_756],
+    );
+}
+
+#[test]
+fn geographic_3d_to_depth_txt_runs_as_the_negated_geoid_height_where_projinfo_refuses_it() {
+    let Some(directory) = installed_proj_data(&["nl_nsgi_nllat2018.tif"]) else {
+        return;
+    };
+    // proj-data has no grid for EPSG:10680's BSCD2000.txt, so the Dutch LAT grid stands in for it
+    horizontal_shift_grid::register_file("BSCD2000.txt", directory.join("nl_nsgi_nllat2018.tif"))
+        .unwrap();
+    let operation = CandidateOperation::from_registry(OperationCode::Epsg(10680)).unwrap();
+    // projinfo -k operation EPSG:10680 -o PROJ fails with "Unimplemented", and echo 4 53 10 | cct -d 9 -I +proj=vgridshift +grids=nl_nsgi_nllat2018.tif +multiplier=1 prints the height -31.180999756
+    assert_close(
+        operation.convert([53.0, 4.0, 10.0]).unwrap(),
+        [53.0, 4.0, 31.180_999_756],
     );
 }

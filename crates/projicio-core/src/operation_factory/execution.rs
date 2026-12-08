@@ -20,7 +20,8 @@ pub(crate) use proj_string_steps::{
 use super::candidate::{CandidateOperation, INVERSE_OF, inverse_step, steps_of};
 use crate::datum_transformation::{
     DatumTransformation, GeocentricConversion, GeodeticCoord, Helmert,
-    geocentric_transformation_from_epsg_method, transformation_from_epsg_method,
+    geocentric_transformation_from_epsg_method, is_at_reference_epoch,
+    transformation_from_epsg_method,
 };
 use crate::horizontal_shift_grid::{
     HeightOffset, InterpolationCrs, TinShift, VerticalGridMethod,
@@ -28,7 +29,9 @@ use crate::horizontal_shift_grid::{
     interpolation_crs_side, is_vertical_grid_method, tin_shift, vertical_method_and_grid_file,
 };
 use crate::iso19111::common::{Measure, UnitOfMeasure};
-use crate::iso19111::coordinate_operation::{PARAMETER_TIN_OFFSET_FILE, inverse_method};
+use crate::iso19111::coordinate_operation::{
+    PARAMETER_TIN_OFFSET_FILE, PARAMETER_TRANSFORMATION_REFERENCE_EPOCH, inverse_method,
+};
 use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystem, CoordinateSystemAxis};
 use crate::iso19111::datum::GeodeticDatum;
 use crate::iso19111::metadata::is_equivalent_name;
@@ -71,8 +74,6 @@ const HORIZONTAL_GRID_METHODS: [i32; 5] = [
     METHOD_NADCON5_2D,
     METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN,
 ];
-// singleoperation.cpp writes no PROJ string for the time-specific Helmert methods
-const TRANSFORMATION_METHODS_WITHOUT_PROJ: [i32; 2] = [1065, 1066];
 // PROJ 9.9 has no projection for these conversion methods
 const CONVERSION_METHODS_WITHOUT_PROJ: [i32; 5] = [9816, 9817, 9826, 9828, 9830];
 
@@ -943,8 +944,9 @@ fn adjacent_steps_cancel(previous: &ExecutableStep, current: &ExecutableStep) ->
 
 fn proj_optimized(mut steps: Vec<ExecutableStep>) -> Vec<ExecutableStep> {
     // io.cpp PROJStringFormatter::toString removes zero helmert steps first, then scans adjacent pairs from the left, stepping back one after each removal
+    // a zero time-specific Helmert stays, as it still refuses a point at another coordinate epoch
     steps.retain(|step| {
-        !matches!(step, ExecutableStep::Helmert { helmert, .. } if helmert.proj_removes_step())
+        !matches!(step, ExecutableStep::Helmert { helmert, .. } if helmert.proj_removes_step() && !helmert.is_time_specific())
     });
     let mut current = 1;
     while current < steps.len() {
@@ -960,9 +962,13 @@ fn proj_optimized(mut steps: Vec<ExecutableStep>) -> Vec<ExecutableStep> {
 
 impl ExecutionPlan {
     pub(crate) fn new(candidate: &CandidateOperation) -> Result<Self, NotExecutable> {
+        let operations = flattened_steps(&candidate.operation);
         let mut steps = Vec::new();
-        for step in flattened_steps(&candidate.operation) {
-            steps.extend(compile_step(step, GridPosition::StepCrs)?);
+        for (index, step) in operations.iter().enumerate() {
+            steps.extend(compile_step(
+                step,
+                concatenated_step_position(&operations, index),
+            )?);
         }
         let projects_beside_other_units = steps.iter().any(|step| {
             matches!(
@@ -989,6 +995,56 @@ impl ExecutionPlan {
 
     pub(crate) fn run(&self, point: [f64; 3], epoch: Option<f64>) -> Result<[f64; 3], Error> {
         run_steps(&self.steps, point, epoch)
+    }
+}
+
+const TIME_SPECIFIC_HELMERT_METHODS: [i32; 2] = [1065, 1066];
+
+pub(crate) fn runs_at_coordinate_epoch(
+    candidate: &CandidateOperation,
+    coordinate_epoch: Option<f64>,
+) -> bool {
+    let Some(epoch) = coordinate_epoch else {
+        return true;
+    };
+    flattened_steps(&candidate.operation).iter().all(|step| {
+        let CoordinateOperation::Transformation(transformation) = step else {
+            return true;
+        };
+        let time_specific = transformation_method_code(transformation)
+            .is_ok_and(|method| TIME_SPECIFIC_HELMERT_METHODS.contains(&method.code));
+        if !time_specific {
+            return true;
+        }
+        parameter_measure(
+            &transformation.parameter_values,
+            PARAMETER_TRANSFORMATION_REFERENCE_EPOCH,
+        )
+        .is_ok_and(|reference| is_at_reference_epoch(reference.si_value(), epoch))
+    })
+}
+
+fn concatenated_step_position<'a>(
+    operations: &[&'a CoordinateOperation],
+    index: usize,
+) -> GridPosition<'a> {
+    let operation = operations[index];
+    let is_vertical = |crs: &Crs| matches!(crs, Crs::Vertical(_) | Crs::DerivedVertical(_));
+    let vertical_grid_between_vertical_crss = is_vertical(operation.source_crs())
+        && is_vertical(operation.target_crs())
+        && vertical_grid_file(operation).is_some();
+    if !vertical_grid_between_vertical_crss {
+        return GridPosition::StepCrs;
+    }
+    // PROJ 9.9.0 writes such a step's vgridshift after the previous step's conversion back to degrees and stops on mismatched units, as for EPSG:11505
+    let carried = operations[..index]
+        .iter()
+        .rev()
+        .flat_map(|step| [step.target_crs(), step.source_crs()])
+        .find(|crs| matches!(**crs, Crs::Geographic(_)));
+    match carried {
+        Some(crs) => GridPosition::CarriedGeographic(crs),
+        None => GridPosition::StepCrs,
     }
 }
 
@@ -1148,10 +1204,10 @@ fn method_code_with_proj_names(
     parameter_count: usize,
 ) -> Result<MethodCode, NotExecutable> {
     if let Some(code) = proj_helmert_method_code(method, parameter_count) {
-        // singleoperation.cpp writes the Helmert it matches forward, "Inverse of" or not
+        // singleoperation.cpp writes a parsed "Inverse of" Helmert forward, so PROJ runs it in the wrong direction
         return Ok(MethodCode {
             code,
-            inverse: false,
+            inverse: method.name.starts_with(INVERSE_OF),
         });
     }
     if method.identifiers.is_empty() {
@@ -1879,12 +1935,6 @@ fn compile_transformation(
         Err(_) if !grids.is_empty() => return Err(missing_grid(&grids)),
         Err(error) => return Err(error),
     };
-    if TRANSFORMATION_METHODS_WITHOUT_PROJ.contains(&method.code) {
-        return Err(NotExecutable::without_proj(format!(
-            "EPSG method {} has no PROJ implementation",
-            method.code
-        )));
-    }
     let (source, target) = (&*transformation.source_crs, &*transformation.target_crs);
     if let Some(step) = compile_generic(&method, parameter_values, source, target)? {
         return Ok(vec![step]);
@@ -3402,11 +3452,24 @@ mod tests {
     }
 
     #[test]
-    fn time_specific_helmert_has_no_proj_implementation() {
-        assert_eq!(
-            plan_error(7702).kind,
-            NotExecutableKind::NoProjImplementation
+    fn time_specific_helmert_runs_as_the_seven_parameter_helmert_at_its_reference_epoch() {
+        let registered = || CandidateOperation::from_registry(OperationCode::Epsg(7702)).unwrap();
+        let operation = registered();
+        // projinfo -k operation EPSG:7702 -o PROJ fails with "Unimplemented", and projinfo -o PROJ -q --single-line on its PROJJSON under the method Coordinate Frame rotation (geocen), EPSG:1032, without the reference epoch writes this
+        let helmert = "+proj=helmert +x=-1.07 +y=-0.03 +z=0.02 +rx=0 +ry=0 +rz=-0.13 +s=-0.22 +convention=coordinate_frame";
+        assert_eq!(proj_string_text(operation.operation()).unwrap(), helmert);
+        // cct -d 6 on that string at -4646854 2553300 -3534542, and with -I for the inverse
+        let point = [-4_646_854.0, 2_553_300.0, -3_534_542.0];
+        let forward = [-4_646_855.656_929, 2_553_296.479_559, -3_534_541.202_401];
+        assert_converts_3d(&operation, point, forward);
+        assert_converts_3d(
+            &operation.inverse().unwrap(),
+            point,
+            [-4_646_852.343_070, 2_553_303.520_442, -3_534_542.797_599],
         );
+        // proj.db gives EPSG:7702 the transformation reference epoch 2002.0
+        assert_converts_3d(&registered().at_epoch(2002.0), point, forward);
+        assert!(registered().at_epoch(2025.0).convert(point).is_err());
     }
 
     fn seismic_bin_grid_fixture(file_name: &str) -> CandidateOperation {
@@ -3536,6 +3599,75 @@ mod tests {
             &operation.inverse().unwrap(),
             [1095.91, 2201.78, 40.19],
             [100.000_000_960, 199.999_997_979, 9.999_000_101],
+        );
+    }
+
+    fn parsed_inverse_fixture(file_name: &str) -> CandidateOperation {
+        let path = format!("{}/tests/data/{file_name}", env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(path).unwrap();
+        CandidateOperation::new(CoordinateOperation::from_projjson(&text).unwrap())
+    }
+
+    #[test]
+    fn parsed_inverse_of_runs_as_cct_inverts_the_forward_operation_where_projinfo_refuses_it() {
+        // from crates/projicio-core, projinfo @tests/data/<file> -o PROJ fails with "Unimplemented" for each file
+        let cases = [
+            // cct -I -d 9 $(projinfo -k operation EPSG:15857 -o PROJ -q --single-line) at 400000 2000000 0
+            (
+                "parsed_inverse_operations/affine_epsg_15857.json",
+                [400_000.0, 2_000_000.0, 0.0],
+                [400_283.399_215_290, 1_999_725.871_838_89, 0.0],
+            ),
+            // cct -I -d 9 $(projinfo -k operation EPSG:3929 -o PROJ -q --single-line) at 450000 100000 0
+            (
+                "parsed_inverse_operations/similarity_epsg_3929.json",
+                [450_000.0, 100_000.0, 0.0],
+                [450_371.332_248_243, 99_513.083_536_718, 0.0],
+            ),
+            // cct -I -d 9 $(projinfo -o PROJ -q --single-line @tests/data/seismic_bin_grid/i_equals_j_plus_90.json) at 1 1 0
+            (
+                "parsed_inverse_operations/seismic_bin_grid_i_equals_j_plus_90.json",
+                [1.0, 1.0, 0.0],
+                [456_780.999_999_996, 5_836_722.999_999_993, 0.0],
+            ),
+            // cct -I -d 9 $(projinfo -o PROJ -q --single-line @tests/data/affine_3d/engineering_to_engineering.json) at 1095.91 2201.78 40.191
+            (
+                "parsed_inverse_operations/affine_3d_engineering_to_engineering.json",
+                [1095.91, 2201.78, 40.191],
+                [100.0, 200.0, 10.0],
+            ),
+            // cct -I -d 9 $(projinfo -k operation EPSG:7963 -o PROJ -q --single-line) at 0 0 10
+            (
+                "step_keys/parsed_inverse_change_of_vertical_unit.json",
+                [0.0, 0.0, 10.0],
+                [0.0, 0.0, 32.808_318_318],
+            ),
+            // cct -I -d 9 +proj=axisswap +order=1,2,-3, which projinfo writes for the forward operation, at 0 0 12
+            (
+                "parsed_inverse_operations/height_depth_reversal_navd88.json",
+                [0.0, 0.0, 12.0],
+                [0.0, 0.0, -12.0],
+            ),
+        ];
+        for (file_name, point, expected) in cases {
+            assert_converts_3d(&parsed_inverse_fixture(file_name), point, expected);
+        }
+    }
+
+    #[test]
+    fn parsed_inverse_of_vertcon_runs_as_cct_inverts_the_forward_operation() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/vertical_shift_grid/projicio-test-offsets.gtx"
+        );
+        crate::horizontal_shift_grid::register_file("projicio-test-offsets.gtx", path).unwrap();
+        // projinfo -o PROJ -q --single-line on the forward operation writes +proj=vgridshift +grids=projicio-test-offsets.gtx +multiplier=0.001, and cct -I -d 9 on it at 10.25 50.5 100 prints 99.989
+        assert_converts_3d(
+            &parsed_inverse_fixture(
+                "parsed_inverse_operations/vertcon_epsg_7970_on_the_test_grid.json",
+            ),
+            [10.25, 50.5, 100.0],
+            [10.25, 50.5, 99.989],
         );
     }
 }

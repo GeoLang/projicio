@@ -910,7 +910,7 @@ mod tests {
         }
     }
 
-    fn parsed_helmert_writes_and_runs_forward(
+    fn parsed_helmert_writes_and_runs(
         file_name: &str,
         point: [f64; 3],
         epoch: Option<f64>,
@@ -939,26 +939,27 @@ mod tests {
     }
 
     #[test]
-    fn parsed_inverse_helmert_matched_by_name_runs_forward_as_proj() {
+    fn parsed_inverse_helmert_matched_by_name_writes_and_runs_as_proj_runs_the_registered_inverse()
+    {
         // EPSG:5900 with its CRSs swapped and the method "Inverse of Time-dependent Position Vector tfm (geocentric)", INVERSE(EPSG):1053
-        parsed_helmert_writes_and_runs_forward(
+        parsed_helmert_writes_and_runs(
             "parsed_inverse_time_dependent_position_vector.json",
             [4_000_000.0, 1_000_000.0, 4_800_000.0],
             Some(2010.0),
-            // projinfo 9.9.0 @parsed_inverse_time_dependent_position_vector.json -o PROJ -q --single-line
-            "+proj=helmert +x=0.056 +y=0.048 +z=-0.037 +rx=0 +ry=0 +rz=0 +s=0 +dx=0 +dy=0 +dz=0 +drx=5.4e-05 +dry=0.000518 +drz=-0.000781 +ds=0 +t_epoch=1989 +convention=position_vector",
-            // echo 4000000 1000000 4800000 2010 | cct 9.9.0 -d 6 "$(cat parsed_inverse_time_dependent_position_vector.json)"
-            [4_000_000.388_657, 999_999.703_553, 4_799_999.757_546],
+            // projinfo 9.9.0 -s EPSG:8397 -t EPSG:4896 --spatial-test intersects -o PROJ -q --single-line, for INVERSE(EPSG):5900
+            "+proj=pipeline +step +inv +proj=helmert +x=0.056 +y=0.048 +z=-0.037 +rx=0 +ry=0 +rz=0 +s=0 +dx=0 +dy=0 +dz=0 +drx=5.4e-05 +dry=0.000518 +drz=-0.000781 +ds=0 +t_epoch=1989 +convention=position_vector",
+            // echo 4000000 1000000 4800000 2010 | cs2cs 9.9.0 -d 6 EPSG:8397 EPSG:4896
+            [3_999_999.611_343, 1_000_000.296_447, 4_800_000.242_454],
         );
         // EPSG:7704 with its CRSs swapped and the method "Inverse of CF rotation (geocentric domain)", INVERSE(EPSG):1032
-        parsed_helmert_writes_and_runs_forward(
+        parsed_helmert_writes_and_runs(
             "parsed_inverse_cf_helmert.json",
             [2_800_000.0, 1_500_000.0, 5_500_000.0],
             None,
-            // projinfo 9.9.0 @parsed_inverse_cf_helmert.json -o PROJ -q --single-line
-            "+proj=helmert +x=-1.443 +y=0.156 +z=0.222 +rx=-0.0023 +ry=0.00354 +rz=-0.13421 +s=-0.228 +convention=coordinate_frame",
-            // echo 2800000 1500000 5500000 | cct 9.9.0 -d 6 "$(cat parsed_inverse_cf_helmert.json)"
-            [2_799_996.848_204, 1_500_001.574_542, 5_499_999.032_781],
+            // projinfo 9.9.0 -s EPSG:7679 -t EPSG:4922 --spatial-test intersects -o PROJ -q --single-line, for INVERSE(EPSG):7704
+            "+proj=pipeline +step +inv +proj=helmert +x=-1.443 +y=0.156 +z=0.222 +rx=-0.0023 +ry=0.00354 +rz=-0.13421 +s=-0.228 +convention=coordinate_frame",
+            // echo 2800000 1500000 5500000 | cs2cs 9.9.0 -d 6 EPSG:7679 EPSG:4922
+            [2_800_003.151_796, 1_499_998.425_456, 5_500_000.967_219],
         );
     }
 

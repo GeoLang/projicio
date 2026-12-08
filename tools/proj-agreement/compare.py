@@ -92,9 +92,9 @@ class CaseResult:
 
 
 def known_divergences():
-    # case, the error cs2cs prints, and the PROJ defect behind it, after a header line
+    # case, the failure it shows, what cs2cs prints or runs, and the PROJ defect behind it, after a header line
     lines = KNOWN_DIVERGENCES_FILE.read_text().splitlines()[1:]
-    return {case: reason for case, _, reason in (line.split("\t") for line in lines)}
+    return {case: (failure, reason) for case, failure, _, reason in (line.split("\t") for line in lines)}
 
 
 def largest_extent(connection, table, code):
@@ -586,7 +586,8 @@ def compare_case(case, inputs, projicio_lines, divergences):
     else:
         failure = None
     # a listed case counts apart only while it fails the way the PROJ defect makes it fail
-    known_divergence = divergences.get(case.label) if failure == PROJICIO_ANSWERS else None
+    listed_failure, listed_reason = divergences.get(case.label, (None, None))
+    known_divergence = listed_reason if failure is not None and failure == listed_failure else None
     if known_divergence is not None:
         failure = None
     return CaseResult(

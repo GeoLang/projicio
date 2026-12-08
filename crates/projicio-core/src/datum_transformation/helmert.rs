@@ -1,9 +1,10 @@
 // adapted from PROJ src/transformations/helmert.cpp, src/iso19111/operation/singleoperation.cpp and src/iso19111/io.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::GeocentricCoord;
-use crate::Error;
 use crate::iso19111::common::UnitOfMeasure;
+use crate::iso19111::rounded_epoch_in_decimal_year;
 use crate::projection::epsg_method::Parameters;
+use crate::{Error, ProjErrorCode};
 
 const X_AXIS_TRANSLATION: u32 = 8605;
 const Y_AXIS_TRANSLATION: u32 = 8606;
@@ -20,6 +21,7 @@ const RATE_Y_AXIS_ROTATION: u32 = 1044;
 const RATE_Z_AXIS_ROTATION: u32 = 1045;
 const RATE_SCALE_DIFFERENCE: u32 = 1046;
 const REFERENCE_EPOCH: u32 = 1047;
+const TRANSFORMATION_REFERENCE_EPOCH: u32 = 1049;
 const ORDINATE_1_OF_EVALUATION_POINT: u32 = 8617;
 const ORDINATE_2_OF_EVALUATION_POINT: u32 = 8618;
 const ORDINATE_3_OF_EVALUATION_POINT: u32 = 8667;
@@ -44,6 +46,7 @@ pub(super) enum HelmertTerms {
     Translation,
     SevenParameter(RotationConvention, RotationForm),
     TimeDependent(RotationConvention),
+    TimeSpecific(RotationConvention),
     MolodenskyBadekas(RotationConvention),
 }
 
@@ -78,6 +81,7 @@ pub struct Helmert {
     epsg_translation: [f64; 3],
     convention: RotationConvention,
     rotation_form: RotationForm,
+    time_specific_reference_epoch_seconds: Option<f64>,
 }
 
 fn read_vector(parameters: &Parameters, codes: [u32; 3]) -> Result<[f64; 3], Error> {
@@ -140,6 +144,11 @@ fn read_rates(parameters: &Parameters) -> Result<HelmertRates, Error> {
     })
 }
 
+pub(crate) fn is_at_reference_epoch(reference_seconds: f64, epoch: f64) -> bool {
+    // the registry gives a reference epoch in seconds as the year times SECONDS_PER_YEAR, so the same product of the coordinate epoch compares exactly
+    epoch * SECONDS_PER_YEAR == reference_seconds
+}
+
 fn transpose(matrix: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
     std::array::from_fn(|row| std::array::from_fn(|column| matrix[column][row]))
 }
@@ -152,6 +161,10 @@ impl Helmert {
         let reference = read_reference(parameters, terms)?;
         let rates = match terms {
             HelmertTerms::TimeDependent(_) => Some(read_rates(parameters)?),
+            _ => None,
+        };
+        let time_specific_reference_epoch_seconds = match terms {
+            HelmertTerms::TimeSpecific(_) => Some(parameters.get(TRANSFORMATION_REFERENCE_EPOCH)?),
             _ => None,
         };
         let evaluation_point = match terms {
@@ -178,6 +191,7 @@ impl Helmert {
             ),
             HelmertTerms::SevenParameter(convention, rotation_form) => (convention, rotation_form),
             HelmertTerms::TimeDependent(convention)
+            | HelmertTerms::TimeSpecific(convention)
             | HelmertTerms::MolodenskyBadekas(convention) => (convention, RotationForm::SmallAngle),
         };
         let epsg_translation = reference.translation;
@@ -194,6 +208,7 @@ impl Helmert {
             epsg_translation,
             convention,
             rotation_form,
+            time_specific_reference_epoch_seconds,
         })
     }
 
@@ -212,6 +227,7 @@ impl Helmert {
             Some(
                 HelmertTerms::Translation
                     | HelmertTerms::SevenParameter(_, RotationForm::SmallAngle)
+                    | HelmertTerms::TimeSpecific(_)
             )
         );
         bare_step
@@ -282,6 +298,29 @@ impl Helmert {
         translation_only.then_some(self.reference.translation)
     }
 
+    pub(crate) fn is_time_specific(&self) -> bool {
+        self.time_specific_reference_epoch_seconds.is_some()
+    }
+
+    fn refuse_other_epoch(&self, epoch: Option<f64>) -> Result<(), Error> {
+        let (Some(reference_seconds), Some(epoch)) =
+            (self.time_specific_reference_epoch_seconds, epoch)
+        else {
+            return Ok(());
+        };
+        if is_at_reference_epoch(reference_seconds, epoch) {
+            return Ok(());
+        }
+        Err(Error::Proj {
+            code: ProjErrorCode::CoordTransfmInvalidCoord,
+            reason: format!(
+                "EPSG method {} runs only at its transformation reference epoch {}, not at the coordinate epoch {epoch}",
+                self.method_code,
+                rounded_epoch_in_decimal_year(reference_seconds / SECONDS_PER_YEAR)
+            ),
+        })
+    }
+
     fn parameters_at(&self, epoch: Option<f64>) -> HelmertParameters {
         let Some(rates) = &self.rates else {
             return self.reference;
@@ -336,6 +375,7 @@ impl Helmert {
         point: GeocentricCoord,
         epoch: Option<f64>,
     ) -> Result<GeocentricCoord, Error> {
+        self.refuse_other_epoch(epoch)?;
         let parameters = self.parameters_at(epoch);
         let matrix = self.rotation_matrix(parameters.rotation);
         let scale = 1.0 + parameters.scale_difference;
@@ -355,6 +395,7 @@ impl Helmert {
         point: GeocentricCoord,
         epoch: Option<f64>,
     ) -> Result<GeocentricCoord, Error> {
+        self.refuse_other_epoch(epoch)?;
         let parameters = self.parameters_at(epoch);
         let matrix = self.rotation_matrix(parameters.rotation);
         let scale = 1.0 + parameters.scale_difference;

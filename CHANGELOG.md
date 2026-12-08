@@ -773,6 +773,45 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-08: A parsed "Inverse of" affine, similarity, seismic bin grid, 3D affine, Change of
+  Vertical Unit, Height Depth Reversal or VERTCON transformation runs inverted, as `cct -I`
+  runs the forward operation, where PROJ 9.9.0 refuses it with "Unimplemented" because
+  singleoperation.cpp matches these methods by EPSG code or exact name. This is a deliberate
+  difference from PROJ, and a test of each method holds it.
+- 2026-12-08: A parsed "Inverse of" Helmert matched by name runs and writes inverted, `+inv
+  +proj=helmert`, as PROJ 9.9.0 runs and writes EPSG's own inverse, where projicio ran and
+  wrote it forward as `exportToPROJStringGeneric` does. The bound PROJJSON of EPSG:6989 at 32
+  35 gives `cs2cs EPSG:6989 EPSG:4326`'s 32.000369294 35.000699500, where it was about 155 m
+  off.
+- 2026-12-08: The time-specific Helmert methods EPSG:1065 and 1066 run and write as the seven
+  parameter Position Vector and Coordinate Frame Helmerts at their transformation reference
+  epoch, parameter EPSG:1049, or without a coordinate epoch, as IOGP guidance note 7-2 section
+  4.2.6 applies them to coordinates at that epoch, where they raised as PROJ 9.9.0's
+  "Unimplemented" does. The epochs compare exactly. At another coordinate epoch they refuse
+  each point, and the operation search counts them as PROJ cannot export them, so EPSG:9027,
+  9079, 9091 and 9225 at 2025 fall through to the operation cs2cs runs, and EPSG:4922 to 7677
+  keeps the ballpark operation. Without an epoch or at 2002.0, EPSG:7702 runs as
+  `+proj=helmert` with its seven parameters, ahead of the ballpark operation cs2cs falls back
+  to. `OperationContext` has a `coordinate_epoch` field, which `CandidateOperations` sets from
+  its epoch.
+- 2026-12-08: Geographic3D to Depth (txt) and (gtx), EPSG:1116 and 1121, run as a geoid model
+  with the height reversed for the depth CRS, as the other Geographic3D to Depth methods do,
+  where they raised as PROJ 9.9.0's "Unimplemented" does. EPSG:12217 at 53 4 10 gives the
+  depth 31.181, the negated height of `cct -I +proj=vgridshift +grids=nl_nsgi_nllat2018.tif`.
+- 2026-12-08: A grid step between two vertical CRSs in a concatenated operation reads its grid
+  at the latitude and longitude of the geographic CRS of a step before it, and the PROJ string
+  converts them to radians around the vgridshift, where it read them as longitude and latitude
+  in degrees, and PROJ 9.9.0 stops with "Mismatched units between step 4 and 5". EPSG:11505,
+  ETRS89-AUT [2002] to GHA height (2), runs as cct runs PROJ's pipeline with the second
+  vgridshift moved before the steps back to degrees. EPSG:11505 reads its second grid at the
+  ETRS89 position, where BEV reads it at the MGI one, 0.2 mm apart at the median and 5.7 mm at
+  most on a 0.25 degree lattice over Austria.
+- 2026-12-08: `tools/proj-agreement/known_divergences.tsv` has a failure column, and
+  `compare.py` sets a listed case apart while it fails as that column says, so a case where
+  cs2cs runs another operation can be listed too. It lists the 13 cases where projicio runs
+  EPSG:11505, a Geographic3D to Depth (gtx) operation or a time-specific Helmert that PROJ
+  9.9.0 cannot run and that failed in the agreement run with proj-data: 10 CRS cases from
+  EPSG:4326 or 4979 and the operation cases EPSG:11505, 12217 and 12219.
 - 2026-12-08: On wasm32-unknown-unknown, projections, geodesics and the deformation step
   compute hypot with Dekker's exact products in place of the three fma calls of libm's
   correctly rounded hypot, as wasm32 has no fused multiply-add instruction and

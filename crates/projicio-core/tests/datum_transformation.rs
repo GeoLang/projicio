@@ -20,6 +20,7 @@ const RATE_Y_AXIS_ROTATION: u32 = 1044;
 const RATE_Z_AXIS_ROTATION: u32 = 1045;
 const RATE_SCALE_DIFFERENCE: u32 = 1046;
 const REFERENCE_EPOCH: u32 = 1047;
+const TRANSFORMATION_REFERENCE_EPOCH: u32 = 1049;
 const ORDINATE_1_OF_EVALUATION_POINT: u32 = 8617;
 const ORDINATE_2_OF_EVALUATION_POINT: u32 = 8618;
 const ORDINATE_3_OF_EVALUATION_POINT: u32 = 8667;
@@ -568,7 +569,8 @@ fn missing_parameter_raises_naming_its_code() {
 }
 
 #[test]
-fn methods_outside_the_port_raise_naming_the_code() {
+fn methods_outside_the_port_raise_naming_the_code_and_time_specific_ones_run_at_their_reference_epoch()
+ {
     let molodensky = translation(1.0, 2.0, 3.0);
     let error = transformation_from_epsg_method(9604, &molodensky, &GRS80, &WGS84)
         .err()
@@ -579,16 +581,32 @@ fn methods_outside_the_port_raise_naming_the_code() {
         "{error}"
     );
 
-    // PROJ 9.9.0 has no PROJ string for the time-specific methods
-    let time_specific = seven_parameters([1.0, 2.0, 3.0], [0.1, 0.2, 0.3], ARC_SECOND, 1.0);
-    for method_code in [1065, 1066] {
-        let error = geocentric_transformation_from_epsg_method(method_code, &time_specific)
+    // IOGP guidance note 7-2 section 4.2.6 applies the time-specific methods as the seven parameter Position Vector and Coordinate Frame Helmerts to coordinates at the transformation reference epoch, where projinfo -k operation EPSG:7702 -o PROJ fails with "Unimplemented"
+    let seven = seven_parameters([1.0, 2.0, 3.0], [0.1, 0.2, 0.3], ARC_SECOND, 1.0);
+    let mut time_specific = seven.clone();
+    time_specific.push((TRANSFORMATION_REFERENCE_EPOCH, 2002.0 * YEAR));
+    let point = GeocentricCoord {
+        x: -4_646_854.0,
+        y: 2_553_300.0,
+        z: -3_534_542.0,
+    };
+    for (time_specific_code, seven_parameter_code) in [(1065, 1033), (1066, 1032)] {
+        let helmert =
+            geocentric_transformation_from_epsg_method(time_specific_code, &time_specific).unwrap();
+        let seven_parameter =
+            geocentric_transformation_from_epsg_method(seven_parameter_code, &seven)
+                .unwrap()
+                .forward(point, None)
+                .unwrap();
+        for epoch in [None, Some(2002.0)] {
+            assert_eq!(helmert.forward(point, epoch).unwrap(), seven_parameter);
+        }
+        let error = helmert
+            .forward(point, Some(2025.0))
             .unwrap_err()
             .to_string();
-        assert!(
-            error.contains(&method_code.to_string()) && error.contains("no PROJ implementation"),
-            "{error}"
-        );
+        assert!(error.contains("2002") && error.contains("2025"), "{error}");
+        assert!(helmert.inverse(point, Some(2025.0)).is_err());
     }
 
     let rotation = [(LONGITUDE_OFFSET, 0.04)];

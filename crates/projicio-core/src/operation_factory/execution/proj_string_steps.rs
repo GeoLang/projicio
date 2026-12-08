@@ -22,11 +22,12 @@ use super::{
     METHOD_NADCON, METHOD_NADCON5_2D, METHOD_NTV1, METHOD_NTV2,
     METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_MINUS_90, METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_PLUS_90,
     METHOD_SIMILARITY, METHOD_VERTICAL_OFFSET, MethodCode, NotExecutable, NotExecutableKind,
-    PlanarAxes, ProjectionStepParts, VerticalGridFile, compile_step, conversion_method_code,
-    conversion_target_datum, degree_geographic_axis_swap, flattened_steps, general_shift_direction,
-    general_shift_file, geographic_axes, grid_files, method_code, method_code_with_proj_names,
-    planar_axes, proj_based_with_run_order_steps, proj_cart_pair_cancels, proj_step_back,
-    projected_component, si_parameters, transformation_method_code, vertical_grid_file,
+    PlanarAxes, ProjectionStepParts, VerticalGridFile, compile_step, concatenated_step_position,
+    conversion_method_code, conversion_target_datum, degree_geographic_axis_swap, flattened_steps,
+    general_shift_direction, general_shift_file, geographic_axes, grid_files, method_code,
+    method_code_with_proj_names, planar_axes, proj_based_with_run_order_steps,
+    proj_cart_pair_cancels, proj_step_back, projected_component, si_parameters,
+    transformation_method_code, vertical_grid_file,
 };
 use crate::datum_transformation::Helmert;
 use crate::horizontal_shift_grid::{InterpolationCrs, interpolation_crs_side};
@@ -1752,11 +1753,12 @@ fn vertical_grid_steps(operation: &CoordinateOperation) -> Option<VerticalGridSt
     })
 }
 
-fn vertical_grid_steps_with_horizontal_conversion(
-    operation: &CoordinateOperation,
-) -> Option<Vec<ProjStringStep<'_>>> {
+fn vertical_grid_steps_with_horizontal_conversion<'a>(
+    operation: &'a CoordinateOperation,
+    carried_geographic_crs: Option<&'a Crs>,
+) -> Option<Vec<ProjStringStep<'a>>> {
     let grid = vertical_grid_steps(operation)?;
-    let Some(geographic_crs) = grid.geoid_model_geographic_crs else {
+    let Some(geographic_crs) = grid.geoid_model_geographic_crs.or(carried_geographic_crs) else {
         return Some(grid.steps);
     };
     // singleoperation.cpp converts a geoid model's geographic CRS around the vgridshift under pushOmitZUnitConversion
@@ -1773,11 +1775,14 @@ fn vertical_grid_steps_with_horizontal_conversion(
 fn operation_steps<'a>(
     operation: &'a CoordinateOperation,
     compiled: &'a Result<Vec<ExecutableStep>, NotExecutable>,
+    carried_geographic_crs: Option<&'a Crs>,
 ) -> Option<Vec<ProjStringStep<'a>>> {
     let steps_without_compilation = deformation_steps(operation)
         .or_else(|| tin_shift_steps(operation))
         .or_else(|| vertical_velocity_steps(operation))
-        .or_else(|| vertical_grid_steps_with_horizontal_conversion(operation));
+        .or_else(|| {
+            vertical_grid_steps_with_horizontal_conversion(operation, carried_geographic_crs)
+        });
     if let Some(steps) = steps_without_compilation {
         return Some(steps);
     }
@@ -1814,7 +1819,7 @@ fn proj_based_parts(proj_based: &ProjBasedOperation) -> Vec<ProjBasedPart<'_>> {
 fn part_steps<'a>(part: &'a ProjBasedPart) -> Option<Vec<ProjStringStep<'a>>> {
     let mut steps = Vec::new();
     for (operation, compiled) in part.operations.iter().zip(&part.compiled) {
-        steps.extend(operation_steps(operation, compiled)?);
+        steps.extend(operation_steps(operation, compiled, None)?);
     }
     Some(steps)
 }
@@ -2211,7 +2216,8 @@ fn proj_string_step_count(
             CoordinateOperation::ProjString(_) => pipeline
                 .as_ref()
                 .map(|steps| steps.iter().map(pipeline_step).collect()),
-            _ => operation_steps(operation, compiled),
+            // FilterResults::sort counts the steps of PROJ's own string, which has no conversion around a carried grid step
+            _ => operation_steps(operation, compiled, None),
         };
         let Some(operation_steps) = operation_steps else {
             return PipelineStepCount::default();
@@ -2588,6 +2594,7 @@ fn not_ported(operation: &CoordinateOperation) -> Error {
 fn written_operation_steps(
     operation: &CoordinateOperation,
     compiled: &Result<Vec<ExecutableStep>, NotExecutable>,
+    position: GridPosition<'_>,
     definitions: &[SemiMinorAxisDefinition],
 ) -> Result<Vec<PipelineStep>, Error> {
     // projbasedoperation.cpp PROJBasedOperation::_exportToPROJString ingests a database PROJ string as it is
@@ -2601,8 +2608,12 @@ fn written_operation_steps(
             pipeline_steps(&steps, definitions)
         }
         _ => {
-            let steps =
-                operation_steps(operation, compiled).ok_or_else(|| not_ported(operation))?;
+            let carried_geographic_crs = match position {
+                GridPosition::CarriedGeographic(crs) => Some(crs),
+                GridPosition::StepCrs | GridPosition::ProjBased(_) => None,
+            };
+            let steps = operation_steps(operation, compiled, carried_geographic_crs)
+                .ok_or_else(|| not_ported(operation))?;
             pipeline_steps(&steps, definitions)
         }
     }
@@ -2655,9 +2666,13 @@ fn is_unitconvert_to_the_same_unit(step: &PipelineStep) -> bool {
 pub fn proj_string_text(operation: &CoordinateOperation) -> Result<String, Error> {
     // CoordinateOperation::exportToPROJString through a PROJStringFormatter without a database context, with the grid names createOperations gives its operations
     let operations = flattened_steps(operation);
+    let positions: Vec<_> = (0..operations.len())
+        .map(|index| concatenated_step_position(&operations, index))
+        .collect();
     let compiled: Vec<_> = operations
         .iter()
-        .map(|operation| compile_step(operation, GridPosition::StepCrs))
+        .zip(&positions)
+        .map(|(operation, position)| compile_step(operation, *position))
         .collect();
     let without_proj_string = compiled.iter().find_map(|step| match step {
         Err(error) if error.kind == NotExecutableKind::NoProjImplementation => Some(error),
@@ -2668,8 +2683,13 @@ pub fn proj_string_text(operation: &CoordinateOperation) -> Result<String, Error
     }
     let definitions = semi_minor_axis_definitions(&operations);
     let mut steps = Vec::new();
-    for (operation, compiled) in operations.iter().zip(&compiled) {
-        steps.extend(written_operation_steps(operation, compiled, &definitions)?);
+    for ((operation, compiled), position) in operations.iter().zip(&compiled).zip(positions) {
+        steps.extend(written_operation_steps(
+            operation,
+            compiled,
+            position,
+            &definitions,
+        )?);
     }
     // io.cpp PROJStringFormatter::toString drops a unitconvert to the same unit once the coordinate operation optimizations are on
     if operations
@@ -3492,17 +3512,14 @@ mod tests {
     }
 
     #[test]
-    fn parsed_inverse_of_a_helmert_writes_the_forward_helmert_as_projinfo() {
-        // projinfo -o PROJ -q --single-line "$(cat ig05_12_to_wgs84_transformation.json)"
+    fn parsed_inverse_of_a_helmert_writes_the_inverse_helmert_of_the_registered_operation() {
         let parsed = CoordinateOperation::from_projjson(include_str!(
             "../../../tests/data/identify/ig05_12_to_wgs84_transformation.json"
         ))
         .unwrap();
-        assert_eq!(
-            proj_string_text(&parsed).unwrap(),
-            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=m +step +proj=push +v_3 +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=-23.772 +y=-17.49 +z=-17.859 +rx=-0.3132 +ry=-1.85274 +rz=1.67299 +s=5.4262 +convention=coordinate_frame +step +inv +proj=cart +ellps=WGS84 +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
-        );
-        // PROJ_NETWORK=OFF projinfo -s EPSG:6989 -t EPSG:4326 -o PROJ -q --single-line
+        // PROJ_NETWORK=OFF projinfo -s EPSG:6989 -t EPSG:4326 -o PROJ -q --single-line, where projinfo -o PROJ -q --single-line "$(cat ig05_12_to_wgs84_transformation.json)" writes the helmert step without +inv
+        let expected = "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=m +step +proj=push +v_3 +step +proj=cart +ellps=GRS80 +step +inv +proj=helmert +x=-23.772 +y=-17.49 +z=-17.859 +rx=-0.3132 +ry=-1.85274 +rz=1.67299 +s=5.4262 +convention=coordinate_frame +step +inv +proj=cart +ellps=WGS84 +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1";
+        assert_eq!(proj_string_text(&parsed).unwrap(), expected);
         let registered = create_operations(
             &create_coordinate_reference_system(6989).unwrap(),
             &create_coordinate_reference_system(4326).unwrap(),
@@ -3512,10 +3529,7 @@ mod tests {
         .into_iter()
         .find(|operation| operation.name() == "Inverse of WGS 84 to IG05/12 Intermediate CRS")
         .unwrap();
-        assert_eq!(
-            proj_string_text(registered.operation()).unwrap(),
-            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=m +step +proj=push +v_3 +step +proj=cart +ellps=GRS80 +step +inv +proj=helmert +x=-23.772 +y=-17.49 +z=-17.859 +rx=-0.3132 +ry=-1.85274 +rz=1.67299 +s=5.4262 +convention=coordinate_frame +step +inv +proj=cart +ellps=WGS84 +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
-        );
+        assert_eq!(proj_string_text(registered.operation()).unwrap(), expected);
     }
 
     #[test]

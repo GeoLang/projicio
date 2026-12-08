@@ -192,6 +192,7 @@ pub fn crs_to_crs_operations(
     let context = OperationContext {
         allow_ballpark: options.allow_ballpark,
         coordinate_epochs,
+        coordinate_epoch: epoch,
         ..OperationContext::crs_to_crs(grid_availability)
     };
     Ok(create_operations(source, target, &context)?

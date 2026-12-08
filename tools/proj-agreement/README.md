@@ -51,6 +51,12 @@ cs2cs 9.9.0 refuses a vertical source or target CRS outright when PROJ has more 
 
 ## Known divergences
 
-`known_divergences.tsv` lists cases where PROJ 9.9.0 refuses because of a defect and projicio answers, each with the error cs2cs prints and the defect behind it. Such a case counts neither as passing nor as failing: `summary.txt` leaves it out of each share and lists it on its own line with its reason, and `crs.tsv` and `operations.tsv` mark it `known divergence`. A listed case that fails any other way, or passes, counts as usual.
+`known_divergences.tsv` lists cases where a PROJ 9.9.0 defect makes cs2cs refuse or run another operation and projicio answers, each with the failure it shows, the error cs2cs prints or the operation it runs, and the defect behind it. Such a case counts neither as passing nor as failing: `summary.txt` leaves it out of each share and lists it on its own line with its reason, and `crs.tsv` and `operations.tsv` mark it `known divergence`. A listed case that fails any other way, or passes, counts as usual.
 
-The four listed today are EPSG:4979 to Kumul 34, Kiunga, POM96 and POM08 height. PROJ 9.9.0 writes their Vertical Offset as `geogoffset` after the steps back to degrees, and its pipeline check stops with "Mismatched units between step 4 and 5".
+`deliberate_differences.tsv` lists, for the identify, proj-strings and operations-by-code proofs, the cases where projicio gives the right answer and PROJ 9.9.0 does not. Those proofs read it from `PROJICIO_DELIBERATE_DIFFERENCES` and count a listed case as passing.
+
+The cases listed today come from these defects:
+
+- PROJ writes a Vertical Offset as `geogoffset`, or the vgridshift of the second step of EPSG:11505, after the steps back to degrees, and its pipeline check stops with "Mismatched units between step 4 and 5": EPSG:4979 to Kumul 34, Kiunga, POM96, POM08 and GHA height, and EPSG:11505.
+- PROJ raises "Unimplemented" for Geographic3D to Depth (gtx): EPSG:12217 and 12219, EPSG:4979 to LAT-NLD and MSL-NLD depth, and the four compound CRSs on them, where cs2cs runs the ballpark.
+- PROJ raises "Unimplemented" for the time-specific Helmerts, which projicio runs where the case gives no coordinate epoch: the ETRS89-DNK CRSs from WGS 84, through WGS 84 to ETRS89 (2) at points outside the area of the other operation.

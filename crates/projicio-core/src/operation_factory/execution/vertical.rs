@@ -57,6 +57,8 @@ pub(super) enum GridPosition<'a> {
     StepCrs,
     // with proj's pushOmitHorizontalConversionInVertTransformation, the vertical step runs on the coordinates of the PROJ-based operation's horizontal CRS
     ProjBased(&'a ProjBasedOperation),
+    // a grid step between two vertical CRSs in a concatenated operation reads its grid at the horizontal coordinates of the geographic CRS of a step before it
+    CarriedGeographic(&'a Crs),
 }
 
 impl GridPosition<'_> {
@@ -64,8 +66,14 @@ impl GridPosition<'_> {
         self,
         step_position: HorizontalPosition,
     ) -> Result<HorizontalPosition, NotExecutable> {
-        let GridPosition::ProjBased(proj_based) = self else {
-            return Ok(step_position);
+        let proj_based = match self {
+            GridPosition::StepCrs => return Ok(step_position),
+            GridPosition::CarriedGeographic(crs) => {
+                return Ok(HorizontalPosition::from_geographic_axes(&geographic_axes(
+                    crs,
+                )?));
+            }
+            GridPosition::ProjBased(proj_based) => proj_based,
         };
         let crs = match proj_based.horizontal_crs {
             VerticalHorizontalCrs::Interpolation => {

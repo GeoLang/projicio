@@ -41,6 +41,8 @@ pub struct OperationContext {
     pub allow_ballpark: bool,
     // proj's CoordinateOperationContext source and target coordinate epochs
     pub coordinate_epochs: Option<CoordinateEpochs>,
+    // the points' coordinate epoch, where an operation with a time-specific Helmert of another reference epoch counts as one PROJ cannot export
+    pub coordinate_epoch: Option<f64>,
 }
 
 impl OperationContext {
@@ -55,6 +57,7 @@ impl OperationContext {
             intermediate_crs_use: IntermediateCrsUse::IfNoDirectTransformation,
             allow_ballpark: true,
             coordinate_epochs: None,
+            coordinate_epoch: None,
         }
     }
 

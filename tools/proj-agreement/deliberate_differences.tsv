@@ -1,0 +1,96 @@
+proof	case	reason
+identify	EPSG:6989	a BoundCRS holding a parsed "Inverse of" Helmert identifies at 100 with the registered transformation, where projinfo runs that Helmert forward and gives 70
+identify	EPSG:6990	a BoundCRS holding a parsed "Inverse of" Helmert identifies at 100 with the registered transformation, where projinfo runs that Helmert forward and gives 70
+identify	EPSG:6991	a BoundCRS holding a parsed "Inverse of" Helmert identifies at 100 with the registered transformation, where projinfo runs that Helmert forward and gives 70
+proj-strings	operation EPSG:7702	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:7703	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:7705	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:7960	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:7961	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8952	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8953	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8954	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8955	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8956	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8957	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8958	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8959	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8960	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8961	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8962	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8963	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8964	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8965	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8966	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:8967	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9026	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9027	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9028	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9029	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9030	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9031	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9032	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9034	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9037	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9051	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9052	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9177	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9179	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9180	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9225	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9381	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:9382	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:10154	Geographic3D to Depth, EPSG method 1116 or 1121, written as a depth geoid model, where projinfo raises Unimplemented
+proj-strings	operation EPSG:10155	Geographic3D to Depth, EPSG method 1116 or 1121, written as a depth geoid model, where projinfo raises Unimplemented
+proj-strings	operation EPSG:10179	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:10680	Geographic3D to Depth, EPSG method 1116 or 1121, written as a depth geoid model, where projinfo raises Unimplemented
+proj-strings	operation EPSG:11477	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:11505	the GHA height grid step reads the ETRS89 position carried from the step before it, where PROJ writes it after the conversion back to degrees and stops on mismatched units
+proj-strings	operation EPSG:11574	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	operation EPSG:12217	Geographic3D to Depth, EPSG method 1116 or 1121, written as a depth geoid model, where projinfo raises Unimplemented
+proj-strings	operation EPSG:12219	Geographic3D to Depth, EPSG method 1116 or 1121, written as a depth geoid model, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:4917 to EPSG:4916 Inverse of ITRF94 to ITRF96 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:4917 to EPSG:4918 ITRF96 to ITRF97 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:4918 to EPSG:4917 Inverse of ITRF96 to ITRF97 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:4919 to EPSG:5358 Inverse of SIRGAS-Chile 2002 to ITRF2000 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:4936 to EPSG:4978 Inverse of WGS 84 to ETRS89 (2)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:4974 to EPSG:4916 Inverse of ITRF94 to SIRGAS 1995 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:4988 to EPSG:4919 Inverse of ITRF2000 to SIRGAS 2000 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:5332 to EPSG:7679 Inverse of PZ-90.11 to ITRF2008 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:6934 to EPSG:5332 Inverse of ITRF2008 to IGS08 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:7677 to EPSG:4922 Inverse of PZ-90 to PZ-90.02 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:7677 to EPSG:7660 Inverse of WGS 84 (G1150) to PZ-90.02 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:7679 to EPSG:7677 Inverse of PZ-90.02 to PZ-90.11 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:7679 to EPSG:7681 Inverse of GSK-2011 to PZ-90.11 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8227 to EPSG:7789 Inverse of ITRF2014 to IGS14 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8915 to EPSG:4918 Inverse of ITRF97 to SIRGAS-CON DGF00P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8917 to EPSG:4919 Inverse of ITRF2000 to SIRGAS-CON DGF01P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8919 to EPSG:4919 Inverse of ITRF2000 to SIRGAS-CON DGF01P02 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8921 to EPSG:4919 Inverse of ITRF2000 to SIRGAS-CON DGF02P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8923 to EPSG:4919 Inverse of ITRF2000 to SIRGAS-CON DGF04P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8925 to EPSG:4919 Inverse of ITRF2000 to SIRGAS-CON DGF05P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8927 to EPSG:4919 Inverse of ITRF2000 to SIRGAS-CON DGF06P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8929 to EPSG:9010 Inverse of IGS05 to SIRGAS-CON DGF07P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8931 to EPSG:9010 Inverse of IGS05 to SIRGAS-CON DGF08P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8933 to EPSG:9010 Inverse of IGS05 to SIRGAS-CON SIR09P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8935 to EPSG:5332 Inverse of ITRF2008 to SIRGAS-CON SIR10P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8937 to EPSG:5332 Inverse of ITRF2008 to SIRGAS-CON SIR11P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8939 to EPSG:9015 Inverse of IGb08 to SIRGAS-CON SIR13P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8941 to EPSG:9015 Inverse of IGb08 to SIRGAS-CON SIR14P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8943 to EPSG:9015 Inverse of IGb08 to SIRGAS-CON SIR15P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:8945 to EPSG:8227 Inverse of IGS14 to SIRGAS-CON SIR17P01 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:9001 to EPSG:4918 Inverse of ITRF97 to IGS97 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:9004 to EPSG:4919 Inverse of ITRF2000 to IGS00 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:9007 to EPSG:9004 Inverse of IGS00 to IGb00 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:9010 to EPSG:4896 Inverse of ITRF2005 to IGS05 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:9015 to EPSG:6934 Inverse of IGS08 to IGb08 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:9015 to EPSG:9146 Inverse of SIRGAS-Chile 2013 to IGb08 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:9015 to EPSG:9151 Inverse of SIRGAS-Chile 2016 to IGb08 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:9287 to EPSG:11036 Inverse of ETRS89-NLD [AGRS2010] to LAT-NLD depth (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:9288 to EPSG:11036 Inverse of ETRS89-NLD [AGRS2010] to MSL-NLD depth (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:9378 to EPSG:7789 Inverse of ITRF2014 to IGb14 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:9378 to EPSG:8227 Inverse of IGS14 to IGb14 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:9378 to EPSG:20039 Inverse of SIRGAS-Chile 2021 to IGb14 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:10176 to EPSG:9988 Inverse of ITRF2020 to IGS20 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+proj-strings	candidates EPSG:10176 to EPSG:11471 Inverse of SIRGAS-Chile 2025 to IGS20 (1)	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
+operations-by-code	EPSG:11505	the GHA height grid step reads the ETRS89 position carried from the step before it, where PROJ writes it after the conversion back to degrees and stops on mismatched units

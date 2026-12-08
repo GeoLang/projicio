@@ -126,19 +126,16 @@ pub(crate) enum VerticalGridMethod {
     VerticalOffset { multiplier: f64 },
 }
 
-// proj.db's vertical grid methods that singleoperation.cpp Transformation::_exportToPROJString leaves unimplemented
-const METHODS_WITHOUT_PROJ_STRING: &[(i32, &str)] = &[
-    (1116, "Geographic3D to Depth (txt)"),
-    (1121, "Geographic3D to Depth (gtx)"),
-];
+fn is_geoid_model(method_code: i32, method_name: &str) -> bool {
+    // proj's isGeographic3DToGravityRelatedHeight lists the other Geographic3D to Depth methods but not (txt) 1116 and (gtx) 1121, so PROJ 9.9.0 raises Unimplemented for them
+    is_geographic_3d_to_gravity_related_height(method_code, method_name)
+        || matches!(method_code, 1116 | 1121)
+}
 
 pub fn is_vertical_grid_method(method_code: i32, method_name: &str) -> bool {
-    is_geographic_3d_to_gravity_related_height(method_code, method_name)
+    is_geoid_model(method_code, method_name)
         || method_code == METHOD_VERTCON
         || regular_vertical_grid_offset_sign(method_code).is_some()
-        || METHODS_WITHOUT_PROJ_STRING
-            .iter()
-            .any(|(code, _)| *code == method_code)
 }
 
 fn grid_file<'a>(grid_files: &[(i32, &'a str)], parameter_code: i32) -> Option<&'a str> {
@@ -154,7 +151,7 @@ pub(crate) fn vertical_method_and_grid_file<'a>(
     grid_files: &[(i32, &'a str)],
 ) -> Result<(VerticalGridMethod, &'a str), Error> {
     // the order of singleoperation.cpp Transformation::_exportToPROJString: geoid models, then VERTCON, then the other vertical offset methods
-    let geoid_model = is_geographic_3d_to_gravity_related_height(method_code, method_name);
+    let geoid_model = is_geoid_model(method_code, method_name);
     let geoid_model_file =
         grid_file(grid_files, PARAMETER_GEOID_CORRECTION_FILE).filter(|_| geoid_model);
     if let Some(file_name) = geoid_model_file {
@@ -183,14 +180,6 @@ pub(crate) fn vertical_method_and_grid_file<'a>(
     if geoid_model {
         return Err(Error::ProjectionError(format!(
             "EPSG method {method_code}: missing parameter {PARAMETER_GEOID_CORRECTION_FILE}"
-        )));
-    }
-    let without_proj_string = METHODS_WITHOUT_PROJ_STRING
-        .iter()
-        .find(|(code, _)| *code == method_code);
-    if let Some((_, method_name)) = without_proj_string {
-        return Err(Error::ProjectionError(format!(
-            "EPSG method {method_code} {method_name:?} is not implemented, PROJ 9.9.0 has no PROJ string for it"
         )));
     }
     Err(Error::ProjectionError(format!(

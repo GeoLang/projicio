@@ -5,7 +5,7 @@ mod helmert;
 
 pub use cart::GeocentricConversion;
 pub use helmert::Helmert;
-pub(crate) use helmert::SECONDS_PER_YEAR;
+pub(crate) use helmert::{SECONDS_PER_YEAR, is_at_reference_epoch};
 
 use crate::projection::epsg_method::Parameters;
 use crate::projection::epsg_method::math::{adjlon, prepare_angular_input};
@@ -21,8 +21,10 @@ const LONGITUDE_OFFSET: u32 = 8602;
 const VERTICAL_OFFSET: u32 = 8603;
 const GEOID_HEIGHT: u32 = 8604;
 
-const HELMERT_METHODS: [(u32, HelmertTerms); 25] = {
-    use HelmertTerms::{MolodenskyBadekas, SevenParameter, TimeDependent, Translation};
+const HELMERT_METHODS: [(u32, HelmertTerms); 27] = {
+    use HelmertTerms::{
+        MolodenskyBadekas, SevenParameter, TimeDependent, TimeSpecific, Translation,
+    };
     use RotationConvention::{CoordinateFrame, PositionVector};
     use RotationForm::{Exact, SmallAngle};
     [
@@ -40,6 +42,9 @@ const HELMERT_METHODS: [(u32, HelmertTerms); 25] = {
         (1132, SevenParameter(CoordinateFrame, Exact)),
         (1133, SevenParameter(CoordinateFrame, Exact)),
         (1140, SevenParameter(CoordinateFrame, Exact)),
+        // IOGP guidance note 7-2 section 4.2.6 applies the time-specific Helmert as the seven parameter one to coordinates at the transformation reference epoch
+        (1065, TimeSpecific(PositionVector)),
+        (1066, TimeSpecific(CoordinateFrame)),
         (1053, TimeDependent(PositionVector)),
         (1054, TimeDependent(PositionVector)),
         (1055, TimeDependent(PositionVector)),
@@ -198,8 +203,6 @@ pub fn geocentric_transformation_from_epsg_method(
         | GEOGRAPHIC2D_OFFSETS
         | GEOGRAPHIC3D_OFFSETS
         | GEOGRAPHIC2D_WITH_HEIGHT_OFFSETS => "works on geographic coordinates only",
-        // singleoperation.cpp writes no PROJ string for the time-specific Helmert methods
-        1065 | 1066 => "has no PROJ implementation",
         _ => "is not implemented",
     };
     Err(Error::ProjectionError(format!(

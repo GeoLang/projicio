@@ -28,6 +28,10 @@ const GEOGRAPHIC3D_TO_DEPTH_GTX: VerticalMethod = VerticalMethod {
     code: 1121,
     name: "Geographic3D to Depth (gtx)",
 };
+const GEOGRAPHIC3D_TO_DEPTH_TXT: VerticalMethod = VerticalMethod {
+    code: 1116,
+    name: "Geographic3D to Depth (txt)",
+};
 const VERTCON: VerticalMethod = VerticalMethod {
     code: 9658,
     name: "Vertical Offset by Grid Interpolation (VERTCON)",
@@ -318,16 +322,18 @@ fn gtx_offsets_and_geoid_models_run_as_cct_runs_vgridshift() {
     );
     // the last row lies in a cell with gtx's nodata value in one corner
     assert_matches_cct("GTX vertical offset", &offset, &GTX_VGRIDSHIFT_CCT);
-    let geoid = gtx_shift(
-        &GEOGRAPHIC3D_TO_GRAVITY_RELATED_HEIGHT_GTX,
-        PARAMETER_GEOID_CORRECTION_FILE,
-        name,
-    );
     // singleoperation.cpp runs a geoid model forward as vgridshift's inverse
     let geoid_rows = GTX_VGRIDSHIFT_CCT.map(|[longitude, latitude, height, forward, inverse]| {
         [longitude, latitude, height, inverse, forward]
     });
-    assert_matches_cct("GTX geoid model", &geoid, &geoid_rows);
+    for method in [
+        &GEOGRAPHIC3D_TO_GRAVITY_RELATED_HEIGHT_GTX,
+        &GEOGRAPHIC3D_TO_DEPTH_GTX,
+        &GEOGRAPHIC3D_TO_DEPTH_TXT,
+    ] {
+        let geoid = gtx_shift(method, PARAMETER_GEOID_CORRECTION_FILE, name);
+        assert_matches_cct(method.name, &geoid, &geoid_rows);
+    }
 }
 
 #[test]
@@ -406,13 +412,14 @@ fn vertical_grid_error(method: &VerticalMethod, grid_files: &[(i32, &str)]) -> S
 }
 
 #[test]
-fn methods_without_a_proj_string_and_other_methods_raise_naming_the_method() {
+fn vertical_grid_methods_are_recognised_and_other_methods_raise_naming_the_method() {
     for method in [
         &GEOGRAPHIC3D_TO_GRAVITY_RELATED_HEIGHT_EGM,
         &VERTCON,
         &VERTICAL_OFFSET_BY_GRID_INTERPOLATION_GTX,
         &VERTICAL_CHANGE_BY_GEOID_GRID_DIFFERENCE_NRCAN,
         &GEOGRAPHIC3D_TO_DEPTH_GTX,
+        &GEOGRAPHIC3D_TO_DEPTH_TXT,
     ] {
         assert!(
             is_vertical_grid_method(method.code, method.name),
@@ -427,14 +434,6 @@ fn methods_without_a_proj_string_and_other_methods_raise_naming_the_method() {
         "Geographic3D to GravityRelatedHeight (txt)"
     ));
 
-    let error = vertical_grid_error(
-        &GEOGRAPHIC3D_TO_DEPTH_GTX,
-        &[(PARAMETER_GEOID_CORRECTION_FILE, "nllat2018.gtx")],
-    );
-    assert!(
-        error.contains("1121") && error.contains("Geographic3D to Depth (gtx)"),
-        "{error}"
-    );
     let error = vertical_grid_error(
         &NTV2,
         &[(PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE, "ntv2_0.gsb")],

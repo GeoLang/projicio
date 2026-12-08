@@ -1245,30 +1245,68 @@ fn itrf2014_to_gda2020_at_an_epoch_matches_cs2cs() {
 }
 
 #[test]
-fn time_specific_helmert_raises_where_cs2cs_refuses() {
+fn time_specific_helmert_refuses_another_epoch_as_cs2cs_refuses_and_runs_at_its_own() {
     // printf '-4646854.0 2553300.0 -3534542.0 2025.0\n' | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 6 EPSG:7789 EPSG:8227 prints "*\t* inf 2025.0"
-    let operations = CandidateOperations::at_epoch(&crs(7789), &crs(8227), 2025.0).unwrap();
-    let error = operations
-        .convert([-4_646_854.0, 2_553_300.0, -3_534_542.0])
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("1065"), "{error}");
+    let point = [-4_646_854.0, 2_553_300.0, -3_534_542.0];
+    let at_2025 = CandidateOperations::at_epoch(&crs(7789), &crs(8227), 2025.0).unwrap();
+    assert_eq!(
+        at_2025.operations().next().unwrap().name(),
+        "ITRF2014 to IGS14 (1)"
+    );
+    let error = at_2025.convert(point).unwrap_err().to_string();
+    assert!(error.contains("2010") && error.contains("2025"), "{error}");
+    // proj.db gives EPSG:9032 the transformation reference epoch 2010.0, and projinfo -o PROJ -q --single-line on its PROJJSON under the method Position Vector transformation (geocen), EPSG:1033, without the reference epoch writes +proj=noop
+    let at_2010 = CandidateOperations::at_epoch(&crs(7789), &crs(8227), 2010.0).unwrap();
+    let converted = at_2010.convert(point).unwrap();
+    for (value, expected) in converted.iter().zip(point) {
+        assert!((value - expected).abs() <= METRE_TOLERANCE, "{converted:?}");
+    }
 }
 
 #[test]
-fn time_specific_helmert_leaves_the_point_to_the_ballpark_candidate_as_cs2cs_does() {
-    // printf '-4646854.0 2553300.0 -3534542.0 2025.0\n' | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 6 EPSG:4922 EPSG:7677 prints the point unchanged from the ballpark candidate PROJ sorts first
+fn time_specific_helmert_leaves_another_epoch_to_the_ballpark_candidate_as_cs2cs_does() {
+    // printf '-4646854.0 2553300.0 -3534542.0 2025.0\n' | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 6 EPSG:4922 EPSG:7677 prints the point unchanged from the ballpark candidate
     let point = [-4_646_854.0, 2_553_300.0, -3_534_542.0];
-    let operations = CandidateOperations::at_epoch(&crs(4922), &crs(7677), 2025.0).unwrap();
-    let time_specific = operations
-        .operations()
-        .find(|operation| operation.name() == "PZ-90 to PZ-90.02 (1)")
-        .expect("EPSG:7702 is a candidate");
-    let error = time_specific.convert(point).unwrap_err().to_string();
-    assert!(error.contains("1066"), "{error}");
-    let converted = operations.convert(point).unwrap();
+    let at_2025 = CandidateOperations::at_epoch(&crs(4922), &crs(7677), 2025.0).unwrap();
+    let converted = at_2025.convert(point).unwrap();
     for (value, expected) in converted.iter().zip(point) {
         assert!((value - expected).abs() <= METRE_TOLERANCE, "{converted:?}");
+    }
+    // proj.db gives EPSG:7702 the transformation reference epoch 2002.0, and cct -d 6 +proj=helmert +x=-1.07 +y=-0.03 +z=0.02 +rx=0 +ry=0 +rz=-0.13 +s=-0.22 +convention=coordinate_frame, which projinfo -o PROJ writes for EPSG:7702's PROJJSON under the method Coordinate Frame rotation (geocen), EPSG:1032, without the reference epoch, prints this, where cs2cs at 2002.0 prints the point unchanged as EPSG:7702 raises "Unimplemented"
+    let expected = [-4_646_855.656_929, 2_553_296.479_559, -3_534_541.202_401];
+    let at_2002 = CandidateOperations::at_epoch(&crs(4922), &crs(7677), 2002.0).unwrap();
+    assert_eq!(
+        at_2002.operations().next().unwrap().name(),
+        "PZ-90 to PZ-90.02 (1)"
+    );
+    let converted = at_2002.convert(point).unwrap();
+    for (value, expected) in converted.iter().zip(expected) {
+        assert!((value - expected).abs() <= METRE_TOLERANCE, "{converted:?}");
+    }
+}
+
+#[test]
+fn time_specific_helmert_at_another_epoch_falls_through_to_the_time_dependent_operation_as_cs2cs() {
+    let point = [-4_780_000.0, 433_000.0, -4_162_000.0];
+    // printf '-4780000 433000 -4162000 2025\n' | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs -d 6 EPSG:4917 EPSG:4918, and the same with EPSG:4918 EPSG:4917, through EPSG:9079, as EPSG:9027's transformation reference epoch is 1988.0
+    let cases = [
+        (
+            4917,
+            4918,
+            [-4_780_000.034_242, 433_000.017_099, -4_162_000.102_248],
+        ),
+        (
+            4918,
+            4917,
+            [-4_779_999.965_758, 432_999.982_901, -4_161_999.897_752],
+        ),
+    ];
+    for (source, target, expected) in cases {
+        let operations = CandidateOperations::at_epoch(&crs(source), &crs(target), 2025.0).unwrap();
+        let converted = operations.convert(point).unwrap();
+        for (value, expected) in converted.iter().zip(expected) {
+            assert!((value - expected).abs() <= 1e-6, "{converted:?}");
+        }
     }
 }
 

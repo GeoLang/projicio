@@ -14,6 +14,7 @@ use super::candidate::{
 use super::context::{IntermediateCrsUse, OperationAuthority, OperationContext};
 use super::execution::{
     keeps_proj_string_extension, operation_through_proj_string_extensions, proj_string_export,
+    runs_at_coordinate_epoch,
 };
 use super::extent::{AreaOfUse, BoundingBox, crs_area_of_use, pseudo_area, registry_area};
 use super::filter::{
@@ -1407,7 +1408,8 @@ impl<'a> Search<'a> {
 
         let mut found_instantiable = false;
         if found.len() == 1 {
-            found_instantiable = proj_string_export(&found[0]).exportable;
+            found_instantiable = proj_string_export(&found[0]).exportable
+                && runs_at_coordinate_epoch(&found[0], self.context.coordinate_epoch);
             if !found_instantiable {
                 direct_non_empty_before_filtering = false;
             }

@@ -485,42 +485,39 @@ fn projjson_bound_crs_without_any_id_finds_its_transformation_by_method_name() {
 }
 
 #[test]
-fn projjson_bound_crs_holding_a_parsed_inverse_helmert_keeps_it_at_70() {
+fn projjson_bound_crs_holding_a_parsed_inverse_helmert_takes_the_registered_one_at_100() {
     for name in [
         "ig05_12_bound_to_wgs84_without_its_id",
         "ig05_12_bound_to_wgs84_without_any_id",
     ] {
         let crs = Crs::from_projjson(&identify_data(&format!("{name}.json"))).unwrap();
-        let Crs::Bound(bound) = &crs else {
-            panic!("{name} is not a BoundCRS");
-        };
         let identified = crs.identify_in(OperationAuthority::Epsg).unwrap();
+        // the parsed transformation and EPSG's inverse of EPSG:9189 both write the pipeline of PROJ_NETWORK=OFF projinfo -s EPSG:6989 -t EPSG:4326 -o PROJ, where projinfo --identify gives 70 as it writes the parsed helmert step without +inv
         assert_eq!(
             printed(&identified),
-            projinfo_matches(&identify_data(&format!("{name}.projinfo.txt"))),
+            ["BoundCRS of EPSG:6989 100"],
             "{name}"
         );
-        assert_eq!(printed(&identified), ["BoundCRS of EPSG:6989 70"], "{name}");
         assert_eq!(
-            bound_transformation(&identified[0]),
-            &bound.transformation,
+            transformation_code(&identified[0]),
+            "DERIVED_FROM(INVERSE(EPSG)):9189",
             "{name}"
         );
     }
 }
 
 #[test]
-fn projjson_bound_crs_holding_a_parsed_inverse_helmert_runs_it_forward_as_cs2cs() {
+fn projjson_bound_crs_holding_a_parsed_inverse_helmert_runs_it_as_cs2cs_runs_epsg_6989() {
     let bound =
         Crs::from_projjson(&identify_data("ig05_12_bound_to_wgs84_without_its_id.json")).unwrap();
     let wgs84 = create_coordinate_reference_system(4326).unwrap();
-    // echo 32 35 0 | cs2cs -f %.9f "$(cat ig05_12_bound_to_wgs84_without_its_id.json)" EPSG:4326, where EPSG:6989 gives 32.000369294 35.000699500
+    // echo 32 35 0 | cs2cs -f %.9f EPSG:6989 EPSG:4326, where cs2cs on "$(cat ig05_12_bound_to_wgs84_without_its_id.json)" runs the helmert forward and gives 31.999630698 34.999300502
     let [latitude, longitude, _] = CandidateOperations::new(&bound, &wgs84)
         .unwrap()
         .convert([32.0, 35.0, 0.0])
         .unwrap();
-    assert!((latitude - 31.999630698).abs() < 1e-8, "{latitude}");
-    assert!((longitude - 34.999300502).abs() < 1e-8, "{longitude}");
+    assert!((latitude - 32.000369294).abs() < 1e-8, "{latitude}");
+    assert!((longitude - 35.000699500).abs() < 1e-8, "{longitude}");
 }
 
 #[test]

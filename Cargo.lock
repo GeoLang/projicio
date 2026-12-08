@@ -433,9 +433,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "geotiff-reader"
+name = "geolang-geotiff-reader"
 version = "0.1.0"
-source = "git+https://github.com/GeoLang/geotiff-reader?rev=5ae9d4455ccef25515b814a61f2d94cbd900f410#5ae9d4455ccef25515b814a61f2d94cbd900f410"
+source = "git+https://github.com/GeoLang/geotiff-reader?rev=b1218ad65b8ce823a98a3ea7a477e75568762a9b#b1218ad65b8ce823a98a3ea7a477e75568762a9b"
 dependencies = [
  "flate2",
  "image-webp",
@@ -708,7 +708,7 @@ dependencies = [
 
 [[package]]
 name = "projicio-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "projicio-core",
@@ -716,10 +716,10 @@ dependencies = [
 
 [[package]]
 name = "projicio-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "criterion",
- "geotiff-reader",
+ "geolang-geotiff-reader",
  "jiff",
  "projicio-epsg-format",
  "proptest",
@@ -729,11 +729,11 @@ dependencies = [
 
 [[package]]
 name = "projicio-epsg-format"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "projicio-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "projicio-core",
  "wasm-bindgen",

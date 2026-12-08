@@ -33,7 +33,9 @@ use crate::horizontal_shift_grid::{
     grid_transformation_from_epsg_method, horizontal_and_vertical_velocity_grids,
     proj_geocentric_translation_grid, proj_grid_shift, proj_vertical_grid_shift,
 };
-use crate::iso19111::authority_factory::create_coordinate_operation_from_urn;
+use crate::iso19111::authority_factory::{
+    OperationOrConversion, create_coordinate_operation_from_urn,
+};
 use crate::iso19111::proj_init::{
     Proj4InitRules, init_file_section, registry_crs, registry_crs_init,
 };
@@ -1943,8 +1945,11 @@ impl ProjPipeline {
             .get(..4)
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("urn:"));
         if is_urn {
-            let operation = create_coordinate_operation_from_urn(text)?;
-            return Self::created(&super::proj_string_text(&operation)?, rules);
+            let proj_string = match create_coordinate_operation_from_urn(text)? {
+                OperationOrConversion::Operation(operation) => super::proj_string_text(&operation)?,
+                OperationOrConversion::Conversion(conversion) => conversion.to_proj_string()?,
+            };
+            return Self::created(&proj_string, rules);
         }
         let not_executable = |error: NotExecutable| creation_error(text, error);
         let words = words(text)?;

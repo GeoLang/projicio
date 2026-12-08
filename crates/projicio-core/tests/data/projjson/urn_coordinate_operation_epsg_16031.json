@@ -1,0 +1,63 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "Conversion",
+  "name": "UTM zone 31N",
+  "method": {
+    "name": "Transverse Mercator",
+    "id": {
+      "authority": "EPSG",
+      "code": 9807
+    }
+  },
+  "parameters": [
+    {
+      "name": "Latitude of natural origin",
+      "value": 0,
+      "unit": "degree",
+      "id": {
+        "authority": "EPSG",
+        "code": 8801
+      }
+    },
+    {
+      "name": "Longitude of natural origin",
+      "value": 3,
+      "unit": "degree",
+      "id": {
+        "authority": "EPSG",
+        "code": 8802
+      }
+    },
+    {
+      "name": "Scale factor at natural origin",
+      "value": 0.9996,
+      "unit": "unity",
+      "id": {
+        "authority": "EPSG",
+        "code": 8805
+      }
+    },
+    {
+      "name": "False easting",
+      "value": 500000,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8806
+      }
+    },
+    {
+      "name": "False northing",
+      "value": 0,
+      "unit": "metre",
+      "id": {
+        "authority": "EPSG",
+        "code": 8807
+      }
+    }
+  ],
+  "id": {
+    "authority": "EPSG",
+    "code": 16031
+  }
+}

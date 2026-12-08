@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use projicio_core::iso19111::authority_factory::create_coordinate_operation_from_urn;
+use projicio_core::iso19111::authority_factory::{
+    OperationOrConversion, create_coordinate_operation_from_urn,
+};
 use projicio_core::operation_factory::{CoordinateUnits, ProjPipeline};
 use projicio_core::{
     Coord3d, Ellipsoid, Error, GeocentricConversion, GeodeticCoord, ProjErrorCode, Transform,
@@ -1051,11 +1053,12 @@ fn run_proj_string(
 
 fn operation_grids_registered(urn: &str) -> bool {
     // PROJ runs nkg.gie as a network test, which reaches the grids its operations name, and run_proj_string raises for a URN projicio cannot build
-    create_coordinate_operation_from_urn(urn).map_or(true, |operation| {
-        operation
+    create_coordinate_operation_from_urn(urn).map_or(true, |object| match object {
+        OperationOrConversion::Operation(operation) => operation
             .grids_needed()
             .iter()
-            .all(|grid| horizontal_shift_grid::is_available(grid.file_name))
+            .all(|grid| horizontal_shift_grid::is_available(grid.file_name)),
+        OperationOrConversion::Conversion(_) => true,
     })
 }
 

@@ -1624,48 +1624,59 @@ pub(crate) fn crs_code<'a>(authority: &str, code: &'a str) -> Result<CrsCode<'a>
     }
 }
 
-fn combined_urn_operation(
+#[derive(Debug, Clone, PartialEq)]
+pub enum OperationOrConversion {
+    Operation(CoordinateOperation),
+    // proj's Conversion with no source or target CRS
+    Conversion(Conversion),
+}
+
+fn operation_or_conversion(
     authority: &str,
     code: &str,
-) -> Result<Option<CoordinateOperation>, Error> {
-    let operation_code = operation_code(authority, code)?;
-    let is_conversion =
-        matches!(operation_code, OperationCode::Epsg(code) if registry::conversion(code).is_some());
-    // io.cpp createFromUserInput builds each part with createCoordinateOperation(code, false), which keeps the EPSG grid file names
-    match create_operation_with_known_inverse(operation_code, GridNames::Official) {
-        Ok(built) => Ok(Some(built.operation)),
+    grid_names: GridNames,
+) -> Result<OperationOrConversion, Error> {
+    match create_operation_with_known_inverse(operation_code(authority, code)?, grid_names) {
+        Ok(built) => Ok(OperationOrConversion::Operation(built.operation)),
         // factory.cpp createCoordinateOperation builds the code of a conversion as a conversion with no CRS
-        Err(Error::NoSuchAuthorityCode { .. }) if is_conversion => Ok(None),
+        Err(not_found @ Error::NoSuchAuthorityCode { .. }) => {
+            let conversion_code = object_code("coordinate operation", authority, code)?;
+            let is_conversion = match conversion_code {
+                ObjectCode::Epsg(code) => registry::conversion(code).is_some(),
+                other => registry::authority_conversion(other).is_some(),
+            };
+            if !is_conversion {
+                return Err(not_found);
+            }
+            Ok(OperationOrConversion::Conversion(create_conversion_of(
+                conversion_code,
+            )?))
+        }
         Err(error) => Err(error),
     }
 }
 
-fn concatenated_operation_from_combined_urn(urn: &str) -> Result<CoordinateOperation, Error> {
-    // io.cpp createFromUserInput builds each part, then ConcatenatedOperation::createComputeMetadata with checkExtent
+fn concatenated_operation_from_combined_urn(urn: &str) -> Result<OperationOrConversion, Error> {
+    // io.cpp createFromUserInput builds each part with createCoordinateOperation(code, false), which keeps the EPSG grid file names, then ConcatenatedOperation::createComputeMetadata with checkExtent
     let invalid_operation =
         |reason: &str| cannot_build("concatenated operation", urn, reason.to_string());
-    let components = combined_urn_objects(urn, "coordinateOperation", combined_urn_operation)?;
-    let component_count = components.len();
-    let Some(components) = components.into_iter().collect::<Option<Vec<_>>>() else {
-        if component_count == 1 {
-            return Err(cannot_build(
-                "coordinate operation",
-                urn,
-                "a conversion with no source and target CRS is not ported".to_string(),
-            ));
-        }
-        return Err(invalid_operation(
-            "At least one of the operation lacks a source and/or target CRS",
-        ));
-    };
-    let Some(concatenated) = concatenate(
-        components
-            .into_iter()
-            .map(CandidateOperation::new)
-            .collect(),
-        true,
-    )?
-    else {
+    let mut components = combined_urn_objects(urn, "coordinateOperation", |authority, code| {
+        operation_or_conversion(authority, code, GridNames::Official)
+    })?;
+    // ConcatenatedOperation::createComputeMetadata gives back a lone part as it is
+    if components.len() == 1 {
+        return Ok(components.remove(0));
+    }
+    let operations = components
+        .into_iter()
+        .map(|component| match component {
+            OperationOrConversion::Operation(operation) => Ok(CandidateOperation::new(operation)),
+            OperationOrConversion::Conversion(_) => Err(invalid_operation(
+                "At least one of the operation lacks a source and/or target CRS",
+            )),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let Some(concatenated) = concatenate(operations, true)? else {
         return Err(invalid_operation(
             "empty intersection of area of validity of concatenated operations",
         ));
@@ -1683,10 +1694,10 @@ fn concatenated_operation_from_combined_urn(urn: &str) -> Result<CoordinateOpera
             ));
         }
     }
-    Ok(operation)
+    Ok(OperationOrConversion::Operation(operation))
 }
 
-pub fn create_coordinate_operation_from_urn(text: &str) -> Result<CoordinateOperation, Error> {
+pub fn create_coordinate_operation_from_urn(text: &str) -> Result<OperationOrConversion, Error> {
     // io.cpp createFromUserInput and createFromURNPart for the URN of a coordinate operation
     let urn = text.trim_start_matches([' ', '\t', '\r', '\n']);
     if urn.starts_with("urn:ogc:def:coordinateOperation,") {
@@ -1702,7 +1713,7 @@ pub fn create_coordinate_operation_from_urn(text: &str) -> Result<CoordinateOper
             part.object_type
         )));
     }
-    create_coordinate_operation(operation_code(part.authority, part.code)?)
+    operation_or_conversion(part.authority, part.code, GridNames::ProjAlternatives)
 }
 
 pub(crate) fn object_code<'a>(
@@ -1749,12 +1760,6 @@ fn derived_crs_from_combined_urn(
     let coordinate_system =
         create_coordinate_system_of(object_code("coordinate system", authority, code)?)?;
     let (authority, code) = derived_crs_part(urn, operation_part, "coordinateOperation")?;
-    // factory.cpp createCoordinateOperation builds the code of a conversion as a conversion
-    let conversion_code = object_code("coordinate operation", authority, code)?;
-    let is_conversion = match conversion_code {
-        ObjectCode::Epsg(code) => registry::conversion(code).is_some(),
-        other => registry::authority_conversion(other).is_some(),
-    };
     let unsupported_combination = || {
         wrong_syntax_error(
             urn,
@@ -1762,11 +1767,11 @@ fn derived_crs_from_combined_urn(
                 .to_string(),
         )
     };
-    if !is_conversion {
-        create_coordinate_operation(operation_code(authority, code)?)?;
+    let OperationOrConversion::Conversion(conversion) =
+        operation_or_conversion(authority, code, GridNames::ProjAlternatives)?
+    else {
         return Err(unsupported_combination());
-    }
-    let conversion = create_conversion_of(conversion_code)?;
+    };
     let geographic_3d_without_3d_name = matches!(
         &base,
         Crs::Geographic(geographic)

@@ -4,7 +4,7 @@ use super::common::UnitOfMeasure;
 use super::crs::{Crs, ProjectedCrs};
 use super::datum::{GeodeticDatum, GeodeticReferenceFrame};
 use super::{
-    method_epsg_code, proj_datum_ellipsoid_parameters, proj_linear_unit_name,
+    ProjectionStepCrs, method_epsg_code, proj_datum_ellipsoid_parameters, proj_linear_unit_name,
     proj_prime_meridian_parameter, proj_string_number, projection_step_text,
     web_mercator_extension,
 };
@@ -128,8 +128,14 @@ pub(crate) fn crs_proj4_definition(crs: &Crs) -> Result<String, Error> {
         Crs::Projected(projected) => {
             let datum = crs_export_datum_parameters(&projected.base_crs.datum);
             let source_ellipsoid = crate::Ellipsoid::from(projected.base_crs.datum.ellipsoid());
-            let projection =
-                projection_step_text(&projected.conversion, projected, &source_ellipsoid, &datum)?;
+            let projection = projection_step_text(
+                &projected.conversion,
+                Some(ProjectionStepCrs {
+                    projected,
+                    source_ellipsoid: &source_ellipsoid,
+                    target_datum_parameters: &datum,
+                }),
+            )?;
             format!("{projection} {}", projected_unit_parameter(projected))
         }
         other => {

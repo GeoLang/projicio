@@ -6,6 +6,15 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-08: `create_coordinate_operation_from_urn` returns `OperationOrConversion`, and a URN
+  naming a conversion, `urn:ogc:def:coordinateOperation:EPSG::16031` or a combined URN with
+  that one part, builds `OperationOrConversion::Conversion`, a conversion with no source or
+  target CRS, as io.cpp's `createFromUserInput` does, where it raised.
+  `Conversion::to_projjson` writes it as projinfo does, and `Conversion::to_proj_string`
+  writes the PROJ string of Conversion::_exportToPROJString without CRSs, `+proj=utm
+  +zone=31` with no ellipsoid, raising where projinfo raises. `ProjPipeline::new` runs that
+  string for such a URN. The registry holds every EPSG conversion, the 204 that no CRS or
+  operation uses included.
 - 2026-12-08: `Ellipsoid::celestial_body` holds the name of the body an ellipsoid is on:
   proj.db's celestial body for a registry ellipsoid, and for one read from WKT, PROJJSON, a
   PROJ string or GeoTIFF keys the body PROJ 9.9.0's `Ellipsoid::guessBodyName` gives it from

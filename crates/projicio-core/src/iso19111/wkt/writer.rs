@@ -24,10 +24,10 @@ use super::methods::{
     PARAMETER_ANGLE_RECTIFIED_TO_SKEW_GRID, PARAMETER_AZIMUTH_PROJECTION_CENTRE,
     PARAMETER_FALSE_EASTING, PARAMETER_FALSE_NORTHING, PARAMETER_LATITUDE_1ST_STD_PARALLEL,
     PARAMETER_LATITUDE_DIFFERENCE_FILE, PARAMETER_LATITUDE_OF_NATURAL_ORIGIN,
-    PARAMETER_LATITUDE_STD_PARALLEL, PARAMETER_LONGITUDE_OF_NATURAL_ORIGIN, esri_mapping,
-    mapping_by_code, mapping_for_method, method_epsg_code, parameter_mapping, parameter_si_value,
-    parameter_value_by_code, parameter_value_by_name_or_code, parameter_value_in_unit,
-    projection_step_text,
+    PARAMETER_LATITUDE_STD_PARALLEL, PARAMETER_LONGITUDE_OF_NATURAL_ORIGIN, ProjectionStepCrs,
+    esri_mapping, mapping_by_code, mapping_for_method, method_epsg_code, parameter_mapping,
+    parameter_si_value, parameter_value_by_code, parameter_value_by_name_or_code,
+    parameter_value_in_unit, projection_step_text,
 };
 use super::node::WktNode;
 use super::reader::epsg_parameter;
@@ -1362,9 +1362,11 @@ fn write_extension_node(f: &mut Formatter, crs: &ProjectedCrs) -> Result<(), Err
         let datum = &crs.base_crs.datum;
         let projection = projection_step_text(
             &crs.conversion,
-            crs,
-            &crate::Ellipsoid::from(datum.ellipsoid()),
-            &crs_export_datum_parameters(datum),
+            Some(ProjectionStepCrs {
+                projected: crs,
+                source_ellipsoid: &crate::Ellipsoid::from(datum.ellipsoid()),
+                target_datum_parameters: &crs_export_datum_parameters(datum),
+            }),
         )?;
         f.start_node("EXTENSION", false);
         f.add_quoted_string("PROJ4");

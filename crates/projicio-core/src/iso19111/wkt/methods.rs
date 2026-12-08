@@ -11,6 +11,11 @@ use crate::iso19111::coordinate_system::AxisDirection;
 use crate::iso19111::crs::ProjectedCrs;
 use crate::iso19111::metadata::is_equivalent_name;
 pub(super) use crate::iso19111::method_and_parameter_codes::METHOD_POSITION_VECTOR_GEOCENTRIC;
+use crate::iso19111::method_and_parameter_codes::{
+    METHOD_AXIS_ORDER_REVERSAL_2D, METHOD_AXIS_ORDER_REVERSAL_3D,
+    METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR, METHOD_GEOGRAPHIC_GEOCENTRIC,
+    METHOD_HEIGHT_DEPTH_REVERSAL,
+};
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
 };
@@ -210,25 +215,35 @@ fn custom_proj_method_text(custom: &str, conversion: &Conversion) -> String {
     text
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct ProjectionStepCrs<'a> {
+    pub(crate) projected: &'a ProjectedCrs,
+    pub(crate) source_ellipsoid: &'a crate::Ellipsoid,
+    pub(crate) target_datum_parameters: &'a str,
+}
+
 pub(crate) fn projection_step_text(
     conversion: &Conversion,
-    projected: &ProjectedCrs,
-    source_ellipsoid: &crate::Ellipsoid,
-    target_datum_parameters: &str,
+    crs: Option<ProjectionStepCrs>,
 ) -> Result<String, Error> {
     // conversion.cpp Conversion::_exportToPROJString outside a CRS export, from the projection step to the target ellipsoid and prime meridian
+    let with_target_datum = |projection: String| match crs {
+        Some(crs) => format!("{projection} {}", crs.target_datum_parameters),
+        None => projection,
+    };
     if let Some(custom) = conversion.method.name.strip_prefix("PROJ ") {
-        return Ok(format!(
-            "{} {target_datum_parameters}",
-            custom_proj_method_text(custom, conversion)
-        ));
+        return Ok(with_target_datum(custom_proj_method_text(
+            custom, conversion,
+        )));
     }
     let values = &conversion.parameter_values;
     let degrees = |code: i32| parameter_value_in_unit(values, code, &UnitOfMeasure::degree());
     let unsupported_value =
         |name: &str| Error::UnsupportedProjString(format!("Unsupported value for {name}"));
-    let axes = &projected.coordinate_system.axes;
-    let directions = [axes[0].direction, axes[1].direction];
+    let directions = crs.map(|crs| {
+        let axes = &crs.projected.coordinate_system.axes;
+        [axes[0].direction, axes[1].direction]
+    });
     let method_code = method_epsg_code(&conversion.method);
     let mut west_south_axis = false;
     match method_code {
@@ -240,9 +255,9 @@ pub(crate) fn projection_step_text(
                 } else {
                     ""
                 };
-                return Ok(format!(
-                    "+proj=utm{approximate} +zone={zone}{hemisphere} {target_datum_parameters}"
-                ));
+                return Ok(with_target_datum(format!(
+                    "+proj=utm{approximate} +zone={zone}{hemisphere}"
+                )));
             }
             // conversion.cpp reads ESRI:102470's negative scale factor as westing and southing axes
             west_south_axis = parameter_value_in_unit(
@@ -252,7 +267,7 @@ pub(crate) fn projection_step_text(
             ) < 0.0
                 && parameter_si_value(values, PARAMETER_FALSE_EASTING) == 0.0
                 && parameter_si_value(values, PARAMETER_FALSE_NORTHING) == 0.0
-                && directions == [AxisDirection::East, AxisDirection::North];
+                && directions == Some([AxisDirection::East, AxisDirection::North]);
         }
         METHOD_HOTINE_OBLIQUE_MERCATOR_VARIANT_A | METHOD_HOTINE_OBLIQUE_MERCATOR_VARIANT_B => {
             let swiss = (degrees(PARAMETER_AZIMUTH_PROJECTION_CENTRE) - 90.0).abs() < 1e-4
@@ -267,10 +282,11 @@ pub(crate) fn projection_step_text(
                     )
                 };
             if swiss {
-                return Ok(format!(
-                    "{} {target_datum_parameters}",
-                    somerc_text(values, false_easting, false_northing)
-                ));
+                return Ok(with_target_datum(somerc_text(
+                    values,
+                    false_easting,
+                    false_northing,
+                )));
             }
         }
         METHOD_KROVAK_NORTH_ORIENTED | METHOD_KROVAK_MODIFIED_NORTH_ORIENTED => {
@@ -312,7 +328,13 @@ pub(crate) fn projection_step_text(
             .name
             .eq_ignore_ascii_case("Popular Visualisation Mercator") =>
         {
-            return Ok("+proj=webmerc +ellps=WGS84".to_string());
+            // conversion.cpp writes the WGS84 ellipsoid only when the conversion has a source CRS
+            let text = if crs.is_some() {
+                "+proj=webmerc +ellps=WGS84"
+            } else {
+                "+proj=webmerc"
+            };
+            return Ok(text.to_string());
         }
         _ => {}
     }
@@ -332,9 +354,10 @@ pub(crate) fn projection_step_text(
     if let Some(auxiliary) = mapping.proj_name_aux {
         let czech_axes = matches!(mapping.epsg_code, METHOD_KROVAK | METHOD_KROVAK_MODIFIED)
             && auxiliary.starts_with("axis=")
-            && directions == [AxisDirection::West, AxisDirection::South];
+            && directions == Some([AxisDirection::West, AxisDirection::South]);
         // conversion.cpp writes no f=0 or R_A for a sphere
-        let sphere_parameter = matches!(auxiliary, "f=0" | "R_A") && source_ellipsoid.f == 0.0;
+        let sphere_parameter = matches!(auxiliary, "f=0" | "R_A")
+            && crs.is_some_and(|crs| crs.source_ellipsoid.f == 0.0);
         if czech_axes {
             words.push("+czech".to_string());
         } else if !sphere_parameter {
@@ -383,8 +406,32 @@ pub(crate) fn projection_step_text(
             words.push(format!("+lat_0={}", proj_string_number(value)));
         }
     }
-    words.push(target_datum_parameters.to_string());
-    Ok(words.join(" "))
+    Ok(with_target_datum(words.join(" ")))
+}
+
+const METHOD_GEOGRAPHIC_TOPOCENTRIC: i32 = 9837;
+
+impl Conversion {
+    pub fn to_proj_string(&self) -> Result<String, Error> {
+        // conversion.cpp Conversion::_exportToPROJString and singleoperation.cpp exportToPROJStringGeneric for a conversion with no source or target CRS
+        let needs_crs = |reason: &str| Err(Error::UnsupportedProjString(reason.to_string()));
+        match method_epsg_code(&self.method) {
+            METHOD_GEOGRAPHIC_GEOCENTRIC => needs_crs(
+                "Invalid nature of source and/or targetCRS for Geographic/Geocentric conversion",
+            ),
+            METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR => needs_crs(
+                "Export of EPSG_CODE_METHOD_CHANGE_VERTICAL_UNIT_NO_CONV_FACTOR conversion to a PROJ string requires an input and output vertical CRS",
+            ),
+            METHOD_GEOGRAPHIC_TOPOCENTRIC => needs_crs(
+                "Export of Geographic/Topocentric conversion to a PROJ string requires an input geographic CRS",
+            ),
+            METHOD_AXIS_ORDER_REVERSAL_2D | METHOD_AXIS_ORDER_REVERSAL_3D => {
+                Ok("+proj=axisswap +order=2,1".to_string())
+            }
+            METHOD_HEIGHT_DEPTH_REVERSAL => Ok("+proj=axisswap +order=1,2,-3".to_string()),
+            _ => projection_step_text(self, None),
+        }
+    }
 }
 
 pub(super) fn mapping_from_wkt1(wkt1_name: &str) -> Option<&'static MethodMapping> {

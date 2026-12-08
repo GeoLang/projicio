@@ -16,8 +16,9 @@ use crate::iso19111::datum::GeodeticDatum;
 use crate::iso19111::operation::towgs84_parameters;
 use crate::iso19111::proj_pipeline::{PipelineStep, parse_pipeline, written};
 use crate::iso19111::{
-    BoundCrs, CoordinateOperation, Crs, ProjStringOperation, ProjectedCrs, nadgrids_filename,
-    proj_string_extension, proj_string_number, projection_step_text, web_mercator_extension,
+    BoundCrs, CoordinateOperation, Crs, ProjStringOperation, ProjectedCrs, ProjectionStepCrs,
+    nadgrids_filename, proj_string_extension, proj_string_number, projection_step_text,
+    web_mercator_extension,
 };
 use crate::registry;
 use crate::{Ellipsoid, Error};
@@ -156,8 +157,14 @@ fn projected_texts(projected: &ProjectedCrs, shift: &DatumShift) -> Result<Vec<S
     }
     let datum = datum_info(&projected.base_crs.datum, shift);
     let source_ellipsoid = Ellipsoid::from(projected.base_crs.datum.ellipsoid());
-    let mut projection =
-        projection_step_text(&projected.conversion, projected, &source_ellipsoid, &datum)?;
+    let mut projection = projection_step_text(
+        &projected.conversion,
+        Some(ProjectionStepCrs {
+            projected,
+            source_ellipsoid: &source_ellipsoid,
+            target_datum_parameters: &datum,
+        }),
+    )?;
     let axes = &projected.coordinate_system.axes;
     let metre = UnitOfMeasure::metre();
     let in_metres = axes.iter().all(|axis| axis.unit.is_equivalent_to(&metre));

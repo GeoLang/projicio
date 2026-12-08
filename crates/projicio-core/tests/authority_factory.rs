@@ -1,5 +1,5 @@
 use projicio_core::iso19111::authority_factory::{
-    create_coordinate_operation, create_coordinate_operation_from_urn,
+    OperationOrConversion, create_coordinate_operation, create_coordinate_operation_from_urn,
     create_coordinate_reference_system, create_coordinate_reference_system_from_urn,
     create_coordinate_reference_system_of, create_coordinate_system, create_datum_ensemble,
     create_ellipsoid, create_engineering_datum, create_geodetic_datum, create_prime_meridian,
@@ -902,7 +902,7 @@ fn urn_names_the_operation_its_authority_code_names() {
     for (urn, code) in urns {
         assert_eq!(
             create_coordinate_operation_from_urn(urn).unwrap(),
-            create_coordinate_operation(code).unwrap(),
+            OperationOrConversion::Operation(create_coordinate_operation(code).unwrap()),
             "{urn}"
         );
     }
@@ -1019,7 +1019,7 @@ const MGI_FERRO_TO_WGS84_URN: &str =
 #[test]
 fn combined_operation_urn_concatenates_its_operations_as_projinfo() {
     // projinfo <MGI_FERRO_TO_WGS84_URN> -o PROJJSON names it "MGI (Ferro) to MGI (1) + MGI to WGS 84 (3)" with accuracy 1.5 and no id
-    let CoordinateOperation::Concatenated(concatenated) =
+    let OperationOrConversion::Operation(CoordinateOperation::Concatenated(concatenated)) =
         create_coordinate_operation_from_urn(MGI_FERRO_TO_WGS84_URN).unwrap()
     else {
         panic!("the combined URN reads as a concatenated operation");
@@ -1043,7 +1043,9 @@ fn combined_operation_urn_concatenates_its_operations_as_projinfo() {
             "urn:ogc:def:coordinateOperation,coordinateOperation:EPSG::1618"
         )
         .unwrap(),
-        create_coordinate_operation(OperationCode::Epsg(1618)).unwrap()
+        OperationOrConversion::Operation(
+            create_coordinate_operation(OperationCode::Epsg(1618)).unwrap()
+        )
     );
 }
 
@@ -1092,16 +1094,163 @@ fn combined_operation_urn_refuses_what_projinfo_refuses() {
 #[test]
 fn combined_operation_urn_parts_keep_the_epsg_grid_names() {
     // projinfo "urn:ogc:def:coordinateOperation,coordinateOperation:EPSG::1313" -o PROJJSON names the file NTv2_0.gsb, and -o PROJ -q --single-line writes the proj-data grid
-    let operation = create_coordinate_operation_from_urn(
+    let OperationOrConversion::Operation(operation) = create_coordinate_operation_from_urn(
         "urn:ogc:def:coordinateOperation,coordinateOperation:EPSG::1313",
     )
-    .unwrap();
+    .unwrap() else {
+        panic!("EPSG:1313 is a transformation");
+    };
     let projjson = operation.to_projjson().unwrap();
     assert!(projjson.contains(r#""value": "NTv2_0.gsb""#), "{projjson}");
     assert_eq!(
         proj_string_text(&operation).unwrap(),
         "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=hgridshift +grids=ca_nrc_ntv2_0.tif +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
     );
+}
+
+#[test]
+fn conversion_urn_builds_the_conversion_projinfo_writes() {
+    let OperationOrConversion::Conversion(conversion) =
+        create_coordinate_operation_from_urn("urn:ogc:def:coordinateOperation:EPSG::16031")
+            .unwrap()
+    else {
+        panic!("EPSG:16031 is the UTM zone 31N conversion");
+    };
+    // projinfo urn:ogc:def:coordinateOperation:EPSG::16031 -o PROJJSON -q
+    assert_eq!(
+        conversion.to_projjson(),
+        include_str!("data/projjson/urn_coordinate_operation_epsg_16031.json").trim_end()
+    );
+    // projinfo urn:ogc:def:coordinateOperation:EPSG::16031 -o PROJ -q
+    assert_eq!(conversion.to_proj_string().unwrap(), "+proj=utm +zone=31");
+    // projinfo "urn:ogc:def:coordinateOperation,coordinateOperation:EPSG::16031" -o PROJ -q writes +proj=utm +zone=31 too
+    assert_eq!(
+        create_coordinate_operation_from_urn(
+            "urn:ogc:def:coordinateOperation,coordinateOperation:EPSG::16031"
+        )
+        .unwrap(),
+        OperationOrConversion::Conversion(conversion)
+    );
+}
+
+#[test]
+fn conversion_urns_write_the_proj_string_projinfo_writes() {
+    let expected = [
+        ("EPSG::16131", "+proj=utm +zone=31 +south"),
+        (
+            "EPSG::3811",
+            "+proj=lcc +lat_0=50.797815 +lon_0=4.35921583333333 +lat_1=49.8333333333333 +lat_2=51.1666666666667 +x_0=649328 +y_0=665262",
+        ),
+        (
+            "EPSG::9548",
+            "+proj=lcc +lat_1=44.3791666666667 +k_0=1 +lat_0=45.1833333333333 +lon_0=6.81666666666667 +x_0=150000 +y_0=50000",
+        ),
+        (
+            "EPSG::4101",
+            "+proj=tmerc +lat_0=0 +lon_0=-177 +k=0.9996 +x_0=500000.001016002 +y_0=0",
+        ),
+        (
+            "EPSG::17529",
+            "+proj=tmerc +axis=wsu +lat_0=0 +lon_0=29 +k=1 +x_0=0 +y_0=0",
+        ),
+        (
+            "EPSG::5509",
+            "+proj=krovak +axis=swu +lat_0=49.5 +lon_0=24.8333333333333 +alpha=30.2881397527778 +k=0.9999 +x_0=0 +y_0=0",
+        ),
+        (
+            "EPSG::3897",
+            "+proj=laea +R_A +lat_0=90 +lon_0=0 +x_0=0 +y_0=0",
+        ),
+        (
+            "EPSG::6753",
+            "+proj=omerc +no_uoff +lat_0=45.9166666666667 +lonc=-123 +alpha=295 +gamma=295 +k=1 +x_0=7000000 +y_0=-3000000",
+        ),
+        ("EPSG::19847", "+proj=webmerc"),
+        (
+            "EPSG::3856",
+            "+proj=webmerc +lat_0=0 +lon_0=0 +x_0=0 +y_0=0",
+        ),
+        (
+            "EPSG::15595",
+            "+proj=topocentric +X_0=3771793.97 +Y_0=140253.34 +Z_0=5124304.35",
+        ),
+        ("EPSG::15498", "+proj=axisswap +order=2,1"),
+        ("EPSG::7812", "+proj=axisswap +order=1,2,-3"),
+        ("IGNF::PRC7001567", "+proj=mill"),
+        ("IAU_2015::40", "+proj=moll +lon_0=0 +x_0=0 +y_0=0"),
+        (
+            "ESRI::53002",
+            "+proj=eqc +lat_ts=60 +lat_0=0 +lon_0=0 +x_0=0 +y_0=0",
+        ),
+    ];
+    for (code, proj_string) in expected {
+        let urn = format!("urn:ogc:def:coordinateOperation:{code}");
+        let OperationOrConversion::Conversion(conversion) =
+            create_coordinate_operation_from_urn(&urn).unwrap()
+        else {
+            panic!("{urn} names a conversion");
+        };
+        // projinfo -o PROJ -q --single-line urn:ogc:def:coordinateOperation:<code>
+        assert_eq!(conversion.to_proj_string().unwrap(), proj_string, "{urn}");
+    }
+}
+
+#[test]
+fn conversion_urns_refuse_the_proj_string_projinfo_refuses() {
+    let refused = [
+        (
+            "EPSG::15500",
+            "Invalid nature of source and/or targetCRS for Geographic/Geocentric conversion",
+        ),
+        (
+            "EPSG::7813",
+            "Export of EPSG_CODE_METHOD_CHANGE_VERTICAL_UNIT_NO_CONV_FACTOR conversion to a PROJ string requires an input and output vertical CRS",
+        ),
+        (
+            "EPSG::15594",
+            "Export of Geographic/Topocentric conversion to a PROJ string requires an input geographic CRS",
+        ),
+        (
+            "EPSG::15501",
+            "Unsupported conversion method: Geographic3D to 2D conversion",
+        ),
+        (
+            "EPSG::18421",
+            "Unsupported conversion method: Lambert Conic Conformal (West Orientated)",
+        ),
+    ];
+    for (code, expected_reason) in refused {
+        let urn = format!("urn:ogc:def:coordinateOperation:{code}");
+        let OperationOrConversion::Conversion(conversion) =
+            create_coordinate_operation_from_urn(&urn).unwrap()
+        else {
+            panic!("{urn} names a conversion");
+        };
+        // projinfo -o PROJ -q urn:ogc:def:coordinateOperation:<code> prints "Error when exporting to PROJ string: <reason>"
+        assert!(
+            matches!(
+                conversion.to_proj_string(),
+                Err(Error::UnsupportedProjString(reason)) if reason == expected_reason
+            ),
+            "{urn}"
+        );
+    }
+}
+
+#[test]
+fn conversion_urn_runs_as_cct_runs_it() {
+    let pipeline = ProjPipeline::new("urn:ogc:def:coordinateOperation:EPSG::4101").unwrap();
+    let [easting, northing, _, _] = pipeline
+        .forward([(-176_f64).to_radians(), 45_f64.to_radians(), 0.0, 0.0])
+        .unwrap();
+    // echo "-176 45 0 0" | cct -d 6 urn:ogc:def:coordinateOperation:EPSG::4101 prints 578815.303933 4983436.768230
+    assert!((easting - 578_815.303_933).abs() < 1e-6, "{easting}");
+    assert!((northing - 4_983_436.768_230).abs() < 1e-6, "{northing}");
+    // echo "1 2 3 0" | cct urn:ogc:def:coordinateOperation:EPSG::15500 fails, and projinfo -o PROJ refuses that conversion
+    assert!(matches!(
+        ProjPipeline::new("urn:ogc:def:coordinateOperation:EPSG::15500"),
+        Err(Error::UnsupportedProjString(_))
+    ));
 }
 
 #[test]

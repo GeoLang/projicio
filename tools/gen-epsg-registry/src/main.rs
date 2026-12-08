@@ -2428,7 +2428,6 @@ struct EpsgReferences {
     ellipsoids: BTreeSet<u32>,
     prime_meridians: BTreeSet<u32>,
     coordinate_systems: BTreeSet<u32>,
-    conversions: BTreeSet<u32>,
 }
 
 fn non_epsg_codes(
@@ -2455,7 +2454,6 @@ fn select_authority_objects(tables: &EpsgTables) -> AuthorityObjects<'_> {
     let mut geodetic_datum_codes = Vec::new();
     let mut vertical_datum_codes = Vec::new();
     let mut coordinate_system_codes = Vec::new();
-    let mut conversion_codes = Vec::new();
     for definition in &crs {
         match definition.kind {
             AuthorityCrsKind::Geodetic {
@@ -2467,11 +2465,9 @@ fn select_authority_objects(tables: &EpsgTables) -> AuthorityObjects<'_> {
                 coordinate_system_codes.push(coordinate_system_code);
             }
             AuthorityCrsKind::Projected {
-                conversion_code,
                 coordinate_system_code,
                 ..
             } => {
-                conversion_codes.push(conversion_code);
                 coordinate_system_codes.push(coordinate_system_code);
             }
             AuthorityCrsKind::Vertical {
@@ -2519,11 +2515,9 @@ fn select_authority_objects(tables: &EpsgTables) -> AuthorityObjects<'_> {
     );
     let coordinate_systems: Vec<&AuthorityCoordinateSystemRecord> =
         tables.authority_coordinate_systems.values().collect();
-    let conversions = lookup_all(
-        &tables.authority_conversions,
-        &non_epsg_codes(conversion_codes, &mut epsg_references.conversions),
-        "conversion",
-    );
+    // proj's factory builds every conversion by code, which a coordinateOperation URN can name
+    let conversions: Vec<&AuthorityConversionRecord> =
+        tables.authority_conversions.values().collect();
     let ellipsoids = lookup_all(
         &tables.authority_ellipsoids,
         &non_epsg_codes(
@@ -2650,7 +2644,6 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         }
     }
     let mut operation_codes = BTreeSet::new();
-    let mut conversion_codes = BTreeSet::new();
     while let Some(code) = geodetic_pending.pop() {
         if !operation_codes.insert(code) {
             continue;
@@ -2662,11 +2655,8 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         );
         if let OperationKind::ConcatenatedOperation(steps) = &operation.kind {
             for step in steps {
-                match step.reference {
-                    StepReference::Operation(step_code) => geodetic_pending.push(step_code),
-                    StepReference::Conversion(step_code) => {
-                        conversion_codes.insert(step_code);
-                    }
+                if let StepReference::Operation(step_code) = step.reference {
+                    geodetic_pending.push(step_code);
                 }
             }
         }
@@ -2689,11 +2679,8 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         );
         if let OperationKind::ConcatenatedOperation(steps) = &operation.kind {
             for step in steps {
-                match step.reference {
-                    StepReference::Operation(step_code) => non_geodetic_pending.push(step_code),
-                    StepReference::Conversion(step_code) => {
-                        conversion_codes.insert(step_code);
-                    }
+                if let StepReference::Operation(step_code) = step.reference {
+                    non_geodetic_pending.push(step_code);
                 }
             }
         }
@@ -2731,18 +2718,9 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
 
     // proj's factory builds deprecated EPSG CRSs too
     let crs_definitions: Vec<&CrsDefinitionRecord> = tables.crs_definitions.values().collect();
-    for definition in &crs_definitions {
-        if let CrsDefinitionKind::Projected {
-            conversion_code, ..
-        } = definition.kind
-        {
-            conversion_codes.insert(conversion_code);
-        }
-    }
     // the authority objects reference EPSG objects that no EPSG object references, which the EPSG sections hold too
     let authority = select_authority_objects(tables);
     let epsg_references = &authority.epsg_references;
-    conversion_codes.extend(&epsg_references.conversions);
 
     // proj's factory builds every EPSG datum, deprecated ones that no crs uses included
     let datums: Vec<&DatumRecord> = tables.datums.values().collect();
@@ -2791,7 +2769,8 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
             .collect(),
         "coordinate system",
     );
-    let conversions = lookup_all(&tables.conversions, &conversion_codes, "conversion");
+    // proj's factory builds every EPSG conversion, which a coordinateOperation URN can name
+    let conversions: Vec<&ConversionRecord> = tables.conversions.values().collect();
 
     let mut unit_codes = BTreeSet::new();
     unit_codes.extend(ellipsoids.iter().map(|ellipsoid| ellipsoid.unit_code));

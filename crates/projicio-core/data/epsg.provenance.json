@@ -17,14 +17,14 @@
   },
   "output": {
     "file_name": "epsg.bin",
-    "byte_len": 2589443,
-    "sha256": "sha256:1d583ea4a8242ccad52bd4fac5e5eeb93661e8029b6e59cf6fcd8c5acca4d542"
+    "byte_len": 2601040,
+    "sha256": "sha256:b8d12f587fd5bf7baf4d3adedba9fa454d0a0244111110e07cc2306152abd585"
   },
   "counts": {
     "crs": 8004,
     "extents": 3489,
     "datum_aliases": 1975,
-    "strings": 27962,
+    "strings": 28177,
     "units_of_measure": 44,
     "ellipsoids": 53,
     "prime_meridians": 14,
@@ -36,7 +36,7 @@
     "proj_compound_crs": 4,
     "nkg_extents": 2,
     "nkg_geodetic_crs": 2,
-    "conversions": 2553,
+    "conversions": 2757,
     "coordinate_operations": 3433,
     "non_geodetic_operations": 931,
     "grid_alternatives": 438,

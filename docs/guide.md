@@ -16,9 +16,9 @@ candidate operations using the port of PROJ 9.9.0's `proj_create_crs_to_crs`, se
 - WKT1 (GDAL or ESRI) or WKT2, such as the content of a `.prj` file
 - PROJJSON
 - a PROJ string, legacy input read as PROJ's `PROJStringParser` reads it
-- an OGC URN, `"urn:ogc:def:crs:EPSG::4326"`, or the combined URN of a compound CRS,
-  `"urn:ogc:def:crs,crs:EPSG::4326,crs:EPSG::5773"`. The combined URN of a derived CRS, with
-  `cs:` and `coordinateOperation:` parts, raises
+- an OGC URN, `"urn:ogc:def:crs:EPSG::4326"`, the combined URN of a compound CRS,
+  `"urn:ogc:def:crs,crs:EPSG::4326,crs:EPSG::5773"`, or that of a derived CRS, with `cs:` and
+  `coordinateOperation:` parts
 - an OGC CRS URL, `"http://www.opengis.net/def/crs/EPSG/0/4326"`, or a `crs-compound` one
 - a WMS AUTO code, `"AUTO:42001,-117,33"`
 - a CRS name from the registry, `"WGS 84"` or `"NAD83 / UTM zone 15N"`, matched
@@ -122,7 +122,7 @@ and every current EPSG coordinate operation: units of measure, ellipsoids, prime
 every current geodetic, vertical and engineering datum and datum ensemble, whether a CRS
 uses it or not, and the deprecated ones a CRS uses (`registry::geodetic_datum`,
 `registry::vertical_datum`, `registry::engineering_datum`), coordinate systems with their axes,
-CRS definitions, conversions with their method and parameters, Helmert, grid, other and
+CRS definitions, every EPSG conversion with its method and parameters, Helmert, grid, other and
 concatenated operations with their accuracy and areas of use, which operation supersedes
 which, and PROJ's CDN file for each grid an operation names, geoid grids included. It
 also holds proj.db's own operations between EPSG CRSs (22 Helmert, 62 concatenated, 24
@@ -163,8 +163,8 @@ operations, which projinfo builds and PROJ's operation search never uses. `creat
 
 The registry also holds proj.db's ESRI, IGNF, IAU_2015 and OGC geodetic, projected,
 vertical and compound CRSs, deprecated ones included, with every datum of those
-authorities and the units, ellipsoids, prime meridians, coordinate systems and conversions
-they reference, the ESRI and IGNF operations and proj.db's
+authorities, every conversion of those authorities, and the units, ellipsoids, prime meridians
+and coordinate systems they reference, the ESRI and IGNF operations and proj.db's
 `authority_to_authority_preference` table, all looked up by authority and code:
 `registry::authority_crs(AuthorityCode { authority: Authority::Ignf, code: "LAMB93" })`
 and `create_coordinate_reference_system_of(CrsCode::Authority(..))` build IGNF:LAMB93. An
@@ -404,7 +404,10 @@ takes the section of PROJ 9.9.0's init file of that name, such as `nad27`, bundl
 ported raises `OperationNotExecutable` naming it, and the case fails. An `operation` given by
 an OGC URN, such as `urn:ogc:def:coordinateOperation:NKG::ITRF2014_TO_NO`, builds that registry
 operation and runs the PROJ string `proj_string_text` writes for it, as `ProjPipeline::new` does
-for any URN, following PROJ's `proj_create`. A combined URN,
+for any URN, following PROJ's `proj_create`. A URN naming a conversion,
+`urn:ogc:def:coordinateOperation:EPSG::16031`, builds an `OperationOrConversion::Conversion`
+with no source or target CRS, as `createFromUserInput` does, and runs the PROJ string
+`Conversion::to_proj_string` writes for it, `+proj=utm +zone=31`. A combined URN,
 `urn:ogc:def:coordinateOperation,coordinateOperation:EPSG::3895,coordinateOperation:EPSG::1618`,
 concatenates its operations as PROJ's `createComputeMetadata` does. `gie_report` and the manifest tests first register the grids, deformation models and
 triangulations from PROJ's `data/tests` that the suites name, kept in `tests/data/proj-gie/tests`,

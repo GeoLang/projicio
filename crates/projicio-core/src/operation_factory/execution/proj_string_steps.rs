@@ -57,8 +57,8 @@ use crate::iso19111::method_and_parameter_codes::{
 use crate::iso19111::operation::{Conversion, OperationParameterValue, Transformation};
 use crate::iso19111::proj_pipeline::{PipelineStep, parse_pipeline, step_text, written};
 use crate::iso19111::{
-    Crs, PointMotionOperation, ProjBasedOperation, ProjectedCrs, VerticalHorizontalCrs,
-    defining_semi_minor_axis, parameter_si_value, parameter_value_in_unit,
+    Crs, PointMotionOperation, ProjBasedOperation, ProjectedCrs, ProjectionStepCrs,
+    VerticalHorizontalCrs, defining_semi_minor_axis, parameter_si_value, parameter_value_in_unit,
     proj_datum_ellipsoid_parameters, proj_ellipsoid_parameters, proj_linear_unit_metres,
     proj_linear_unit_name, proj_named_ellipsoid, proj_prime_meridian_parameter, proj_string_number,
     proj_to_string, proj_well_known_prime_meridian, projection_step_text,
@@ -2139,9 +2139,11 @@ fn projection_text(
     }
     projection_step_text(
         &forward,
-        projected,
-        source_ellipsoid,
-        &target_datum_parameters,
+        Some(ProjectionStepCrs {
+            projected,
+            source_ellipsoid,
+            target_datum_parameters: &target_datum_parameters,
+        }),
     )
 }
 

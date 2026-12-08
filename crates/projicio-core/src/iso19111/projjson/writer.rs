@@ -143,6 +143,12 @@ impl EngineeringDatum {
     }
 }
 
+impl Conversion {
+    pub fn to_projjson(&self) -> String {
+        projjson_of(|f| write_conversion(f, self))
+    }
+}
+
 fn write_identifier(f: &mut Formatter, identifier: &Identifier) {
     if identifier.code_space.is_empty() || identifier.code.is_empty() {
         return;

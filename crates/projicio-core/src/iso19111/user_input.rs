@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 use super::Crs;
 use super::authority_factory::{
-    create_coordinate_operation_from_urn, create_coordinate_reference_system_from_urn,
-    create_coordinate_reference_system_of, crs_code, is_wms_auto_urn, ogc_urn_part, wms_auto_crs,
-    wrong_syntax_error,
+    OperationOrConversion, create_coordinate_operation_from_urn,
+    create_coordinate_reference_system_from_urn, create_coordinate_reference_system_of, crs_code,
+    is_wms_auto_urn, ogc_urn_part, wms_auto_crs, wrong_syntax_error,
 };
 use super::common::leading_integer;
 use super::identify::{NameRow, NameSearch, NameTable, objects_named};
@@ -409,10 +409,15 @@ fn object_from_user_input_without_epoch(
         return create_coordinate_reference_system_from_urn(text).map(UserInputObject::from);
     }
     if text.starts_with("urn:ogc:def:coordinateOperation,") {
-        let operation = create_coordinate_operation_from_urn(text)?;
-        return Ok(UserInputObject::OtherObject {
-            kind: "coordinate operation",
-            name: operation.name().to_string(),
+        return Ok(match create_coordinate_operation_from_urn(text)? {
+            OperationOrConversion::Operation(operation) => UserInputObject::OtherObject {
+                kind: "coordinate operation",
+                name: operation.name().to_string(),
+            },
+            OperationOrConversion::Conversion(conversion) => UserInputObject::OtherObject {
+                kind: "conversion",
+                name: conversion.name,
+            },
         });
     }
     object_named(text)

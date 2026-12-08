@@ -1868,8 +1868,8 @@ fn write_derived_geodetic_crs(f: &mut Formatter, crs: &DerivedGeodeticCrs) -> Re
             domains: &crs.domains,
             base_crs: &crs.base_crs,
             deriving_conversion: &crs.deriving_conversion,
-            coordinate_system_wkt2_type: "Cartesian",
-            axes: &crs.coordinate_system.axes,
+            coordinate_system_wkt2_type: crs.coordinate_system.wkt2_type(),
+            axes: crs.coordinate_system.axes(),
         },
     )
 }

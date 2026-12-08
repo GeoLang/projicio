@@ -217,6 +217,8 @@ fn ellipsoid_from(
     celestial_body: &str,
 ) -> Ellipsoid {
     let shape = match shape {
+        // Ellipsoid::createFlattenedSphere builds a sphere for an inverse flattening of 0
+        registry::EllipsoidShape::InverseFlattening(0.0) => EllipsoidShape::Sphere,
         registry::EllipsoidShape::InverseFlattening(inverse_flattening) => {
             EllipsoidShape::InverseFlattening(inverse_flattening)
         }
@@ -1832,7 +1834,7 @@ fn derived_crs_from_combined_urn(
                 domains: Vec::new(),
                 base_crs: Box::new(GeodeticBaseCrs::Geodetic(base)),
                 deriving_conversion: conversion,
-                coordinate_system,
+                coordinate_system: GeodeticCs::Cartesian(coordinate_system),
             }))
         }
         (Crs::Projected(base), coordinate_system) => {

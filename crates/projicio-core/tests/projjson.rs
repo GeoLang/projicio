@@ -324,7 +324,7 @@ fn compound_crs_holds_its_horizontal_then_vertical_component() {
     assert_eq!(
         nad83_navd88
             .extract_geographic_crs()
-            .map(|geographic| geographic.name.as_str()),
+            .map(|geographic| geographic.name()),
         Some("NAD83")
     );
     let british_grid_odn = fixture("EPSG:7405");
@@ -410,5 +410,36 @@ fn datum_ensemble_members_take_the_registry_identifiers_projinfo_fills_in() {
         crs.to_projjson(),
         include_str!("data/projjson/epsg_4326_ensemble_members_without_ids_projinfo.json")
             .trim_end_matches('\n')
+    );
+}
+
+#[test]
+fn datum_ensemble_without_members_takes_the_members_of_the_registry_ensemble_of_its_name() {
+    // projinfo -q -o PROJJSON EPSG:4326 without the members of its datum ensemble
+    let crs = Crs::from_projjson(include_str!(
+        "data/projjson/epsg_4326_ensemble_without_members.json"
+    ))
+    .unwrap();
+    // projinfo 9.9.0 @epsg_4326_ensemble_without_members.json -o PROJJSON -q
+    assert_eq!(
+        crs.to_projjson(),
+        include_str!("data/projjson/epsg_4326_ensemble_without_members_projinfo.json")
+            .trim_end_matches('\n')
+    );
+}
+
+#[test]
+fn datum_ensemble_member_named_as_a_vertical_datum_is_refused_as_projinfo_refuses_it() {
+    // projinfo -q -o PROJJSON EPSG:4326 without member ids, with the second member named as the vertical datum EPSG:1027
+    let error = Crs::from_projjson(include_str!(
+        "data/projjson/epsg_4326_ensemble_member_named_as_vertical_datum.json"
+    ))
+    .unwrap_err();
+    // projinfo 9.9.0 @epsg_4326_ensemble_member_named_as_vertical_datum.json prints "parsing of ... failed: ensemble should have consistent datum types"
+    assert!(
+        error
+            .to_string()
+            .contains("ensemble should have consistent datum types"),
+        "{error}"
     );
 }

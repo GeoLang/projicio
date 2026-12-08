@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::common::{Measure, UnitOfMeasure, UnitType};
 use super::coordinate_system::EllipsoidalCs;
-use super::crs::{Crs, GeodeticBaseCrs, GeographicCrs, ProjectedCrs};
+use super::crs::{Crs, DerivedGeographicCrs, GeodeticBaseCrs, GeographicCrs, ProjectedCrs};
 use super::datum::{
     EARTH, Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
 };
@@ -16,8 +16,8 @@ use super::wkt::{
     METHOD_LAMBERT_CONIC_CONFORMAL_1SP, METHOD_LAMBERT_CONIC_CONFORMAL_2SP,
     METHOD_LAMBERT_CYLINDRICAL_EQUAL_AREA, METHOD_MERCATOR_VARIANT_A, METHOD_MERCATOR_VARIANT_B,
     METHOD_ORTHOGRAPHIC, METHOD_POLAR_STEREOGRAPHIC_VARIANT_A,
-    METHOD_POLAR_STEREOGRAPHIC_VARIANT_B, METHOD_TRANSVERSE_MERCATOR, WktNode, as_double,
-    conversion_from_method_code, conversion_from_method_name, easting_northing,
+    METHOD_POLAR_STEREOGRAPHIC_VARIANT_B, METHOD_POLE_ROTATION_NETCDF, METHOD_TRANSVERSE_MERCATOR,
+    WktNode, as_double, conversion_from_method_code, conversion_from_method_name, easting_northing,
     geodetic_datums_named, north_pole_easting_south_northing_south,
     south_pole_easting_north_northing_north, strip_quotes, wgs84_geographic_crs,
 };
@@ -467,6 +467,30 @@ fn mercator(
     )))
 }
 
+fn rotated_pole(
+    attributes: &Attributes,
+    base: GeographicCrs,
+) -> Result<DerivedGeographicCrs, Error> {
+    // GDAL's SetDerivedGeogCRSWithPoleRotationNetCDFCFConvention, on the coordinate system of its base CRS
+    let conversion = conversion_from_method_name(
+        METHOD_POLE_ROTATION_NETCDF,
+        vec![
+            degrees(attributes.number_or("grid_north_pole_latitude", 0.0)?),
+            degrees(attributes.number_or("grid_north_pole_longitude", 0.0)?),
+            degrees(attributes.number_or("north_pole_grid_longitude", 0.0)?),
+        ],
+    );
+    Ok(DerivedGeographicCrs {
+        name: "Rotated_pole".to_string(),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        coordinate_system: base.coordinate_system.clone(),
+        base_crs: Box::new(GeodeticBaseCrs::Geographic(base)),
+        deriving_conversion: conversion,
+    })
+}
+
 impl Crs {
     pub fn from_cf_grid_mapping(
         attributes: &BTreeMap<String, CfAttributeValue>,
@@ -487,10 +511,10 @@ impl Crs {
             }
             None => return Err(invalid(format!("no {GRID_MAPPING_NAME}"))),
         };
-        if grid_mapping_name == "rotated_latitude_longitude" {
-            return Err(Error::UnsupportedCrs("DerivedGeographicCRS".to_string()));
-        }
         let base = geographic_crs(&attributes)?.unwrap_or_else(wgs84_geographic_crs);
+        if grid_mapping_name == "rotated_latitude_longitude" {
+            return Ok(Self::DerivedGeographic(rotated_pole(&attributes, base)?));
+        }
         if grid_mapping_name == LATITUDE_LONGITUDE {
             return Ok(Self::Geographic(base));
         }
@@ -1122,7 +1146,7 @@ mod tests {
         assert_eq!(
             crs.extract_geographic_crs()
                 .unwrap()
-                .datum
+                .datum()
                 .as_reference_frame()
                 .name,
             "World Geodetic System 1984"
@@ -1193,12 +1217,63 @@ mod tests {
     }
 
     #[test]
+    fn rotated_pole_reads_as_the_derived_geographic_crs_gdal_reads() {
+        // the grid mapping of GDAL's autotest/gdrivers/data/netcdf/rotated_pole.nc, which has no grid_mapping_name
+        let rotated_pole = attributes([
+            ("grid_north_pole_longitude", numbers(&[-162.0])),
+            ("grid_north_pole_latitude", numbers(&[39.25])),
+            ("north_pole_grid_longitude", numbers(&[0.0])),
+            (FALSE_EASTING, numbers(&[0.0])),
+            (FALSE_NORTHING, numbers(&[0.0])),
+            (SEMI_MAJOR_AXIS, numbers(&[6367470.0])),
+            ("semi_minor_axis", numbers(&[6356756.0])),
+        ]);
+        let crs = Crs::from_cf_grid_mapping(&rotated_pole, Some("degrees")).unwrap();
+        // gdalsrsinfo -o wkt2 rotated_pole.nc, as GDAL's netcdf.py test_netcdf_81 expects, which projinfo 9.9.0 -o WKT2_2019 writes back unchanged
+        assert_eq!(
+            crs.to_wkt(WktDialect::Wkt2_2019, WktLayout::MultiLine)
+                .unwrap(),
+            r#"GEOGCRS["Rotated_pole",
+    BASEGEOGCRS["unknown",
+        DATUM["unnamed",
+            ELLIPSOID["Spheroid",6367470,594.313048347956,
+                LENGTHUNIT["metre",1,
+                    ID["EPSG",9001]]]],
+        PRIMEM["Greenwich",0,
+            ANGLEUNIT["degree",0.0174532925199433,
+                ID["EPSG",9122]]]],
+    DERIVINGCONVERSION["Pole rotation (netCDF CF convention)",
+        METHOD["Pole rotation (netCDF CF convention)"],
+        PARAMETER["Grid north pole latitude (netCDF CF convention)",39.25,
+            ANGLEUNIT["degree",0.0174532925199433,
+                ID["EPSG",9122]]],
+        PARAMETER["Grid north pole longitude (netCDF CF convention)",-162,
+            ANGLEUNIT["degree",0.0174532925199433,
+                ID["EPSG",9122]]],
+        PARAMETER["North pole grid longitude (netCDF CF convention)",0,
+            ANGLEUNIT["degree",0.0174532925199433,
+                ID["EPSG",9122]]]],
+    CS[ellipsoidal,2],
+        AXIS["latitude",north,
+            ORDER[1],
+            ANGLEUNIT["degree",0.0174532925199433,
+                ID["EPSG",9122]]],
+        AXIS["longitude",east,
+            ORDER[2],
+            ANGLEUNIT["degree",0.0174532925199433,
+                ID["EPSG",9122]]]]"#
+        );
+        // echo 10 20 | cs2cs 9.9.0 -f %.9f "$(gdalsrsinfo -o wkt2 rotated_pole.nc)" EPSG:4326 prints 55.741263062 54.751097929
+        let transform = Transform::new(&crs.to_projjson(), "EPSG:4326").unwrap();
+        let point = transform.convert(Coord3d::new(20.0, 10.0, 0.0)).unwrap();
+        assert!(
+            (point.x - 54.751_097_929).abs() < 1e-8 && (point.y - 55.741_263_062).abs() < 1e-8,
+            "{point:?}"
+        );
+    }
+
+    #[test]
     fn grid_mappings_gdal_does_not_read_are_refused() {
-        let rotated_pole = attributes([("grid_north_pole_longitude", numbers(&[-170.0]))]);
-        assert!(matches!(
-            Crs::from_cf_grid_mapping(&rotated_pole, None),
-            Err(Error::UnsupportedCrs(_))
-        ));
         let sinusoidal = attributes([(GRID_MAPPING_NAME, text("sinusoidal"))]);
         assert!(matches!(
             Crs::from_cf_grid_mapping(&sinusoidal, None),

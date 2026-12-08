@@ -472,8 +472,10 @@ impl PreparedAreas {
             if bounds.is_world() {
                 return true;
             }
-            let [longitude, latitude] = self.source_to_bounds.bounds_coordinates(point);
-            return bounds.contains(longitude, latitude);
+            return self
+                .source_to_bounds
+                .bounds_coordinates(point)
+                .is_some_and(|[longitude, latitude]| bounds.contains(longitude, latitude));
         }
         let [x, y, _] = point;
         if bounds.contains(x, y) {

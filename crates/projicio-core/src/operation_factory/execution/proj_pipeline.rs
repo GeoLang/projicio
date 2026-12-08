@@ -2077,7 +2077,7 @@ impl ProjPipeline {
             Crs::Geodetic(geodetic) => Some(&geodetic.datum),
             other => other
                 .extract_geographic_crs()
-                .map(|geographic| &geographic.datum),
+                .map(|geographic| geographic.datum()),
         };
         let Some(datum) = datum else {
             return Err(NotExecutable::unported(format!(

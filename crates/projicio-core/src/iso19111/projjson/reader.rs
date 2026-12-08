@@ -7,7 +7,8 @@ use serde_json::{Map, Value};
 use super::streaming_writer::format_general;
 use crate::Error;
 use crate::iso19111::authority_factory::{
-    create_geodetic_datum_of, create_vertical_datum_of, object_code,
+    create_datum_ensemble, create_geodetic_datum_of, create_vertical_datum_ensemble,
+    create_vertical_datum_of, object_code,
 };
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use crate::iso19111::coordinate_operation::{
@@ -27,6 +28,7 @@ use crate::iso19111::datum::{
     GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
     WKT1_GEOID_MODEL_DERIVED, guess_body_name,
 };
+use crate::iso19111::identify::NameRow;
 use crate::iso19111::metadata::{
     EPSG, Extent, GeographicBoundingBox, Identifier, TemporalExtent, VerticalExtent,
     versioned_authority_name,
@@ -39,9 +41,9 @@ use crate::iso19111::wkt::{
     interpolation_crs_from_epsg_code_parameter, is_epsg_code_for_interpolation_parameter,
     transformation_for_bound_crs,
 };
-use crate::iso19111::{NameSearch, NameTable, objects_named};
+use crate::iso19111::{DatumKind, NameSearch, NameTable, objects_named};
 use crate::operation_factory::OperationAuthority;
-use crate::registry::ObjectCode;
+use crate::registry::{self, ObjectCode};
 
 type Object = Map<String, Value>;
 
@@ -457,18 +459,24 @@ fn build_reference_frame(
     })
 }
 
+enum EnsembleMember<Member> {
+    Datum(Member),
+    // a member whose name proj.db gives to a datum of another kind
+    OtherKind(DatumKind),
+}
+
 fn registered_member<Member>(
     member: &Object,
-    table: NameTable,
+    kind: DatumKind,
     create_datum: impl Fn(ObjectCode<'_>) -> Result<Member, Error>,
-) -> Result<Option<Member>, Error> {
-    // JSONParser::buildDatumEnsemble takes the database datum of a member's id, then the first datum of its exact name
+) -> Result<Option<EnsembleMember<Member>>, Error> {
+    // JSONParser::buildDatumEnsemble takes the database datum of a member's id, then the first datum of its exact name in every datum table
     if member.contains_key("id") {
         let identifiers = build_identifiers(member)?;
         let created = object_code("datum", &identifiers[0].code_space, &identifiers[0].code)
             .and_then(&create_datum);
         match created {
-            Ok(datum) => return Ok(Some(datum)),
+            Ok(datum) => return Ok(Some(EnsembleMember::Datum(datum))),
             // buildDatumEnsemble ignores a code proj.db does not hold, which a newer ensemble member can have
             Err(Error::NoSuchAuthorityCode { .. } | Error::Factory { .. }) => {}
             Err(error) => return Err(error),
@@ -480,34 +488,92 @@ fn registered_member<Member>(
         approximate: false,
         limit: None,
     };
-    let Some(found) = objects_named(table, &name, search).into_iter().next() else {
+    let Some(found) = objects_named(NameTable::Datum, &name, search)
+        .into_iter()
+        .next()
+    else {
         return Ok(None);
     };
-    create_datum(object_code("datum", found.code_space, found.code)?).map(Some)
+    let found_kind = found
+        .datum_kind()
+        .expect("the datum name table holds datums only");
+    if found_kind != kind {
+        return Ok(Some(EnsembleMember::OtherKind(found_kind)));
+    }
+    create_datum(object_code("datum", found.code_space, found.code)?)
+        .map(|datum| Some(EnsembleMember::Datum(datum)))
+}
+
+fn registered_ensemble_named(name: &str) -> Result<&'static NameRow, Error> {
+    // buildDatumEnsemble looks an ensemble without members up by name
+    let search = NameSearch {
+        authority: OperationAuthority::Any,
+        approximate: true,
+        limit: Some(1),
+    };
+    match objects_named(NameTable::DatumEnsemble, name, search).as_slice() {
+        [found] => Ok(found),
+        _ => Err(parse_error(format!(
+            "No entry for datum ensemble '{name}' in database, and no explicit member specified"
+        ))),
+    }
+}
+
+fn should_contain(kind: DatumKind) -> Error {
+    // GeodeticCRS and VerticalCRS creation checks the datums of an ensemble
+    parse_error(match kind {
+        DatumKind::Geodetic => "Ensemble should contain GeodeticReferenceFrame",
+        DatumKind::Vertical | DatumKind::Engineering => {
+            "Ensemble should contain VerticalReferenceFrame"
+        }
+    })
 }
 
 fn build_ensemble<Member>(
     j: &Object,
-    build_member: impl Fn(&Object) -> Result<Member, Error>,
+    kind: DatumKind,
+    build_member: impl Fn(&Object) -> Result<EnsembleMember<Member>, Error>,
+    registered_members: impl Fn(&NameRow) -> Result<Vec<Member>, Error>,
 ) -> Result<DatumEnsemble<Member>, Error> {
     let name = get_string(j, "name")?;
-    if !j.contains_key("members") {
-        return Err(parse_error(format!(
-            "Datum ensemble '{name}' has no explicit member specified and no connection to database"
-        )));
-    }
-    let members = get_array(j, "members")?
-        .iter()
-        .map(|member| {
-            let member = member
-                .as_object()
-                .ok_or_else(|| parse_error("Unexpected type for value of a \"members\" member"))?;
-            build_member(member)
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
+    let members = if j.contains_key("members") {
+        get_array(j, "members")?
+            .iter()
+            .map(|member| {
+                let member = member.as_object().ok_or_else(|| {
+                    parse_error("Unexpected type for value of a \"members\" member")
+                })?;
+                build_member(member)
+            })
+            .collect::<Result<Vec<_>, Error>>()?
+    } else {
+        registered_members(registered_ensemble_named(&name)?)?
+            .into_iter()
+            .map(EnsembleMember::Datum)
+            .collect()
+    };
     if members.len() < 2 {
         return Err(parse_error("ensemble should have at least 2 datums"));
     }
+    let kinds: Vec<DatumKind> = members
+        .iter()
+        .map(|member| match member {
+            EnsembleMember::Datum(_) => kind,
+            EnsembleMember::OtherKind(other) => *other,
+        })
+        .collect();
+    // DatumEnsemble::create checks the kinds of an ensemble whose first datum is geodetic or vertical
+    let first_checked = kinds[0] != DatumKind::Engineering;
+    if first_checked && kinds.iter().any(|other| *other != kinds[0]) {
+        return Err(parse_error("ensemble should have consistent datum types"));
+    }
+    let members = members
+        .into_iter()
+        .map(|member| match member {
+            EnsembleMember::Datum(datum) => Ok(datum),
+            EnsembleMember::OtherKind(_) => Err(should_contain(kind)),
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
     Ok(DatumEnsemble {
         name,
         identifiers: build_identifiers(j)?,
@@ -518,62 +584,78 @@ fn build_ensemble<Member>(
 
 fn build_datum_ensemble(j: &Object) -> Result<DatumEnsemble, Error> {
     if !j.contains_key("ellipsoid") {
-        return Err(parse_error(
-            "Ensemble should contain GeodeticReferenceFrame",
-        ));
+        return Err(should_contain(DatumKind::Geodetic));
     }
     let ellipsoid = build_ellipsoid(get_object(j, "ellipsoid")?)?;
-    build_ensemble(j, |member| {
-        if let Some(registered) = registered_member(
-            member,
-            NameTable::GeodeticReferenceFrame,
-            create_geodetic_datum_of,
-        )? {
-            return Ok(registered);
+    let registered_members = |found: &NameRow| {
+        let code = found.epsg_code();
+        if registry::vertical_datum(code).is_some() {
+            return Err(should_contain(DatumKind::Geodetic));
         }
-        let usage = build_usage(member)?;
-        Ok(GeodeticReferenceFrame {
-            name: usage.name,
-            identifiers: usage.identifiers,
-            remarks: usage.remarks,
-            domains: usage.domains,
-            anchor: None,
-            anchor_epoch: None,
-            ellipsoid: ellipsoid.clone(),
-            prime_meridian: PrimeMeridian::greenwich(),
-            dynamic: None,
-        })
-    })
+        Ok(create_datum_ensemble(code)?.members)
+    };
+    build_ensemble(
+        j,
+        DatumKind::Geodetic,
+        |member| {
+            if let Some(registered) =
+                registered_member(member, DatumKind::Geodetic, create_geodetic_datum_of)?
+            {
+                return Ok(registered);
+            }
+            let usage = build_usage(member)?;
+            Ok(EnsembleMember::Datum(GeodeticReferenceFrame {
+                name: usage.name,
+                identifiers: usage.identifiers,
+                remarks: usage.remarks,
+                domains: usage.domains,
+                anchor: None,
+                anchor_epoch: None,
+                ellipsoid: ellipsoid.clone(),
+                prime_meridian: PrimeMeridian::greenwich(),
+                dynamic: None,
+            }))
+        },
+        registered_members,
+    )
 }
 
 fn build_vertical_datum_ensemble(
     j: &Object,
 ) -> Result<DatumEnsemble<VerticalReferenceFrame>, Error> {
     if j.contains_key("ellipsoid") {
-        return Err(parse_error(
-            "Ensemble should contain VerticalReferenceFrame",
-        ));
+        return Err(should_contain(DatumKind::Vertical));
     }
-    build_ensemble(j, |member| {
-        if let Some(registered) = registered_member(
-            member,
-            NameTable::VerticalReferenceFrame,
-            create_vertical_datum_of,
-        )? {
-            return Ok(registered);
+    let registered_members = |found: &NameRow| {
+        let code = found.epsg_code();
+        if registry::geodetic_datum(code).is_some() {
+            return Err(should_contain(DatumKind::Vertical));
         }
-        let usage = build_usage(member)?;
-        Ok(VerticalReferenceFrame {
-            name: usage.name,
-            identifiers: usage.identifiers,
-            remarks: usage.remarks,
-            domains: usage.domains,
-            anchor: None,
-            anchor_epoch: None,
-            dynamic: None,
-            wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
-        })
-    })
+        Ok(create_vertical_datum_ensemble(code)?.members)
+    };
+    build_ensemble(
+        j,
+        DatumKind::Vertical,
+        |member| {
+            if let Some(registered) =
+                registered_member(member, DatumKind::Vertical, create_vertical_datum_of)?
+            {
+                return Ok(registered);
+            }
+            let usage = build_usage(member)?;
+            Ok(EnsembleMember::Datum(VerticalReferenceFrame {
+                name: usage.name,
+                identifiers: usage.identifiers,
+                remarks: usage.remarks,
+                domains: usage.domains,
+                anchor: None,
+                anchor_epoch: None,
+                dynamic: None,
+                wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
+            }))
+        },
+        registered_members,
+    )
 }
 
 fn build_ellipsoid(j: &Object) -> Result<Ellipsoid, Error> {
@@ -772,12 +854,7 @@ fn build_projected_crs(j: &Object) -> Result<ProjectedCrs, Error> {
         CoordinateSystem::Ellipsoidal(_) => {
             GeodeticBaseCrs::Geographic(build_geographic_crs(base)?)
         }
-        CoordinateSystem::Spherical(_) => GeodeticBaseCrs::Geodetic(build_geodetic_crs(base)?),
-        _ => {
-            return Err(parse_error(
-                "a ProjectedCRS on a geocentric base CRS is not supported",
-            ));
-        }
+        _ => GeodeticBaseCrs::Geodetic(build_geodetic_crs(base)?),
     };
     let CoordinateSystem::Cartesian(coordinate_system) =
         build_coordinate_system(get_object(j, "coordinate_system")?)?
@@ -982,10 +1059,10 @@ fn build_derived_geographic_crs(j: &Object) -> Result<DerivedGeographicCrs, Erro
 fn build_derived_geodetic_crs(j: &Object) -> Result<DerivedGeodeticCrs, Error> {
     // the DerivedGeodeticCRS branch of JSONParser::create
     let base_crs = build_geodetic_base_crs(j)?;
-    let CoordinateSystem::Cartesian(coordinate_system) =
-        build_coordinate_system(get_object(j, "coordinate_system")?)?
-    else {
-        return Err(coordinate_system_not_of_expected_type());
+    let coordinate_system = match build_coordinate_system(get_object(j, "coordinate_system")?)? {
+        CoordinateSystem::Cartesian(cartesian) => GeodeticCs::Cartesian(cartesian),
+        CoordinateSystem::Spherical(spherical) => GeodeticCs::Spherical(spherical),
+        _ => return Err(coordinate_system_not_of_expected_type()),
     };
     let deriving_conversion = build_conversion(get_object(j, "conversion")?)?;
     let usage = build_usage(j)?;
@@ -1109,15 +1186,15 @@ pub(crate) fn bound_crs_transformation_source(
             geoid_models: Vec::new(),
         }));
     };
-    let GeodeticDatum::ReferenceFrame(frame) = &source_geographic.datum else {
-        return Ok(Crs::Geographic(source_geographic.clone()));
+    let GeodeticDatum::ReferenceFrame(frame) = source_geographic.datum() else {
+        return Ok(source_geographic.to_crs());
     };
     if frame.prime_meridian.longitude.si_value() == 0.0 {
-        return Ok(Crs::Geographic(source_geographic.clone()));
+        return Ok(source_geographic.to_crs());
     }
     let suffix = " (with Greenwich prime meridian)";
     Ok(Crs::Geographic(GeographicCrs {
-        name: format!("{}{suffix}", source_geographic.name),
+        name: format!("{}{suffix}", source_geographic.name()),
         identifiers: Vec::new(),
         remarks: String::new(),
         domains: Vec::new(),
@@ -1133,7 +1210,7 @@ pub(crate) fn bound_crs_transformation_source(
             prime_meridian: PrimeMeridian::greenwich(),
             dynamic: None,
         })),
-        coordinate_system: source_geographic.coordinate_system.clone(),
+        coordinate_system: source_geographic.coordinate_system().clone(),
         coordinate_system_is_implicit: false,
         wkt1_compound_form: None,
     }))

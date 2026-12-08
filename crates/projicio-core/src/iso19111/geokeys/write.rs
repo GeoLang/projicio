@@ -687,7 +687,7 @@ fn units_of(crs: &Crs) -> Units {
     };
     let (angular_name, angular_in_radians) = match horizontal.extract_geographic_crs() {
         Some(geographic) => {
-            let unit = &geographic.coordinate_system.axes[0].unit;
+            let unit = &geographic.coordinate_system().axes[0].unit;
             (unit.name.clone(), unit.conversion_to_si)
         }
         None => ("degree".to_string(), DEGREE_IN_RADIANS),
@@ -861,7 +861,7 @@ fn prime_meridian_degrees(crs: &Crs) -> f64 {
     let datum = match horizontal_of(crs) {
         Crs::Geodetic(geodetic) => geodetic.datum.as_reference_frame(),
         other => match other.extract_geographic_crs() {
-            Some(geographic) => geographic.datum.as_reference_frame(),
+            Some(geographic) => geographic.datum().as_reference_frame(),
             None => return 0.0,
         },
     };
@@ -873,7 +873,7 @@ fn ellipsoid_parameters(crs: &Crs) -> (f64, f64) {
     let datum = match horizontal_of(crs) {
         Crs::Geodetic(geodetic) => geodetic.datum.as_reference_frame(),
         other => match other.extract_geographic_crs() {
-            Some(geographic) => geographic.datum.as_reference_frame(),
+            Some(geographic) => geographic.datum().as_reference_frame(),
             None => return (0.0, 0.0),
         },
     };

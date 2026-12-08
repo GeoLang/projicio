@@ -6,7 +6,9 @@ use projicio_core::iso19111::authority_factory::{
     create_coordinate_reference_system, create_coordinate_reference_system_from_urn,
     create_coordinate_reference_system_of,
 };
-use projicio_core::iso19111::{CompoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs};
+use projicio_core::iso19111::{
+    CompoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs, WktDialect, WktLayout,
+};
 use projicio_core::operation_factory::{
     AreaOfUse, CandidateOperation, CandidateOperations, CrsToCrsOptions, GridAvailabilityUse,
     IntermediateCrsUse, OperationAuthority, OperationContext, SpatialCriterion, create_operations,
@@ -1813,12 +1815,15 @@ fn utm_grid_system_converts_as_cs2cs() {
     }
 }
 
-fn wkt2_2019_crs(file_name: &str) -> Crs {
+fn wkt2_2019_text(file_name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/data/wkt/wkt2_2019")
         .join(file_name);
-    let wkt = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file_name}: {e}"));
-    Crs::from_wkt(&wkt).unwrap_or_else(|e| panic!("{file_name}: {e}"))
+    fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file_name}: {e}"))
+}
+
+fn wkt2_2019_crs(file_name: &str) -> Crs {
+    Crs::from_wkt(&wkt2_2019_text(file_name)).unwrap_or_else(|e| panic!("{file_name}: {e}"))
 }
 
 fn assert_within(converted: [f64; 3], expected: [f64; 3], tolerance: f64) {
@@ -2237,5 +2242,146 @@ fn derived_vertical_crs_takes_its_epsg_code_for_horizontal_crs_as_the_interpolat
         operations[0].convert([46.0, 7.0, 10.0]).unwrap(),
         [46.0, 7.0, 9.578_683_585],
         METRE_TOLERANCE,
+    );
+}
+
+#[test]
+fn derived_geographic_crs_by_an_unknown_method_names_the_method_on_its_proj_string_as_proj() {
+    // derived_geographic_crs_grib_pole_rotation.wkt with its method renamed "Pole rotation"
+    let derived = wkt2_2019_crs("derived_geographic_crs_unknown_pole_rotation.wkt");
+    let operation = only_operation(&derived, &crs(4326));
+    // projinfo 9.9.0 -s @derived_geographic_crs_unknown_pole_rotation.wkt -t EPSG:4326 --summary
+    assert_eq!(
+        operation.name(),
+        "Inverse of Pole rotation + Ballpark geographic offset from Coordinate System imported from GRIB file to WGS 84"
+    );
+    // projinfo 9.9.0 -s @derived_geographic_crs_unknown_pole_rotation.wkt -t EPSG:4326 -o PROJ prints "Error when exporting to PROJ string: Unsupported conversion method: Pole rotation"
+    let error = proj_string_text(operation.operation()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Unsupported conversion method: Pole rotation"),
+        "{error}"
+    );
+}
+
+#[test]
+fn compound_crs_on_a_rotated_pole_goes_through_the_compound_crs_on_its_base_as_proj() {
+    // derived_geographic_crs_grib_pole_rotation.wkt and EPSG:5773 in a COMPOUNDCRS
+    let compound = wkt2_2019_crs("compound_crs_grib_pole_rotation_egm96_height.wkt");
+    let context = OperationContext::new(OperationAuthority::Any);
+    let operations = create_operations(&compound, &crs(4979), &context).unwrap();
+    // projinfo 9.9.0 -s @compound_crs_grib_pole_rotation_egm96_height.wkt -t EPSG:4979 -o PROJ --single-line
+    assert_eq!(
+        names(&operations),
+        [
+            "Inverse of Pole rotation (GRIB convention) + Ballpark geographic offset from Coordinate System imported from GRIB file to WGS 84 + Inverse of WGS 84 to EGM96 height (1)",
+            "Inverse of Pole rotation (GRIB convention) + Ballpark geographic offset from Coordinate System imported from GRIB file to WGS 84 + Transformation from EGM96 height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction)",
+        ]
+    );
+    assert_eq!(
+        proj_string_text(operations[0].operation()).unwrap(),
+        "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=ob_tran +o_proj=longlat +o_lon_p=0 +o_lat_p=30 +lon_0=-15 +R=6367470 +step +proj=vgridshift +grids=us_nga_egm96_15.tif +multiplier=1 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+    );
+    let target = Crs::from_user_input("EPSG:4326+5773").unwrap();
+    let operations = create_operations(&compound, &target, &context).unwrap();
+    // projinfo 9.9.0 -s @compound_crs_grib_pole_rotation_egm96_height.wkt -t EPSG:4326+5773 --summary
+    assert_eq!(
+        names(&operations),
+        [
+            "Inverse of Pole rotation (GRIB convention) + Ballpark geographic offset from Coordinate System imported from GRIB file to WGS 84"
+        ]
+    );
+    // echo 10 20 30 | cs2cs 9.9.0 -f %.9f "$(cat compound_crs_grib_pole_rotation_egm96_height.wkt)" EPSG:4326+5773
+    assert_within(
+        operations[0].convert([10.0, 20.0, 30.0]).unwrap(),
+        [62.655_201_907, 32.161_375_413, 30.0],
+        DEGREE_TOLERANCE,
+    );
+}
+
+#[test]
+fn derived_geodetic_crs_places_the_areas_of_several_candidates_in_longitude_and_latitude_as_cs2cs()
+{
+    let derived = wkt2_2019_crs("derived_geodetic_crs_geocentric_base.wkt");
+    let operations = CandidateOperations::new(&derived, &crs(4277)).unwrap();
+    // echo 3934371 -68654 5002804 | PROJ_DATA=<directory holding only proj.db> cs2cs 9.9.0 -f %.9f "$(cat derived_geodetic_crs_geocentric_base.wkt)" EPSG:4277, which picks OSGB36 to WGS 84 (6) at 52 -1
+    assert_within(
+        operations
+            .convert([3_934_371.0, -68_654.0, 5_002_804.0])
+            .unwrap(),
+        [51.999_559_585, -0.998_465_934, -0.372_198_215],
+        DEGREE_TOLERANCE,
+    );
+    // echo 6281249 1107572 1 | PROJ_DATA=<directory holding only proj.db> cs2cs 9.9.0 -f %.9f "$(cat derived_geodetic_crs_geocentric_base.wkt)" EPSG:4277, which picks the ballpark at 0 10
+    assert_within(
+        operations.convert([6_281_249.0, 1_107_572.0, 1.0]).unwrap(),
+        [0.0, 10.000_000_814, 0.252_194_014],
+        DEGREE_TOLERANCE,
+    );
+}
+
+#[test]
+fn derived_geodetic_crs_on_a_spherical_coordinate_system_converts_its_latitude_as_proj() {
+    // a pole rotation from IAU_2015:49902 to planetocentric latitude and longitude
+    let derived = wkt2_2019_crs("derived_geodetic_crs_spherical.wkt");
+    // projinfo 9.9.0 @derived_geodetic_crs_spherical.wkt -o WKT2_2019 -q > derived_geodetic_crs_spherical_projinfo.wkt
+    assert_eq!(
+        derived
+            .to_wkt(WktDialect::Wkt2_2019, WktLayout::MultiLine)
+            .unwrap(),
+        wkt2_2019_text("derived_geodetic_crs_spherical_projinfo.wkt").trim_end_matches('\n')
+    );
+    let ographic = create_coordinate_reference_system_of(CrsCode::Authority(AuthorityCode {
+        authority: Authority::Iau2015,
+        code: "49901",
+    }))
+    .unwrap();
+    let operation = only_operation(&derived, &ographic);
+    // projinfo 9.9.0 -s @derived_geodetic_crs_spherical.wkt -t IAU_2015:49901 -o PROJ, which prints "Error when exporting to PROJ string: DerivedGeodeticCRS cannot be exported to PROJ string"
+    assert_eq!(
+        operation.name(),
+        "Conversion from Mars (2015) / Ocentric, rotated to Mars (2015) / Ographic"
+    );
+    let error = proj_string_text(operation.operation()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("DerivedGeodeticCRS cannot be exported to PROJ string"),
+        "{error}"
+    );
+}
+
+#[test]
+fn projected_crs_on_a_geocentric_base_runs_its_inverse_projection_alone_as_cs2cs() {
+    // UTM zone 31N on the base CRS EPSG:4978, which projinfo 9.9.0 -o WKT2_2019 -q writes back unchanged
+    let projected = wkt2_2019_crs("projected_crs_geocentric_base.wkt");
+    assert_eq!(
+        projected
+            .to_wkt(WktDialect::Wkt2_2019, WktLayout::MultiLine)
+            .unwrap(),
+        wkt2_2019_text("projected_crs_geocentric_base.wkt").trim_end_matches('\n')
+    );
+    let operation = only_operation(&projected, &crs(4978));
+    // projinfo 9.9.0 -s @projected_crs_geocentric_base.wkt -t EPSG:4978 -o PROJ --single-line -q
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +inv +proj=utm +zone=31 +ellps=WGS84"
+    );
+    // echo 500000 5000000 | cs2cs 9.9.0 -f %.9f "$(cat projected_crs_geocentric_base.wkt)" EPSG:4978
+    assert_within(
+        operation.convert([500_000.0, 5_000_000.0, 0.0]).unwrap(),
+        [0.052_359_878, 0.788_076_846, 0.0],
+        DEGREE_TOLERANCE,
+    );
+    // echo 500000 5000000 | cs2cs 9.9.0 "$(cat projected_crs_geocentric_base.wkt)" EPSG:4326 prints "pipeline: Pipeline: Mismatched units between step 1 and 2"
+    let error = only_operation(&projected, &crs(4326))
+        .convert([500_000.0, 5_000_000.0, 0.0])
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Pipeline: Mismatched units between step 1 and 2"),
+        "{error}"
     );
 }

@@ -758,3 +758,15 @@ fn wkt1_without_identifiers_and_bound_crs_are_identified_in_any_authority() {
         ["BoundCRS of EPSG:4314 100"]
     );
 }
+
+#[test]
+fn esri_crs_on_an_ellipsoid_of_inverse_flattening_0_is_identified_at_100_as_projinfo_identifies_it()
+{
+    // projinfo ESRI:104900 -o WKT1_ESRI -q > esri_gcs_mercury_2000.wkt, whose ellipsoid proj.db gives an inverse flattening of 0
+    let crs = Crs::from_wkt(identify_data("esri_gcs_mercury_2000.wkt").trim_end()).unwrap();
+    // projinfo --identify "$(cat esri_gcs_mercury_2000.wkt)" prints ESRI:104900: 100 %
+    assert_eq!(
+        identified_in_any_authority("esri_gcs_mercury_2000", &crs),
+        ["ESRI:104900 100"]
+    );
+}

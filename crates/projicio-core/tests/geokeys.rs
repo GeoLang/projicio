@@ -229,7 +229,7 @@ fn geographic_crs_code_reads_its_datum_name_in_the_wkt1_form_gdal_reads() {
     };
     let crs = Crs::from_geokeys(&keys).unwrap();
     let geographic = crs.extract_geographic_crs().unwrap();
-    assert_eq!(geographic.datum.as_reference_frame().name, "M_poraloko");
+    assert_eq!(geographic.datum().as_reference_frame().name, "M_poraloko");
     let codes: Vec<&str> = crs
         .identifiers()
         .iter()
@@ -257,7 +257,7 @@ fn prime_meridian_in_grad(crs: &Crs) -> f64 {
     let prime_meridian = crs
         .extract_geographic_crs()
         .unwrap()
-        .datum
+        .datum()
         .as_reference_frame()
         .prime_meridian;
     assert_eq!(prime_meridian.name, "Paris");
@@ -351,7 +351,7 @@ fn longitude_latitude_geographic_crs_code_reads_in_latitude_longitude_order() {
     let crs = Crs::from_geokeys(&keys).unwrap();
     let geographic = crs.extract_geographic_crs().unwrap();
     let directions: Vec<AxisDirection> = geographic
-        .coordinate_system
+        .coordinate_system()
         .axes
         .iter()
         .map(|axis| axis.direction)
@@ -397,7 +397,7 @@ fn codeless_projected_crs_reads_its_base_crs_in_longitude_latitude_order() {
     let base_directions: Vec<AxisDirection> = crs
         .extract_geographic_crs()
         .unwrap()
-        .coordinate_system
+        .coordinate_system()
         .axes
         .iter()
         .map(|axis| axis.direction)

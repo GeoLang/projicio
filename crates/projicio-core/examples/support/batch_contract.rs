@@ -13,7 +13,7 @@ fn axes(crs: &Crs) -> &[CoordinateSystemAxis] {
         Crs::Engineering(engineering) => engineering.coordinate_system.axes(),
         Crs::DerivedProjected(derived) => derived.coordinate_system.axes(),
         Crs::DerivedGeographic(derived) => &derived.coordinate_system.axes,
-        Crs::DerivedGeodetic(derived) => &derived.coordinate_system.axes,
+        Crs::DerivedGeodetic(derived) => derived.coordinate_system.axes(),
         Crs::DerivedVertical(derived) => &derived.coordinate_system.axes,
     }
 }

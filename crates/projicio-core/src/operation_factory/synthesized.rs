@@ -112,7 +112,7 @@ pub(crate) fn axis_count(crs: &Crs) -> usize {
         Crs::Engineering(engineering) => engineering.coordinate_system.axes().len(),
         Crs::DerivedProjected(derived) => derived.coordinate_system.axes().len(),
         Crs::DerivedGeographic(derived) => derived.coordinate_system.axes.len(),
-        Crs::DerivedGeodetic(derived) => derived.coordinate_system.axes.len(),
+        Crs::DerivedGeodetic(derived) => derived.coordinate_system.axes().len(),
         Crs::DerivedVertical(derived) => derived.coordinate_system.axes.len(),
     }
 }

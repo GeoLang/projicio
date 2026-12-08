@@ -92,22 +92,25 @@ pub struct GeodeticCrs {
     pub coordinate_system: GeodeticCs,
 }
 
+fn is_spherical_planetocentric(coordinate_system: &GeodeticCs) -> bool {
+    // GeodeticCRS::isSphericalPlanetocentric
+    let GeodeticCs::Spherical(cs) = coordinate_system else {
+        return false;
+    };
+    let named = |axis: &CoordinateSystemAxis, name: &str| axis.name.eq_ignore_ascii_case(name);
+    match cs.axes.as_slice() {
+        [first, second] => {
+            (named(first, "planetocentric latitude") && named(second, "planetocentric longitude"))
+                || (named(first, "planetocentric longitude")
+                    && named(second, "planetocentric latitude"))
+        }
+        _ => false,
+    }
+}
+
 impl GeodeticCrs {
     pub fn is_spherical_planetocentric(&self) -> bool {
-        // GeodeticCRS::isSphericalPlanetocentric
-        let GeodeticCs::Spherical(cs) = &self.coordinate_system else {
-            return false;
-        };
-        let named = |axis: &CoordinateSystemAxis, name: &str| axis.name.eq_ignore_ascii_case(name);
-        match cs.axes.as_slice() {
-            [first, second] => {
-                (named(first, "planetocentric latitude")
-                    && named(second, "planetocentric longitude"))
-                    || (named(first, "planetocentric longitude")
-                        && named(second, "planetocentric latitude"))
-            }
-            _ => false,
-        }
+        is_spherical_planetocentric(&self.coordinate_system)
     }
 
     pub fn is_equivalent_to(&self, other: &Self) -> bool {
@@ -335,10 +338,15 @@ pub struct DerivedGeodeticCrs {
     pub domains: Vec<ObjectDomain>,
     pub base_crs: Box<GeodeticBaseCrs>,
     pub deriving_conversion: Conversion,
-    pub coordinate_system: CartesianCs,
+    pub coordinate_system: GeodeticCs,
 }
 
 impl DerivedGeodeticCrs {
+    pub fn is_spherical_planetocentric(&self) -> bool {
+        // a DerivedGeodeticCRS is a GeodeticCRS
+        is_spherical_planetocentric(&self.coordinate_system)
+    }
+
     pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
         // DerivedCRS::_isEquivalentTo, whose datum comparison the base CRS comparison covers
         let cs_and_conversion_equivalent = if criterion == Criterion::Strict {
@@ -400,6 +408,50 @@ impl DerivedVerticalCrs {
             self.base_crs.is_equivalent_to(&other.base_crs)
         };
         cs_and_conversion_equivalent && bases_equivalent
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ExtractedGeographicCrs<'a> {
+    Geographic(&'a GeographicCrs),
+    DerivedGeographic(&'a DerivedGeographicCrs),
+}
+
+impl<'a> ExtractedGeographicCrs<'a> {
+    pub fn name(&self) -> &'a str {
+        match self {
+            Self::Geographic(crs) => &crs.name,
+            Self::DerivedGeographic(crs) => &crs.name,
+        }
+    }
+
+    pub fn identifiers(&self) -> &'a [Identifier] {
+        match self {
+            Self::Geographic(crs) => &crs.identifiers,
+            Self::DerivedGeographic(crs) => &crs.identifiers,
+        }
+    }
+
+    pub fn datum(&self) -> &'a GeodeticDatum {
+        // crs.cpp builds a DerivedGeographicCRS on its base CRS's datum
+        match self {
+            Self::Geographic(crs) => &crs.datum,
+            Self::DerivedGeographic(crs) => crs.base_crs.datum(),
+        }
+    }
+
+    pub fn coordinate_system(&self) -> &'a EllipsoidalCs {
+        match self {
+            Self::Geographic(crs) => &crs.coordinate_system,
+            Self::DerivedGeographic(crs) => &crs.coordinate_system,
+        }
+    }
+
+    pub fn to_crs(&self) -> Crs {
+        match self {
+            Self::Geographic(crs) => Crs::Geographic((*crs).clone()),
+            Self::DerivedGeographic(crs) => Crs::DerivedGeographic((*crs).clone()),
+        }
     }
 }
 
@@ -727,19 +779,25 @@ impl Crs {
         }
     }
 
-    pub fn extract_geographic_crs(&self) -> Option<&GeographicCrs> {
-        // proj's CRS::extractGeographicCRS through extractGeodeticCRSRaw
+    pub fn extract_geographic_crs(&self) -> Option<ExtractedGeographicCrs<'_>> {
+        // proj's CRS::extractGeographicCRS through extractGeodeticCRSRaw, where a DerivedGeographicCRS is a GeographicCRS
         match self {
-            Self::Geographic(crs) => Some(crs),
-            // TODO: proj's extractGeographicCRS gives a DerivedGeographicCRS itself, which is a GeographicCRS
+            Self::Geographic(crs) => Some(ExtractedGeographicCrs::Geographic(crs)),
+            Self::DerivedGeographic(crs) => Some(ExtractedGeographicCrs::DerivedGeographic(crs)),
             Self::Geodetic(_)
             | Self::Vertical(_)
             | Self::Engineering(_)
-            | Self::DerivedGeographic(_)
             | Self::DerivedGeodetic(_)
             | Self::DerivedVertical(_) => None,
-            Self::Projected(crs) => crs.base_crs.as_geographic(),
-            Self::DerivedProjected(crs) => crs.base_crs.base_crs.as_geographic(),
+            Self::Projected(crs) => crs
+                .base_crs
+                .as_geographic()
+                .map(ExtractedGeographicCrs::Geographic),
+            Self::DerivedProjected(crs) => crs
+                .base_crs
+                .base_crs
+                .as_geographic()
+                .map(ExtractedGeographicCrs::Geographic),
             Self::Bound(crs) => crs.source_crs.extract_geographic_crs(),
             Self::Compound(crs) => crs.components.iter().find_map(Crs::extract_geographic_crs),
         }

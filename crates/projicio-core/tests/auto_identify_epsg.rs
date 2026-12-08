@@ -36,7 +36,7 @@ fn first_identifier(identifiers: &[Identifier]) -> Option<String> {
 }
 
 fn geographic_identifier(crs: &Crs) -> Option<String> {
-    first_identifier(&crs.extract_geographic_crs().unwrap().identifiers)
+    first_identifier(crs.extract_geographic_crs().unwrap().identifiers())
 }
 
 fn projected_identifier(crs: &Crs) -> Option<String> {

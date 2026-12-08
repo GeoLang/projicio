@@ -6,6 +6,24 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-08: Operations from and to the IAU_2015 ographic CRSs, whose longitude points west,
+  write and run their PROJ string, `+proj=axisswap +order=2,-1` and its inverse, with
+  io.cpp's rules that merge two axis swaps, so IAU_2015:49901 to 49900 is `+proj=axisswap
+  +order=1,-2` as projinfo writes it, and the Mercator (Spherical) CRSs on them run `+proj=merc
+  +R_C`. `Crs::extract_geographic_crs` returns an `ExtractedGeographicCrs`, a geographic CRS or a
+  DerivedGeographicCRS, as proj's extractGeographicCRS does, so a compound CRS on a GRIB rotated
+  pole with EGM96 height finds the 2 operations to EPSG:4979 and the 1 to EPSG:4326+5773 projinfo
+  finds, where it found none. A DerivedGeographicCRS promotes to 3D and demotes to 2D, and the
+  bound CRS search uses its geographic base CRS, as crs.cpp and createOperationsBoundToGeog do.
+- 2026-12-08: `Crs::from_proj_string` reads `+proj=longlat +geoc` as a spherical planetocentric
+  CRS, and operations from a BoundCRS on such a CRS go through the geographic CRS on its datum,
+  as createOperationsFromBoundOfSphericalPlanetocentric builds them. A DerivedGeodeticCRS holds
+  a spherical coordinate system, as io.cpp reads it, and a projected CRS reads on a geocentric
+  base CRS and runs, where both raised.
+- 2026-12-08: `Crs::from_cf_grid_mapping` reads a `rotated_latitude_longitude` grid mapping as
+  the DerivedGeographicCRS GDAL builds, where it raised.
+- 2026-12-08: The per point operation selection places the areas of use of a DerivedGeodeticCRS
+  on geocentric axes in longitude and latitude, as crs_to_crs.cpp does, where it raised.
 - 2026-12-08: `create_coordinate_operation_from_urn` returns `OperationOrConversion`, and a URN
   naming a conversion, `urn:ogc:def:coordinateOperation:EPSG::16031` or a combined URN with
   that one part, builds `OperationOrConversion::Conversion`, a conversion with no source or
@@ -1206,6 +1224,18 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-12-08: A conversion by a method PROJ does not know raises `Unsupported conversion
+  method: <name>` on its PROJ string, as conversion.cpp does, where it raised as not ported.
+- 2026-12-08: A PROJCS whose `+proj=ob_tran` EXTENSION PROJ cannot parse reads as the projected
+  CRS, and a PROJ4 EXTENSION that raises any parse error leaves the PROJECTION node to build the
+  conversion, as io.cpp does, where they raised.
+- 2026-12-08: `Crs::from_projjson` looks a datum ensemble member up by name in every datum table
+  and raises `ensemble should have consistent datum types` for a member of another kind, and an
+  ensemble without members takes the members of the registry ensemble of its name, as io.cpp's
+  buildDatumEnsemble does.
+- 2026-12-08: A registry ellipsoid with an inverse flattening of 0 is a sphere, as
+  `Ellipsoid::createFlattenedSphere` builds it, so ESRI:104900 read from WKT identifies at 100 %,
+  as projinfo does, where it identified at 25 %.
 - 2026-12-03: `ProjPipeline` reads the angles of tmerc, utm, stere, omerc and krovak options
   with dmstor, so `+lat_0=45d30'N` is 45.5 degrees, as pj_param does, where it raised.
 - 2026-12-03: `ProjPipeline` and `Crs::from_proj_string` refuse `|lat_0|` over 90 degrees and a

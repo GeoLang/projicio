@@ -26,9 +26,10 @@ use crate::iso19111::method_and_parameter_codes::{
 };
 use crate::iso19111::operation::{Conversion, OperationParameterValue, ParameterValue};
 use crate::iso19111::{
-    BoundCrs, CompoundCrs, CoordinateOperation, Criterion, Crs, ExtractedVerticalCrs,
-    GeodeticBaseCrs, GeographicCrs, NameTable, ProjBasedOperation, ProjectedCrs, VerticalCrs,
-    VerticalHorizontalCrs, first_epsg_geographic_crs_named, objects_named, proj_to_string,
+    BoundCrs, CompoundCrs, CoordinateOperation, Crs, DerivedGeographicCrs, ExtractedGeographicCrs,
+    ExtractedVerticalCrs, GeodeticBaseCrs, GeographicCrs, NameTable, ProjBasedOperation,
+    ProjectedCrs, VerticalCrs, VerticalHorizontalCrs, first_epsg_geographic_crs_named,
+    objects_named, proj_to_string,
 };
 use crate::operation_factory::candidate::{
     BALLPARK_VERTICAL_TRANSFORMATION, CandidateOperation, INVERSE_OF, NULL_GEOGRAPHIC_OFFSET,
@@ -63,17 +64,17 @@ fn ellipsoidal_height_metre() -> CoordinateSystemAxis {
     CoordinateSystemAxis::ellipsoidal_height_up(&UnitOfMeasure::metre())
 }
 
-fn is_2d_part_of_3d(geographic: &GeographicCrs, other: &GeographicCrs) -> bool {
+fn is_2d_part_of_3d(geographic: ExtractedGeographicCrs<'_>, other: &GeographicCrs) -> bool {
     // proj's GeographicCRS::is2DPartOf3D
     let (axes, other_axes) = (
-        &geographic.coordinate_system.axes,
+        &geographic.coordinate_system().axes,
         &other.coordinate_system.axes,
     );
     axes.len() == 2
         && other_axes.len() == 3
         && axes[0].is_equivalent_to(&other_axes[0])
         && axes[1].is_equivalent_to(&other_axes[1])
-        && geographic.datum.is_equivalent_to(&other.datum)
+        && geographic.datum().is_equivalent_to(&other.datum)
 }
 
 fn promoted_domains(domains: &[ObjectDomain]) -> Vec<ObjectDomain> {
@@ -129,7 +130,7 @@ fn promote_geographic_to_3d(
         first_epsg_geographic_crs_named(geographic, GeodeticCrsType::Geographic3D)
     {
         if registered.coordinate_system.axes[2].is_equivalent_to(vertical_axis)
-            && is_2d_part_of_3d(geographic, &registered)
+            && is_2d_part_of_3d(ExtractedGeographicCrs::Geographic(geographic), &registered)
         {
             return registered;
         }
@@ -152,10 +153,30 @@ fn promote_geographic_to_3d(
 }
 
 fn promote_to_3d_with_axis(crs: &Crs, vertical_axis: &CoordinateSystemAxis) -> Crs {
-    // proj's CRS::promoteTo3D, without derived geographic CRSs and bound CRSs
+    // proj's CRS::promoteTo3D, without derived projected CRSs and bound CRSs
     match crs {
         Crs::Geographic(geographic) => {
             Crs::Geographic(promote_geographic_to_3d(geographic, vertical_axis))
+        }
+        Crs::DerivedGeographic(derived) if derived.coordinate_system.axes.len() == 2 => {
+            let axes = &derived.coordinate_system.axes;
+            Crs::DerivedGeographic(DerivedGeographicCrs {
+                name: derived.name.clone(),
+                identifiers: Vec::new(),
+                remarks: promoted_remarks(crs, &derived.remarks),
+                domains: promoted_domains(&derived.domains),
+                base_crs: Box::new(match &*derived.base_crs {
+                    GeodeticBaseCrs::Geographic(base) => GeodeticBaseCrs::Geographic(
+                        promote_geographic_to_3d(base, &ellipsoidal_height_metre()),
+                    ),
+                    base @ GeodeticBaseCrs::Geodetic(_) => base.clone(),
+                }),
+                deriving_conversion: derived.deriving_conversion.clone(),
+                coordinate_system: EllipsoidalCs {
+                    identifiers: Vec::new(),
+                    axes: vec![axes[0].clone(), axes[1].clone(), vertical_axis.clone()],
+                },
+            })
         }
         Crs::Projected(projected) if projected.coordinate_system.axes.len() == 2 => {
             let axes = &projected.coordinate_system.axes;
@@ -193,7 +214,7 @@ fn demote_geographic_to_2d(geographic: &GeographicCrs) -> GeographicCrs {
     if let Some(registered) =
         first_epsg_geographic_crs_named(geographic, GeodeticCrsType::Geographic2D)
     {
-        if is_2d_part_of_3d(&registered, geographic) {
+        if is_2d_part_of_3d(ExtractedGeographicCrs::Geographic(&registered), geographic) {
             return registered;
         }
     }
@@ -214,9 +235,29 @@ fn demote_geographic_to_2d(geographic: &GeographicCrs) -> GeographicCrs {
 }
 
 pub(in crate::operation_factory) fn demote_to_2d(crs: &Crs) -> Crs {
-    // proj's CRS::demoteTo2D, without derived CRSs and bound CRSs
+    // proj's CRS::demoteTo2D, without derived projected CRSs and bound CRSs
     match crs {
         Crs::Geographic(geographic) => Crs::Geographic(demote_geographic_to_2d(geographic)),
+        Crs::DerivedGeographic(derived) if derived.coordinate_system.axes.len() == 3 => {
+            let axes = &derived.coordinate_system.axes;
+            Crs::DerivedGeographic(DerivedGeographicCrs {
+                name: derived.name.clone(),
+                identifiers: Vec::new(),
+                remarks: String::new(),
+                domains: Vec::new(),
+                base_crs: Box::new(match &*derived.base_crs {
+                    GeodeticBaseCrs::Geographic(base) => {
+                        GeodeticBaseCrs::Geographic(demote_geographic_to_2d(base))
+                    }
+                    base @ GeodeticBaseCrs::Geodetic(_) => base.clone(),
+                }),
+                deriving_conversion: derived.deriving_conversion.clone(),
+                coordinate_system: EllipsoidalCs {
+                    identifiers: Vec::new(),
+                    axes: vec![axes[0].clone(), axes[1].clone()],
+                },
+            })
+        }
         Crs::Projected(projected) if projected.coordinate_system.axes.len() == 3 => {
             let axes = &projected.coordinate_system.axes;
             Crs::Projected(ProjectedCrs {
@@ -851,6 +892,16 @@ fn check_registered_with_all_grids(
     }
 }
 
+fn derived_crs_base(crs: &Crs) -> Option<Crs> {
+    // the crs::DerivedCRS of proj's createOperationsCompoundToGeog, which a ProjectedCRS is
+    match crs {
+        Crs::Projected(projected) => Some(Crs::from((*projected.base_crs).clone())),
+        Crs::DerivedProjected(derived) => Some(Crs::Projected((*derived.base_crs).clone())),
+        Crs::DerivedGeographic(derived) => Some(Crs::from((*derived.base_crs).clone())),
+        _ => None,
+    }
+}
+
 fn compound_of(horizontal: Crs, vertical: Crs) -> Crs {
     Crs::Compound(CompoundCrs {
         name: format!("{} + {}", horizontal.name(), vertical.name()),
@@ -887,11 +938,11 @@ fn refuse_geoid_grids_with_another_datum(
     };
     let hub_is_horizontal = crs_equivalent(
         &demote_to_2d(&vertical_bound.target_crs),
-        &Crs::Geographic(horizontal_geographic.clone()),
+        &horizontal_geographic.to_crs(),
     );
     if !hub_is_horizontal
         || horizontal_geographic
-            .datum
+            .datum()
             .is_equivalent_to(&target_geographic.datum)
     {
         return Ok(());
@@ -1159,9 +1210,9 @@ impl Search<'_> {
         // proj's same datum test also passes for a datum named "Ellipsoid" in a compound CRS whose horizontal datum has the target's name
         let ellipsoid_of_horizontal = vertical_datum_name == "Ellipsoid"
             && self
-                .geographic_crs_of_vertical_crs
+                .geographic_datum_of_vertical_crs
                 .last()
-                .is_some_and(|geographic| datum_name(&geographic.datum) == geographic_datum_name);
+                .is_some_and(|datum| datum_name(datum) == geographic_datum_name);
         let same_datum = vertical_datum_name != "unknown"
             && (vertical_datum_name == geographic_datum_name || ellipsoid_of_horizontal);
         if same_datum {
@@ -1709,22 +1760,20 @@ impl Search<'_> {
             return Ok(());
         }
         if components.len() == 2 {
-            // proj puts the geographic base CRS in place of a projected CRS, or of the base of a BoundCRS of one
+            // proj puts the base CRS in place of a derived CRS, or of the base of a BoundCRS of one
             let intermediate_horizontal = match &components[0] {
-                Crs::Projected(projected) => Some(Crs::from((*projected.base_crs).clone())),
-                Crs::Bound(bound) => match &*bound.source_crs {
-                    Crs::Projected(projected) => Some(Crs::Bound(BoundCrs {
-                        name: projected.base_crs.name().to_string(),
+                Crs::Bound(bound) => derived_crs_base(&bound.source_crs).map(|base| {
+                    Crs::Bound(BoundCrs {
+                        name: base.name().to_string(),
                         identifiers: Vec::new(),
                         remarks: String::new(),
                         domains: Vec::new(),
-                        source_crs: Arc::new(Crs::from((*projected.base_crs).clone())),
+                        source_crs: Arc::new(base),
                         target_crs: bound.target_crs.clone(),
                         transformation: bound.transformation.clone(),
-                    })),
-                    _ => None,
-                },
-                _ => None,
+                    })
+                }),
+                horizontal => derived_crs_base(horizontal),
             };
             if let Some(intermediate_horizontal) = intermediate_horizontal {
                 let intermediate = compound_of(intermediate_horizontal, components[1].clone());
@@ -1756,7 +1805,9 @@ impl Search<'_> {
             return Ok(());
         }
 
-        let source_geographic = components[0].extract_geographic_crs().cloned();
+        let source_geographic = components[0]
+            .extract_geographic_crs()
+            .map(|geographic| geographic.datum().clone());
         let horizontal_transforms = if source_geographic.is_some() {
             self.operations(&components[0], target)?
         } else {
@@ -1766,8 +1817,8 @@ impl Search<'_> {
         let mut vertical_transforms = Vec::new();
         if components.len() >= 2 && components[1].extract_vertical_crs().is_some() {
             let pushed = source_geographic.is_some();
-            if let Some(geographic) = &source_geographic {
-                self.geographic_crs_of_vertical_crs.push(geographic.clone());
+            if let Some(datum) = &source_geographic {
+                self.geographic_datum_of_vertical_crs.push(datum.clone());
             }
             let result = self.compound_vertical_transforms(
                 source,
@@ -1778,7 +1829,7 @@ impl Search<'_> {
                 found,
             );
             if pushed {
-                self.geographic_crs_of_vertical_crs.pop();
+                self.geographic_datum_of_vertical_crs.pop();
             }
             vertical_transforms = result?;
         }
@@ -1879,7 +1930,7 @@ impl Search<'_> {
             check_registered_with_all_grids(&vertical_transforms, grid_availability)
                 .found_with_all_grids;
         if let Some(geographic) = source_geographic {
-            let geographic_crs = Crs::Geographic(geographic.clone());
+            let geographic_crs = geographic.to_crs();
             let differs = !crs_equivalent(&geographic_crs, target)
                 && !is_2d_part_of_3d(geographic, target_geographic);
             if differs {
@@ -2055,18 +2106,19 @@ impl Search<'_> {
             return Ok(());
         }
         let (Some(source_geographic), Some(target_geographic)) = (
-            source_components[0].extract_geographic_crs().cloned(),
-            target_components[0].extract_geographic_crs().cloned(),
+            source_components[0].extract_geographic_crs(),
+            target_components[0].extract_geographic_crs(),
         ) else {
             return Ok(());
         };
-        let same_geographic =
-            source_geographic.is_equivalent_to(&target_geographic, Criterion::Equivalent);
-        let intermediate_source = promote_to_3d(&Crs::Geographic(source_geographic.clone()));
+        let (source_geographic, target_geographic) =
+            (source_geographic.to_crs(), target_geographic.to_crs());
+        let same_geographic = crs_equivalent(&source_geographic, &target_geographic);
+        let intermediate_source = promote_to_3d(&source_geographic);
         let intermediate_target = if same_geographic {
             intermediate_source.clone()
         } else {
-            promote_to_3d(&Crs::Geographic(target_geographic.clone()))
+            promote_to_3d(&target_geographic)
         };
         let geographic_operations = self.operations(&intermediate_source, &intermediate_target)?;
 
@@ -2198,7 +2250,7 @@ impl Search<'_> {
             let unknown_intermediate = intermediate_source.identifiers().is_empty()
                 || intermediate_target.identifiers().is_empty();
             if found.is_empty() || unknown_intermediate {
-                if !source_geographic.identifiers.is_empty()
+                if !source_geographic.identifiers().is_empty()
                     && !intermediate_target.identifiers().is_empty()
                     && target_non_trivial
                 {
@@ -2208,7 +2260,7 @@ impl Search<'_> {
                         two_steps(&firsts, &geographic_to_target, &mut best, found)?;
                     }
                 }
-                if !target_geographic.identifiers.is_empty()
+                if !target_geographic.identifiers().is_empty()
                     && !intermediate_source.identifiers().is_empty()
                     && source_non_trivial
                 {
@@ -2227,7 +2279,6 @@ impl Search<'_> {
             }
         }
 
-        let target_geographic_crs = Crs::Geographic(target_geographic.clone());
         // proj's interpolation CRS for a vertical transform that has none
         let interpolation_without_one = match (&source_components[0], &target_components[0]) {
             (Crs::Bound(source_bound), Crs::Bound(target_bound))
@@ -2238,11 +2289,11 @@ impl Search<'_> {
             }
             (Crs::Bound(source_bound), target_horizontal)
                 if !matches!(target_horizontal, Crs::Bound(_))
-                    && crs_equivalent(&source_bound.target_crs, &target_geographic_crs) =>
+                    && crs_equivalent(&source_bound.target_crs, &target_geographic) =>
             {
-                target_geographic_crs
+                target_geographic
             }
-            _ => Crs::Geographic(source_geographic.clone()),
+            _ => source_geographic,
         };
         let mut interpolation_names = BTreeSet::new();
         let mut interpolation_crs_3d = Vec::new();
@@ -2434,6 +2485,7 @@ fn two_steps(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::iso19111::Criterion;
     use crate::iso19111::authority_factory::{
         create_coordinate_operation, create_coordinate_reference_system,
     };

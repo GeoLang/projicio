@@ -53,7 +53,7 @@ use crate::iso19111::operation::{
 };
 use crate::iso19111::proj_pipeline::{PipelineStep, is_inverse_step, parse_pipeline};
 use crate::iso19111::{
-    CoordinateOperation, Crs, GeodeticBaseCrs, METHOD_POLE_ROTATION_GRIB,
+    CoordinateOperation, Crs, DerivedGeodeticCrs, GeodeticBaseCrs, METHOD_POLE_ROTATION_GRIB,
     METHOD_POLE_ROTATION_NETCDF, ProjBasedOperation, ProjectedCrs, ProjectionByName,
     VerticalHorizontalCrs, mapping_for_method, method_epsg_code, proj_string_extension,
     projection_by_name,
@@ -124,9 +124,23 @@ impl NotExecutable {
     }
 }
 
+// crs.cpp GeodeticCRS::addAxisSwap's order: for each native axis, 1 for an east longitude and 2 for a north latitude, negated for a west or south one
+type GeographicAxisOrder = [i8; 2];
+
+const LONGITUDE_LATITUDE: GeographicAxisOrder = [1, 2];
+
+fn longitude_latitude(axis_order: GeographicAxisOrder, native: [f64; 2]) -> [f64; 2] {
+    let mut longitude_latitude = [0.0; 2];
+    for (value, order) in native.into_iter().zip(axis_order) {
+        longitude_latitude[usize::from(order.unsigned_abs()) - 1] =
+            value * f64::from(order.signum());
+    }
+    longitude_latitude
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct GeographicAxes {
-    latitude_first: bool,
+    axis_order: GeographicAxisOrder,
     radians_per_unit: f64,
     // None for a 2D CRS, whose third coordinate passes through untouched
     metres_per_height_unit: Option<f64>,
@@ -144,13 +158,10 @@ impl GeographicAxes {
     }
 
     fn decode(&self, native: [f64; 3]) -> GeodeticCoord {
-        let first = native[0] * self.radians_per_unit;
-        let second = native[1] * self.radians_per_unit;
-        let (longitude, latitude) = if self.latitude_first {
-            (second, first)
-        } else {
-            (first, second)
-        };
+        let [longitude, latitude] = longitude_latitude(
+            self.axis_order,
+            [native[0], native[1]].map(|value| value * self.radians_per_unit),
+        );
         let latitude = if self.geocentric_latitude {
             self.latitude_conversion().geographic_latitude_of(latitude)
         } else {
@@ -172,11 +183,11 @@ impl GeographicAxes {
             point.latitude
         } / self.radians_per_unit;
         let height = point.height / self.metres_per_height_unit.unwrap_or(1.0);
-        if self.latitude_first {
-            [latitude, longitude, height]
-        } else {
-            [longitude, latitude, height]
-        }
+        let longitude_latitude = [longitude, latitude];
+        let [first, second] = self.axis_order.map(|order| {
+            longitude_latitude[usize::from(order.unsigned_abs()) - 1] * f64::from(order.signum())
+        });
+        [first, second, height]
     }
 
     fn relative_to_greenwich(&self, point: GeodeticCoord) -> GeodeticCoord {
@@ -268,20 +279,28 @@ fn geographic_axes(crs: &Crs) -> Result<GeographicAxes, NotExecutable> {
             )));
         }
     };
-    let latitude_first = match (axes[0].direction, axes[1].direction) {
-        (AxisDirection::North, AxisDirection::East) => true,
-        (AxisDirection::East, AxisDirection::North) => false,
-        (first, second) => {
+    let order = |direction: AxisDirection| -> Option<i8> {
+        match direction {
+            AxisDirection::East => Some(1),
+            AxisDirection::West => Some(-1),
+            AxisDirection::North => Some(2),
+            AxisDirection::South => Some(-2),
+            _ => None,
+        }
+    };
+    let axis_order = match (order(axes[0].direction), order(axes[1].direction)) {
+        (Some(first), Some(second)) if first.abs() != second.abs() => [first, second],
+        _ => {
             return Err(NotExecutable::unported(format!(
                 "{} has {} and {} axes",
                 crs.name(),
-                first.as_str(),
-                second.as_str()
+                axes[0].direction.as_str(),
+                axes[1].direction.as_str()
             )));
         }
     };
     Ok(GeographicAxes {
-        latitude_first,
+        axis_order,
         radians_per_unit: axes[0].unit.conversion_to_si,
         metres_per_height_unit: axes.get(2).map(|axis| axis.unit.conversion_to_si),
         prime_meridian: datum.prime_meridian().longitude.si_value(),
@@ -344,7 +363,7 @@ fn crs_coordinates(crs: &Crs) -> Result<CrsCoordinates, NotExecutable> {
             metres_per_unit: geodetic.coordinate_system.axes()[0].unit.conversion_to_si,
         }),
         Crs::DerivedGeodetic(derived) => Ok(CrsCoordinates::Geocentric {
-            metres_per_unit: derived.coordinate_system.axes[0].unit.conversion_to_si,
+            metres_per_unit: derived.coordinate_system.axes()[0].unit.conversion_to_si,
         }),
         Crs::Bound(bound) => crs_coordinates(&bound.source_crs),
         // proj exports a step retagged with a compound CRS through its horizontal CRS
@@ -1111,6 +1130,16 @@ fn conversion_method_code(method: &OperationMethod) -> Result<MethodCode, NotExe
     if method.identifiers.is_empty() && has_proj_name_only {
         return Ok(MethodCode { code: 0, inverse });
     }
+    let unknown = method.identifiers.is_empty()
+        && method_epsg_code(&forward) == 0
+        && mapping_for_method(&forward).is_none();
+    if unknown {
+        // conversion.cpp Conversion::_exportToPROJString
+        return Err(NotExecutable::without_proj(format!(
+            "Unsupported conversion method: {}",
+            forward.name
+        )));
+    }
     method_code(method)
 }
 
@@ -1223,6 +1252,15 @@ fn compile_step(
             target_crs,
         } => {
             if conversion.method.name == GEOGRAPHIC_GEOCENTRIC_LATITUDE {
+                let derived_geodetic = [source_crs, target_crs]
+                    .iter()
+                    .any(|crs| matches!(***crs, Crs::DerivedGeodetic(_)));
+                if derived_geodetic {
+                    // crs.cpp DerivedGeodeticCRS::_exportToPROJString
+                    return Err(NotExecutable::without_proj(
+                        "DerivedGeodeticCRS cannot be exported to PROJ string".to_string(),
+                    ));
+                }
                 return Ok(vec![ExecutableStep::GeocentricLatitude {
                     source: geographic_axes(source_crs)?,
                     target: geographic_axes(target_crs)?,
@@ -2295,9 +2333,9 @@ pub(crate) fn pipeline_key(operation: &CoordinateOperation) -> Option<String> {
     Some(steps_key(step_keys))
 }
 
-type AxisKey = (bool, f64, Option<f64>);
+type AxisKey = (GeographicAxisOrder, f64, Option<f64>);
 
-const LONGITUDE_LATITUDE_RADIANS: AxisKey = (false, 1.0, None);
+const LONGITUDE_LATITUDE_RADIANS: AxisKey = (LONGITUDE_LATITUDE, 1.0, None);
 
 enum StepKey {
     Unchanged {
@@ -2461,15 +2499,15 @@ fn unchanged_coordinates_key(
 
 fn axis_key(axes: &GeographicAxes) -> AxisKey {
     (
-        axes.latitude_first,
+        axes.axis_order,
         axes.radians_per_unit,
         axes.metres_per_height_unit,
     )
 }
 
 fn without_height_unit(axis_key: AxisKey) -> AxisKey {
-    let (latitude_first, radians_per_unit, _) = axis_key;
-    (latitude_first, radians_per_unit, None)
+    let (axis_order, radians_per_unit, _) = axis_key;
+    (axis_order, radians_per_unit, None)
 }
 
 struct GeoidModelGrid<'a> {
@@ -2895,7 +2933,7 @@ fn horizontal_vertical_step_keys(
     };
     let axes = axis_key(&geographic_axes(geographic).ok()?);
     // GeodeticCRS::addAngularUnitConvertAndAxisSwap writes z_in and z_out outside pushOmitZUnitConversion
-    let radians_with_height = (false, 1.0, axes.2.map(|_| 1.0));
+    let radians_with_height = (LONGITUDE_LATITUDE, 1.0, axes.2.map(|_| 1.0));
     let mut step_keys = Vec::new();
     if inverted {
         step_keys.push(StepKey::Unchanged {
@@ -2966,6 +3004,11 @@ enum GeographicToCrsKind {
         base: Box<GeographicToCrs>,
         deriving_conversion: Vec<ExecutableStep>,
     },
+    // crs_to_crs.cpp create_operation_geocentric_crs_to_geog_crs runs the inverse deriving conversion and then the base CRS to longitude and latitude
+    DerivedGeocentric {
+        base: Box<GeographicToCrs>,
+        inverse_deriving_conversion: Vec<ExecutableStep>,
+    },
 }
 
 fn derived_kind(
@@ -2984,6 +3027,44 @@ fn derived_kind(
     Ok(GeographicToCrsKind::Derived {
         base: Box::new(GeographicToCrs::new(&base)?),
         deriving_conversion,
+    })
+}
+
+fn derived_geocentric_kind(
+    crs: &Crs,
+    derived: &DerivedGeodeticCrs,
+) -> Result<GeographicToCrsKind, NotExecutable> {
+    // proj_get_type gives PJ_TYPE_GEOCENTRIC_CRS for geocentric axes only, and crs_to_crs.cpp finds no geographic CRS for any other DerivedGeodeticCRS
+    let geocentric = matches!(
+        derived.coordinate_system.axes(),
+        [x, y, z] if x.direction == AxisDirection::GeocentricX
+            && y.direction == AxisDirection::GeocentricY
+            && z.direction == AxisDirection::GeocentricZ
+    );
+    if !geocentric {
+        return Err(NotExecutable::unported(format!(
+            "{} has no geographic CRS to place an area of use with, as proj_create_crs_to_crs finds none",
+            crs.name()
+        )));
+    }
+    let base_crs = Crs::from((*derived.base_crs).clone());
+    let base = GeographicToCrs::new(&base_crs)?;
+    if !base.is_geocentric() {
+        return Err(NotExecutable::unported(format!(
+            "placing an area of use in {}, which derives from the non geocentric {}, is not ported",
+            crs.name(),
+            base_crs.name()
+        )));
+    }
+    let inverse = inverse_step(&CoordinateOperation::Conversion {
+        conversion: derived.deriving_conversion.clone(),
+        source_crs: Arc::new(base_crs),
+        target_crs: Arc::new(crs.clone()),
+    })
+    .map_err(|error| NotExecutable::unported(error.to_string()))?;
+    Ok(GeographicToCrsKind::DerivedGeocentric {
+        base: Box::new(base),
+        inverse_deriving_conversion: compile_step(&inverse, GridPosition::StepCrs)?,
     })
 }
 
@@ -3046,9 +3127,10 @@ impl GeographicToCrs {
                 Crs::from((*derived.base_crs).clone()),
                 &derived.deriving_conversion,
             )?,
-            Crs::DerivedGeodetic(_) | Crs::DerivedVertical(_) => {
+            Crs::DerivedGeodetic(derived) => derived_geocentric_kind(crs, derived)?,
+            Crs::DerivedVertical(_) => {
                 return Err(NotExecutable::unported(format!(
-                    "placing an area of use in the derived CRS {} is not ported",
+                    "{} is a vertical CRS, which has no geodetic CRS to place an area of use with",
                     crs.name()
                 )));
             }
@@ -3060,20 +3142,24 @@ impl GeographicToCrs {
     }
 
     pub(crate) fn is_geocentric(&self) -> bool {
-        matches!(self.kind, GeographicToCrsKind::Geocentric { .. })
+        matches!(
+            self.kind,
+            GeographicToCrsKind::Geocentric { .. } | GeographicToCrsKind::DerivedGeocentric { .. }
+        )
     }
 
     pub(crate) fn is_longitude_first_degree(&self) -> bool {
-        // coord_operation.cpp compares the unit factor with 1e-14
+        // coord_operation.cpp compares the unit factor with 1e-14 for an east first axis
         !self.is_compound
             && matches!(&self.kind, GeographicToCrsKind::Geographic(axes)
-            if !axes.latitude_first && (axes.radians_per_unit - std::f64::consts::PI / 180.0).abs() < 1e-14)
+            if axes.axis_order[0] == 1 && (axes.radians_per_unit - std::f64::consts::PI / 180.0).abs() < 1e-14)
     }
 
     pub(crate) fn is_latitude_first_degree(&self) -> bool {
+        // coord_operation.cpp tests the second axis only when the first is not east
         !self.is_compound
             && matches!(&self.kind, GeographicToCrsKind::Geographic(axes)
-            if axes.latitude_first && (axes.radians_per_unit - std::f64::consts::PI / 180.0).abs() < 1e-14)
+            if axes.axis_order[0] != 1 && axes.axis_order[1] == 1 && (axes.radians_per_unit - std::f64::consts::PI / 180.0).abs() < 1e-14)
     }
 
     pub(crate) fn convert(&self, longitude: f64, latitude: f64) -> Option<[f64; 2]> {
@@ -3102,7 +3188,8 @@ impl GeographicToCrs {
                 let [x, y, _] = planar.encode([projected.x, projected.y, 0.0]);
                 Some([x, y])
             }
-            GeographicToCrsKind::Geocentric { .. } => Some([longitude, latitude]),
+            GeographicToCrsKind::Geocentric { .. }
+            | GeographicToCrsKind::DerivedGeocentric { .. } => Some([longitude, latitude]),
             GeographicToCrsKind::Derived {
                 base,
                 deriving_conversion,
@@ -3114,7 +3201,7 @@ impl GeographicToCrs {
         }
     }
 
-    pub(crate) fn bounds_coordinates(&self, native: [f64; 3]) -> [f64; 2] {
+    pub(crate) fn bounds_coordinates(&self, native: [f64; 3]) -> Option<[f64; 2]> {
         // proj_trans compares a geocentric point with an area of use in longitude and latitude
         match &self.kind {
             GeographicToCrsKind::Geocentric {
@@ -3126,11 +3213,17 @@ impl GeographicToCrs {
                     y: native[1] * metres_per_unit,
                     z: native[2] * metres_per_unit,
                 });
-                [point.longitude.to_degrees(), point.latitude.to_degrees()]
+                Some([point.longitude.to_degrees(), point.latitude.to_degrees()])
+            }
+            GeographicToCrsKind::DerivedGeocentric {
+                base,
+                inverse_deriving_conversion,
+            } => {
+                base.bounds_coordinates(run_steps(inverse_deriving_conversion, native, None).ok()?)
             }
             GeographicToCrsKind::Geographic(_)
             | GeographicToCrsKind::Projected { .. }
-            | GeographicToCrsKind::Derived { .. } => [native[0], native[1]],
+            | GeographicToCrsKind::Derived { .. } => Some([native[0], native[1]]),
         }
     }
 }

@@ -16,7 +16,7 @@ fn auto_identified(line: &str) -> String {
     };
     let geographic_code = crs
         .extract_geographic_crs()
-        .map_or("-", |geographic| first_code(&geographic.identifiers));
+        .map_or("-", |geographic| first_code(geographic.identifiers()));
     let projected_code = match &crs {
         Crs::Projected(projected) => first_code(&projected.identifiers),
         _ => "-",

@@ -212,3 +212,99 @@ fn planetocentric_latitudes_convert_as_cs2cs_converts_them() {
     assert!((on_sphere.y - 45.338_232).abs() < 1e-6, "{on_sphere:?}");
     assert!((on_sphere.x - 30.0).abs() < 1e-9, "{on_sphere:?}");
 }
+
+fn converted(source: &Crs, target: &Crs, point: [f64; 3]) -> [f64; 3] {
+    let operations = create_operations(
+        source,
+        target,
+        &OperationContext::new(OperationAuthority::Any),
+    )
+    .unwrap();
+    operations[0].convert(point).unwrap()
+}
+
+fn assert_within(converted: [f64; 3], expected: [f64; 3], tolerance: f64) {
+    for (value, expected_value) in converted.iter().zip(expected) {
+        assert!(
+            (value - expected_value).abs() < tolerance,
+            "got {converted:?}, cs2cs {expected:?}"
+        );
+    }
+}
+
+#[test]
+fn ographic_crs_reverses_its_west_longitude_in_the_axis_swap_as_proj() {
+    let (ographic, ocentric) = (iau_crs("49901"), iau_crs("49902"));
+    // projinfo -s IAU_2015:49901 -t IAU_2015:49902 -o PROJ --single-line
+    assert_eq!(
+        operations(&ographic, &ocentric),
+        [(
+            "Conversion from Mars (2015) / Ographic to Mars (2015) / Ocentric".to_string(),
+            "+proj=pipeline +step +proj=axisswap +order=-2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=geoc +a=3396190 +b=3376200 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1".to_string()
+        )]
+    );
+    // projinfo -s IAU_2015:49902 -t IAU_2015:49901 -o PROJ --single-line
+    assert_eq!(
+        operations(&ocentric, &ographic),
+        [(
+            "Conversion from Mars (2015) / Ocentric to Mars (2015) / Ographic".to_string(),
+            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=geoc +a=3396190 +b=3376200 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,-1".to_string()
+        )]
+    );
+    // projinfo -s IAU_2015:49901 -t IAU_2015:49900 -o PROJ --single-line, where the two axis swaps merge
+    assert_eq!(
+        operations(&ographic, &iau_crs("49900")),
+        [(
+            "Ballpark geographic offset from Mars (2015) / Ographic to Mars (2015) - Sphere / Ocentric".to_string(),
+            "+proj=axisswap +order=1,-2".to_string()
+        )]
+    );
+    // echo 30 40 | cs2cs -f %.9f IAU_2015:49901 IAU_2015:49902
+    assert_within(
+        converted(&ographic, &ocentric, [30.0, 40.0, 0.0]),
+        [29.707_943_723, -40.0, 0.0],
+        1e-9,
+    );
+    // echo 30 40 | cs2cs -f %.9f IAU_2015:49902 IAU_2015:49901
+    assert_within(
+        converted(&ocentric, &ographic, [30.0, 40.0, 0.0]),
+        [30.293_785_456, -40.0, 0.0],
+        1e-9,
+    );
+}
+
+#[test]
+fn mercator_spherical_runs_merc_r_c_from_an_ographic_crs_to_westings_as_cs2cs() {
+    let (ographic, mercator) = (iau_crs("49901"), iau_crs("49991"));
+    // projinfo -s IAU_2015:49901 -t IAU_2015:49991 -o PROJ --single-line
+    assert_eq!(
+        operations(&ographic, &mercator),
+        [(
+            "Mercator".to_string(),
+            "+proj=pipeline +step +proj=axisswap +order=-2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=merc +R_C +lat_0=0 +lon_0=0 +x_0=0 +y_0=0 +a=3396190 +b=3376200 +step +proj=axisswap +order=-1,2".to_string()
+        )]
+    );
+    // projinfo -s IAU_2015:49991 -t IAU_2015:49901 -o PROJ --single-line
+    assert_eq!(
+        operations(&mercator, &ographic)[0].1,
+        "+proj=pipeline +step +inv +proj=axisswap +order=-1,2 +step +inv +proj=merc +R_C +lat_0=0 +lon_0=0 +x_0=0 +y_0=0 +a=3396190 +b=3376200 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,-1"
+    );
+    // echo 30 40 | cs2cs -f %.9f IAU_2015:49901 IAU_2015:49991
+    assert_within(
+        converted(&ographic, &mercator, [30.0, 40.0, 0.0]),
+        [2_357_032.248_233_302, 1_854_567.404_500_636, 0.0],
+        1e-3,
+    );
+    // echo 1000000 2000000 | cs2cs -f %.9f IAU_2015:49991 IAU_2015:49901
+    assert_within(
+        converted(&mercator, &ographic, [1_000_000.0, 2_000_000.0, 0.0]),
+        [32.114_069_458, 16.970_493_31, 0.0],
+        1e-9,
+    );
+    // echo 30 40 | cs2cs -f %.9f IAU_2015:49900 IAU_2015:49990, Mercator (Spherical) on the sphere
+    assert_within(
+        converted(&iau_crs("49900"), &iau_crs("49990"), [30.0, 40.0, 0.0]),
+        [2_370_987.900_932_249, 1_865_548.034_325_873, 0.0],
+        1e-3,
+    );
+}

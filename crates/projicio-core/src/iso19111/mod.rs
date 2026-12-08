@@ -33,12 +33,15 @@ pub use coordinate_operation::{
 };
 pub use crs::{
     BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticCrs, DerivedGeographicCrs,
-    DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, ExtractedVerticalCrs, GeodeticBaseCrs,
-    GeodeticCrs, GeographicCrs, GeoidModel, ProjectedCrs, VerticalCrs,
+    DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, ExtractedGeographicCrs,
+    ExtractedVerticalCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, GeoidModel, ProjectedCrs,
+    VerticalCrs,
 };
 pub use geotiff_reader::{GeoKey, GeoKeyDirectory, GeoKeyValue};
 pub use identify::IdentifiedCrs;
-pub(crate) use identify::{NameSearch, NameTable, first_epsg_geographic_crs_named, objects_named};
+pub(crate) use identify::{
+    DatumKind, NameSearch, NameTable, first_epsg_geographic_crs_named, objects_named,
+};
 use proj_string::utm_zone_conversion;
 pub(crate) use proj_string::words;
 pub(crate) use proj_string::{

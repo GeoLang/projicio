@@ -483,11 +483,12 @@ impl Parser {
                         proj_string.starts_with(&format!("+proj=ob_tran +o_proj={geographic}"))
                     })
             });
+            let rotated_geographic = match rotated_geographic {
+                Some(proj_string) => crs_of_extension_proj4(&proj_string)?,
+                None => None,
+            };
             let crs = match rotated_geographic {
-                Some(proj_string) if proj_string.contains(" +type=crs") => {
-                    Crs::from_proj_string(&proj_string)?
-                }
-                Some(proj_string) => Crs::from_proj_string(&format!("{proj_string} +type=crs"))?,
+                Some(crs) => crs,
                 None => Crs::Projected(self.build_projected_crs(node)?),
             };
             return self.apply_horizontal_bound_crs_parameters(crs).map(Some);
@@ -838,7 +839,7 @@ impl Parser {
             if components.is_empty() {
                 self.compound_geographic_crs_name = crs
                     .extract_geographic_crs()
-                    .map(|geographic| geographic.name.clone());
+                    .map(|geographic| geographic.name().to_string());
             }
             components.push(crs);
         }
@@ -2388,15 +2389,8 @@ impl Parser {
             extension_proj4(projected_node).filter(|text| text.starts_with("+proj="))
         {
             // io.cpp buildProjection takes the conversion of a projected CRS the extension defines, and reads the PROJECTION node when PROJ cannot build the extension
-            let crs_proj_string = if proj_string.contains(" +type=crs") {
-                proj_string
-            } else {
-                format!("{proj_string} +type=crs")
-            };
-            match Crs::from_proj_string(&crs_proj_string) {
-                Ok(Crs::Projected(projected)) => return Ok(projected.conversion),
-                Ok(_) | Err(Error::Proj { .. }) => {}
-                Err(error) => return Err(error),
+            if let Some(Crs::Projected(projected)) = crs_of_extension_proj4(&proj_string)? {
+                return Ok(projected.conversion);
             }
         }
 
@@ -2727,7 +2721,18 @@ impl Parser {
                     domains: properties.domains,
                     base_crs: Box::new(base_crs),
                     deriving_conversion,
-                    coordinate_system: cartesian,
+                    coordinate_system: GeodeticCs::Cartesian(cartesian),
+                }))
+            }
+            CoordinateSystem::Spherical(spherical) => {
+                Ok(Crs::DerivedGeodetic(DerivedGeodeticCrs {
+                    name: properties.name,
+                    identifiers: properties.identifiers,
+                    remarks: properties.remarks,
+                    domains: properties.domains,
+                    base_crs: Box::new(base_crs),
+                    deriving_conversion,
+                    coordinate_system: GeodeticCs::Spherical(spherical),
                 }))
             }
             other => Err(parse_error(format!(
@@ -2817,10 +2822,6 @@ impl Parser {
             .look_for_child(&["BASEGEODCRS", "BASEGEOGCRS", "GEOGCS"])
             .ok_or_else(|| parse_error("Missing BASEGEODCRS / BASEGEOGCRS / GEOGCS node"))?;
         let mut base = self.build_geodetic_crs(base_node)?;
-        if matches!(&base, GeodeticBaseCrs::Geodetic(geodetic) if !geodetic.is_spherical_planetocentric())
-        {
-            return Err(unsupported("ProjectedCRS on a geocentric base CRS"));
-        }
         let mut properties = self.build_properties(node, true)?;
         let cs_node = node.look_for_child(&["CS"]);
         if cs_node.is_none() && !is_keyword(&node.value, &["PROJCS", "BASEPROJCRS"]) {
@@ -3390,6 +3391,20 @@ fn extension_proj4(node: &WktNode) -> Option<String> {
         .then(|| strip_quotes(&value.value).to_string())
 }
 
+fn crs_of_extension_proj4(proj_string: &str) -> Result<Option<Crs>, Error> {
+    let crs_proj_string = if proj_string.contains(" +type=crs") {
+        proj_string.to_string()
+    } else {
+        format!("{proj_string} +type=crs")
+    };
+    match Crs::from_proj_string(&crs_proj_string) {
+        Ok(crs) => Ok(Some(crs)),
+        // io.cpp catches the io::ParsingException of createFromPROJString, which Crs::from_proj_string raises as these
+        Err(Error::UnsupportedCrs(_) | Error::Proj { .. }) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 fn projection_parameter<'a>(projected_node: &'a WktNode, name: &str) -> Option<&'a str> {
     // WKTParser::Private::projectionGetParameter
     projected_node
@@ -3935,20 +3950,20 @@ pub(in crate::iso19111) fn bound_crs_from_nadgrids(
     let source = match base.extract_geographic_crs() {
         None => base.clone(),
         Some(geographic) => {
-            let prime_meridian = match &geographic.datum {
+            let prime_meridian = match geographic.datum() {
                 GeodeticDatum::ReferenceFrame(frame) => frame.prime_meridian.clone(),
                 GeodeticDatum::Ensemble(ensemble) => ensemble.members[0].prime_meridian.clone(),
             };
             if prime_meridian.longitude.si_value() == 0.0 {
-                Crs::Geographic(geographic.clone())
+                geographic.to_crs()
             } else {
                 let suffix = " (with Greenwich prime meridian)";
-                let datum = match &geographic.datum {
+                let datum = match geographic.datum() {
                     GeodeticDatum::ReferenceFrame(frame) => (**frame).clone(),
                     GeodeticDatum::Ensemble(ensemble) => ensemble.as_datum(),
                 };
                 Crs::Geographic(GeographicCrs {
-                    name: format!("{}{suffix}", geographic.name),
+                    name: format!("{}{suffix}", geographic.name()),
                     identifiers: Vec::new(),
                     remarks: String::new(),
                     domains: Vec::new(),

@@ -773,7 +773,7 @@ fn geographic_ellipsoid(crs: &Crs) -> Result<Ellipsoid, Error> {
     let geographic = crs
         .extract_geographic_crs()
         .ok_or_else(|| Error::ProjectionError(format!("{} is not a geographic CRS", crs.name())))?;
-    Ok(Ellipsoid::from(geographic.datum.ellipsoid()))
+    Ok(Ellipsoid::from(geographic.datum().ellipsoid()))
 }
 
 pub(crate) fn interpolation_crs_side(

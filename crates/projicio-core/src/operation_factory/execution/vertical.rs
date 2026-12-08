@@ -2,8 +2,8 @@
 
 use super::deformation::{crs_ellipsoid, file_parameter, vertical_anchor_epoch};
 use super::{
-    GeographicAxes, MethodCode, NotExecutable, geographic_axes, grid_files, grid_not_executable,
-    parameter_measure,
+    GeographicAxes, GeographicAxisOrder, LONGITUDE_LATITUDE, MethodCode, NotExecutable,
+    geographic_axes, grid_files, grid_not_executable, longitude_latitude, parameter_measure,
 };
 use crate::datum_transformation::{GeocentricConversion, GeodeticCoord};
 use crate::horizontal_shift_grid::{
@@ -23,33 +23,31 @@ use crate::{Ellipsoid, Error};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct HorizontalPosition {
-    latitude_first: bool,
+    axis_order: GeographicAxisOrder,
     radians_per_unit: f64,
 }
 
 impl HorizontalPosition {
     // cct converts the degrees of an angular pipeline's input to radians, longitude first
     const LONGITUDE_LATITUDE_DEGREES: Self = Self {
-        latitude_first: false,
+        axis_order: LONGITUDE_LATITUDE,
         radians_per_unit: std::f64::consts::PI / 180.0,
     };
 
     fn from_geographic_axes(axes: &GeographicAxes) -> Self {
         // GeographicCRS::addAngularUnitConvertAndAxisSwap converts units and order and leaves the prime meridian
         Self {
-            latitude_first: axes.latitude_first,
+            axis_order: axes.axis_order,
             radians_per_unit: axes.radians_per_unit,
         }
     }
 
     fn longitude_latitude(&self, native: [f64; 3]) -> (f64, f64) {
-        let first = native[0] * self.radians_per_unit;
-        let second = native[1] * self.radians_per_unit;
-        if self.latitude_first {
-            (second, first)
-        } else {
-            (first, second)
-        }
+        let [longitude, latitude] = longitude_latitude(
+            self.axis_order,
+            [native[0], native[1]].map(|value| value * self.radians_per_unit),
+        );
+        (longitude, latitude)
     }
 }
 

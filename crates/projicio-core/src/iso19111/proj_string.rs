@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use super::coordinate_system::{
-    AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, GeodeticCs,
+    AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, GeodeticCs, SphericalCs,
 };
 use super::crs::{
     Crs, DerivedGeographicCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, ProjectedCrs,
@@ -1351,7 +1351,15 @@ fn axes_from_step(
         (false, AxisType::NorthPole) => (AxisDirection::South, AxisDirection::South),
         (false, AxisType::SouthPole) => (AxisDirection::North, AxisDirection::North),
     };
-    let (east_name, east_abbreviation, north_name, north_abbreviation) = if geographic {
+    let spherical = geographic && step.has("geoc");
+    let (east_name, east_abbreviation, north_name, north_abbreviation) = if spherical {
+        (
+            "Planetocentric longitude",
+            "V",
+            "Planetocentric latitude",
+            "U",
+        )
+    } else if geographic {
         ("Longitude", "lon", "Latitude", "lat")
     } else {
         ("Easting", "E", "Northing", "N")
@@ -1370,12 +1378,12 @@ fn axes_from_step(
         );
     }
     let west = if geographic {
-        axis("Longitude", "lon", AxisDirection::West, unit)
+        axis(east_name, east_abbreviation, AxisDirection::West, unit)
     } else {
         axis("Westing", "", AxisDirection::West, unit)
     };
     let south = if geographic {
-        axis("Latitude", "lat", AxisDirection::South, unit)
+        axis(north_name, north_abbreviation, AxisDirection::South, unit)
     } else {
         axis("Southing", "", AxisDirection::South, unit)
     };
@@ -1405,11 +1413,43 @@ fn geographic_crs(
     title: &str,
     ignore_proj_axis: bool,
 ) -> Result<GeographicCrs, Error> {
+    match geodetic_crs(step, title, ignore_proj_axis)? {
+        GeodeticBaseCrs::Geographic(geographic) => Ok(geographic),
+        // TODO: io.cpp buildProjectedCRS takes the spherical planetocentric CRS of +geoc as its base
+        GeodeticBaseCrs::Geodetic(_) => Err(unsupported(
+            "a projected CRS on the spherical planetocentric CRS of +geoc is not ported",
+        )),
+    }
+}
+
+fn geodetic_crs(
+    step: &Step,
+    title: &str,
+    ignore_proj_axis: bool,
+) -> Result<GeodeticBaseCrs, Error> {
     // PROJStringParser::Private::buildGeodeticCRS, which reads units only to mark it used
     step.mark_used("units");
     let datum = build_datum(step, title)?;
+    let name = if title.is_empty() {
+        UNKNOWN.to_string()
+    } else {
+        title.to_string()
+    };
     if step.has("geoc") {
-        return Err(unsupported("+geoc makes a spherical planetocentric CRS"));
+        let degree = UnitOfMeasure::degree();
+        let [first, second] = axes_from_step(step, &degree, AxisType::Regular, ignore_proj_axis)?;
+        return Ok(GeodeticBaseCrs::Geodetic(GeodeticCrs {
+            name,
+            identifiers: Vec::new(),
+            remarks: String::new(),
+            domains: Vec::new(),
+            deprecated: false,
+            datum: GeodeticDatum::ReferenceFrame(Arc::new(datum)),
+            coordinate_system: GeodeticCs::Spherical(SphericalCs {
+                identifiers: Vec::new(),
+                axes: vec![first, second],
+            }),
+        }));
     }
     let degree = UnitOfMeasure::degree();
     let [first, second] = axes_from_step(step, &degree, AxisType::Regular, ignore_proj_axis)?;
@@ -1423,12 +1463,8 @@ fn geographic_crs(
             &height_unit,
         ));
     }
-    Ok(GeographicCrs {
-        name: if title.is_empty() {
-            UNKNOWN.to_string()
-        } else {
-            title.to_string()
-        },
+    Ok(GeodeticBaseCrs::Geographic(GeographicCrs {
+        name,
         identifiers: Vec::new(),
         remarks: String::new(),
         domains: Vec::new(),
@@ -1440,7 +1476,7 @@ fn geographic_crs(
         },
         coordinate_system_is_implicit: true,
         wkt1_compound_form: None,
-    })
+    }))
 }
 
 fn geocentric_crs(step: &Step, title: &str) -> Result<GeodeticCrs, Error> {
@@ -2265,7 +2301,7 @@ fn read_proj_string(text: &str, rules: Proj4InitRules) -> Result<Crs, Error> {
     }
     let (crs, ignore_nadgrids) = match step.name.as_str() {
         "longlat" | "lonlat" | "latlong" | "latlon" => {
-            let geographic = geographic_crs(&step, &title, false)?;
+            let geodetic = geodetic_crs(&step, &title, false)?;
             let keeps_proj_string =
                 has_unused_parameters(&step) || numeric_or_zero(step.value("lon_0")) != 0.0;
             let remarks = if keeps_proj_string {
@@ -2273,13 +2309,17 @@ fn read_proj_string(text: &str, rules: Proj4InitRules) -> Result<Crs, Error> {
             } else {
                 String::new()
             };
-            (
-                Crs::Geographic(GeographicCrs {
+            let crs = match geodetic {
+                GeodeticBaseCrs::Geographic(geographic) => Crs::Geographic(GeographicCrs {
                     remarks,
                     ..geographic
                 }),
-                false,
-            )
+                GeodeticBaseCrs::Geodetic(geodetic) => Crs::Geodetic(GeodeticCrs {
+                    remarks,
+                    ..geodetic
+                }),
+            };
+            (crs, false)
         }
         "geocent" | "cart" => {
             let geocentric = geocentric_crs(&step, &title)?;

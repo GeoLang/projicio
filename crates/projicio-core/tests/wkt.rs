@@ -2060,6 +2060,23 @@ fn ob_tran_on_longlat_reads_as_the_derived_geographic_crs_projinfo_builds() {
 }
 
 #[test]
+fn projcs_whose_ob_tran_extension_does_not_parse_reads_as_the_projected_crs_as_projinfo() {
+    // ob_tran_longlat_extension.wkt with +towgs84=1,2, which proj refuses, in place of +ellps=WGS84
+    let crs = Crs::from_wkt(include_str!(
+        "data/wkt/wkt1_gdal/ob_tran_longlat_extension_unparsed.wkt"
+    ))
+    .unwrap();
+    // projinfo 9.9.0 @ob_tran_longlat_extension_unparsed.wkt -o WKT2_2019 -q
+    assert_eq!(
+        crs.to_wkt(WktDialect::Wkt2_2019, WktLayout::MultiLine)
+            .unwrap(),
+        projinfo_text(include_str!(
+            "data/wkt/wkt1_gdal/ob_tran_longlat_extension_unparsed_projinfo.wkt"
+        ))
+    );
+}
+
+#[test]
 fn derived_vertical_crs_writes_its_interpolation_crs_back_as_the_epsg_code_for_horizontal_crs() {
     let wkt = include_str!("data/wkt/wkt2_2019/derived_vertical_crs_offset_and_slope.wkt");
     let crs = Crs::from_wkt(wkt).unwrap();

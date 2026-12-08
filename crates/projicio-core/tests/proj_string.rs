@@ -249,3 +249,59 @@ fn transforms_read_init_registry_crs_with_the_proj4_init_rules_option() {
     );
     assert!(Transform::new("+init=epsg:4326", "+init=epsg:32632").is_err());
 }
+
+#[test]
+fn longlat_geoc_runs_through_the_geographic_crs_on_its_datum_as_cs2cs() {
+    let source = Crs::from_proj_string("+proj=longlat +geoc +ellps=WGS84 +type=crs").unwrap();
+    let operations =
+        CandidateOperations::new(&source, &create_coordinate_reference_system(4326).unwrap())
+            .unwrap();
+    let operations: Vec<&CandidateOperation> = operations.operations().collect();
+    let [operation] = operations.as_slice() else {
+        panic!("{} operations", operations.len());
+    };
+    // proj990.sh projinfo -s "+proj=longlat +geoc +ellps=WGS84 +type=crs" -t EPSG:4326 -o PROJ --single-line
+    assert_eq!(
+        operation.name(),
+        "Conversion from unknown to unknown (geographic) + Ballpark geographic offset from unknown (geographic) to WGS 84"
+    );
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=geoc +ellps=WGS84 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+    );
+    // echo 10 20 | proj990.sh cs2cs -f %.9f "+proj=longlat +geoc +ellps=WGS84 +type=crs" EPSG:4326 prints 20.124006564 10.000000000
+    assert_close(
+        operation.convert([10.0, 20.0, 0.0]).unwrap(),
+        [20.124_006_564, 10.0, 0.0],
+        1e-9,
+    );
+}
+
+#[test]
+fn longlat_geoc_with_towgs84_runs_its_helmert_from_the_geographic_crs_on_its_datum_as_cs2cs() {
+    let source =
+        Crs::from_proj_string("+proj=longlat +geoc +ellps=intl +towgs84=-87,-98,-121 +type=crs")
+            .unwrap();
+    let operations =
+        CandidateOperations::new(&source, &create_coordinate_reference_system(4326).unwrap())
+            .unwrap();
+    let operations: Vec<&CandidateOperation> = operations.operations().collect();
+    let [operation] = operations.as_slice() else {
+        panic!("{} operations", operations.len());
+    };
+    // proj990.sh projinfo -s "+proj=longlat +geoc +ellps=intl +towgs84=-87,-98,-121 +type=crs" -t EPSG:4326 -o PROJ --single-line
+    assert_eq!(
+        operation.name(),
+        "Conversion from unknown to unknown (geographic) + Transformation from unknown to WGS84"
+    );
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=geoc +ellps=intl +step +proj=push +v_3 +step +proj=cart +ellps=intl +step +proj=helmert +x=-87 +y=-98 +z=-121 +step +inv +proj=cart +ellps=WGS84 +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1"
+    );
+    // echo 10 20 | proj990.sh cs2cs -f %.9f "+proj=longlat +geoc +ellps=intl +towgs84=-87,-98,-121 +type=crs" EPSG:4326 prints 20.123294776 9.999221516
+    assert_close(
+        operation.convert([10.0, 20.0, 0.0]).unwrap(),
+        [20.123_294_776, 9.999_221_516, 0.0],
+        1e-9,
+    );
+}

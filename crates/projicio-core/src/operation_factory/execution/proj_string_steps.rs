@@ -13,8 +13,9 @@ use super::vertical::{
 };
 use super::{
     CandidateOperation, ConversionEnd, ConversionTargetDatum, CoordinateOperation, ExecutableStep,
-    GeodeticEnd, GeographicAxes, GeoidModelGrid, GridPosition, METHOD_AFFINE_PARAMETRIC,
-    METHOD_AXIS_ORDER_REVERSAL_2D, METHOD_AXIS_ORDER_REVERSAL_3D, METHOD_CHANGE_VERTICAL_UNIT,
+    GeodeticEnd, GeographicAxes, GeographicAxisOrder, GeoidModelGrid, GridPosition,
+    LONGITUDE_LATITUDE, METHOD_AFFINE_PARAMETRIC, METHOD_AXIS_ORDER_REVERSAL_2D,
+    METHOD_AXIS_ORDER_REVERSAL_3D, METHOD_CHANGE_VERTICAL_UNIT,
     METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN, METHOD_GEOGRAPHIC_2D_OFFSETS,
     METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS, METHOD_GEOGRAPHIC_3D_OFFSETS,
     METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_LONGITUDE_ROTATION,
@@ -97,7 +98,10 @@ enum GridStep {
 
 #[derive(Debug, Clone, PartialEq)]
 enum ProjStringStep<'a> {
-    SwapFirstTwoAxes,
+    AxisSwap {
+        order: GeographicAxisOrder,
+        inverted: bool,
+    },
     // each pair is the input then the output unit, heights in metres per unit
     UnitConvert {
         horizontal_input_output: Option<[HorizontalUnit; 2]>,
@@ -160,6 +164,21 @@ fn inverted_text(text: &str) -> String {
     }
 }
 
+const SWAP_FIRST_TWO_AXES: GeographicAxisOrder = [2, 1];
+
+fn axis_swap(order: GeographicAxisOrder, inverted: bool) -> ProjStringStep<'static> {
+    ProjStringStep::AxisSwap { order, inverted }
+}
+
+fn forward_axis_swap(order: GeographicAxisOrder, inverted: bool) -> (GeographicAxisOrder, bool) {
+    // io.cpp PROJStringFormatter::toString writes these inverted axisswap steps forward before it compares any steps
+    match order {
+        [2, 1] | [1, -2] => (order, false),
+        [2, -1] if inverted => ([-2, 1], false),
+        _ => (order, inverted),
+    }
+}
+
 fn unit_convert(axes: &GeographicAxes, into_radians: bool) -> ProjStringStep<'static> {
     let ordered = |unit: f64| {
         if into_radians {
@@ -179,8 +198,8 @@ fn unit_convert(axes: &GeographicAxes, into_radians: bool) -> ProjStringStep<'st
 fn to_radians(axes: &GeographicAxes) -> Vec<ProjStringStep<'static>> {
     // the inverse of addAngularUnitConvertAndAxisSwap
     let mut steps = Vec::new();
-    if axes.latitude_first {
-        steps.push(ProjStringStep::SwapFirstTwoAxes);
+    if axes.axis_order != LONGITUDE_LATITUDE {
+        steps.push(axis_swap(axes.axis_order, true));
     }
     steps.push(unit_convert(axes, true));
     steps
@@ -188,8 +207,8 @@ fn to_radians(axes: &GeographicAxes) -> Vec<ProjStringStep<'static>> {
 
 fn from_radians(axes: &GeographicAxes) -> Vec<ProjStringStep<'static>> {
     let mut steps = vec![unit_convert(axes, false)];
-    if axes.latitude_first {
-        steps.push(ProjStringStep::SwapFirstTwoAxes);
+    if axes.axis_order != LONGITUDE_LATITUDE {
+        steps.push(axis_swap(axes.axis_order, false));
     }
     steps
 }
@@ -307,26 +326,16 @@ fn planar_steps(planar: &PlanarAxes, projection_writes_axis: bool) -> Vec<ProjSt
             height_input_output: planar.metres_per_height_unit.map(|metres| [1.0, metres]),
         });
     }
-    let reordered = planar.indices != [0, 1] || planar.signs != [1.0, 1.0];
-    if reordered && !projection_writes_axis {
-        let swaps_first_two = planar.indices == [1, 0] && planar.signs == [1.0, 1.0];
-        let order = |axis: usize| {
-            let number = planar.indices[axis] + 1;
-            if planar.signs[axis] < 0.0 {
-                format!("-{number}")
-            } else {
-                number.to_string()
-            }
-        };
-        steps.push(if swaps_first_two {
-            ProjStringStep::SwapFirstTwoAxes
+    let order = std::array::from_fn(|axis| {
+        let number = i8::try_from(planar.indices[axis] + 1).expect("an axis index is 0 or 1");
+        if planar.signs[axis] < 0.0 {
+            -number
         } else {
-            ProjStringStep::NeverCancelled(format!(
-                "+proj=axisswap +order={},{}",
-                order(0),
-                order(1)
-            ))
-        });
+            number
+        }
+    });
+    if order != LONGITUDE_LATITUDE && !projection_writes_axis {
+        steps.push(axis_swap(order, false));
     }
     steps
 }
@@ -337,7 +346,7 @@ fn inverted_steps(steps: Vec<ProjStringStep>) -> Vec<ProjStringStep> {
         .into_iter()
         .rev()
         .map(|step| match step {
-            ProjStringStep::SwapFirstTwoAxes => ProjStringStep::SwapFirstTwoAxes,
+            ProjStringStep::AxisSwap { order, inverted } => axis_swap(order, !inverted),
             ProjStringStep::UnitConvert {
                 horizontal_input_output,
                 height_input_output,
@@ -1197,9 +1206,9 @@ fn proj_string_steps<'a>(
 }
 
 fn exact_inverse(previous: &ProjStringStep, current: &ProjStringStep) -> bool {
-    use ProjStringStep::{Cart, GridShift, LongLat, Pop, Push, SwapFirstTwoAxes, UnitConvert};
+    use ProjStringStep::{Cart, GridShift, LongLat, Pop, Push, UnitConvert};
     match (previous, current) {
-        (Push, Pop) | (Pop, Push) | (SwapFirstTwoAxes, SwapFirstTwoAxes) => true,
+        (Push, Pop) | (Pop, Push) => true,
         (
             UnitConvert {
                 horizontal_input_output: previous_horizontal,
@@ -1414,9 +1423,45 @@ fn merged_unit_convert(
     }
 }
 
+enum AxisSwapMerge {
+    RemoveBoth,
+    ReplaceBoth(GeographicAxisOrder),
+}
+
+fn merged_axis_swaps(
+    previous: (GeographicAxisOrder, bool),
+    current: (GeographicAxisOrder, bool),
+) -> Option<AxisSwapMerge> {
+    // io.cpp PROJStringFormatter::toString's rules between two axisswap steps, which leave other pairs
+    match (previous, current) {
+        (([2, 1], _), ([2, 1], _)) | (([2, -1], false), ([-2, 1], false)) => {
+            Some(AxisSwapMerge::RemoveBoth)
+        }
+        (([2, -1], false), ([1, -2], false)) => Some(AxisSwapMerge::ReplaceBoth([2, 1])),
+        (([2, 1], _), ([2, -1], false)) | (([-2, 1], false), ([2, 1], _)) => {
+            Some(AxisSwapMerge::ReplaceBoth([1, -2]))
+        }
+        _ => None,
+    }
+}
+
 fn optimized(mut steps: Vec<ProjStringStep>) -> Vec<ProjStringStep> {
     // io.cpp PROJStringFormatter::toString scans adjacent pairs from the left, stepping back one after each removal
-    use ProjStringStep::{SwapFirstTwoAxes, Translation, UnitConvert};
+    use ProjStringStep::{AxisSwap, Translation, UnitConvert};
+    for step in &mut steps {
+        if let AxisSwap { order, inverted } = step {
+            (*order, *inverted) = forward_axis_swap(*order, *inverted);
+        }
+    }
+    let swaps_first_two = |step: &ProjStringStep| {
+        matches!(
+            step,
+            AxisSwap {
+                order: SWAP_FIRST_TWO_AXES,
+                ..
+            }
+        )
+    };
     let mut current = 1;
     while current < steps.len() {
         let previous = current - 1;
@@ -1450,11 +1495,40 @@ fn optimized(mut steps: Vec<ProjStringStep>) -> Vec<ProjStringStep> {
                 }
                 None => current += 1,
             },
-            (UnitConvert { .. }, SwapFirstTwoAxes, Some(UnitConvert { .. })) => {
+            (
+                AxisSwap {
+                    order: first_order,
+                    inverted: first_inverted,
+                },
+                AxisSwap {
+                    order: second_order,
+                    inverted: second_inverted,
+                },
+                _,
+            ) => match merged_axis_swaps(
+                (*first_order, *first_inverted),
+                (*second_order, *second_inverted),
+            ) {
+                Some(AxisSwapMerge::RemoveBoth) => {
+                    steps.drain(previous..=current);
+                    current = proj_step_back(previous);
+                }
+                Some(AxisSwapMerge::ReplaceBoth(order)) => {
+                    steps[previous] = AxisSwap {
+                        order,
+                        inverted: false,
+                    };
+                    steps.remove(current);
+                }
+                None => current += 1,
+            },
+            (UnitConvert { .. }, swap, Some(UnitConvert { .. })) if swaps_first_two(swap) => {
                 steps.swap(previous, current);
                 current += 1;
             }
-            (SwapFirstTwoAxes, UnitConvert { .. }, Some(SwapFirstTwoAxes)) => {
+            (swap, UnitConvert { .. }, Some(next))
+                if swaps_first_two(swap) && swaps_first_two(next) =>
+            {
                 steps.remove(current + 1);
                 steps.remove(previous);
                 current = proj_step_back(previous);
@@ -1480,7 +1554,7 @@ pub(super) fn axis_and_unit_conversions_key(
 ) -> String {
     // io.cpp PROJStringFormatter::toString on the axis swaps and unit conversions these steps write, so the key holds only the steps PROJ keeps
     let axis_key_to_radians =
-        |(latitude_first, radians_per_unit, metres_per_height_unit): super::AxisKey| {
+        |(axis_order, radians_per_unit, metres_per_height_unit): super::AxisKey| {
             let unit_convert = ProjStringStep::UnitConvert {
                 horizontal_input_output: Some([
                     HorizontalUnit::RadiansPerUnit(radians_per_unit),
@@ -1488,14 +1562,14 @@ pub(super) fn axis_and_unit_conversions_key(
                 ]),
                 height_input_output: metres_per_height_unit.map(|unit| [unit, 1.0]),
             };
-            if latitude_first {
-                vec![ProjStringStep::SwapFirstTwoAxes, unit_convert]
-            } else {
+            if axis_order == LONGITUDE_LATITUDE {
                 vec![unit_convert]
+            } else {
+                vec![axis_swap(axis_order, true), unit_convert]
             }
         };
     let axis_key_from_radians =
-        |(latitude_first, radians_per_unit, metres_per_height_unit): super::AxisKey| {
+        |(axis_order, radians_per_unit, metres_per_height_unit): super::AxisKey| {
             let unit_convert = ProjStringStep::UnitConvert {
                 horizontal_input_output: Some([
                     HorizontalUnit::RadiansPerUnit(1.0),
@@ -1503,15 +1577,15 @@ pub(super) fn axis_and_unit_conversions_key(
                 ]),
                 height_input_output: metres_per_height_unit.map(|unit| [1.0, unit]),
             };
-            if latitude_first {
-                vec![unit_convert, ProjStringStep::SwapFirstTwoAxes]
-            } else {
+            if axis_order == LONGITUDE_LATITUDE {
                 vec![unit_convert]
+            } else {
+                vec![unit_convert, axis_swap(axis_order, false)]
             }
         };
     // proj.db has no geodetic CRS with radian axes, so an end in radians longitude first is the radians a PROJ step reads or writes, with no conversion of its own
-    let is_radians = |(latitude_first, radians_per_unit, _): super::AxisKey| {
-        !latitude_first && radians_per_unit == 1.0
+    let is_radians = |(axis_order, radians_per_unit, _): super::AxisKey| {
+        axis_order == LONGITUDE_LATITUDE && radians_per_unit == 1.0
     };
     let mut steps = Vec::new();
     for conversion in conversions {
@@ -2026,6 +2100,11 @@ fn pipeline_unit(unit: &str) -> Option<f64> {
         .map(|(_, radians)| *radians)
 }
 
+fn two_axis_order(text: &str) -> Option<GeographicAxisOrder> {
+    let (first, second) = text.split_once(',')?;
+    Some([first.parse().ok()?, second.parse().ok()?])
+}
+
 fn pipeline_step(step: &PipelineStep) -> ProjStringStep<'_> {
     // the steps of a PROJ string as io.cpp PROJStringFormatter::toString compares them, other steps never cancelling
     let alone = |key: &str| step.parameters.len() == 1 && step.has(key);
@@ -2039,8 +2118,11 @@ fn pipeline_step(step: &PipelineStep) -> ProjStringStep<'_> {
     };
     let never_cancelled = || ProjStringStep::NeverCancelled(step_text(step));
     match step.name.as_str() {
-        "axisswap" if !step.inverted && step.has_only("order", "2,1") => {
-            ProjStringStep::SwapFirstTwoAxes
+        "axisswap" if step.parameters.len() == 1 => {
+            match step.value("order").and_then(two_axis_order) {
+                Some(order) => axis_swap(order, step.inverted),
+                None => never_cancelled(),
+            }
         }
         "unitconvert" if !step.inverted && keys_are(&["xy_in", "xy_out"]) => {
             let units = step
@@ -2343,7 +2425,13 @@ fn written_step(
     definitions: &[SemiMinorAxisDefinition],
 ) -> Result<String, Error> {
     let (inverted, text) = match step {
-        ProjStringStep::SwapFirstTwoAxes => (false, "+proj=axisswap +order=2,1".to_string()),
+        ProjStringStep::AxisSwap { order, inverted } => {
+            let (order, inverted) = forward_axis_swap(*order, *inverted);
+            (
+                inverted,
+                format!("+proj=axisswap +order={},{}", order[0], order[1]),
+            )
+        }
         ProjStringStep::UnitConvert {
             horizontal_input_output,
             height_input_output,
@@ -3043,15 +3131,18 @@ mod tests {
         // projinfo "+proj=pipeline +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad" -o PROJ --single-line writes +proj=axisswap +order=2,1
         let steps = vec![
             horizontal(1.0, DEGREE),
-            ProjStringStep::SwapFirstTwoAxes,
+            axis_swap(SWAP_FIRST_TWO_AXES, false),
             horizontal(DEGREE, 1.0),
         ];
-        assert_eq!(optimized(steps), vec![ProjStringStep::SwapFirstTwoAxes]);
+        assert_eq!(
+            optimized(steps),
+            vec![axis_swap(SWAP_FIRST_TWO_AXES, false)]
+        );
         // projinfo "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=grad +step +proj=axisswap +order=2,1" -o PROJ --single-line writes +proj=unitconvert +xy_in=deg +xy_out=grad
         let steps = vec![
-            ProjStringStep::SwapFirstTwoAxes,
+            axis_swap(SWAP_FIRST_TWO_AXES, false),
             horizontal(DEGREE, GRAD),
-            ProjStringStep::SwapFirstTwoAxes,
+            axis_swap(SWAP_FIRST_TWO_AXES, false),
         ];
         assert_eq!(optimized(steps), vec![horizontal(DEGREE, GRAD)]);
     }

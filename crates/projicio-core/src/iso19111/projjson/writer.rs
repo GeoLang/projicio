@@ -8,8 +8,9 @@ use crate::iso19111::coordinate_operation::{
 };
 use crate::iso19111::coordinate_system::{CoordinateSystemAxis, Meridian};
 use crate::iso19111::crs::{
-    BoundCrs, CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs,
-    GeographicCrs, GeoidModel, ProjectedCrs, VerticalCrs,
+    BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticBaseCrs, DerivedGeodeticCrs,
+    DerivedGeographicCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, GeoidModel,
+    ProjectedCrs, VerticalCrs,
 };
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, EnsembleMember,
@@ -944,6 +945,51 @@ fn write_geodetic_base_crs(f: &mut Formatter, crs: &GeodeticBaseCrs) {
     }
 }
 
+fn write_derived_geographic_crs(f: &mut Formatter, crs: &DerivedGeographicCrs) {
+    write_derived_crs(
+        f,
+        &DerivedCrsParts {
+            object_type: "DerivedGeographicCRS",
+            name: &crs.name,
+            identifiers: &crs.identifiers,
+            remarks: &crs.remarks,
+            domains: &crs.domains,
+            deriving_conversion: &crs.deriving_conversion,
+            coordinate_system_subtype: "ellipsoidal",
+            coordinate_system_identifiers: &crs.coordinate_system.identifiers,
+            axes: &crs.coordinate_system.axes,
+        },
+        |f| write_derived_geodetic_base_crs(f, &crs.base_crs),
+    );
+}
+
+fn write_derived_geodetic_crs(f: &mut Formatter, crs: &DerivedGeodeticCrs) {
+    write_derived_crs(
+        f,
+        &DerivedCrsParts {
+            object_type: "DerivedGeodeticCRS",
+            name: &crs.name,
+            identifiers: &crs.identifiers,
+            remarks: &crs.remarks,
+            domains: &crs.domains,
+            deriving_conversion: &crs.deriving_conversion,
+            coordinate_system_subtype: crs.coordinate_system.wkt2_type(),
+            coordinate_system_identifiers: crs.coordinate_system.identifiers(),
+            axes: crs.coordinate_system.axes(),
+        },
+        |f| write_derived_geodetic_base_crs(f, &crs.base_crs),
+    );
+}
+
+fn write_derived_geodetic_base_crs(f: &mut Formatter, crs: &DerivedGeodeticBaseCrs) {
+    match crs {
+        DerivedGeodeticBaseCrs::Geographic(crs) => write_geographic_crs(f, crs),
+        DerivedGeodeticBaseCrs::Geodetic(crs) => write_geodetic_crs(f, crs),
+        DerivedGeodeticBaseCrs::DerivedGeographic(crs) => write_derived_geographic_crs(f, crs),
+        DerivedGeodeticBaseCrs::DerivedGeodetic(crs) => write_derived_geodetic_crs(f, crs),
+    }
+}
+
 fn write_crs(f: &mut Formatter, crs: &Crs) {
     match crs {
         Crs::Geographic(crs) => write_geographic_crs(f, crs),
@@ -968,36 +1014,8 @@ fn write_crs(f: &mut Formatter, crs: &Crs) {
             },
             |f| write_projected_crs(f, &crs.base_crs),
         ),
-        Crs::DerivedGeographic(crs) => write_derived_crs(
-            f,
-            &DerivedCrsParts {
-                object_type: "DerivedGeographicCRS",
-                name: &crs.name,
-                identifiers: &crs.identifiers,
-                remarks: &crs.remarks,
-                domains: &crs.domains,
-                deriving_conversion: &crs.deriving_conversion,
-                coordinate_system_subtype: "ellipsoidal",
-                coordinate_system_identifiers: &crs.coordinate_system.identifiers,
-                axes: &crs.coordinate_system.axes,
-            },
-            |f| write_geodetic_base_crs(f, &crs.base_crs),
-        ),
-        Crs::DerivedGeodetic(crs) => write_derived_crs(
-            f,
-            &DerivedCrsParts {
-                object_type: "DerivedGeodeticCRS",
-                name: &crs.name,
-                identifiers: &crs.identifiers,
-                remarks: &crs.remarks,
-                domains: &crs.domains,
-                deriving_conversion: &crs.deriving_conversion,
-                coordinate_system_subtype: crs.coordinate_system.wkt2_type(),
-                coordinate_system_identifiers: crs.coordinate_system.identifiers(),
-                axes: crs.coordinate_system.axes(),
-            },
-            |f| write_geodetic_base_crs(f, &crs.base_crs),
-        ),
+        Crs::DerivedGeographic(crs) => write_derived_geographic_crs(f, crs),
+        Crs::DerivedGeodetic(crs) => write_derived_geodetic_crs(f, crs),
         Crs::DerivedVertical(crs) => write_derived_crs(
             f,
             &DerivedCrsParts {

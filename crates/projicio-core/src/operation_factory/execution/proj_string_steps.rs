@@ -23,9 +23,9 @@ use super::{
     METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_MINUS_90, METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_PLUS_90,
     METHOD_SIMILARITY, METHOD_VERTICAL_OFFSET, MethodCode, NotExecutable, NotExecutableKind,
     PlanarAxes, ProjectionStepParts, VerticalGridFile, compile_step, concatenated_step_position,
-    conversion_method_code, conversion_target_datum, degree_geographic_axis_swap, flattened_steps,
-    general_shift_direction, general_shift_file, geographic_axes, grid_files, method_code,
-    method_code_with_proj_names, planar_axes, proj_based_with_run_order_steps,
+    conversion_method_code, conversion_target_datum, degree_geographic_axis_swap, exported_steps,
+    flattened_steps, general_shift_direction, general_shift_file, geographic_axes, grid_files,
+    method_code, method_code_with_proj_names, planar_axes, proj_based_with_run_order_steps,
     proj_cart_pair_cancels, proj_step_back, projected_component, si_parameters,
     transformation_method_code, vertical_grid_file,
 };
@@ -2249,7 +2249,14 @@ pub(crate) struct ProjStringExport {
 
 pub(crate) fn proj_string_export(candidate: &CandidateOperation) -> ProjStringExport {
     // FilterResults::sort counts the steps of the PROJ string an operation exports
-    let operations = flattened_steps(&candidate.operation);
+    let Ok(exported) = exported_steps(&candidate.operation) else {
+        return ProjStringExport {
+            exportable: false,
+            step_count: 0,
+            has_xyz_gridshift: false,
+        };
+    };
+    let operations: Vec<&CoordinateOperation> = exported.iter().map(|step| &**step).collect();
     let compiled: Vec<_> = operations
         .iter()
         .map(|operation| compile_step(operation, GridPosition::StepCrs))
@@ -2665,7 +2672,8 @@ fn is_unitconvert_to_the_same_unit(step: &PipelineStep) -> bool {
 
 pub fn proj_string_text(operation: &CoordinateOperation) -> Result<String, Error> {
     // CoordinateOperation::exportToPROJString through a PROJStringFormatter without a database context, with the grid names createOperations gives its operations
-    let operations = flattened_steps(operation);
+    let exported = exported_steps(operation)?;
+    let operations: Vec<&CoordinateOperation> = exported.iter().map(|step| &**step).collect();
     let positions: Vec<_> = (0..operations.len())
         .map(|index| concatenated_step_position(&operations, index))
         .collect();

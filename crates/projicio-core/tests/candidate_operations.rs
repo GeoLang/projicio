@@ -1864,6 +1864,14 @@ fn wkt2_2019_crs(file_name: &str) -> Crs {
     Crs::from_wkt(&wkt2_2019_text(file_name)).unwrap_or_else(|e| panic!("{file_name}: {e}"))
 }
 
+fn projjson_crs(file_name: &str) -> Crs {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/wkt/projjson")
+        .join(file_name);
+    let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{file_name}: {e}"));
+    Crs::from_projjson(&text).unwrap_or_else(|e| panic!("{file_name}: {e}"))
+}
+
 fn assert_within(converted: [f64; 3], expected: [f64; 3], tolerance: f64) {
     for (value, expected) in converted.iter().zip(expected) {
         assert!(
@@ -2174,6 +2182,146 @@ fn derived_geographic_crs_by_a_grib_pole_rotation_runs_ob_tran_as_cs2cs() {
         [-37.720_124_628, 45.569_822_071, 0.0],
         DEGREE_TOLERANCE,
     );
+}
+
+#[test]
+fn derived_geographic_crs_on_a_derived_geographic_base_writes_only_its_own_pole_rotation_as_proj() {
+    // proj writes the netCDF pole rotation of the base and its inverse next to each other, and PROJStringFormatter::toString removes both
+    let derived = projjson_crs("derived_geographic_crs_on_derived_geographic_base.json");
+    let operation = only_operation(&derived, &crs(4326));
+    // projinfo 9.9.0 -s @derived_geographic_crs_on_derived_geographic_base.json -t EPSG:4326 --summary and -o PROJ --single-line -q
+    assert_eq!(
+        operation.name(),
+        "Inverse of Pole rotation (GRIB convention) + Inverse of Pole rotation (netCDF CF convention)"
+    );
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=ob_tran +o_proj=longlat +o_lon_p=0 +o_lat_p=30 +lon_0=-15 +ellps=WGS84"
+    );
+    // echo 10 20 | cs2cs 9.9.0 -f %.9f "$(cat derived_geographic_crs_on_derived_geographic_base.json)" EPSG:4326
+    assert_within(
+        operation.convert([10.0, 20.0, 0.0]).unwrap(),
+        [0.513_485_726, 1.335_495_868, 0.0],
+        DEGREE_TOLERANCE,
+    );
+    let operation = only_operation(&crs(4326), &derived);
+    // projinfo 9.9.0 -s EPSG:4326 -t @derived_geographic_crs_on_derived_geographic_base.json --summary and -o PROJ --single-line -q
+    assert_eq!(
+        operation.name(),
+        "Pole rotation (netCDF CF convention) + Pole rotation (GRIB convention)"
+    );
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=pipeline +step +proj=ob_tran +o_proj=longlat +o_lon_p=0 +o_lat_p=30 +lon_0=-15 +ellps=WGS84 +step +proj=unitconvert +xy_in=rad +xy_out=deg"
+    );
+    // echo 0.5 0.2 | cs2cs 9.9.0 -f %.9f EPSG:4326 "$(cat derived_geographic_crs_on_derived_geographic_base.json)"
+    assert_within(
+        operation.convert([0.5, 0.2, 0.0]).unwrap(),
+        [52.098_735_886, -30.985_814_964, 0.0],
+        DEGREE_TOLERANCE,
+    );
+    // echo 50 10 | cs2cs 9.9.0 EPSG:4326 "$(cat derived_geographic_crs_on_derived_geographic_base.json)" prints "ob_tran: Invalid latitude"
+    assert!(operation.convert([50.0, 10.0, 0.0]).is_err());
+}
+
+#[test]
+fn compound_crs_on_a_derived_geographic_base_of_a_derived_geographic_crs_goes_through_its_base_as_proj()
+ {
+    let compound = Crs::Compound(CompoundCrs {
+        name: "Rotated pole GRIB on rotated pole netCDF + EGM96 height".to_string(),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        components: vec![
+            projjson_crs("derived_geographic_crs_on_derived_geographic_base.json"),
+            crs(5773),
+        ],
+    });
+    let context = OperationContext::new(OperationAuthority::Any);
+    let operations = create_operations(&compound, &crs(4979), &context).unwrap();
+    // PROJ_DATA=<directory holding only proj.db and proj.ini> projinfo 9.9.0 -s @<compound> -t EPSG:4979 -o PROJ --single-line, where <compound> is a PROJJSON CompoundCRS of derived_geographic_crs_on_derived_geographic_base.json and projinfo EPSG:5773 -o PROJJSON -q
+    assert_eq!(
+        names(&operations),
+        [
+            "Inverse of Pole rotation (GRIB convention) + Inverse of Pole rotation (netCDF CF convention) + Inverse of WGS 84 to EGM96 height (1)",
+            "Inverse of Pole rotation (GRIB convention) + Inverse of Pole rotation (netCDF CF convention) + Transformation from EGM96 height to WGS 84 (ballpark vertical transformation, without ellipsoid height to vertical height correction)",
+        ]
+    );
+    let proj_strings: Vec<String> = operations
+        .iter()
+        .map(|operation| proj_string_text(operation.operation()).unwrap())
+        .collect();
+    assert_eq!(
+        proj_strings,
+        [
+            "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=ob_tran +o_proj=longlat +o_lon_p=0 +o_lat_p=30 +lon_0=-15 +ellps=WGS84 +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=vgridshift +grids=us_nga_egm96_15.tif +multiplier=1 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+            "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=ob_tran +o_proj=longlat +o_lon_p=0 +o_lat_p=30 +lon_0=-15 +ellps=WGS84",
+        ]
+    );
+    let target = Crs::from_user_input("EPSG:4326+5773").unwrap();
+    let operations = create_operations(&compound, &target, &context).unwrap();
+    // the same projinfo command with -t EPSG:4326+5773 --summary
+    assert_eq!(
+        names(&operations),
+        [
+            "Inverse of Pole rotation (GRIB convention) + Inverse of Pole rotation (netCDF CF convention)"
+        ]
+    );
+    // echo 10 20 30 | cs2cs 9.9.0 -f %.9f "$(cat <compound>)" EPSG:4326+5773
+    assert_within(
+        operations[0].convert([10.0, 20.0, 30.0]).unwrap(),
+        [0.513_485_726, 1.335_495_868, 30.0],
+        DEGREE_TOLERANCE,
+    );
+}
+
+#[test]
+fn derived_crs_by_geographic_geocentric_conversions_on_a_derived_base_writes_no_proj_string_as_projinfo()
+ {
+    // projinfo 9.9.0 -s @<file> -t EPSG:4326 and -s EPSG:4326 -t @<file>, --summary and -o PROJ -q, which prints "Error when exporting to PROJ string: <message>"
+    let cases = [
+        (
+            "derived_geodetic_crs_on_derived_geographic_base.json",
+            [
+                (
+                    "Inverse of Geographic/geocentric conversions + Inverse of Pole rotation (netCDF CF convention)",
+                    "DerivedGeodeticCRS cannot be exported to PROJ string",
+                ),
+                (
+                    "Pole rotation (netCDF CF convention) + Geographic/geocentric conversions",
+                    "DerivedGeodeticCRS cannot be exported to PROJ string",
+                ),
+            ],
+        ),
+        (
+            "derived_geographic_crs_on_derived_geodetic_base.json",
+            [
+                (
+                    "Inverse of Geographic/geocentric conversions + Inverse of Local origin shift + Conversion from WGS 84 (geocentric) to WGS 84 (geog2D)",
+                    "DerivedGeographicCRS cannot be exported to PROJ string",
+                ),
+                (
+                    "Conversion from WGS 84 (geog2D) to WGS 84 (geocentric) + Local origin shift + Geographic/geocentric conversions",
+                    "DerivedGeodeticCRS cannot be exported to PROJ string",
+                ),
+            ],
+        ),
+    ];
+    for (file_name, [(to_name, to_message), (from_name, from_message)]) in cases {
+        let derived = projjson_crs(file_name);
+        for (operation, name, message) in [
+            (only_operation(&derived, &crs(4326)), to_name, to_message),
+            (
+                only_operation(&crs(4326), &derived),
+                from_name,
+                from_message,
+            ),
+        ] {
+            assert_eq!(operation.name(), name);
+            let error = proj_string_text(operation.operation()).unwrap_err();
+            assert!(error.to_string().contains(message), "{name}: {error}");
+        }
+    }
 }
 
 #[test]

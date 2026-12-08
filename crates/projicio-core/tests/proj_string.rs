@@ -305,3 +305,44 @@ fn longlat_geoc_with_towgs84_runs_its_helmert_from_the_geographic_crs_on_its_dat
         1e-9,
     );
 }
+
+#[test]
+fn projected_geoc_runs_its_projection_on_the_spherical_planetocentric_base_as_cs2cs() {
+    let geoc = "+proj=tmerc +lat_0=0 +lon_0=3 +k=0.9996 +x_0=500000 +y_0=0 +ellps=GRS80 +geoc +units=m +type=crs";
+    let projected = Crs::from_proj_string(geoc).unwrap();
+    let wgs84 = create_coordinate_reference_system(4326).unwrap();
+    // proj990.sh projinfo -s "<geoc>" -t EPSG:4326 and -s EPSG:4326 -t "<geoc>", --summary and -o PROJ --single-line -q
+    let cases = [
+        (
+            &projected,
+            &wgs84,
+            "Inverse of unknown + Conversion from unknown to unknown (geographic) + Ballpark geographic offset from unknown (geographic) to WGS 84",
+            "+proj=pipeline +step +inv +proj=utm +zone=31 +ellps=GRS80 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+            // echo 500000 5000000 | proj990.sh cs2cs -f %.9f <geoc> +to EPSG:4326
+            [500_000.0, 5_000_000.0, 0.0],
+            [45.153_477_184, 3.0, 0.0],
+        ),
+        (
+            &wgs84,
+            &projected,
+            "Ballpark geographic offset from WGS 84 to unknown (geographic) + Conversion from unknown (geographic) to unknown + unknown",
+            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=utm +zone=31 +ellps=GRS80",
+            // echo 45 3 | proj990.sh cs2cs -f %.9f EPSG:4326 +to <geoc>
+            [45.0, 3.0, 0.0],
+            [500_000.000_000_001, 4_982_950.400_106_853, 0.0],
+        ),
+    ];
+    for (source, target, name, proj_string, point, expected) in cases {
+        let operations = CandidateOperations::new(source, target).unwrap();
+        let operations: Vec<&CandidateOperation> = operations.operations().collect();
+        let [operation] = operations.as_slice() else {
+            panic!("{} operations", operations.len());
+        };
+        assert_eq!(operation.name(), name);
+        assert_eq!(
+            proj_string_text(operation.operation()).unwrap(),
+            proj_string
+        );
+        assert_close(operation.convert(point).unwrap(), expected, 1e-9);
+    }
+}

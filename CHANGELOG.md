@@ -6,6 +6,20 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-08: A DerivedGeographicCRS or DerivedGeodeticCRS on a DerivedGeographicCRS or
+  DerivedGeodeticCRS base reads from PROJJSON, where it raised, and writes PROJJSON, WKT2:2019
+  and WKT2:2015 as projinfo does, the WKT writing the base as a plain BASEGEOGCRS or
+  BASEGEODCRS. Operations go through the base as createOperations does. proj writes a pole
+  rotated base CRS ahead of the conversion as the inverse of its deriving conversion, which
+  cancels the deriving conversion before it, so a GRIB pole rotation on a netCDF pole rotation
+  of WGS 84 runs `+inv +proj=ob_tran` on the WGS 84 degrees as projinfo and cs2cs do.
+  Geographic/geocentric conversions to or from a DerivedGeodeticCRS, or a DerivedGeographicCRS
+  other than a pole rotation, raise "cannot be exported to PROJ string" as crs.cpp does.
+- 2026-12-08: `Crs::from_proj_string` reads `+proj=<projection> +geoc` as a projected CRS on
+  the spherical planetocentric CRS of `+geoc`, as io.cpp buildProjectedCRS does, where it
+  raised. `+proj=ob_tran +o_proj=longlat +geoc` reads as such a projected CRS, not a
+  DerivedGeographicCRS. Its operations write and run the PROJ string projinfo writes, so
+  `+proj=tmerc ... +geoc` to EPSG:4326 runs `+inv +proj=utm` with no `+proj=geoc` step.
 - 2026-12-08: Operations from and to the IAU_2015 ographic CRSs, whose longitude points west,
   write and run their PROJ string, `+proj=axisswap +order=2,-1` and its inverse, with
   io.cpp's rules that merge two axis swaps, so IAU_2015:49901 to 49900 is `+proj=axisswap
@@ -812,6 +826,10 @@ All notable changes to this project will be documented in this file.
   EPSG:11505, a Geographic3D to Depth (gtx) operation or a time-specific Helmert that PROJ
   9.9.0 cannot run and that failed in the agreement run with proj-data: 10 CRS cases from
   EPSG:4326 or 4979 and the operation cases EPSG:11505, 12217 and 12219.
+- 2026-12-08: `DerivedGeographicCrs::base_crs` and `DerivedGeodeticCrs::base_crs` are a
+  `DerivedGeodeticBaseCrs`, a geographic, geodetic, derived geographic or derived geodetic CRS
+  as PROJ's `DerivedGeographicCRS::baseCRS` is. `ProjectedCrs::base_crs` stays a
+  `GeodeticBaseCrs`, as io.cpp reads no projected CRS on a derived base.
 - 2026-12-08: On wasm32-unknown-unknown, projections, geodesics and the deformation step
   compute hypot with Dekker's exact products in place of the three fma calls of libm's
   correctly rounded hypot, as wasm32 has no fused multiply-add instruction and

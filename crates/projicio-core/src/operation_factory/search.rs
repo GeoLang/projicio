@@ -42,8 +42,9 @@ use crate::iso19111::datum::{
 use crate::iso19111::metadata::Extent;
 use crate::iso19111::operation::{Conversion, Transformation};
 use crate::iso19111::{
-    BoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs, ExtractedGeographicCrs,
-    GeodeticBaseCrs, GeographicCrs, NameSearch, NameTable, PointMotionOperation, objects_named,
+    BoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs, DerivedGeodeticBaseCrs,
+    ExtractedGeographicCrs, GeographicCrs, NameSearch, NameTable, PointMotionOperation,
+    objects_named,
 };
 use crate::registry::{
     self, Authority, AuthorityCode, AuthorityCrsKind, CrsCode, CrsDefinitionKind,
@@ -3093,13 +3094,17 @@ impl<'a> Search<'a> {
                 found,
             );
         }
-        // proj uses the base of a DerivedGeographicCRS when that base is a GeographicCRS
+        // proj uses the base of a DerivedGeographicCRS when that base is a GeographicCRS, a DerivedGeographicCRS included
         let base_geographic = base
             .extract_geographic_crs()
             .map(|geographic| match geographic {
                 ExtractedGeographicCrs::DerivedGeographic(derived) => match &*derived.base_crs {
-                    GeodeticBaseCrs::Geographic(base) => Crs::Geographic(base.clone()),
-                    GeodeticBaseCrs::Geodetic(_) => geographic.to_crs(),
+                    DerivedGeodeticBaseCrs::Geographic(base) => Crs::Geographic(base.clone()),
+                    DerivedGeodeticBaseCrs::DerivedGeographic(base) => {
+                        Crs::DerivedGeographic(base.clone())
+                    }
+                    DerivedGeodeticBaseCrs::Geodetic(_)
+                    | DerivedGeodeticBaseCrs::DerivedGeodetic(_) => geographic.to_crs(),
                 },
                 ExtractedGeographicCrs::Geographic(_) => geographic.to_crs(),
             });

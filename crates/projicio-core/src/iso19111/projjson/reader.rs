@@ -19,9 +19,9 @@ use crate::iso19111::coordinate_system::{
     Meridian, OrdinalCs, RangeMeaning, SphericalCs, VerticalCs,
 };
 use crate::iso19111::crs::{
-    BoundCrs, CompoundCrs, Crs, DerivedGeodeticCrs, DerivedGeographicCrs, DerivedProjectedCrs,
-    DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, GeoidModel,
-    ProjectedCrs, VerticalCrs,
+    BoundCrs, CompoundCrs, Crs, DerivedGeodeticBaseCrs, DerivedGeodeticCrs, DerivedGeographicCrs,
+    DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs,
+    GeographicCrs, GeoidModel, ProjectedCrs, VerticalCrs,
 };
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
@@ -1026,8 +1026,8 @@ fn build_derived_projected_crs(j: &Object) -> Result<DerivedProjectedCrs, Error>
     })
 }
 
-fn build_geodetic_base_crs(j: &Object) -> Result<GeodeticBaseCrs, Error> {
-    GeodeticBaseCrs::from_crs(build_crs(get_object(j, "base_crs")?)?)
+fn build_derived_geodetic_base_crs(j: &Object) -> Result<DerivedGeodeticBaseCrs, Error> {
+    DerivedGeodeticBaseCrs::from_crs(build_crs(get_object(j, "base_crs")?)?)
         .ok_or_else(|| parse_error("base_crs not of expected type"))
 }
 
@@ -1037,7 +1037,7 @@ fn coordinate_system_not_of_expected_type() -> Error {
 
 fn build_derived_geographic_crs(j: &Object) -> Result<DerivedGeographicCrs, Error> {
     // JSONParser::buildDerivedCRS<DerivedGeographicCRS, GeodeticCRS, EllipsoidalCS>
-    let base_crs = build_geodetic_base_crs(j)?;
+    let base_crs = build_derived_geodetic_base_crs(j)?;
     let CoordinateSystem::Ellipsoidal(coordinate_system) =
         build_coordinate_system(get_object(j, "coordinate_system")?)?
     else {
@@ -1058,7 +1058,7 @@ fn build_derived_geographic_crs(j: &Object) -> Result<DerivedGeographicCrs, Erro
 
 fn build_derived_geodetic_crs(j: &Object) -> Result<DerivedGeodeticCrs, Error> {
     // the DerivedGeodeticCRS branch of JSONParser::create
-    let base_crs = build_geodetic_base_crs(j)?;
+    let base_crs = build_derived_geodetic_base_crs(j)?;
     let coordinate_system = match build_coordinate_system(get_object(j, "coordinate_system")?)? {
         CoordinateSystem::Cartesian(cartesian) => GeodeticCs::Cartesian(cartesian),
         CoordinateSystem::Spherical(spherical) => GeodeticCs::Spherical(spherical),

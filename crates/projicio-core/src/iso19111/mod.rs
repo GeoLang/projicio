@@ -32,10 +32,10 @@ pub use coordinate_operation::{
     ProjBasedOperation, ProjStringOperation, VerticalHorizontalCrs,
 };
 pub use crs::{
-    BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticCrs, DerivedGeographicCrs,
-    DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, ExtractedGeographicCrs,
-    ExtractedVerticalCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, GeoidModel, ProjectedCrs,
-    VerticalCrs,
+    BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticBaseCrs, DerivedGeodeticCrs,
+    DerivedGeographicCrs, DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs,
+    ExtractedGeographicCrs, ExtractedVerticalCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs,
+    GeoidModel, ProjectedCrs, VerticalCrs,
 };
 pub use geotiff_reader::{GeoKey, GeoKeyDirectory, GeoKeyValue};
 pub use identify::IdentifiedCrs;
@@ -45,8 +45,8 @@ pub(crate) use identify::{
 use proj_string::utm_zone_conversion;
 pub(crate) use proj_string::words;
 pub(crate) use proj_string::{
-    dmstor, proj_name_has_epsg_method, proj_prime_meridian_definition, proj_string_extension,
-    remarks_with_proj_string_extension,
+    ROTATED_GEOGRAPHIC_METHOD_PREFIXES, dmstor, proj_name_has_epsg_method,
+    proj_prime_meridian_definition, proj_string_extension, remarks_with_proj_string_extension,
 };
 pub(crate) use wkt::{
     METHOD_POLE_ROTATION_GRIB, METHOD_POLE_ROTATION_NETCDF, ProjectionByName, ProjectionStepCrs,

@@ -8,7 +8,8 @@ use super::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, GeodeticCs, SphericalCs,
 };
 use super::crs::{
-    Crs, DerivedGeographicCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, ProjectedCrs,
+    Crs, DerivedGeodeticBaseCrs, DerivedGeographicCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs,
+    ProjectedCrs,
 };
 use super::crs_proj_string::crs_proj4_definition;
 use super::datum::{
@@ -1408,18 +1409,24 @@ fn axes_from_step(
     Ok([east, north])
 }
 
-fn geographic_crs(
-    step: &Step,
-    title: &str,
-    ignore_proj_axis: bool,
-) -> Result<GeographicCrs, Error> {
-    match geodetic_crs(step, title, ignore_proj_axis)? {
-        GeodeticBaseCrs::Geographic(geographic) => Ok(geographic),
-        // TODO: io.cpp buildProjectedCRS takes the spherical planetocentric CRS of +geoc as its base
-        GeodeticBaseCrs::Geodetic(_) => Err(unsupported(
-            "a projected CRS on the spherical planetocentric CRS of +geoc is not ported",
-        )),
+fn ellipsoidal_cs(step: &Step, ignore_proj_axis: bool) -> Result<EllipsoidalCs, Error> {
+    // PROJStringParser::Private::buildEllipsoidalCS
+    let degree = UnitOfMeasure::degree();
+    let [first, second] = axes_from_step(step, &degree, AxisType::Regular, ignore_proj_axis)?;
+    let height_unit = build_unit(step, "vunits", "vto_meter")?;
+    let mut axes = vec![first, second];
+    if !step.has("geoidgrids") && (step.has("vunits") || step.has("vto_meter")) {
+        axes.push(axis(
+            "Ellipsoidal height",
+            "h",
+            AxisDirection::Up,
+            &height_unit,
+        ));
     }
+    Ok(EllipsoidalCs {
+        identifiers: Vec::new(),
+        axes,
+    })
 }
 
 fn geodetic_crs(
@@ -1451,18 +1458,6 @@ fn geodetic_crs(
             }),
         }));
     }
-    let degree = UnitOfMeasure::degree();
-    let [first, second] = axes_from_step(step, &degree, AxisType::Regular, ignore_proj_axis)?;
-    let height_unit = build_unit(step, "vunits", "vto_meter")?;
-    let mut axes = vec![first, second];
-    if !step.has("geoidgrids") && (step.has("vunits") || step.has("vto_meter")) {
-        axes.push(axis(
-            "Ellipsoidal height",
-            "h",
-            AxisDirection::Up,
-            &height_unit,
-        ));
-    }
     Ok(GeodeticBaseCrs::Geographic(GeographicCrs {
         name,
         identifiers: Vec::new(),
@@ -1470,10 +1465,7 @@ fn geodetic_crs(
         domains: Vec::new(),
         deprecated: false,
         datum: GeodeticDatum::ReferenceFrame(Arc::new(datum)),
-        coordinate_system: EllipsoidalCs {
-            identifiers: Vec::new(),
-            axes,
-        },
+        coordinate_system: ellipsoidal_cs(step, ignore_proj_axis)?,
         coordinate_system_is_implicit: true,
         wkt1_compound_form: None,
     }))
@@ -1589,10 +1581,10 @@ fn polar_axis_type(step: &Step) -> Option<(AxisType, f64)> {
     Some((axis_type, latitude))
 }
 
-fn choose_projection(step: &Step, base: &GeographicCrs) -> Result<ProjectionChoice, Error> {
+fn choose_projection(step: &Step, ellipsoid: &Ellipsoid) -> Result<ProjectionChoice, Error> {
     // the method selection of PROJStringParser::Private::buildProjectedCRS
     let mut choice = ProjectionChoice {
-        method: method_by_name(step, base.datum.ellipsoid().is_sphere()),
+        method: method_by_name(step, ellipsoid.is_sphere()),
         axis_type: AxisType::Regular,
         web_mercator_name: None,
         ignore_nadgrids: false,
@@ -1683,7 +1675,7 @@ fn choose_projection(step: &Step, base: &GeographicCrs) -> Result<ProjectionChoi
                 }
             } else if step.has("lat_ts") {
                 if step.has("R_C")
-                    && !base.datum.ellipsoid().is_sphere()
+                    && !ellipsoid.is_sphere()
                     && angular_degrees_or_zero(step.value("lat_ts")) != 0.0
                 {
                     return Err(unsupported(
@@ -1694,7 +1686,7 @@ fn choose_projection(step: &Step, base: &GeographicCrs) -> Result<ProjectionChoi
             } else if step.has("R_C") {
                 let k = step.value_k();
                 if !k.is_empty() && numeric_or_zero(k) != 1.0 {
-                    if !base.datum.ellipsoid().is_sphere() {
+                    if !ellipsoid.is_sphere() {
                         return Err(unsupported(
                             "k_0 != 1 not supported for spherical Mercator on an ellipsoid",
                         ));
@@ -1749,7 +1741,7 @@ fn choose_projection(step: &Step, base: &GeographicCrs) -> Result<ProjectionChoi
     Ok(choice)
 }
 
-fn cylindrical_equal_area_latitude(step: &Step, base: &GeographicCrs) -> Result<f64, Error> {
+fn cylindrical_equal_area_latitude(step: &Step, ellipsoid: &Ellipsoid) -> Result<f64, Error> {
     // buildProjectedCRS takes cea's standard parallel from its scale factor when lat_ts is absent
     let k = step.value_k();
     if k.is_empty() {
@@ -1759,7 +1751,7 @@ fn cylindrical_equal_area_latitude(step: &Step, base: &GeographicCrs) -> Result<
     if !(0.0..=1.0).contains(&k) {
         return Err(unsupported("k/k_0 should be in [0,1]"));
     }
-    let flattening = 1.0 / base.datum.ellipsoid().computed_inverse_flattening();
+    let flattening = 1.0 / ellipsoid.computed_inverse_flattening();
     let flattening = if flattening.is_finite() {
         flattening
     } else {
@@ -1790,7 +1782,7 @@ fn krovak_default(epsg_code: i32) -> f64 {
 
 fn parameter_value(
     step: &Step,
-    base: &GeographicCrs,
+    ellipsoid: &Ellipsoid,
     parameter: &ParamMapping,
 ) -> Result<f64, Error> {
     let text = match parameter.proj_name {
@@ -1820,7 +1812,7 @@ fn parameter_value(
         return Ok(krovak_default(parameter.epsg_code));
     }
     if name == "cea" && parameter.proj_name == Some("lat_ts") {
-        return cylindrical_equal_area_latitude(step, base);
+        return cylindrical_equal_area_latitude(step, ellipsoid);
     }
     if parameter.unit_type == UnitType::Scale {
         return Ok(1.0);
@@ -1833,13 +1825,13 @@ fn parameter_value(
 
 fn conversion_of_mapping(
     step: &Step,
-    base: &GeographicCrs,
+    ellipsoid: &Ellipsoid,
     mapping: &MethodMapping,
     unit: &UnitOfMeasure,
 ) -> Result<Conversion, Error> {
     let mut values = Vec::new();
     for parameter in mapping.params {
-        let value = parameter_value(step, base, parameter)?;
+        let value = parameter_value(step, ellipsoid, parameter)?;
         // PROJ strings give linear parameters in metres, the conversion keeps them in the CRS's unit
         let mut rounded = if parameter.unit_type == UnitType::Linear {
             value / unit.conversion_to_si
@@ -1987,7 +1979,7 @@ pub(in crate::iso19111) fn utm_zone_conversion(zone: i32, north: bool) -> Conver
 // from_epsg_method has no projection for Mercator (Spherical)
 const METHODS_WITHOUT_PROJECTION: [i32; 1] = [1026];
 
-const ROTATED_GEOGRAPHIC_METHOD_PREFIXES: [&str; 4] = [
+pub(crate) const ROTATED_GEOGRAPHIC_METHOD_PREFIXES: [&str; 4] = [
     "PROJ ob_tran o_proj=longlat",
     "PROJ ob_tran o_proj=lonlat",
     "PROJ ob_tran o_proj=latlon",
@@ -2002,14 +1994,12 @@ fn projected_crs(step: &Step, title: &str) -> Result<(Crs, bool), Error> {
             "a topocentric CRS from a PROJ string is not ported",
         ));
     }
-    let base = geographic_crs(step, "", true)?;
+    let base = geodetic_crs(step, "", true)?;
+    let ellipsoid = base.datum().ellipsoid().clone();
     if !proj_name_has_epsg_method(&step.name) {
-        mark_parameters_the_projection_reads(
-            step,
-            &crate::Ellipsoid::from(base.datum.ellipsoid()),
-        )?;
+        mark_parameters_the_projection_reads(step, &crate::Ellipsoid::from(&ellipsoid))?;
     }
-    let choice = choose_projection(step, &base)?;
+    let choice = choose_projection(step, &ellipsoid)?;
     let unit = build_unit(step, "units", "to_meter")?;
     let conversion = match choice.method {
         _ if step.name == "utm" => utm_conversion(step)?,
@@ -2018,15 +2008,15 @@ fn projected_crs(step: &Step, title: &str) -> Result<(Crs, bool), Error> {
             let rotates_geographic = ROTATED_GEOGRAPHIC_METHOD_PREFIXES
                 .iter()
                 .any(|prefix| conversion.method.name.starts_with(prefix));
-            if rotates_geographic {
-                // buildProjectedCRS builds a DerivedGeographicCRS named unknown, whose coordinate system reads +axis
+            // buildProjectedCRS builds a DerivedGeographicCRS named unknown on a geographic base, whose coordinate system reads +axis
+            if rotates_geographic && let GeodeticBaseCrs::Geographic(base) = base {
                 let derived = DerivedGeographicCrs {
                     name: UNKNOWN.to_string(),
                     identifiers: Vec::new(),
                     remarks: String::new(),
                     domains: Vec::new(),
-                    coordinate_system: geographic_crs(step, "", false)?.coordinate_system,
-                    base_crs: Box::new(GeodeticBaseCrs::Geographic(base)),
+                    coordinate_system: ellipsoidal_cs(step, false)?,
+                    base_crs: Box::new(DerivedGeodeticBaseCrs::Geographic(base)),
                     deriving_conversion: conversion,
                 };
                 return Ok((Crs::DerivedGeographic(derived), choice.ignore_nadgrids));
@@ -2040,7 +2030,7 @@ fn projected_crs(step: &Step, title: &str) -> Result<(Crs, bool), Error> {
             )));
         }
         Some(mapping) => {
-            let conversion = conversion_of_mapping(step, &base, mapping, &unit)?;
+            let conversion = conversion_of_mapping(step, &ellipsoid, mapping, &unit)?;
             // io.cpp sets proj_method "tmerc approx" on a tmerc step with +approx, and createUTM leaves a utm step's +approx unused
             let approximate_transverse_mercator = step.name == "tmerc" && step.has("approx");
             Conversion {
@@ -2054,7 +2044,7 @@ fn projected_crs(step: &Step, title: &str) -> Result<(Crs, bool), Error> {
     };
     let [first, second] = axes_from_step(step, &unit, choice.axis_type, false)?;
     let mut axes = vec![first, second];
-    if let Some(height) = base.coordinate_system.axes.get(2) {
+    if let Some(height) = base.axes().get(2) {
         axes.push(height.clone());
     }
     let coordinate_system = CartesianCs {
@@ -2099,7 +2089,7 @@ fn projected_crs(step: &Step, title: &str) -> Result<(Crs, bool), Error> {
         remarks: String::new(),
         domains: Vec::new(),
         deprecated: false,
-        base_crs: Box::new(GeodeticBaseCrs::Geographic(base)),
+        base_crs: Box::new(base),
         conversion,
         coordinate_system,
         coordinate_system_is_implicit: true,

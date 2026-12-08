@@ -2704,7 +2704,7 @@ impl Parser {
                     identifiers: properties.identifiers,
                     remarks: properties.remarks,
                     domains: properties.domains,
-                    base_crs: Box::new(base_crs),
+                    base_crs: Box::new(base_crs.into()),
                     deriving_conversion,
                     coordinate_system: ellipsoidal,
                 }))
@@ -2719,7 +2719,7 @@ impl Parser {
                     identifiers: properties.identifiers,
                     remarks: properties.remarks,
                     domains: properties.domains,
-                    base_crs: Box::new(base_crs),
+                    base_crs: Box::new(base_crs.into()),
                     deriving_conversion,
                     coordinate_system: GeodeticCs::Cartesian(cartesian),
                 }))
@@ -2730,7 +2730,7 @@ impl Parser {
                     identifiers: properties.identifiers,
                     remarks: properties.remarks,
                     domains: properties.domains,
-                    base_crs: Box::new(base_crs),
+                    base_crs: Box::new(base_crs.into()),
                     deriving_conversion,
                     coordinate_system: GeodeticCs::Spherical(spherical),
                 }))

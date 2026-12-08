@@ -26,10 +26,10 @@ use crate::iso19111::method_and_parameter_codes::{
 };
 use crate::iso19111::operation::{Conversion, OperationParameterValue, ParameterValue};
 use crate::iso19111::{
-    BoundCrs, CompoundCrs, CoordinateOperation, Crs, DerivedGeographicCrs, ExtractedGeographicCrs,
-    ExtractedVerticalCrs, GeodeticBaseCrs, GeographicCrs, NameTable, ProjBasedOperation,
-    ProjectedCrs, VerticalCrs, VerticalHorizontalCrs, first_epsg_geographic_crs_named,
-    objects_named, proj_to_string,
+    BoundCrs, CompoundCrs, CoordinateOperation, Crs, DerivedGeodeticBaseCrs, DerivedGeographicCrs,
+    ExtractedGeographicCrs, ExtractedVerticalCrs, GeodeticBaseCrs, GeographicCrs, NameTable,
+    ProjBasedOperation, ProjectedCrs, VerticalCrs, VerticalHorizontalCrs,
+    first_epsg_geographic_crs_named, objects_named, proj_to_string,
 };
 use crate::operation_factory::candidate::{
     BALLPARK_VERTICAL_TRANSFORMATION, CandidateOperation, INVERSE_OF, NULL_GEOGRAPHIC_OFFSET,
@@ -89,8 +89,7 @@ fn promoted_domains(domains: &[ObjectDomain]) -> Vec<ObjectDomain> {
         .collect()
 }
 
-fn promoted_remarks(crs: &Crs, remarks: &str) -> String {
-    let identifiers = crs.identifiers();
+fn promoted_remarks(identifiers: &[Identifier], remarks: &str) -> String {
     if identifiers.len() != 1 {
         return remarks.to_string();
     }
@@ -135,11 +134,10 @@ fn promote_geographic_to_3d(
             return registered;
         }
     }
-    let crs = Crs::Geographic(geographic.clone());
     GeographicCrs {
         name: geographic.name.clone(),
         identifiers: Vec::new(),
-        remarks: promoted_remarks(&crs, &geographic.remarks),
+        remarks: promoted_remarks(&geographic.identifiers, &geographic.remarks),
         domains: promoted_domains(&geographic.domains),
         deprecated: false,
         datum: geographic.datum.clone(),
@@ -152,38 +150,57 @@ fn promote_geographic_to_3d(
     }
 }
 
+fn promote_derived_geographic_to_3d(
+    derived: &DerivedGeographicCrs,
+    vertical_axis: &CoordinateSystemAxis,
+) -> DerivedGeographicCrs {
+    let axes = &derived.coordinate_system.axes;
+    if axes.len() != 2 {
+        return derived.clone();
+    }
+    // proj's CRS::promoteTo3D promotes the base CRS with its default height axis, and returns a GeodeticCRS other than geographic unchanged
+    let base_crs = match &*derived.base_crs {
+        DerivedGeodeticBaseCrs::Geographic(base) => DerivedGeodeticBaseCrs::Geographic(
+            promote_geographic_to_3d(base, &ellipsoidal_height_metre()),
+        ),
+        DerivedGeodeticBaseCrs::DerivedGeographic(base) => {
+            DerivedGeodeticBaseCrs::DerivedGeographic(promote_derived_geographic_to_3d(
+                base,
+                &ellipsoidal_height_metre(),
+            ))
+        }
+        base @ (DerivedGeodeticBaseCrs::Geodetic(_)
+        | DerivedGeodeticBaseCrs::DerivedGeodetic(_)) => base.clone(),
+    };
+    DerivedGeographicCrs {
+        name: derived.name.clone(),
+        identifiers: Vec::new(),
+        remarks: promoted_remarks(&derived.identifiers, &derived.remarks),
+        domains: promoted_domains(&derived.domains),
+        base_crs: Box::new(base_crs),
+        deriving_conversion: derived.deriving_conversion.clone(),
+        coordinate_system: EllipsoidalCs {
+            identifiers: Vec::new(),
+            axes: vec![axes[0].clone(), axes[1].clone(), vertical_axis.clone()],
+        },
+    }
+}
+
 fn promote_to_3d_with_axis(crs: &Crs, vertical_axis: &CoordinateSystemAxis) -> Crs {
     // proj's CRS::promoteTo3D, without derived projected CRSs and bound CRSs
     match crs {
         Crs::Geographic(geographic) => {
             Crs::Geographic(promote_geographic_to_3d(geographic, vertical_axis))
         }
-        Crs::DerivedGeographic(derived) if derived.coordinate_system.axes.len() == 2 => {
-            let axes = &derived.coordinate_system.axes;
-            Crs::DerivedGeographic(DerivedGeographicCrs {
-                name: derived.name.clone(),
-                identifiers: Vec::new(),
-                remarks: promoted_remarks(crs, &derived.remarks),
-                domains: promoted_domains(&derived.domains),
-                base_crs: Box::new(match &*derived.base_crs {
-                    GeodeticBaseCrs::Geographic(base) => GeodeticBaseCrs::Geographic(
-                        promote_geographic_to_3d(base, &ellipsoidal_height_metre()),
-                    ),
-                    base @ GeodeticBaseCrs::Geodetic(_) => base.clone(),
-                }),
-                deriving_conversion: derived.deriving_conversion.clone(),
-                coordinate_system: EllipsoidalCs {
-                    identifiers: Vec::new(),
-                    axes: vec![axes[0].clone(), axes[1].clone(), vertical_axis.clone()],
-                },
-            })
+        Crs::DerivedGeographic(derived) => {
+            Crs::DerivedGeographic(promote_derived_geographic_to_3d(derived, vertical_axis))
         }
         Crs::Projected(projected) if projected.coordinate_system.axes.len() == 2 => {
             let axes = &projected.coordinate_system.axes;
             Crs::Projected(ProjectedCrs {
                 name: projected.name.clone(),
                 identifiers: Vec::new(),
-                remarks: promoted_remarks(crs, &projected.remarks),
+                remarks: promoted_remarks(&projected.identifiers, &projected.remarks),
                 domains: promoted_domains(&projected.domains),
                 deprecated: false,
                 base_crs: Box::new(match &*projected.base_crs {
@@ -234,29 +251,43 @@ fn demote_geographic_to_2d(geographic: &GeographicCrs) -> GeographicCrs {
     }
 }
 
+fn demote_derived_geographic_to_2d(derived: &DerivedGeographicCrs) -> DerivedGeographicCrs {
+    // proj's DerivedGeographicCRS::demoteTo2D
+    let axes = &derived.coordinate_system.axes;
+    if axes.len() != 3 {
+        return derived.clone();
+    }
+    // proj's CRS::demoteTo2D returns a GeodeticCRS other than geographic unchanged
+    let base_crs = match &*derived.base_crs {
+        DerivedGeodeticBaseCrs::Geographic(base) => {
+            DerivedGeodeticBaseCrs::Geographic(demote_geographic_to_2d(base))
+        }
+        DerivedGeodeticBaseCrs::DerivedGeographic(base) => {
+            DerivedGeodeticBaseCrs::DerivedGeographic(demote_derived_geographic_to_2d(base))
+        }
+        base @ (DerivedGeodeticBaseCrs::Geodetic(_)
+        | DerivedGeodeticBaseCrs::DerivedGeodetic(_)) => base.clone(),
+    };
+    DerivedGeographicCrs {
+        name: derived.name.clone(),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        base_crs: Box::new(base_crs),
+        deriving_conversion: derived.deriving_conversion.clone(),
+        coordinate_system: EllipsoidalCs {
+            identifiers: Vec::new(),
+            axes: vec![axes[0].clone(), axes[1].clone()],
+        },
+    }
+}
+
 pub(in crate::operation_factory) fn demote_to_2d(crs: &Crs) -> Crs {
     // proj's CRS::demoteTo2D, without derived projected CRSs and bound CRSs
     match crs {
         Crs::Geographic(geographic) => Crs::Geographic(demote_geographic_to_2d(geographic)),
-        Crs::DerivedGeographic(derived) if derived.coordinate_system.axes.len() == 3 => {
-            let axes = &derived.coordinate_system.axes;
-            Crs::DerivedGeographic(DerivedGeographicCrs {
-                name: derived.name.clone(),
-                identifiers: Vec::new(),
-                remarks: String::new(),
-                domains: Vec::new(),
-                base_crs: Box::new(match &*derived.base_crs {
-                    GeodeticBaseCrs::Geographic(base) => {
-                        GeodeticBaseCrs::Geographic(demote_geographic_to_2d(base))
-                    }
-                    base @ GeodeticBaseCrs::Geodetic(_) => base.clone(),
-                }),
-                deriving_conversion: derived.deriving_conversion.clone(),
-                coordinate_system: EllipsoidalCs {
-                    identifiers: Vec::new(),
-                    axes: vec![axes[0].clone(), axes[1].clone()],
-                },
-            })
+        Crs::DerivedGeographic(derived) => {
+            Crs::DerivedGeographic(demote_derived_geographic_to_2d(derived))
         }
         Crs::Projected(projected) if projected.coordinate_system.axes.len() == 3 => {
             let axes = &projected.coordinate_system.axes;

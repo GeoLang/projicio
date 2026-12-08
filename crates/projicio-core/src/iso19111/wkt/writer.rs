@@ -38,9 +38,9 @@ use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, Meridian,
 };
 use crate::iso19111::crs::{
-    BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticCrs, DerivedGeographicCrs,
-    DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs,
-    GeographicCrs, ProjectedCrs, VerticalCrs, Wkt1CompoundForm,
+    BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticBaseCrs, DerivedGeodeticCrs,
+    DerivedGeographicCrs, DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs,
+    GeodeticCrs, GeographicCrs, ProjectedCrs, VerticalCrs, Wkt1CompoundForm,
 };
 use crate::iso19111::crs_proj_string::{crs_export_datum_parameters, projected_unit_parameter};
 use crate::iso19111::datum::{
@@ -1784,7 +1784,7 @@ struct DerivedGeodeticCrsParts<'a> {
     identifiers: &'a [Identifier],
     remarks: &'a str,
     domains: &'a [ObjectDomain],
-    base_crs: &'a GeodeticBaseCrs,
+    base_crs: &'a DerivedGeodeticBaseCrs,
     deriving_conversion: &'a Conversion,
     coordinate_system_wkt2_type: &'a str,
     axes: &'a [CoordinateSystemAxis],
@@ -1799,9 +1799,15 @@ fn write_derived_crs_on_geodetic_base(
     f.start_node(keyword, !crs.identifiers.is_empty());
     f.add_quoted_string(crs.name);
     let base = crs.base_crs;
-    let base_keyword = match base {
-        GeodeticBaseCrs::Geographic(_) if f.use_2019_keywords => "BASEGEOGCRS",
-        GeodeticBaseCrs::Geographic(_) | GeodeticBaseCrs::Geodetic(_) => "BASEGEODCRS",
+    // proj's DerivedGeographicCRS is a GeographicCRS
+    let base_is_geographic = matches!(
+        base,
+        DerivedGeodeticBaseCrs::Geographic(_) | DerivedGeodeticBaseCrs::DerivedGeographic(_)
+    );
+    let base_keyword = if f.use_2019_keywords && base_is_geographic {
+        "BASEGEOGCRS"
+    } else {
+        "BASEGEODCRS"
     };
     f.start_node(base_keyword, !base.identifiers().is_empty());
     f.add_quoted_string(base.name());

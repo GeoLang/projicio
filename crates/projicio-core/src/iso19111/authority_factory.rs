@@ -25,9 +25,9 @@ use super::coordinate_system::{
     Meridian, SphericalCs, VerticalCs,
 };
 use super::crs::{
-    CompoundCrs, Criterion, Crs, DerivedGeodeticCrs, DerivedGeographicCrs, DerivedProjectedCrs,
-    DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, ProjectedCrs,
-    VerticalCrs,
+    CompoundCrs, Criterion, Crs, DerivedGeodeticBaseCrs, DerivedGeodeticCrs, DerivedGeographicCrs,
+    DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs,
+    GeographicCrs, ProjectedCrs, VerticalCrs,
 };
 use super::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
@@ -1821,7 +1821,7 @@ fn derived_crs_from_combined_urn(
                 identifiers: Vec::new(),
                 remarks: String::new(),
                 domains: Vec::new(),
-                base_crs: Box::new(GeodeticBaseCrs::Geographic(base)),
+                base_crs: Box::new(DerivedGeodeticBaseCrs::Geographic(base)),
                 deriving_conversion: conversion,
                 coordinate_system,
             }))
@@ -1832,7 +1832,7 @@ fn derived_crs_from_combined_urn(
                 identifiers: Vec::new(),
                 remarks: String::new(),
                 domains: Vec::new(),
-                base_crs: Box::new(GeodeticBaseCrs::Geodetic(base)),
+                base_crs: Box::new(DerivedGeodeticBaseCrs::Geodetic(base)),
                 deriving_conversion: conversion,
                 coordinate_system: GeodeticCs::Cartesian(coordinate_system),
             }))

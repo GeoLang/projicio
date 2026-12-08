@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use super::common::{Measure, UnitOfMeasure, UnitType};
 use super::coordinate_system::EllipsoidalCs;
-use super::crs::{Crs, DerivedGeographicCrs, GeodeticBaseCrs, GeographicCrs, ProjectedCrs};
+use super::crs::{
+    Crs, DerivedGeodeticBaseCrs, DerivedGeographicCrs, GeodeticBaseCrs, GeographicCrs, ProjectedCrs,
+};
 use super::datum::{
     EARTH, Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
 };
@@ -486,7 +488,7 @@ fn rotated_pole(
         remarks: String::new(),
         domains: Vec::new(),
         coordinate_system: base.coordinate_system.clone(),
-        base_crs: Box::new(GeodeticBaseCrs::Geographic(base)),
+        base_crs: Box::new(DerivedGeodeticBaseCrs::Geographic(base)),
         deriving_conversion: conversion,
     })
 }

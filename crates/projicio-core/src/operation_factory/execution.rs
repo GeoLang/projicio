@@ -56,10 +56,10 @@ use crate::iso19111::operation::{
 };
 use crate::iso19111::proj_pipeline::{PipelineStep, is_inverse_step, parse_pipeline};
 use crate::iso19111::{
-    CoordinateOperation, Crs, DerivedGeodeticCrs, GeodeticBaseCrs, METHOD_POLE_ROTATION_GRIB,
-    METHOD_POLE_ROTATION_NETCDF, ProjBasedOperation, ProjectedCrs, ProjectionByName,
-    VerticalHorizontalCrs, mapping_for_method, method_epsg_code, proj_string_extension,
-    projection_by_name,
+    CoordinateOperation, Crs, DerivedGeodeticCrs, DerivedGeographicCrs, GeodeticBaseCrs,
+    METHOD_POLE_ROTATION_GRIB, METHOD_POLE_ROTATION_NETCDF, ProjBasedOperation, ProjectedCrs,
+    ProjectionByName, ROTATED_GEOGRAPHIC_METHOD_PREFIXES, VerticalHorizontalCrs,
+    mapping_for_method, method_epsg_code, proj_string_extension, projection_by_name,
 };
 use crate::projection::epsg_method::math::adjlon;
 use crate::projection::epsg_method::{EpsgMethodProjection, epsg_method_projection};
@@ -960,16 +960,123 @@ fn proj_optimized(mut steps: Vec<ExecutableStep>) -> Vec<ExecutableStep> {
     steps
 }
 
+// conversion.cpp Conversion::_exportToPROJString writes no source CRS ahead of these methods
+const CONVERSION_METHODS_WITHOUT_SOURCE_CRS: [i32; 13] = [
+    METHOD_CHANGE_VERTICAL_UNIT,
+    METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR,
+    METHOD_AFFINE_PARAMETRIC,
+    METHOD_SIMILARITY,
+    METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_PLUS_90,
+    METHOD_SEISMIC_BIN_GRID_I_EQUALS_J_MINUS_90,
+    METHOD_AXIS_ORDER_REVERSAL_2D,
+    METHOD_AXIS_ORDER_REVERSAL_3D,
+    METHOD_GEOGRAPHIC_GEOCENTRIC,
+    METHOD_GEOGRAPHIC_2D_OFFSETS,
+    METHOD_GEOGRAPHIC_3D_OFFSETS,
+    METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS,
+    METHOD_HEIGHT_DEPTH_REVERSAL,
+];
+
+fn conversion_source_horizontal(crs: &Crs) -> &Crs {
+    // conversion.cpp Conversion::_exportToPROJString takes the base of a compound CRS's bound first component, but not of a bound CRS
+    match crs {
+        Crs::Compound(compound) => match &compound.components[0] {
+            Crs::Bound(bound) => &bound.source_crs,
+            first => first,
+        },
+        other => other,
+    }
+}
+
+fn exports_its_deriving_conversion(derived: &DerivedGeographicCrs) -> bool {
+    // crs.cpp DerivedGeographicCRS::_exportToPROJString writes the deriving conversion of these methods and raises for any other
+    let method = &derived.deriving_conversion.method.name;
+    ROTATED_GEOGRAPHIC_METHOD_PREFIXES
+        .iter()
+        .any(|prefix| method.starts_with(prefix))
+        || [METHOD_POLE_ROTATION_GRIB, METHOD_POLE_ROTATION_NETCDF]
+            .iter()
+            .any(|name| method.eq_ignore_ascii_case(name))
+}
+
+fn derived_geographic_source_deriving_conversion(
+    step: &CoordinateOperation,
+) -> Option<(CoordinateOperation, bool)> {
+    let CoordinateOperation::Conversion {
+        conversion,
+        source_crs,
+        target_crs,
+    } = step
+    else {
+        return None;
+    };
+    let method = conversion_method_code(&conversion.method).ok()?;
+    let writes_source_crs = conversion.method.name != GEOGRAPHIC_GEOCENTRIC_LATITUDE
+        && !CONVERSION_METHODS_WITHOUT_SOURCE_CRS.contains(&method.code);
+    let (forward_source, _) = method.forward(source_crs, target_crs);
+    let Crs::DerivedGeographic(derived) = conversion_source_horizontal(forward_source) else {
+        return None;
+    };
+    if !writes_source_crs || !exports_its_deriving_conversion(derived) {
+        return None;
+    }
+    let deriving_conversion = CoordinateOperation::Conversion {
+        conversion: derived.deriving_conversion.clone(),
+        source_crs: Arc::new(Crs::from((*derived.base_crs).clone())),
+        target_crs: Arc::new(Crs::DerivedGeographic(derived.clone())),
+    };
+    Some((deriving_conversion, method.inverse))
+}
+
+fn push_exported_step<'a>(
+    exported: &mut Vec<Cow<'a, CoordinateOperation>>,
+    step: Cow<'a, CoordinateOperation>,
+) -> Result<(), Error> {
+    let Some((deriving_conversion, inverse)) = derived_geographic_source_deriving_conversion(&step)
+    else {
+        exported.push(step);
+        return Ok(());
+    };
+    // conversion.cpp Conversion::_exportToPROJString writes a geographic source CRS inverted ahead of the conversion, and InverseConversion::_exportToPROJString inverts both
+    if inverse {
+        exported.push(step);
+        push_exported_step(exported, Cow::Owned(deriving_conversion))
+    } else {
+        push_exported_step(exported, Cow::Owned(inverse_step(&deriving_conversion)?))?;
+        exported.push(step);
+        Ok(())
+    }
+}
+
+fn exported_steps(
+    operation: &CoordinateOperation,
+) -> Result<Vec<Cow<'_, CoordinateOperation>>, Error> {
+    let mut exported = Vec::new();
+    for step in flattened_steps(operation) {
+        push_exported_step(&mut exported, Cow::Borrowed(step))?;
+    }
+    Ok(exported)
+}
+
+fn compiled_exported_steps(
+    operation: &CoordinateOperation,
+) -> Result<Vec<ExecutableStep>, NotExecutable> {
+    let exported =
+        exported_steps(operation).map_err(|error| NotExecutable::unported(error.to_string()))?;
+    let operations: Vec<&CoordinateOperation> = exported.iter().map(|step| &**step).collect();
+    let mut steps = Vec::new();
+    for (index, step) in operations.iter().enumerate() {
+        steps.extend(compile_step(
+            step,
+            concatenated_step_position(&operations, index),
+        )?);
+    }
+    Ok(steps)
+}
+
 impl ExecutionPlan {
     pub(crate) fn new(candidate: &CandidateOperation) -> Result<Self, NotExecutable> {
-        let operations = flattened_steps(&candidate.operation);
-        let mut steps = Vec::new();
-        for (index, step) in operations.iter().enumerate() {
-            steps.extend(compile_step(
-                step,
-                concatenated_step_position(&operations, index),
-            )?);
-        }
+        let steps = compiled_exported_steps(&candidate.operation)?;
         let projects_beside_other_units = steps.iter().any(|step| {
             matches!(
                 step,
@@ -1427,6 +1534,20 @@ const PARAMETER_MAP_GRID_BEARING_OF_BIN_GRID_J_AXIS: i32 = 8740;
 const PARAMETER_BIN_NODE_INCREMENT_ON_I_AXIS: i32 = 8741;
 const PARAMETER_BIN_NODE_INCREMENT_ON_J_AXIS: i32 = 8742;
 
+fn refuse_derived_crs_export(crs: &Crs) -> Result<(), NotExecutable> {
+    // crs.cpp DerivedGeodeticCRS::_exportToPROJString raises, and DerivedGeographicCRS::_exportToPROJString raises for a method it does not write
+    let class = match crs {
+        Crs::DerivedGeodetic(_) => "DerivedGeodeticCRS",
+        Crs::DerivedGeographic(derived) if !exports_its_deriving_conversion(derived) => {
+            "DerivedGeographicCRS"
+        }
+        _ => return Ok(()),
+    };
+    Err(NotExecutable::without_proj(format!(
+        "{class} cannot be exported to PROJ string"
+    )))
+}
+
 fn compile_generic(
     method: &MethodCode,
     parameter_values: &[OperationParameterValue],
@@ -1477,10 +1598,15 @@ fn compile_generic(
                 target: geographic_axes(target)?,
             }
         }
-        METHOD_GEOGRAPHIC_GEOCENTRIC => ExecutableStep::GeographicGeocentric {
-            source: GeodeticEnd::new(source)?,
-            target: GeodeticEnd::new(target)?,
-        },
+        METHOD_GEOGRAPHIC_GEOCENTRIC => {
+            // singleoperation.cpp writes the source and target CRSs of this method through their own PROJ string export
+            refuse_derived_crs_export(source)?;
+            refuse_derived_crs_export(target)?;
+            ExecutableStep::GeographicGeocentric {
+                source: GeodeticEnd::new(source)?,
+                target: GeodeticEnd::new(target)?,
+            }
+        }
         METHOD_CHANGE_VERTICAL_UNIT => ExecutableStep::Vertical(vertical::vertical_scale(
             parameter_measure(parameter_values, PARAMETER_UNIT_CONVERSION_SCALAR)?.si_value(),
             method.inverse,
@@ -1639,14 +1765,7 @@ fn affine_3d(
 }
 
 fn conversion_source_end(crs: &Crs) -> Result<ConversionEnd, NotExecutable> {
-    // conversion.cpp Conversion::_exportToPROJString takes the base of a compound CRS's bound first component, but not of a bound CRS
-    let horizontal = match crs {
-        Crs::Compound(compound) => match &compound.components[0] {
-            Crs::Bound(bound) => &*bound.source_crs,
-            first => first,
-        },
-        other => other,
-    };
+    let horizontal = conversion_source_horizontal(crs);
     match horizontal {
         Crs::Geographic(_) => Ok(ConversionEnd::Geographic(geographic_axes(horizontal)?)),
         Crs::Geodetic(geodetic) if geodetic.is_spherical_planetocentric() => {
@@ -1655,10 +1774,14 @@ fn conversion_source_end(crs: &Crs) -> Result<ConversionEnd, NotExecutable> {
         Crs::Projected(projected) => Ok(ConversionEnd::Planar(planar_axes(
             &projected.coordinate_system.axes,
         ))),
-        Crs::DerivedGeographic(derived) => Err(NotExecutable::without_proj(format!(
-            "crs.cpp DerivedGeographicCRS::_exportToPROJString raises for {}",
-            derived.name
-        ))),
+        Crs::DerivedGeographic(_) => {
+            refuse_derived_crs_export(horizontal)?;
+            Ok(ConversionEnd::Planar(UNCHANGED_PLANAR_AXES))
+        }
+        Crs::DerivedGeodetic(derived) if derived.is_spherical_planetocentric() => {
+            refuse_derived_crs_export(horizontal)?;
+            Ok(ConversionEnd::Planar(UNCHANGED_PLANAR_AXES))
+        }
         Crs::Geodetic(_)
         | Crs::Bound(_)
         | Crs::Compound(_)
@@ -3066,14 +3189,11 @@ fn derived_kind(
     base: Crs,
     deriving_conversion: &Conversion,
 ) -> Result<GeographicToCrsKind, NotExecutable> {
-    let deriving_conversion = compile_step(
-        &CoordinateOperation::Conversion {
-            conversion: deriving_conversion.clone(),
-            source_crs: Arc::new(base.clone()),
-            target_crs: Arc::new(crs.clone()),
-        },
-        GridPosition::StepCrs,
-    )?;
+    let deriving_conversion = compiled_exported_steps(&CoordinateOperation::Conversion {
+        conversion: deriving_conversion.clone(),
+        source_crs: Arc::new(base.clone()),
+        target_crs: Arc::new(crs.clone()),
+    })?;
     Ok(GeographicToCrsKind::Derived {
         base: Box::new(GeographicToCrs::new(&base)?),
         deriving_conversion,

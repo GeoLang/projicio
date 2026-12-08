@@ -296,12 +296,99 @@ impl From<GeodeticBaseCrs> for Crs {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum DerivedGeodeticBaseCrs {
+    Geographic(GeographicCrs),
+    Geodetic(GeodeticCrs),
+    DerivedGeographic(DerivedGeographicCrs),
+    DerivedGeodetic(DerivedGeodeticCrs),
+}
+
+impl DerivedGeodeticBaseCrs {
+    pub fn from_crs(crs: Crs) -> Option<Self> {
+        match crs {
+            Crs::Geographic(crs) => Some(Self::Geographic(crs)),
+            Crs::Geodetic(crs) => Some(Self::Geodetic(crs)),
+            Crs::DerivedGeographic(crs) => Some(Self::DerivedGeographic(crs)),
+            Crs::DerivedGeodetic(crs) => Some(Self::DerivedGeodetic(crs)),
+            _ => None,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Geographic(crs) => &crs.name,
+            Self::Geodetic(crs) => &crs.name,
+            Self::DerivedGeographic(crs) => &crs.name,
+            Self::DerivedGeodetic(crs) => &crs.name,
+        }
+    }
+
+    pub fn identifiers(&self) -> &[Identifier] {
+        match self {
+            Self::Geographic(crs) => &crs.identifiers,
+            Self::Geodetic(crs) => &crs.identifiers,
+            Self::DerivedGeographic(crs) => &crs.identifiers,
+            Self::DerivedGeodetic(crs) => &crs.identifiers,
+        }
+    }
+
+    pub fn datum(&self) -> &GeodeticDatum {
+        // crs.cpp builds a derived CRS on its base CRS's datum
+        match self {
+            Self::Geographic(crs) => &crs.datum,
+            Self::Geodetic(crs) => &crs.datum,
+            Self::DerivedGeographic(crs) => crs.base_crs.datum(),
+            Self::DerivedGeodetic(crs) => crs.base_crs.datum(),
+        }
+    }
+
+    pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
+        match (self, other) {
+            (Self::Geographic(crs), Self::Geographic(other_crs)) => {
+                crs.is_equivalent_to(other_crs, criterion)
+            }
+            (Self::Geodetic(crs), Self::Geodetic(other_crs)) if criterion == Criterion::Strict => {
+                crs.is_strictly_equivalent_to(other_crs)
+            }
+            (Self::Geodetic(crs), Self::Geodetic(other_crs)) => crs.is_equivalent_to(other_crs),
+            (Self::DerivedGeographic(crs), Self::DerivedGeographic(other_crs)) => {
+                crs.is_equivalent_to(other_crs, criterion)
+            }
+            (Self::DerivedGeodetic(crs), Self::DerivedGeodetic(other_crs)) => {
+                crs.is_equivalent_to(other_crs, criterion)
+            }
+            _ => false,
+        }
+    }
+}
+
+impl From<GeodeticBaseCrs> for DerivedGeodeticBaseCrs {
+    fn from(crs: GeodeticBaseCrs) -> Self {
+        match crs {
+            GeodeticBaseCrs::Geographic(crs) => Self::Geographic(crs),
+            GeodeticBaseCrs::Geodetic(crs) => Self::Geodetic(crs),
+        }
+    }
+}
+
+impl From<DerivedGeodeticBaseCrs> for Crs {
+    fn from(crs: DerivedGeodeticBaseCrs) -> Self {
+        match crs {
+            DerivedGeodeticBaseCrs::Geographic(crs) => Crs::Geographic(crs),
+            DerivedGeodeticBaseCrs::Geodetic(crs) => Crs::Geodetic(crs),
+            DerivedGeodeticBaseCrs::DerivedGeographic(crs) => Crs::DerivedGeographic(crs),
+            DerivedGeodeticBaseCrs::DerivedGeodetic(crs) => Crs::DerivedGeodetic(crs),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct DerivedGeographicCrs {
     pub name: String,
     pub identifiers: Vec<Identifier>,
     pub remarks: String,
     pub domains: Vec<ObjectDomain>,
-    pub base_crs: Box<GeodeticBaseCrs>,
+    pub base_crs: Box<DerivedGeodeticBaseCrs>,
     pub deriving_conversion: Conversion,
     pub coordinate_system: EllipsoidalCs,
 }
@@ -336,7 +423,7 @@ pub struct DerivedGeodeticCrs {
     pub identifiers: Vec<Identifier>,
     pub remarks: String,
     pub domains: Vec<ObjectDomain>,
-    pub base_crs: Box<GeodeticBaseCrs>,
+    pub base_crs: Box<DerivedGeodeticBaseCrs>,
     pub deriving_conversion: Conversion,
     pub coordinate_system: GeodeticCs,
 }

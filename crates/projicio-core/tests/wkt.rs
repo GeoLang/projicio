@@ -4,7 +4,7 @@ use projicio_core::iso19111::coordinate_system::AxisDirection;
 use projicio_core::iso19111::datum::{EllipsoidShape, GeodeticDatum, VerticalDatum};
 use projicio_core::iso19111::operation::ParameterValue;
 use projicio_core::iso19111::{
-    Criterion, Crs, GeodeticBaseCrs, ProjectedCrs, WktDialect, WktLayout,
+    Criterion, Crs, DerivedGeodeticBaseCrs, GeodeticBaseCrs, ProjectedCrs, WktDialect, WktLayout,
 };
 use projicio_core::{Coord3d, Error, Transform};
 
@@ -986,7 +986,74 @@ fn derived_geodetic_crs_on_basegeodcrs_with_a_geocentric_method_has_a_geocentric
     let Crs::DerivedGeodetic(derived) = crs else {
         panic!("{crs:?}");
     };
-    assert!(matches!(*derived.base_crs, GeodeticBaseCrs::Geodetic(_)));
+    assert!(matches!(
+        *derived.base_crs,
+        DerivedGeodeticBaseCrs::Geodetic(_)
+    ));
+}
+
+// projinfo -o PROJJSON -q of a DerivedGeographicCRS by a GRIB pole rotation on a DerivedGeographicCRS by a netCDF pole rotation,
+// a DerivedGeodeticCRS by Geographic/geocentric conversions on that netCDF one, and a DerivedGeographicCRS by Geographic/geocentric conversions
+// on the DerivedGeodeticCRS of derived_geodetic_crs_geocentric_base.json, written by hand and read back to themselves,
+// then projinfo -o WKT2:2019 and -o WKT2:2015 -q of each, which write the base as a plain BASEGEOGCRS or BASEGEODCRS
+fn derived_crs_on_derived_base_fixtures() -> [DerivedCrsFixture; 3] {
+    [
+        DerivedCrsFixture {
+            name: "derived geographic CRS on a derived geographic base",
+            wkt2_2019: include_str!(
+                "data/wkt/wkt2_2019/derived_geographic_crs_on_derived_geographic_base.wkt"
+            ),
+            wkt2_2015: include_str!(
+                "data/wkt/wkt2_2015/derived_geographic_crs_on_derived_geographic_base.wkt"
+            ),
+            projjson: include_str!(
+                "data/wkt/projjson/derived_geographic_crs_on_derived_geographic_base.json"
+            ),
+        },
+        DerivedCrsFixture {
+            name: "derived geodetic CRS on a derived geographic base",
+            wkt2_2019: include_str!(
+                "data/wkt/wkt2_2019/derived_geodetic_crs_on_derived_geographic_base.wkt"
+            ),
+            wkt2_2015: include_str!(
+                "data/wkt/wkt2_2015/derived_geodetic_crs_on_derived_geographic_base.wkt"
+            ),
+            projjson: include_str!(
+                "data/wkt/projjson/derived_geodetic_crs_on_derived_geographic_base.json"
+            ),
+        },
+        DerivedCrsFixture {
+            name: "derived geographic CRS on a derived geodetic base",
+            wkt2_2019: include_str!(
+                "data/wkt/wkt2_2019/derived_geographic_crs_on_derived_geodetic_base.wkt"
+            ),
+            wkt2_2015: include_str!(
+                "data/wkt/wkt2_2015/derived_geographic_crs_on_derived_geodetic_base.wkt"
+            ),
+            projjson: include_str!(
+                "data/wkt/projjson/derived_geographic_crs_on_derived_geodetic_base.json"
+            ),
+        },
+    ]
+}
+
+#[test]
+fn derived_crs_on_a_derived_base_reads_from_projjson_and_writes_as_projinfo() {
+    for fixture in derived_crs_on_derived_base_fixtures() {
+        let name = fixture.name;
+        let crs = Crs::from_projjson(fixture.projjson).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(crs.to_projjson(), projinfo_text(fixture.projjson), "{name}");
+        assert_eq!(
+            written(name, &crs, WktDialect::Wkt2_2019, WktLayout::MultiLine),
+            projinfo_text(fixture.wkt2_2019),
+            "{name}"
+        );
+        assert_eq!(
+            written(name, &crs, WktDialect::Wkt2_2015, WktLayout::MultiLine),
+            projinfo_text(fixture.wkt2_2015),
+            "{name}"
+        );
+    }
 }
 
 #[test]

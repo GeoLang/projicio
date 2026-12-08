@@ -80,6 +80,8 @@ pub(crate) fn geodetic_datum(crs: &Crs) -> Option<&GeodeticDatum> {
         | Crs::Compound(_)
         | Crs::Engineering(_)
         | Crs::DerivedProjected(_) => None,
+        // proj's createOperations sends a derived CRS through createOperationsDerivedTo, never between geodetic datums
+        Crs::DerivedGeographic(_) | Crs::DerivedGeodetic(_) | Crs::DerivedVertical(_) => None,
     }
 }
 
@@ -109,6 +111,9 @@ pub(crate) fn axis_count(crs: &Crs) -> usize {
         Crs::Compound(compound) => compound.components.iter().map(axis_count).sum(),
         Crs::Engineering(engineering) => engineering.coordinate_system.axes().len(),
         Crs::DerivedProjected(derived) => derived.coordinate_system.axes().len(),
+        Crs::DerivedGeographic(derived) => derived.coordinate_system.axes.len(),
+        Crs::DerivedGeodetic(derived) => derived.coordinate_system.axes.len(),
+        Crs::DerivedVertical(derived) => derived.coordinate_system.axes.len(),
     }
 }
 

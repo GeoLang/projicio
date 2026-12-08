@@ -2508,7 +2508,8 @@ fn select_authority_objects(tables: &EpsgTables) -> AuthorityObjects<'_> {
     );
     let vertical_datums: Vec<&AuthorityVerticalDatumRecord> =
         tables.authority_vertical_datums.values().collect();
-    let coordinate_systems = lookup_all(
+    // proj's factory builds every coordinate system by code, PROJ:ENh included, which no crs uses
+    lookup_all(
         &tables.authority_coordinate_systems,
         &non_epsg_codes(
             coordinate_system_codes,
@@ -2516,6 +2517,8 @@ fn select_authority_objects(tables: &EpsgTables) -> AuthorityObjects<'_> {
         ),
         "coordinate system",
     );
+    let coordinate_systems: Vec<&AuthorityCoordinateSystemRecord> =
+        tables.authority_coordinate_systems.values().collect();
     let conversions = lookup_all(
         &tables.authority_conversions,
         &non_epsg_codes(conversion_codes, &mut epsg_references.conversions),

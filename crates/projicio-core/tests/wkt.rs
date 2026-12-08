@@ -3,7 +3,9 @@ use projicio_core::iso19111::common::UnitOfMeasure;
 use projicio_core::iso19111::coordinate_system::AxisDirection;
 use projicio_core::iso19111::datum::{EllipsoidShape, GeodeticDatum, VerticalDatum};
 use projicio_core::iso19111::operation::ParameterValue;
-use projicio_core::iso19111::{Criterion, Crs, ProjectedCrs, WktDialect, WktLayout};
+use projicio_core::iso19111::{
+    Criterion, Crs, GeodeticBaseCrs, ProjectedCrs, WktDialect, WktLayout,
+};
 use projicio_core::{Coord3d, Error, Transform};
 
 struct Fixture {
@@ -304,8 +306,8 @@ fn wkt2_2019_base_crs_takes_the_registry_coordinate_system_as_projjson_gives_it(
     };
     // proj.db names unit 9122 "degree (supplier to define representation)" and PROJ's createUnitOfMeasure calls it "degree"
     assert_eq!(
-        read.base_crs.coordinate_system,
-        projjson.base_crs.coordinate_system
+        read.base_crs.coordinate_system.axes,
+        projjson.base_crs.coordinate_system.axes
     );
 }
 
@@ -795,10 +797,6 @@ fn proj_wkt2_dynamic_frame_keeps_epoch_model_and_anchor() {
 fn crs_kinds_outside_the_model_raise_naming_the_kind() {
     let cases = [
         (
-            "VERTCRS[\"x\",BASEVERTCRS[\"y\",VDATUM[\"z\"]]]",
-            "DerivedVerticalCRS",
-        ),
-        (
             "ENGCRS[\"x\",BASEENGCRS[\"y\",EDATUM[\"z\"]]]",
             "DerivedEngineeringCRS",
         ),
@@ -917,6 +915,132 @@ fn base_projected_crs_without_cs_takes_the_cs_of_the_registered_crs_of_its_name(
     assert_eq!(
         written(name, &crs, WktDialect::Wkt2_2019, WktLayout::MultiLine),
         projinfo_text(DERIVED_PROJECTED_GAUSS_KRUGER_WKT2)
+    );
+}
+
+struct DerivedCrsFixture {
+    name: &'static str,
+    wkt2_2019: &'static str,
+    wkt2_2015: &'static str,
+    projjson: &'static str,
+}
+
+// projinfo -o WKT2:2019, -o WKT2:2015 and -o PROJJSON -q of the DerivedGeographicCRS of PROJ's test_io.cpp DerivedGeographicCRS_WKT2_2019,
+// the DerivedGeodeticCRS of DerivedGeodeticCRS_where_base_is_geocentric, both read back to themselves,
+// and of projinfo's WKT2:2019 of urn:ogc:def:crs,crs:EPSG::5714,cs:EPSG::6498,coordinateOperation:EPSG::7812
+fn derived_crs_fixtures() -> [DerivedCrsFixture; 3] {
+    [
+        DerivedCrsFixture {
+            name: "derived geographic CRS",
+            wkt2_2019: include_str!("data/wkt/wkt2_2019/derived_geographic_crs_atlantic_pole.wkt"),
+            wkt2_2015: include_str!("data/wkt/wkt2_2015/derived_geographic_crs_atlantic_pole.wkt"),
+            projjson: include_str!("data/wkt/projjson/derived_geographic_crs_atlantic_pole.json"),
+        },
+        DerivedCrsFixture {
+            name: "derived geodetic CRS",
+            wkt2_2019: include_str!("data/wkt/wkt2_2019/derived_geodetic_crs_geocentric_base.wkt"),
+            wkt2_2015: include_str!("data/wkt/wkt2_2015/derived_geodetic_crs_geocentric_base.wkt"),
+            projjson: include_str!("data/wkt/projjson/derived_geodetic_crs_geocentric_base.json"),
+        },
+        DerivedCrsFixture {
+            name: "derived vertical CRS",
+            wkt2_2019: include_str!("data/wkt/wkt2_2019/derived_vertical_crs_msl_depth.wkt"),
+            wkt2_2015: include_str!("data/wkt/wkt2_2015/derived_vertical_crs_msl_depth.wkt"),
+            projjson: include_str!("data/wkt/projjson/derived_vertical_crs_msl_depth.json"),
+        },
+    ]
+}
+
+#[test]
+fn derived_geographic_geodetic_and_vertical_crs_read_and_write_as_projinfo() {
+    for fixture in derived_crs_fixtures() {
+        let name = fixture.name;
+        let from_wkt = parse_wkt(name, fixture.wkt2_2019);
+        assert_eq!(
+            written(name, &from_wkt, WktDialect::Wkt2_2019, WktLayout::MultiLine),
+            projinfo_text(fixture.wkt2_2019),
+            "{name}"
+        );
+        assert_eq!(
+            written(name, &from_wkt, WktDialect::Wkt2_2015, WktLayout::MultiLine),
+            projinfo_text(fixture.wkt2_2015),
+            "{name}"
+        );
+        assert_eq!(
+            from_wkt.to_projjson(),
+            projinfo_text(fixture.projjson),
+            "{name}"
+        );
+        let from_projjson = Crs::from_projjson(fixture.projjson).unwrap();
+        assert!(
+            from_projjson.is_equivalent_to(&from_wkt, Criterion::Strict),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn derived_geodetic_crs_on_basegeodcrs_with_a_geocentric_method_has_a_geocentric_base() {
+    let crs = parse_wkt(
+        "derived geodetic CRS",
+        include_str!("data/wkt/wkt2_2019/derived_geodetic_crs_geocentric_base.wkt"),
+    );
+    // projinfo -o PROJJSON gives the base CRS of derived_geodetic_crs_geocentric_base.wkt the type GeodeticCRS
+    let Crs::DerivedGeodetic(derived) = crs else {
+        panic!("{crs:?}");
+    };
+    assert!(matches!(*derived.base_crs, GeodeticBaseCrs::Geodetic(_)));
+}
+
+#[test]
+fn derived_geographic_and_geodetic_crs_are_written_in_wkt2_only() {
+    // projinfo -o WKT1:GDAL and -o WKT1:ESRI fail with these messages
+    for (fixture, message) in derived_crs_fixtures().iter().zip([
+        "DerivedGeographicCRS can only be exported to WKT2",
+        "DerivedGeodeticCRS can only be exported to WKT2",
+    ]) {
+        let crs = parse_wkt(fixture.name, fixture.wkt2_2019);
+        for dialect in [WktDialect::Wkt1Gdal, WktDialect::Wkt1Esri] {
+            let refused = crs.to_wkt(dialect, WktLayout::MultiLine);
+            assert!(
+                matches!(&refused, Err(Error::UnsupportedWkt(refusal)) if refusal == message),
+                "{dialect:?}: {refused:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn derived_vertical_crs_by_height_depth_reversal_is_written_as_a_vertical_crs_in_wkt1() {
+    let crs = parse_wkt(
+        "derived vertical CRS",
+        include_str!("data/wkt/wkt2_2019/derived_vertical_crs_msl_depth.wkt"),
+    );
+    // projinfo -o WKT1:GDAL -q of derived_vertical_crs_msl_depth.wkt
+    assert_eq!(
+        written(
+            "derived vertical CRS",
+            &crs,
+            WktDialect::Wkt1Gdal,
+            WktLayout::MultiLine
+        ),
+        projinfo_text(include_str!(
+            "data/wkt/wkt1_gdal/derived_vertical_crs_msl_depth.wkt"
+        ))
+    );
+}
+
+#[test]
+fn derived_vertical_crs_by_another_method_is_written_in_wkt2_only() {
+    // the DerivedVerticalCRS of PROJ's test_io.cpp DerivedVerticalCRS, which projinfo -o WKT1:GDAL refuses with this message
+    let crs = parse_wkt(
+        "derived vertical CRS",
+        r#"VERTCRS["Derived vertCRS",BASEVERTCRS["ODN height",VDATUM["Ordnance Datum Newlyn"]],DERIVINGCONVERSION["unknown",METHOD["PROJ unimplemented"],PARAMETER["foo",1,LENGTHUNIT["metre",1,ID["EPSG",9001]]]],CS[vertical,1],AXIS["gravity-related height (H)",up,LENGTHUNIT["metre",1,ID["EPSG",9001]]]]"#,
+    );
+    let refused = crs.to_wkt(WktDialect::Wkt1Gdal, WktLayout::MultiLine);
+    assert!(
+        matches!(&refused, Err(Error::UnsupportedWkt(message)) if message == "DerivedVerticalCRS can only be exported to WKT2"),
+        "{refused:?}"
     );
 }
 

@@ -143,6 +143,7 @@ fn promote_geographic_to_3d(
         deprecated: false,
         datum: geographic.datum.clone(),
         coordinate_system: EllipsoidalCs {
+            identifiers: Vec::new(),
             axes: vec![axes[0].clone(), axes[1].clone(), vertical_axis.clone()],
         },
         coordinate_system_is_implicit: false,
@@ -170,6 +171,7 @@ fn promote_to_3d_with_axis(crs: &Crs, vertical_axis: &CoordinateSystemAxis) -> C
                 )),
                 conversion: projected.conversion.clone(),
                 coordinate_system: CartesianCs {
+                    identifiers: Vec::new(),
                     axes: vec![axes[0].clone(), axes[1].clone(), vertical_axis.clone()],
                 },
                 coordinate_system_is_implicit: false,
@@ -201,6 +203,7 @@ fn demote_geographic_to_2d(geographic: &GeographicCrs) -> GeographicCrs {
         deprecated: false,
         datum: geographic.datum.clone(),
         coordinate_system: EllipsoidalCs {
+            identifiers: Vec::new(),
             axes: vec![axes[0].clone(), axes[1].clone()],
         },
         coordinate_system_is_implicit: false,
@@ -223,6 +226,7 @@ pub(in crate::operation_factory) fn demote_to_2d(crs: &Crs) -> Crs {
                 base_crs: Box::new(demote_geographic_to_2d(&projected.base_crs)),
                 conversion: projected.conversion.clone(),
                 coordinate_system: CartesianCs {
+                    identifiers: Vec::new(),
                     axes: vec![axes[0].clone(), axes[1].clone()],
                 },
                 coordinate_system_is_implicit: false,
@@ -240,9 +244,11 @@ fn geodetic_datum_name(crs: &Crs) -> Option<String> {
         Crs::Geographic(_) | Crs::Geodetic(_) => geodetic_datum(crs).map(datum_name),
         Crs::Projected(projected) => Some(datum_name(&projected.base_crs.datum)),
         Crs::DerivedProjected(derived) => Some(datum_name(&derived.base_crs.base_crs.datum)),
+        Crs::DerivedGeographic(derived) => Some(datum_name(derived.base_crs.datum())),
+        Crs::DerivedGeodetic(derived) => Some(datum_name(derived.base_crs.datum())),
         Crs::Bound(bound) => geodetic_datum_name(&bound.source_crs),
         Crs::Compound(compound) => compound.components.first().and_then(geodetic_datum_name),
-        Crs::Vertical(_) | Crs::Engineering(_) => None,
+        Crs::Vertical(_) | Crs::Engineering(_) | Crs::DerivedVertical(_) => None,
     }
 }
 

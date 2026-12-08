@@ -83,8 +83,12 @@ impl Crs {
                 })
                 .collect()),
             Self::Bound(crs) => identify_bound(crs, authority),
-            // PROJ's EngineeringCRS and DerivedProjectedCRS inherit CRS::_identify, which returns an empty list
-            Self::Engineering(_) | Self::DerivedProjected(_) => Ok(Vec::new()),
+            // PROJ's EngineeringCRS and DerivedProjectedCRS inherit CRS::_identify, and the other derived CRSs call it, which returns an empty list
+            Self::Engineering(_)
+            | Self::DerivedProjected(_)
+            | Self::DerivedGeographic(_)
+            | Self::DerivedGeodetic(_)
+            | Self::DerivedVertical(_) => Ok(Vec::new()),
         }
     }
 }
@@ -141,7 +145,10 @@ fn identify_bound(
             | Crs::Vertical(_)
             | Crs::Compound(_)
             | Crs::Engineering(_)
-            | Crs::DerivedProjected(_) => continue,
+            | Crs::DerivedProjected(_)
+            | Crs::DerivedGeographic(_)
+            | Crs::DerivedGeodetic(_)
+            | Crs::DerivedVertical(_) => continue,
         };
         let operations = create_operations(&geodetic, &wgs84, &context)?;
         match operation_matching(&candidate.crs, &operations, &reference)? {

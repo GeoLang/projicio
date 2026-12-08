@@ -11,7 +11,7 @@ use crate::horizontal_shift_grid::{
     vertical_grid_transformation_from_epsg_method,
 };
 use crate::iso19111::coordinate_operation::PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE;
-use crate::iso19111::coordinate_system::AxisDirection;
+use crate::iso19111::coordinate_system::{AxisDirection, VerticalCs};
 use crate::iso19111::method_and_parameter_codes::{
     PARAMETER_GEOID_HEIGHT, PARAMETER_ORDINATE_1_EVAL_POINT, PARAMETER_ORDINATE_2_EVAL_POINT,
     PARAMETER_VERTICAL_OFFSET,
@@ -104,8 +104,8 @@ pub(super) struct VerticalAxis {
     down: bool,
 }
 
-pub(super) fn vertical_axis(crs: &VerticalCrs) -> VerticalAxis {
-    let axis = &crs.coordinate_system.axes[0];
+pub(super) fn vertical_axis(coordinate_system: &VerticalCs) -> VerticalAxis {
+    let axis = &coordinate_system.axes[0];
     VerticalAxis {
         metres_per_unit: axis.unit.conversion_to_si,
         down: axis.direction == AxisDirection::Down,
@@ -276,15 +276,25 @@ pub(super) fn vertical_scale(factor: f64, inverse: bool) -> Result<VerticalStep,
     })
 }
 
+fn vertical_coordinate_system(crs: &Crs) -> Option<&VerticalCs> {
+    // proj's DerivedVerticalCRS is a VerticalCRS
+    match crs {
+        Crs::Vertical(vertical) => Some(&vertical.coordinate_system),
+        Crs::DerivedVertical(derived) => Some(&derived.coordinate_system),
+        _ => None,
+    }
+}
+
 pub(super) fn vertical_unit_change_from_crs(
     method: &MethodCode,
     source: &Crs,
     target: &Crs,
 ) -> Result<VerticalStep, NotExecutable> {
     let (forward_source, forward_target) = method.forward(source, target);
-    let (Crs::Vertical(source_vertical), Crs::Vertical(target_vertical)) =
-        (forward_source, forward_target)
-    else {
+    let (Some(source_vertical), Some(target_vertical)) = (
+        vertical_coordinate_system(forward_source),
+        vertical_coordinate_system(forward_target),
+    ) else {
         return Err(NotExecutable::without_proj(format!(
             "conversion.cpp exports Change of Vertical Unit without a factor only between two vertical CRSs, not {} and {}",
             forward_source.name(),
@@ -338,9 +348,9 @@ pub(super) fn vertical_offset(
     let (source_vertical, target_vertical) =
         vertical_pair(forward_source, forward_target, "Vertical Offset")?;
     let offset = LinearOffset {
-        metres_per_source_unit: vertical_axis(source_vertical).metres_per_unit,
+        metres_per_source_unit: vertical_axis(&source_vertical.coordinate_system).metres_per_unit,
         offset: parameter_measure(parameter_values, PARAMETER_VERTICAL_OFFSET)?.si_value(),
-        metres_per_target_unit: vertical_axis(target_vertical).metres_per_unit,
+        metres_per_target_unit: vertical_axis(&target_vertical.coordinate_system).metres_per_unit,
     };
     Ok(VerticalStep::Offset(offset.directed(method.inverse)))
 }
@@ -366,7 +376,7 @@ pub(super) fn constant_geoid_height(
     let offset = LinearOffset {
         metres_per_source_unit: 1.0,
         offset: -parameter_measure(parameter_values, PARAMETER_GEOID_HEIGHT)?.si_value(),
-        metres_per_target_unit: vertical_axis(target_vertical).metres_per_unit,
+        metres_per_target_unit: vertical_axis(&target_vertical.coordinate_system).metres_per_unit,
     };
     Ok(VerticalStep::Offset(offset.directed(method.inverse)))
 }
@@ -395,8 +405,8 @@ pub(super) fn vertical_offset_and_slope(
     let one_minus_es_sine_squared = 1.0 - eccentricity_squared * (sine_origin * sine_origin);
     let offset = SlopedOffset {
         position: position.resolve(HorizontalPosition::LONGITUDE_LATITUDE_DEGREES)?,
-        metres_per_source_unit: vertical_axis(source_vertical).metres_per_unit,
-        metres_per_target_unit: vertical_axis(target_vertical).metres_per_unit,
+        metres_per_source_unit: vertical_axis(&source_vertical.coordinate_system).metres_per_unit,
+        metres_per_target_unit: vertical_axis(&target_vertical.coordinate_system).metres_per_unit,
         latitude_origin,
         longitude_origin: si(PARAMETER_ORDINATE_2_EVAL_POINT)?,
         offset: si(PARAMETER_VERTICAL_OFFSET)?,
@@ -435,7 +445,7 @@ pub(super) fn vertical_grid(
         // singleoperation.cpp reverses the height for a depth target whatever the method
         (
             HorizontalPosition::from_geographic_axes(&source_axes),
-            vertical_axis(target_vertical).down,
+            vertical_axis(&target_vertical.coordinate_system).down,
         )
     };
     let position = position.resolve(step_position)?;

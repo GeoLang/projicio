@@ -8,7 +8,7 @@ use crate::iso19111::coordinate_operation::{
 };
 use crate::iso19111::coordinate_system::{CoordinateSystemAxis, Meridian};
 use crate::iso19111::crs::{
-    BoundCrs, CompoundCrs, Criterion, Crs, DerivedProjectedCrs, EngineeringCrs, GeodeticCrs,
+    BoundCrs, CompoundCrs, Criterion, Crs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs,
     GeographicCrs, GeoidModel, ProjectedCrs, VerticalCrs,
 };
 use crate::iso19111::datum::{
@@ -489,8 +489,14 @@ fn write_axis(f: &mut Formatter, axis: &CoordinateSystemAxis) {
     });
 }
 
-fn write_coordinate_system(f: &mut Formatter, subtype: &str, axes: &[CoordinateSystemAxis]) {
-    f.object(Some("CoordinateSystem"), false, |f| {
+fn write_coordinate_system(
+    f: &mut Formatter,
+    subtype: &str,
+    identifiers: &[Identifier],
+    axes: &[CoordinateSystemAxis],
+) {
+    // CoordinateSystem::_exportToJSON
+    f.object(Some("CoordinateSystem"), !identifiers.is_empty(), |f| {
         f.key_string("subtype", subtype);
         f.writer.add_key("axis");
         f.array(|f| {
@@ -499,6 +505,9 @@ fn write_coordinate_system(f: &mut Formatter, subtype: &str, axes: &[CoordinateS
                 write_axis(f, axis);
             }
         });
+        if f.output_id() {
+            write_ids(f, identifiers);
+        }
     });
 }
 
@@ -510,6 +519,7 @@ struct GeodeticCrsParts<'a> {
     domains: &'a [ObjectDomain],
     datum: &'a GeodeticDatum,
     coordinate_system_subtype: &'a str,
+    coordinate_system_identifiers: &'a [Identifier],
     axes: &'a [CoordinateSystemAxis],
 }
 
@@ -529,7 +539,12 @@ fn write_geodetic_crs_parts(f: &mut Formatter, crs: &GeodeticCrsParts) {
         }
         f.writer.add_key("coordinate_system");
         f.omit_type_in_immediate_child = true;
-        write_coordinate_system(f, crs.coordinate_system_subtype, crs.axes);
+        write_coordinate_system(
+            f,
+            crs.coordinate_system_subtype,
+            crs.coordinate_system_identifiers,
+            crs.axes,
+        );
         if let GeodeticDatum::ReferenceFrame(frame) = crs.datum {
             write_deformation_model(f, frame.dynamic.as_ref());
         }
@@ -558,6 +573,7 @@ fn write_geographic_crs(f: &mut Formatter, crs: &GeographicCrs) {
             domains: &crs.domains,
             datum: &crs.datum,
             coordinate_system_subtype: "ellipsoidal",
+            coordinate_system_identifiers: &crs.coordinate_system.identifiers,
             axes: &crs.coordinate_system.axes,
         },
     );
@@ -574,6 +590,7 @@ fn write_geodetic_crs(f: &mut Formatter, crs: &GeodeticCrs) {
             domains: &crs.domains,
             datum: &crs.datum,
             coordinate_system_subtype: "Cartesian",
+            coordinate_system_identifiers: &crs.coordinate_system.identifiers,
             axes: &crs.coordinate_system.axes,
         },
     );
@@ -668,7 +685,12 @@ fn write_projected_crs(f: &mut Formatter, crs: &ProjectedCrs) {
         write_conversion(f, &crs.conversion);
         f.writer.add_key("coordinate_system");
         f.omit_type_in_immediate_child = true;
-        write_coordinate_system(f, "Cartesian", &crs.coordinate_system.axes);
+        write_coordinate_system(
+            f,
+            "Cartesian",
+            &crs.coordinate_system.identifiers,
+            &crs.coordinate_system.axes,
+        );
         write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
     });
 }
@@ -777,7 +799,12 @@ fn write_vertical_crs(f: &mut Formatter, crs: &VerticalCrs) {
         }
         f.writer.add_key("coordinate_system");
         f.omit_type_in_immediate_child = true;
-        write_coordinate_system(f, "vertical", &crs.coordinate_system.axes);
+        write_coordinate_system(
+            f,
+            "vertical",
+            &crs.coordinate_system.identifiers,
+            &crs.coordinate_system.axes,
+        );
         match crs.geoid_models.as_slice() {
             [] => {}
             [model] => {
@@ -841,34 +868,55 @@ fn write_engineering_crs(f: &mut Formatter, crs: &EngineeringCrs) {
         write_coordinate_system(
             f,
             crs.coordinate_system.wkt2_type(),
+            crs.coordinate_system.identifiers(),
             crs.coordinate_system.axes(),
         );
         write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
     });
 }
 
-fn write_derived_projected_crs(f: &mut Formatter, crs: &DerivedProjectedCrs) {
+struct DerivedCrsParts<'a> {
+    object_type: &'a str,
+    name: &'a str,
+    identifiers: &'a [Identifier],
+    remarks: &'a str,
+    domains: &'a [ObjectDomain],
+    deriving_conversion: &'a Conversion,
+    coordinate_system_subtype: &'a str,
+    coordinate_system_identifiers: &'a [Identifier],
+    axes: &'a [CoordinateSystemAxis],
+}
+
+fn write_derived_crs(
+    f: &mut Formatter,
+    crs: &DerivedCrsParts,
+    write_base_crs: impl FnOnce(&mut Formatter),
+) {
     // DerivedCRS::_exportToJSON
-    f.object(
-        Some("DerivedProjectedCRS"),
-        !crs.identifiers.is_empty(),
-        |f| {
-            f.name_or_unnamed(&crs.name);
-            f.writer.add_key("base_crs");
-            write_projected_crs(f, &crs.base_crs);
-            f.writer.add_key("conversion");
-            f.omit_type_in_immediate_child = true;
-            write_conversion(f, &crs.deriving_conversion);
-            f.writer.add_key("coordinate_system");
-            f.omit_type_in_immediate_child = true;
-            write_coordinate_system(
-                f,
-                crs.coordinate_system.wkt2_type(),
-                crs.coordinate_system.axes(),
-            );
-            write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
-        },
-    );
+    f.object(Some(crs.object_type), !crs.identifiers.is_empty(), |f| {
+        f.name_or_unnamed(crs.name);
+        f.writer.add_key("base_crs");
+        write_base_crs(f);
+        f.writer.add_key("conversion");
+        f.omit_type_in_immediate_child = true;
+        write_conversion(f, crs.deriving_conversion);
+        f.writer.add_key("coordinate_system");
+        f.omit_type_in_immediate_child = true;
+        write_coordinate_system(
+            f,
+            crs.coordinate_system_subtype,
+            crs.coordinate_system_identifiers,
+            crs.axes,
+        );
+        write_usage(f, crs.domains, crs.identifiers, crs.remarks);
+    });
+}
+
+fn write_geodetic_base_crs(f: &mut Formatter, crs: &GeodeticBaseCrs) {
+    match crs {
+        GeodeticBaseCrs::Geographic(crs) => write_geographic_crs(f, crs),
+        GeodeticBaseCrs::Geodetic(crs) => write_geodetic_crs(f, crs),
+    }
 }
 
 fn write_crs(f: &mut Formatter, crs: &Crs) {
@@ -880,7 +928,66 @@ fn write_crs(f: &mut Formatter, crs: &Crs) {
         Crs::Vertical(crs) => write_vertical_crs(f, crs),
         Crs::Compound(crs) => write_compound_crs(f, crs),
         Crs::Engineering(crs) => write_engineering_crs(f, crs),
-        Crs::DerivedProjected(crs) => write_derived_projected_crs(f, crs),
+        Crs::DerivedProjected(crs) => write_derived_crs(
+            f,
+            &DerivedCrsParts {
+                object_type: "DerivedProjectedCRS",
+                name: &crs.name,
+                identifiers: &crs.identifiers,
+                remarks: &crs.remarks,
+                domains: &crs.domains,
+                deriving_conversion: &crs.deriving_conversion,
+                coordinate_system_subtype: crs.coordinate_system.wkt2_type(),
+                coordinate_system_identifiers: crs.coordinate_system.identifiers(),
+                axes: crs.coordinate_system.axes(),
+            },
+            |f| write_projected_crs(f, &crs.base_crs),
+        ),
+        Crs::DerivedGeographic(crs) => write_derived_crs(
+            f,
+            &DerivedCrsParts {
+                object_type: "DerivedGeographicCRS",
+                name: &crs.name,
+                identifiers: &crs.identifiers,
+                remarks: &crs.remarks,
+                domains: &crs.domains,
+                deriving_conversion: &crs.deriving_conversion,
+                coordinate_system_subtype: "ellipsoidal",
+                coordinate_system_identifiers: &crs.coordinate_system.identifiers,
+                axes: &crs.coordinate_system.axes,
+            },
+            |f| write_geodetic_base_crs(f, &crs.base_crs),
+        ),
+        Crs::DerivedGeodetic(crs) => write_derived_crs(
+            f,
+            &DerivedCrsParts {
+                object_type: "DerivedGeodeticCRS",
+                name: &crs.name,
+                identifiers: &crs.identifiers,
+                remarks: &crs.remarks,
+                domains: &crs.domains,
+                deriving_conversion: &crs.deriving_conversion,
+                coordinate_system_subtype: "Cartesian",
+                coordinate_system_identifiers: &crs.coordinate_system.identifiers,
+                axes: &crs.coordinate_system.axes,
+            },
+            |f| write_geodetic_base_crs(f, &crs.base_crs),
+        ),
+        Crs::DerivedVertical(crs) => write_derived_crs(
+            f,
+            &DerivedCrsParts {
+                object_type: "DerivedVerticalCRS",
+                name: &crs.name,
+                identifiers: &crs.identifiers,
+                remarks: &crs.remarks,
+                domains: &crs.domains,
+                deriving_conversion: &crs.deriving_conversion,
+                coordinate_system_subtype: "vertical",
+                coordinate_system_identifiers: &crs.coordinate_system.identifiers,
+                axes: &crs.coordinate_system.axes,
+            },
+            |f| write_vertical_crs(f, &crs.base_crs),
+        ),
     }
 }
 

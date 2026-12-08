@@ -38,7 +38,8 @@ use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, Meridian,
 };
 use crate::iso19111::crs::{
-    BoundCrs, CompoundCrs, Criterion, Crs, DerivedProjectedCrs, EngineeringCrs, GeodeticCrs,
+    BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticCrs, DerivedGeographicCrs,
+    DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs,
     GeographicCrs, ProjectedCrs, VerticalCrs, Wkt1CompoundForm,
 };
 use crate::iso19111::crs_proj_string::{crs_export_datum_parameters, projected_unit_parameter};
@@ -49,7 +50,8 @@ use crate::iso19111::datum::{
 use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameTable, objects_named};
 use crate::iso19111::metadata::{Identifier, is_equivalent_name};
 use crate::iso19111::method_and_parameter_codes::{
-    METHOD_NADCON, METHOD_NTV2, METHOD_VERTICAL_OFFSET_AND_SLOPE,
+    METHOD_CHANGE_VERTICAL_UNIT, METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR,
+    METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_NADCON, METHOD_NTV2, METHOD_VERTICAL_OFFSET_AND_SLOPE,
     PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
 };
 use crate::iso19111::operation::{
@@ -103,6 +105,9 @@ fn write_crs(f: &mut Formatter, crs: &Crs) -> Result<(), Error> {
         Crs::Compound(crs) => write_compound_crs(f, crs),
         Crs::Engineering(crs) => write_engineering_crs(f, crs),
         Crs::DerivedProjected(crs) => write_derived_projected_crs(f, crs),
+        Crs::DerivedGeographic(crs) => write_derived_geographic_crs(f, crs),
+        Crs::DerivedGeodetic(crs) => write_derived_geodetic_crs(f, crs),
+        Crs::DerivedVertical(crs) => write_derived_vertical_crs(f, crs),
     }
 }
 
@@ -879,7 +884,8 @@ fn write_geographic_crs(f: &mut Formatter, crs: &GeographicCrs) -> Result<(), Er
 }
 
 struct ConversionContext<'a> {
-    base_crs: &'a GeographicCrs,
+    // conversion.cpp reads the ellipsoid of the source CRS only when it is geodetic
+    base_ellipsoid: Option<&'a Ellipsoid>,
     projected_crs_name: &'a str,
 }
 
@@ -1163,9 +1169,11 @@ fn write_conversion(
     let wkt2 = f.is_wkt2();
     let mut method_name = conversion.method.name.as_str();
     let mut method_code = method_epsg_code(&conversion.method);
-    let base_ellipsoid = context.base_crs.datum.ellipsoid();
+    let base_ellipsoid = context.base_ellipsoid;
 
-    if !wkt2 && f.use_esri_dialect && method_code == METHOD_MERCATOR_VARIANT_A {
+    if let (false, true, METHOD_MERCATOR_VARIANT_A, Some(base_ellipsoid)) =
+        (wkt2, f.use_esri_dialect, method_code, base_ellipsoid)
+    {
         if let Some(equivalent) =
             conversion.convert_to_other_method(base_ellipsoid, METHOD_MERCATOR_VARIANT_B)
         {
@@ -1195,7 +1203,10 @@ fn write_conversion(
         None
     };
 
-    if !wkt2 && method_code == METHOD_MERCATOR_SPHERICAL && base_ellipsoid.is_sphere() {
+    if !wkt2
+        && method_code == METHOD_MERCATOR_SPHERICAL
+        && base_ellipsoid.is_some_and(Ellipsoid::is_sphere)
+    {
         method_name = "Mercator (variant A)";
         method_code = METHOD_MERCATOR_VARIANT_A;
         if !f.use_esri_dialect {
@@ -1469,6 +1480,7 @@ pub(super) fn demoted_geographic_crs(crs: &GeographicCrs) -> GeographicCrs {
         deprecated: false,
         datum: crs.datum.clone(),
         coordinate_system: EllipsoidalCs {
+            identifiers: Vec::new(),
             axes: horizontal_axes.to_vec(),
         },
         coordinate_system_is_implicit: false,
@@ -1487,6 +1499,7 @@ pub(in crate::iso19111) fn demoted_projected_crs(crs: &ProjectedCrs) -> Projecte
         base_crs: Box::new(demoted_geographic_crs(&crs.base_crs)),
         conversion: crs.conversion.clone(),
         coordinate_system: CartesianCs {
+            identifiers: Vec::new(),
             axes: crs.coordinate_system.axes[..2].to_vec(),
         },
         coordinate_system_is_implicit: false,
@@ -1632,7 +1645,7 @@ fn write_projected_crs(f: &mut Formatter, crs: &ProjectedCrs) -> Result<(), Erro
     f.push_axis_linear_unit(&axes[0].unit);
     f.push_axis_angular_unit(&base.coordinate_system.axes[0].unit);
     let context = ConversionContext {
-        base_crs: base,
+        base_ellipsoid: Some(base.datum.ellipsoid()),
         projected_crs_name: &crs.name,
     };
     let result = write_conversion(f, &crs.conversion, &context);
@@ -1650,6 +1663,17 @@ fn write_projected_crs(f: &mut Formatter, crs: &ProjectedCrs) -> Result<(), Erro
     write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
     f.end_node();
     Ok(())
+}
+
+fn write_deriving_conversion(
+    f: &mut Formatter,
+    conversion: &Conversion,
+    context: &ConversionContext,
+) -> Result<(), Error> {
+    f.use_deriving_conversion = true;
+    let result = write_conversion(f, conversion, context);
+    f.use_deriving_conversion = false;
+    result
 }
 
 fn write_derived_projected_crs(f: &mut Formatter, crs: &DerivedProjectedCrs) -> Result<(), Error> {
@@ -1673,7 +1697,7 @@ fn write_derived_projected_crs(f: &mut Formatter, crs: &DerivedProjectedCrs) -> 
     write_prime_meridian(f, prime_meridian_of(&base_geographic.datum));
     f.end_node();
     let context = ConversionContext {
-        base_crs: base_geographic,
+        base_ellipsoid: Some(base_geographic.datum.ellipsoid()),
         projected_crs_name: &base.name,
     };
     write_conversion(f, &base.conversion, &context)?;
@@ -1695,20 +1719,182 @@ fn write_derived_projected_crs(f: &mut Formatter, crs: &DerivedProjectedCrs) -> 
     }
     f.end_node();
 
-    f.use_deriving_conversion = true;
     let context = ConversionContext {
-        base_crs: base_geographic,
+        base_ellipsoid: Some(base_geographic.datum.ellipsoid()),
         projected_crs_name: &crs.name,
     };
-    let result = write_conversion(f, &crs.deriving_conversion, &context);
-    f.use_deriving_conversion = false;
-    result?;
+    write_deriving_conversion(f, &crs.deriving_conversion, &context)?;
 
     write_coordinate_system(
         f,
         crs.coordinate_system.wkt2_type(),
         crs.coordinate_system.axes(),
     );
+    write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
+    f.end_node();
+    Ok(())
+}
+
+struct DerivedGeodeticCrsParts<'a> {
+    name: &'a str,
+    identifiers: &'a [Identifier],
+    remarks: &'a str,
+    domains: &'a [ObjectDomain],
+    base_crs: &'a GeodeticBaseCrs,
+    deriving_conversion: &'a Conversion,
+    coordinate_system_wkt2_type: &'a str,
+    axes: &'a [CoordinateSystemAxis],
+}
+
+fn write_derived_crs_on_geodetic_base(
+    f: &mut Formatter,
+    keyword: &str,
+    crs: &DerivedGeodeticCrsParts,
+) -> Result<(), Error> {
+    // DerivedGeographicCRS::_exportToWKT and DerivedGeodeticCRS::_exportToWKT
+    f.start_node(keyword, !crs.identifiers.is_empty());
+    f.add_quoted_string(crs.name);
+    let base = crs.base_crs;
+    let base_keyword = match base {
+        GeodeticBaseCrs::Geographic(_) if f.use_2019_keywords => "BASEGEOGCRS",
+        GeodeticBaseCrs::Geographic(_) | GeodeticBaseCrs::Geodetic(_) => "BASEGEODCRS",
+    };
+    f.start_node(base_keyword, !base.identifiers().is_empty());
+    f.add_quoted_string(base.name());
+    write_datum(f, base.datum());
+    write_prime_meridian(f, prime_meridian_of(base.datum()));
+    if f.use_2019_keywords {
+        write_ids(f, base.identifiers());
+    }
+    f.end_node();
+    let context = ConversionContext {
+        base_ellipsoid: Some(base.datum().ellipsoid()),
+        projected_crs_name: crs.name,
+    };
+    write_deriving_conversion(f, crs.deriving_conversion, &context)?;
+    write_coordinate_system(f, crs.coordinate_system_wkt2_type, crs.axes);
+    write_usage(f, crs.domains, crs.identifiers, crs.remarks);
+    f.end_node();
+    Ok(())
+}
+
+fn write_derived_geographic_crs(
+    f: &mut Formatter,
+    crs: &DerivedGeographicCrs,
+) -> Result<(), Error> {
+    if !f.is_wkt2() {
+        return Err(formatting_error(
+            "DerivedGeographicCRS can only be exported to WKT2",
+        ));
+    }
+    let keyword = if f.use_2019_keywords {
+        "GEOGCRS"
+    } else {
+        "GEODCRS"
+    };
+    write_derived_crs_on_geodetic_base(
+        f,
+        keyword,
+        &DerivedGeodeticCrsParts {
+            name: &crs.name,
+            identifiers: &crs.identifiers,
+            remarks: &crs.remarks,
+            domains: &crs.domains,
+            base_crs: &crs.base_crs,
+            deriving_conversion: &crs.deriving_conversion,
+            coordinate_system_wkt2_type: "ellipsoidal",
+            axes: &crs.coordinate_system.axes,
+        },
+    )
+}
+
+fn write_derived_geodetic_crs(f: &mut Formatter, crs: &DerivedGeodeticCrs) -> Result<(), Error> {
+    if !f.is_wkt2() {
+        return Err(formatting_error(
+            "DerivedGeodeticCRS can only be exported to WKT2",
+        ));
+    }
+    write_derived_crs_on_geodetic_base(
+        f,
+        "GEODCRS",
+        &DerivedGeodeticCrsParts {
+            name: &crs.name,
+            identifiers: &crs.identifiers,
+            remarks: &crs.remarks,
+            domains: &crs.domains,
+            base_crs: &crs.base_crs,
+            deriving_conversion: &crs.deriving_conversion,
+            coordinate_system_wkt2_type: "Cartesian",
+            axes: &crs.coordinate_system.axes,
+        },
+    )
+}
+
+fn write_vertical_datum(f: &mut Formatter, datum: &VerticalDatum) {
+    // VerticalCRS::exportDatumOrDatumEnsembleToWkt
+    match datum {
+        VerticalDatum::ReferenceFrame(frame)
+            if f.use_esri_dialect && frame.wkt1_datum_type == WKT1_ELLIPSOIDAL =>
+        {
+            write_esri_ellipsoidal_height_datum(f, frame);
+        }
+        VerticalDatum::ReferenceFrame(frame) => write_vertical_reference_frame(f, frame),
+        VerticalDatum::Ensemble(ensemble) if f.is_wkt2() && f.use_2019_keywords => {
+            write_ensemble_2019(f, ensemble, None);
+        }
+        VerticalDatum::Ensemble(ensemble) => {
+            write_vertical_reference_frame(f, &ensemble.as_datum());
+        }
+    }
+}
+
+fn write_derived_vertical_crs(f: &mut Formatter, crs: &DerivedVerticalCrs) -> Result<(), Error> {
+    // DerivedVerticalCRS::_exportToWKT
+    if !f.is_wkt2() {
+        let unit_change_or_reversal = matches!(
+            method_epsg_code(&crs.deriving_conversion.method),
+            METHOD_CHANGE_VERTICAL_UNIT
+                | METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR
+                | METHOD_HEIGHT_DEPTH_REVERSAL
+        );
+        if !unit_change_or_reversal {
+            return Err(formatting_error(
+                "DerivedVerticalCRS can only be exported to WKT2",
+            ));
+        }
+        return write_vertical_crs(
+            f,
+            &VerticalCrs {
+                name: crs.name.clone(),
+                identifiers: crs.identifiers.clone(),
+                remarks: crs.remarks.clone(),
+                domains: crs.domains.clone(),
+                datum: crs.base_crs.datum.clone(),
+                coordinate_system: crs.coordinate_system.clone(),
+                geoid_models: Vec::new(),
+            },
+        );
+    }
+    // DerivedCRS::baseExportToWKT
+    f.start_node("VERTCRS", !crs.identifiers.is_empty());
+    f.add_quoted_string(&crs.name);
+    let base = &crs.base_crs;
+    f.start_node(
+        "BASEVERTCRS",
+        f.use_2019_keywords && !base.identifiers.is_empty(),
+    );
+    f.add_quoted_string(&base.name);
+    write_vertical_datum(f, &base.datum);
+    if f.use_2019_keywords {
+        write_ids(f, &base.identifiers);
+    }
+    f.end_node();
+    let context = ConversionContext {
+        base_ellipsoid: None,
+        projected_crs_name: &crs.name,
+    };
+    write_deriving_conversion(f, &crs.deriving_conversion, &context)?;
+    write_coordinate_system(f, "vertical", &crs.coordinate_system.axes);
     write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
     f.end_node();
     Ok(())
@@ -1875,20 +2061,7 @@ fn write_vertical_crs(f: &mut Formatter, crs: &VerticalCrs) -> Result<(), Error>
         crs.name.clone()
     };
     f.add_quoted_string(&name);
-    match &crs.datum {
-        VerticalDatum::ReferenceFrame(frame)
-            if f.use_esri_dialect && frame.wkt1_datum_type == WKT1_ELLIPSOIDAL =>
-        {
-            write_esri_ellipsoidal_height_datum(f, frame);
-        }
-        VerticalDatum::ReferenceFrame(frame) => write_vertical_reference_frame(f, frame),
-        VerticalDatum::Ensemble(ensemble) if wkt2 && f.use_2019_keywords => {
-            write_ensemble_2019(f, ensemble, None);
-        }
-        VerticalDatum::Ensemble(ensemble) => {
-            write_vertical_reference_frame(f, &ensemble.as_datum());
-        }
-    }
+    write_vertical_datum(f, &crs.datum);
     let axes = &crs.coordinate_system.axes;
     if f.use_esri_dialect {
         let direction = if axes[0].direction == AxisDirection::Up {

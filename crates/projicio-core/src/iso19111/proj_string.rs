@@ -1430,7 +1430,10 @@ fn geographic_crs(
         domains: Vec::new(),
         deprecated: false,
         datum: GeodeticDatum::ReferenceFrame(Arc::new(datum)),
-        coordinate_system: EllipsoidalCs { axes },
+        coordinate_system: EllipsoidalCs {
+            identifiers: Vec::new(),
+            axes,
+        },
         coordinate_system_is_implicit: true,
         wkt1_compound_form: None,
     })
@@ -1977,7 +1980,7 @@ fn projected_crs(step: &Step, title: &str) -> Result<(ProjectedCrs, bool), Error
                 .any(|prefix| conversion.method.name.starts_with(prefix));
             if rotates_geographic {
                 return Err(unsupported(format!(
-                    "{} makes a derived geographic CRS, which projicio's model has no type for",
+                    "the derived geographic CRS {} makes is not ported",
                     conversion.method.name
                 )));
             }
@@ -2007,7 +2010,10 @@ fn projected_crs(step: &Step, title: &str) -> Result<(ProjectedCrs, bool), Error
     if let Some(height) = base.coordinate_system.axes.get(2) {
         axes.push(height.clone());
     }
-    let coordinate_system = CartesianCs { axes };
+    let coordinate_system = CartesianCs {
+        identifiers: Vec::new(),
+        axes,
+    };
     if let Some(name) = choice.web_mercator_name {
         // createPseudoMercator
         let conversion = conversion_from_method_code(

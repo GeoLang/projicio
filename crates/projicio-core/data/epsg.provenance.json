@@ -17,14 +17,14 @@
   },
   "output": {
     "file_name": "epsg.bin",
-    "byte_len": 2589310,
-    "sha256": "sha256:155dc1eec9293f64fb46a07e501ccc27d2db6b3342fd3a01129f0a34db11ad48"
+    "byte_len": 2589443,
+    "sha256": "sha256:1d583ea4a8242ccad52bd4fac5e5eeb93661e8029b6e59cf6fcd8c5acca4d542"
   },
   "counts": {
     "crs": 8004,
     "extents": 3489,
     "datum_aliases": 1975,
-    "strings": 27957,
+    "strings": 27962,
     "units_of_measure": 44,
     "ellipsoids": 53,
     "prime_meridians": 14,
@@ -41,12 +41,12 @@
     "non_geodetic_operations": 931,
     "grid_alternatives": 438,
     "supersessions": 391,
-    "authority_units_of_measure": 0,
+    "authority_units_of_measure": 2,
     "authority_ellipsoids": 377,
     "authority_prime_meridians": 98,
     "authority_geodetic_datums": 566,
     "authority_vertical_datums": 289,
-    "authority_coordinate_systems": 6,
+    "authority_coordinate_systems": 9,
     "authority_conversions": 1601,
     "authority_crs": 5929,
     "authority_extents": 506,

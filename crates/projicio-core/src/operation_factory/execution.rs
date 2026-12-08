@@ -225,8 +225,11 @@ enum CrsCoordinates {
 }
 
 fn geographic_axes(crs: &Crs) -> Result<GeographicAxes, NotExecutable> {
-    let geographic = match crs {
-        Crs::Geographic(geographic) => geographic,
+    let (axes, datum) = match crs {
+        Crs::Geographic(geographic) => (&geographic.coordinate_system.axes, &geographic.datum),
+        Crs::DerivedGeographic(derived) => {
+            (&derived.coordinate_system.axes, derived.base_crs.datum())
+        }
         Crs::Bound(bound) => return geographic_axes(&bound.source_crs),
         // singleoperation.cpp extractGeographicCRSIfGeographicCRSOrEquivalent, where the vertical value passes untouched
         Crs::Compound(compound) => return geographic_axes(&compound.components[0]),
@@ -234,14 +237,15 @@ fn geographic_axes(crs: &Crs) -> Result<GeographicAxes, NotExecutable> {
         | Crs::Projected(_)
         | Crs::Vertical(_)
         | Crs::Engineering(_)
-        | Crs::DerivedProjected(_) => {
+        | Crs::DerivedProjected(_)
+        | Crs::DerivedGeodetic(_)
+        | Crs::DerivedVertical(_) => {
             return Err(NotExecutable::unported(format!(
                 "{} is not a geographic CRS",
                 crs.name()
             )));
         }
     };
-    let axes = &geographic.coordinate_system.axes;
     let latitude_first = match (axes[0].direction, axes[1].direction) {
         (AxisDirection::North, AxisDirection::East) => true,
         (AxisDirection::East, AxisDirection::North) => false,
@@ -254,7 +258,6 @@ fn geographic_axes(crs: &Crs) -> Result<GeographicAxes, NotExecutable> {
             )));
         }
     };
-    let datum = &geographic.datum;
     Ok(GeographicAxes {
         latitude_first,
         radians_per_unit: axes[0].unit.conversion_to_si,
@@ -305,12 +308,17 @@ fn planar_axes(axes: &[CoordinateSystemAxis]) -> PlanarAxes {
 
 fn crs_coordinates(crs: &Crs) -> Result<CrsCoordinates, NotExecutable> {
     match crs {
-        Crs::Geographic(_) => Ok(CrsCoordinates::Geographic(geographic_axes(crs)?)),
+        Crs::Geographic(_) | Crs::DerivedGeographic(_) => {
+            Ok(CrsCoordinates::Geographic(geographic_axes(crs)?))
+        }
         Crs::Projected(projected) => Ok(CrsCoordinates::Planar(planar_axes(
             &projected.coordinate_system.axes,
         ))),
         Crs::Geodetic(geodetic) => Ok(CrsCoordinates::Geocentric {
             metres_per_unit: geodetic.coordinate_system.axes[0].unit.conversion_to_si,
+        }),
+        Crs::DerivedGeodetic(derived) => Ok(CrsCoordinates::Geocentric {
+            metres_per_unit: derived.coordinate_system.axes[0].unit.conversion_to_si,
         }),
         Crs::Bound(bound) => crs_coordinates(&bound.source_crs),
         // proj exports a step retagged with a compound CRS through its horizontal CRS
@@ -318,10 +326,9 @@ fn crs_coordinates(crs: &Crs) -> Result<CrsCoordinates, NotExecutable> {
         Crs::DerivedProjected(derived) => Ok(CrsCoordinates::Planar(planar_axes(
             derived.coordinate_system.axes(),
         ))),
-        Crs::Vertical(_) | Crs::Engineering(_) => Err(NotExecutable::unported(format!(
-            "{} is not a geodetic or projected CRS",
-            crs.name()
-        ))),
+        Crs::Vertical(_) | Crs::Engineering(_) | Crs::DerivedVertical(_) => Err(
+            NotExecutable::unported(format!("{} is not a geodetic or projected CRS", crs.name())),
+        ),
     }
 }
 
@@ -1420,7 +1427,7 @@ fn affine_3d_conversion_source_axes(crs: &Crs) -> Result<PlanarAxes, NotExecutab
     };
     match horizontal {
         Crs::Projected(projected) => Ok(planar_axes(&projected.coordinate_system.axes)),
-        Crs::Geographic(_) => Err(NotExecutable::unported(format!(
+        Crs::Geographic(_) | Crs::DerivedGeographic(_) => Err(NotExecutable::unported(format!(
             "the geographic unit conversion and axis swap PROJ writes ahead of a 3D affine conversion from {} are not ported",
             crs.name()
         ))),
@@ -1429,7 +1436,9 @@ fn affine_3d_conversion_source_axes(crs: &Crs) -> Result<PlanarAxes, NotExecutab
         | Crs::Compound(_)
         | Crs::Vertical(_)
         | Crs::Engineering(_)
-        | Crs::DerivedProjected(_) => Ok(UNCHANGED_PLANAR_AXES),
+        | Crs::DerivedProjected(_)
+        | Crs::DerivedGeodetic(_)
+        | Crs::DerivedVertical(_) => Ok(UNCHANGED_PLANAR_AXES),
     }
 }
 
@@ -1441,9 +1450,14 @@ fn affine_3d_conversion_target_axes(crs: &Crs) -> Result<PlanarAxes, NotExecutab
     };
     match horizontal {
         Crs::DerivedProjected(derived) => Ok(planar_axes(derived.coordinate_system.axes())),
-        Crs::Vertical(_) | Crs::Engineering(_) => Ok(UNCHANGED_PLANAR_AXES),
+        Crs::Vertical(_) | Crs::Engineering(_) | Crs::DerivedVertical(_) => {
+            Ok(UNCHANGED_PLANAR_AXES)
+        }
         Crs::Bound(bound)
-            if matches!(&*bound.source_crs, Crs::Vertical(_) | Crs::Engineering(_)) =>
+            if matches!(
+                &*bound.source_crs,
+                Crs::Vertical(_) | Crs::Engineering(_) | Crs::DerivedVertical(_)
+            ) =>
         {
             Ok(UNCHANGED_PLANAR_AXES)
         }
@@ -1451,7 +1465,9 @@ fn affine_3d_conversion_target_axes(crs: &Crs) -> Result<PlanarAxes, NotExecutab
         | Crs::Geodetic(_)
         | Crs::Projected(_)
         | Crs::Bound(_)
-        | Crs::Compound(_) => Err(NotExecutable::unported(format!(
+        | Crs::Compound(_)
+        | Crs::DerivedGeographic(_)
+        | Crs::DerivedGeodetic(_) => Err(NotExecutable::unported(format!(
             "the ellipsoid PROJ appends to a 3D affine conversion to {} is not ported",
             crs.name()
         ))),
@@ -2713,7 +2729,14 @@ fn horizontal_vertical_step_keys(
 
 fn crs_key(crs: &Crs) -> Option<String> {
     match crs {
-        Crs::Vertical(vertical) => Some(format!("{:?}", vertical::vertical_axis(vertical))),
+        Crs::Vertical(vertical) => Some(format!(
+            "{:?}",
+            vertical::vertical_axis(&vertical.coordinate_system)
+        )),
+        Crs::DerivedVertical(derived) => Some(format!(
+            "{:?}",
+            vertical::vertical_axis(&derived.coordinate_system)
+        )),
         Crs::Compound(compound) => {
             let components: Option<Vec<String>> = compound.components.iter().map(crs_key).collect();
             Some(components?.join("+"))
@@ -2742,11 +2765,30 @@ enum GeographicToCrsKind {
         metres_per_unit: f64,
         conversion: GeocentricConversion,
     },
-    // crs_to_crs.cpp create_operation_to_geog_crs runs createOperationsDerivedTo, through the base projected CRS and then the deriving conversion
-    DerivedProjected {
+    // crs_to_crs.cpp create_operation_to_geog_crs runs createOperationsDerivedTo, through the base CRS and then the deriving conversion
+    Derived {
         base: Box<GeographicToCrs>,
         deriving_conversion: Vec<ExecutableStep>,
     },
+}
+
+fn derived_kind(
+    crs: &Crs,
+    base: Crs,
+    deriving_conversion: &Conversion,
+) -> Result<GeographicToCrsKind, NotExecutable> {
+    let deriving_conversion = compile_step(
+        &CoordinateOperation::Conversion {
+            conversion: deriving_conversion.clone(),
+            source_crs: Arc::new(base.clone()),
+            target_crs: Arc::new(crs.clone()),
+        },
+        GridPosition::StepCrs,
+    )?;
+    Ok(GeographicToCrsKind::Derived {
+        base: Box::new(GeographicToCrs::new(&base)?),
+        deriving_conversion,
+    })
 }
 
 impl GeographicToCrs {
@@ -2798,20 +2840,21 @@ impl GeographicToCrs {
                     crs.name()
                 )));
             }
-            Crs::DerivedProjected(derived) => {
-                let base = Crs::Projected((*derived.base_crs).clone());
-                let deriving_conversion = compile_step(
-                    &CoordinateOperation::Conversion {
-                        conversion: derived.deriving_conversion.clone(),
-                        source_crs: Arc::new(base.clone()),
-                        target_crs: Arc::new(crs.clone()),
-                    },
-                    GridPosition::StepCrs,
-                )?;
-                GeographicToCrsKind::DerivedProjected {
-                    base: Box::new(GeographicToCrs::new(&base)?),
-                    deriving_conversion,
-                }
+            Crs::DerivedProjected(derived) => derived_kind(
+                crs,
+                Crs::Projected((*derived.base_crs).clone()),
+                &derived.deriving_conversion,
+            )?,
+            Crs::DerivedGeographic(derived) => derived_kind(
+                crs,
+                Crs::from((*derived.base_crs).clone()),
+                &derived.deriving_conversion,
+            )?,
+            Crs::DerivedGeodetic(_) | Crs::DerivedVertical(_) => {
+                return Err(NotExecutable::unported(format!(
+                    "placing an area of use in the derived CRS {} is not ported",
+                    crs.name()
+                )));
             }
         };
         Ok(GeographicToCrs {
@@ -2864,7 +2907,7 @@ impl GeographicToCrs {
                 Some([x, y])
             }
             GeographicToCrsKind::Geocentric { .. } => Some([longitude, latitude]),
-            GeographicToCrsKind::DerivedProjected {
+            GeographicToCrsKind::Derived {
                 base,
                 deriving_conversion,
             } => {
@@ -2891,7 +2934,7 @@ impl GeographicToCrs {
             }
             GeographicToCrsKind::Geographic(_)
             | GeographicToCrsKind::Projected { .. }
-            | GeographicToCrsKind::DerivedProjected { .. } => [native[0], native[1]],
+            | GeographicToCrsKind::Derived { .. } => [native[0], native[1]],
         }
     }
 }

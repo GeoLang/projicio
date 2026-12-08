@@ -487,15 +487,17 @@ impl CoordinateOperation {
 
 fn crs_qualifier(crs: &Crs) -> &'static str {
     match crs {
-        Crs::Geodetic(_) => " (geocentric)",
+        Crs::Geodetic(_) | Crs::DerivedGeodetic(_) => " (geocentric)",
         Crs::Geographic(geographic) if geographic.coordinate_system.axes.len() == 2 => " (geog2D)",
-        Crs::Geographic(_) => " (geog3D)",
+        Crs::DerivedGeographic(derived) if derived.coordinate_system.axes.len() == 2 => " (geog2D)",
+        Crs::Geographic(_) | Crs::DerivedGeographic(_) => " (geog3D)",
         Crs::Projected(_)
         | Crs::Bound(_)
         | Crs::Vertical(_)
         | Crs::Compound(_)
         | Crs::Engineering(_)
-        | Crs::DerivedProjected(_) => "",
+        | Crs::DerivedProjected(_)
+        | Crs::DerivedVertical(_) => "",
     }
 }
 

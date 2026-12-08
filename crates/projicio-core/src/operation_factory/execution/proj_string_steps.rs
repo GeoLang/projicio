@@ -2049,6 +2049,8 @@ fn ellipsoids_of<'a>(crs: &'a Crs, ellipsoids: &mut Vec<&'a DatumEllipsoid>) {
         Crs::DerivedProjected(derived) => {
             ellipsoids.push(derived.base_crs.base_crs.datum.ellipsoid())
         }
+        Crs::DerivedGeographic(derived) => ellipsoids.push(derived.base_crs.datum().ellipsoid()),
+        Crs::DerivedGeodetic(derived) => ellipsoids.push(derived.base_crs.datum().ellipsoid()),
         Crs::Bound(bound) => {
             ellipsoids_of(&bound.source_crs, ellipsoids);
             ellipsoids_of(&bound.target_crs, ellipsoids);
@@ -2058,7 +2060,7 @@ fn ellipsoids_of<'a>(crs: &'a Crs, ellipsoids: &mut Vec<&'a DatumEllipsoid>) {
                 ellipsoids_of(component, ellipsoids);
             }
         }
-        Crs::Vertical(_) | Crs::Engineering(_) => {}
+        Crs::Vertical(_) | Crs::Engineering(_) | Crs::DerivedVertical(_) => {}
     }
 }
 

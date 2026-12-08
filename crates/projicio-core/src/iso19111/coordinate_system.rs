@@ -179,12 +179,14 @@ pub enum AxisOrder {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EllipsoidalCs {
+    pub identifiers: Vec<Identifier>,
     pub axes: Vec<CoordinateSystemAxis>,
 }
 
 impl EllipsoidalCs {
     pub fn latitude_longitude(unit: &UnitOfMeasure) -> Self {
         Self {
+            identifiers: Vec::new(),
             axes: vec![
                 CoordinateSystemAxis::latitude_north(unit),
                 CoordinateSystemAxis::longitude_east(unit),
@@ -194,6 +196,7 @@ impl EllipsoidalCs {
 
     pub fn longitude_latitude(unit: &UnitOfMeasure) -> Self {
         Self {
+            identifiers: Vec::new(),
             axes: vec![
                 CoordinateSystemAxis::longitude_east(unit),
                 CoordinateSystemAxis::latitude_north(unit),
@@ -206,6 +209,7 @@ impl EllipsoidalCs {
         linear_unit: &UnitOfMeasure,
     ) -> Self {
         Self {
+            identifiers: Vec::new(),
             axes: vec![
                 CoordinateSystemAxis::latitude_north(angular_unit),
                 CoordinateSystemAxis::longitude_east(angular_unit),
@@ -219,6 +223,7 @@ impl EllipsoidalCs {
         linear_unit: &UnitOfMeasure,
     ) -> Self {
         Self {
+            identifiers: Vec::new(),
             axes: vec![
                 CoordinateSystemAxis::longitude_east(angular_unit),
                 CoordinateSystemAxis::latitude_north(angular_unit),
@@ -253,6 +258,7 @@ impl EllipsoidalCs {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CartesianCs {
+    pub identifiers: Vec<Identifier>,
     pub axes: Vec<CoordinateSystemAxis>,
 }
 
@@ -268,6 +274,7 @@ impl CartesianCs {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct VerticalCs {
+    pub identifiers: Vec<Identifier>,
     pub axes: Vec<CoordinateSystemAxis>,
 }
 
@@ -275,6 +282,7 @@ impl VerticalCs {
     pub fn gravity_related_height(unit: &UnitOfMeasure) -> Self {
         // VerticalCS::createGravityRelatedHeight
         Self {
+            identifiers: Vec::new(),
             axes: vec![CoordinateSystemAxis::new(
                 "Gravity-related height",
                 "H",
@@ -295,6 +303,7 @@ impl VerticalCs {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OrdinalCs {
+    pub identifiers: Vec<Identifier>,
     pub axes: Vec<CoordinateSystemAxis>,
 }
 
@@ -313,6 +322,15 @@ impl CoordinateSystem {
             Self::Cartesian(cs) => &cs.axes,
             Self::Vertical(cs) => &cs.axes,
             Self::Ordinal(cs) => &cs.axes,
+        }
+    }
+
+    pub fn identifiers(&self) -> &[Identifier] {
+        match self {
+            Self::Ellipsoidal(cs) => &cs.identifiers,
+            Self::Cartesian(cs) => &cs.identifiers,
+            Self::Vertical(cs) => &cs.identifiers,
+            Self::Ordinal(cs) => &cs.identifiers,
         }
     }
 

@@ -25,8 +25,9 @@ use super::coordinate_system::{
     VerticalCs,
 };
 use super::crs::{
-    CompoundCrs, Criterion, Crs, DerivedProjectedCrs, EngineeringCrs, GeodeticCrs, GeographicCrs,
-    ProjectedCrs, VerticalCrs,
+    CompoundCrs, Criterion, Crs, DerivedGeodeticCrs, DerivedGeographicCrs, DerivedProjectedCrs,
+    DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, ProjectedCrs,
+    VerticalCrs,
 };
 use super::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
@@ -65,7 +66,8 @@ use super::projjson::proj_to_string;
 use super::utm_zone_conversion;
 use super::wkt::{
     conversion_from_method_code, conversion_from_method_name,
-    create_compound_crs_named_by_components, easting_northing, wgs84_geographic_crs,
+    create_compound_crs_named_by_components, easting_northing, method_epsg_code,
+    wgs84_geographic_crs,
 };
 use crate::operation_factory::{CandidateOperation, concatenate};
 use crate::registry::{
@@ -571,15 +573,22 @@ fn coordinate_system_from(
         ))
     };
     let horizontal_axis_count = matches!(axes.len(), 2 | 3);
+    let identifiers = object_identifiers(code);
     match kind {
         CoordinateSystemKind::Ellipsoidal if horizontal_axis_count => {
-            Ok(CoordinateSystem::Ellipsoidal(EllipsoidalCs { axes }))
+            Ok(CoordinateSystem::Ellipsoidal(EllipsoidalCs {
+                identifiers,
+                axes,
+            }))
         }
         CoordinateSystemKind::Cartesian if horizontal_axis_count => {
-            Ok(CoordinateSystem::Cartesian(CartesianCs { axes }))
+            Ok(CoordinateSystem::Cartesian(CartesianCs {
+                identifiers,
+                axes,
+            }))
         }
         CoordinateSystemKind::Vertical if axes.len() == 1 => {
-            Ok(CoordinateSystem::Vertical(VerticalCs { axes }))
+            Ok(CoordinateSystem::Vertical(VerticalCs { identifiers, axes }))
         }
         CoordinateSystemKind::Ellipsoidal => invalid_axis_count("EllipsoidalCS"),
         CoordinateSystemKind::Cartesian => invalid_axis_count("CartesianCS"),
@@ -1783,6 +1792,28 @@ fn derived_crs_from_combined_urn(
                 wkt1_compound_form: None,
             }))
         }
+        (Crs::Geographic(base), CoordinateSystem::Ellipsoidal(coordinate_system)) => {
+            Ok(Crs::DerivedGeographic(DerivedGeographicCrs {
+                name,
+                identifiers: Vec::new(),
+                remarks: String::new(),
+                domains: Vec::new(),
+                base_crs: Box::new(GeodeticBaseCrs::Geographic(base)),
+                deriving_conversion: conversion,
+                coordinate_system,
+            }))
+        }
+        (Crs::Geodetic(base), CoordinateSystem::Cartesian(coordinate_system)) => {
+            Ok(Crs::DerivedGeodetic(DerivedGeodeticCrs {
+                name,
+                identifiers: Vec::new(),
+                remarks: String::new(),
+                domains: Vec::new(),
+                base_crs: Box::new(GeodeticBaseCrs::Geodetic(base)),
+                deriving_conversion: conversion,
+                coordinate_system,
+            }))
+        }
         (Crs::Projected(base), coordinate_system) => {
             Ok(Crs::DerivedProjected(DerivedProjectedCrs {
                 name,
@@ -1794,13 +1825,50 @@ fn derived_crs_from_combined_urn(
                 coordinate_system,
             }))
         }
-        // TODO: io.cpp builds a DerivedGeographicCRS, DerivedGeodeticCRS or DerivedVerticalCRS here, which projicio's model has no type for
-        (Crs::Geographic(_), CoordinateSystem::Ellipsoidal(_))
-        | (Crs::Geodetic(_), CoordinateSystem::Cartesian(_))
-        | (Crs::Vertical(_), CoordinateSystem::Vertical(_)) => Err(Error::UnsupportedCrs(format!(
-            "{urn}: the derived geographic, geodetic and vertical CRSs of OGC 07-092r2 7.5.4 are not ported"
-        ))),
+        (Crs::Vertical(base), CoordinateSystem::Vertical(coordinate_system)) => {
+            let name = derived_vertical_crs_name(&base.name, &conversion, &coordinate_system)
+                .unwrap_or(name);
+            Ok(Crs::DerivedVertical(DerivedVerticalCrs {
+                name,
+                identifiers: Vec::new(),
+                remarks: String::new(),
+                domains: Vec::new(),
+                base_crs: Box::new(base),
+                deriving_conversion: conversion,
+                coordinate_system,
+            }))
+        }
         _ => Err(unsupported_combination()),
+    }
+}
+
+fn derived_vertical_crs_name(
+    base_name: &str,
+    conversion: &Conversion,
+    coordinate_system: &VerticalCs,
+) -> Option<String> {
+    // io.cpp createFromUserInput renames a derived vertical CRS by unit or by height and depth, and keeps base / conversion otherwise
+    let (stem, unit_suffix) = [" (ft)", " (ftUS)"]
+        .into_iter()
+        .find_map(|suffix| Some((base_name.strip_suffix(suffix)?, suffix)))
+        .unwrap_or((base_name, ""));
+    match method_epsg_code(&conversion.method) {
+        METHOD_CHANGE_VERTICAL_UNIT | METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR => {
+            match coordinate_system.axes[0].unit.name.as_str() {
+                "metre" => Some(stem.to_string()),
+                "foot" => Some(format!("{stem} (ft)")),
+                "US survey foot" => Some(format!("{stem} (ftUS)")),
+                _ => None,
+            }
+        }
+        METHOD_HEIGHT_DEPTH_REVERSAL => {
+            if let Some(stem) = stem.strip_suffix(" height") {
+                return Some(format!("{stem} depth{unit_suffix}"));
+            }
+            let stem = stem.strip_suffix(" depth")?;
+            Some(format!("{stem} height{unit_suffix}"))
+        }
+        _ => None,
     }
 }
 
@@ -2547,7 +2615,10 @@ fn conversion_matches_projected(conversion: &Conversion, crs: &Crs) -> bool {
         | Crs::Vertical(_)
         | Crs::Compound(_)
         | Crs::Engineering(_)
-        | Crs::DerivedProjected(_) => false,
+        | Crs::DerivedProjected(_)
+        | Crs::DerivedGeographic(_)
+        | Crs::DerivedGeodetic(_)
+        | Crs::DerivedVertical(_) => false,
     }
 }
 
@@ -2567,6 +2638,7 @@ fn depth_crs_of_height_crs(crs: &Crs) -> Option<Crs> {
         domains: Vec::new(),
         datum: vertical.datum.clone(),
         coordinate_system: VerticalCs {
+            identifiers: Vec::new(),
             axes: vec![CoordinateSystemAxis {
                 name: "Gravity-related depth".to_string(),
                 identifiers: Vec::new(),

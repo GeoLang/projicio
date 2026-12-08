@@ -2111,6 +2111,7 @@ fn cartesian_axes(kind: &AxesKind, unit: &UnitOfMeasure) -> CartesianCs {
     match kind {
         AxesKind::EastingNorthing => easting_northing(unit),
         AxesKind::WestingSouthing => CartesianCs {
+            identifiers: Vec::new(),
             axes: vec![
                 axis("Easting", "Y", AxisDirection::West, unit),
                 axis("Northing", "X", AxisDirection::South, unit),
@@ -2592,10 +2593,12 @@ impl Crs {
                 for axis in &mut epsg_projected.coordinate_system.axes {
                     axis.unit = state.linear_unit.clone();
                 }
+                epsg_projected.coordinate_system.identifiers.clear();
             }
             if geographic_3d {
                 let height_unit = geographic.coordinate_system.axes[2].unit.clone();
                 epsg_projected.base_crs = Box::new(geographic.clone());
+                epsg_projected.coordinate_system.identifiers.clear();
                 epsg_projected.coordinate_system.axes.push(
                     crate::iso19111::coordinate_system::CoordinateSystemAxis::ellipsoidal_height_up(
                         &height_unit,

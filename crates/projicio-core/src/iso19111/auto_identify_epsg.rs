@@ -402,7 +402,10 @@ impl Crs {
             Crs::Geodetic(_)
             | Crs::Vertical(_)
             | Crs::Engineering(_)
-            | Crs::DerivedProjected(_) => self.clone(),
+            | Crs::DerivedProjected(_)
+            | Crs::DerivedGeographic(_)
+            | Crs::DerivedGeodetic(_)
+            | Crs::DerivedVertical(_) => self.clone(),
         })
     }
 }

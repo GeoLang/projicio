@@ -32,7 +32,8 @@ pub use coordinate_operation::{
     ProjBasedOperation, ProjStringOperation, VerticalHorizontalCrs,
 };
 pub use crs::{
-    BoundCrs, CompoundCrs, Criterion, Crs, DerivedProjectedCrs, EngineeringCrs, GeodeticCrs,
+    BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticCrs, DerivedGeographicCrs,
+    DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs,
     GeographicCrs, GeoidModel, ProjectedCrs, VerticalCrs,
 };
 pub use geotiff_reader::{GeoKey, GeoKeyDirectory, GeoKeyValue};

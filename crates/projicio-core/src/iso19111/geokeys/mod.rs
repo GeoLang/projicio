@@ -146,6 +146,9 @@ fn axis_count(crs: &Crs) -> usize {
         Crs::Vertical(crs) => crs.coordinate_system.axes.len(),
         Crs::Engineering(crs) => crs.coordinate_system.axes().len(),
         Crs::DerivedProjected(crs) => crs.coordinate_system.axes().len(),
+        Crs::DerivedGeographic(crs) => crs.coordinate_system.axes.len(),
+        Crs::DerivedGeodetic(crs) => crs.coordinate_system.axes.len(),
+        Crs::DerivedVertical(crs) => crs.coordinate_system.axes.len(),
         Crs::Bound(crs) => axis_count(&crs.source_crs),
         Crs::Compound(crs) => crs.components.iter().map(axis_count).sum(),
     }

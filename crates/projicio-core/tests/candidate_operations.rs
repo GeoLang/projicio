@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 use projicio_core::Error;
 use projicio_core::iso19111::authority_factory::{
-    create_coordinate_reference_system, create_coordinate_reference_system_of,
+    create_coordinate_reference_system, create_coordinate_reference_system_from_urn,
+    create_coordinate_reference_system_of,
 };
 use projicio_core::iso19111::{CompoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs};
 use projicio_core::operation_factory::{
@@ -1954,4 +1955,54 @@ fn derived_projected_crs_by_a_3d_affine_conversion_converts_both_crs_units_and_a
         ],
         METRE_TOLERANCE,
     );
+}
+
+fn crs_of_urn(urn: &str) -> Crs {
+    create_coordinate_reference_system_from_urn(urn).unwrap_or_else(|e| panic!("{urn}: {e}"))
+}
+
+#[test]
+fn derived_vertical_crs_runs_the_inverse_of_its_deriving_conversion_to_its_base_as_proj() {
+    let feet =
+        crs_of_urn("urn:ogc:def:crs,crs:EPSG::5703,cs:EPSG::6497,coordinateOperation:EPSG::7813");
+    let operation = only_operation(&feet, &crs(5703));
+    // projinfo 9.9.0 -s <urn> -t EPSG:5703 -o PROJ --single-line -q
+    assert_eq!(operation.name(), "Inverse of Vertical Axis Unit Conversion");
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=unitconvert +z_in=us-ft +z_out=m"
+    );
+    // echo 0 0 10 | cs2cs 9.9.0 -f %.9f <urn> EPSG:5703
+    assert_within(
+        operation.convert([0.0, 0.0, 10.0]).unwrap(),
+        [0.0, 0.0, 3.048_006_096],
+        METRE_TOLERANCE,
+    );
+    let depth =
+        crs_of_urn("urn:ogc:def:crs,crs:EPSG::5714,cs:EPSG::6498,coordinateOperation:EPSG::7812");
+    let operation = only_operation(&depth, &crs(5714));
+    // projinfo 9.9.0 -s <urn> -t EPSG:5714 -o PROJ --single-line -q, and --summary gives the identifier
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        "+proj=axisswap +order=1,2,-3"
+    );
+    let identifier = &operation.operation().identifiers()[0];
+    assert_eq!(
+        (identifier.code_space.as_str(), identifier.code.as_str()),
+        ("INVERSE(EPSG)", "7812")
+    );
+}
+
+#[test]
+fn derived_geographic_crs_chains_the_inverse_of_its_deriving_conversion_with_its_base_operations_as_proj()
+ {
+    let derived =
+        crs_of_urn("urn:ogc:def:crs,crs:EPSG::4326,cs:EPSG::6422,coordinateOperation:EPSG::16031");
+    // projinfo 9.9.0 -s <urn> -t EPSG:4258 --summary
+    assert_eq!(
+        only_operation(&derived, &crs(4258)).name(),
+        "Inverse of UTM zone 31N + Inverse of ETRS89 to WGS 84 (1)"
+    );
+    // projinfo 9.9.0 -s EPSG:4326 -t <urn> --summary
+    assert_eq!(only_operation(&crs(4326), &derived).name(), "UTM zone 31N");
 }

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "DerivedVerticalCRS",
+  "name": "MSL depth",
+  "base_crs": {
+    "type": "VerticalCRS",
+    "name": "MSL height",
+    "datum": {
+      "type": "VerticalReferenceFrame",
+      "name": "Mean Sea Level"
+    },
+    "coordinate_system": {
+      "subtype": "vertical",
+      "axis": [
+        {
+          "name": "Gravity-related height",
+          "abbreviation": "H",
+          "direction": "up",
+          "unit": "metre"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 5714
+    }
+  },
+  "conversion": {
+    "name": "Height <> Depth Conversion",
+    "method": {
+      "name": "Height Depth Reversal",
+      "id": {
+        "authority": "EPSG",
+        "code": 1068
+      }
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 7812
+    }
+  },
+  "coordinate_system": {
+    "subtype": "vertical",
+    "axis": [
+      {
+        "name": "Depth",
+        "abbreviation": "D",
+        "direction": "down",
+        "unit": "metre"
+      }
+    ]
+  }
+}

@@ -15,8 +15,9 @@ use crate::iso19111::coordinate_system::{
     OrdinalCs, RangeMeaning, VerticalCs,
 };
 use crate::iso19111::crs::{
-    BoundCrs, CompoundCrs, Crs, DerivedProjectedCrs, EngineeringCrs, GeodeticCrs, GeographicCrs,
-    GeoidModel, ProjectedCrs, VerticalCrs,
+    BoundCrs, CompoundCrs, Crs, DerivedGeodeticCrs, DerivedGeographicCrs, DerivedProjectedCrs,
+    DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, GeoidModel,
+    ProjectedCrs, VerticalCrs,
 };
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
@@ -346,11 +347,11 @@ fn build_crs(j: &Object) -> Result<Crs, Error> {
         "CompoundCRS" => Ok(Crs::Compound(build_compound_crs(j)?)),
         "EngineeringCRS" => Ok(Crs::Engineering(build_engineering_crs(j)?)),
         "DerivedProjectedCRS" => Ok(Crs::DerivedProjected(build_derived_projected_crs(j)?)),
+        "DerivedGeographicCRS" => Ok(Crs::DerivedGeographic(build_derived_geographic_crs(j)?)),
+        "DerivedGeodeticCRS" => Ok(Crs::DerivedGeodetic(build_derived_geodetic_crs(j)?)),
+        "DerivedVerticalCRS" => Ok(Crs::DerivedVertical(build_derived_vertical_crs(j)?)),
         "ParametricCRS"
         | "TemporalCRS"
-        | "DerivedGeodeticCRS"
-        | "DerivedGeographicCRS"
-        | "DerivedVerticalCRS"
         | "DerivedEngineeringCRS"
         | "DerivedParametricCRS"
         | "DerivedTemporalCRS" => Err(parse_error(format!("{object_type} is not supported"))),
@@ -626,14 +627,24 @@ fn build_coordinate_system(j: &Object) -> Result<CoordinateSystem, Error> {
         .collect::<Result<Vec<_>, Error>>()?;
     let axis_count_is_valid = axes.len() == 2 || axes.len() == 3;
     match subtype.as_str() {
-        "ellipsoidal" if axis_count_is_valid => {
-            Ok(CoordinateSystem::Ellipsoidal(EllipsoidalCs { axes }))
-        }
-        "Cartesian" if axis_count_is_valid => Ok(CoordinateSystem::Cartesian(CartesianCs { axes })),
+        "ellipsoidal" if axis_count_is_valid => Ok(CoordinateSystem::Ellipsoidal(EllipsoidalCs {
+            identifiers: Vec::new(),
+            axes,
+        })),
+        "Cartesian" if axis_count_is_valid => Ok(CoordinateSystem::Cartesian(CartesianCs {
+            identifiers: Vec::new(),
+            axes,
+        })),
         "ellipsoidal" | "Cartesian" => Err(parse_error("Expected 2 or 3 axis")),
-        "vertical" if axes.len() == 1 => Ok(CoordinateSystem::Vertical(VerticalCs { axes })),
+        "vertical" if axes.len() == 1 => Ok(CoordinateSystem::Vertical(VerticalCs {
+            identifiers: Vec::new(),
+            axes,
+        })),
         "vertical" => Err(parse_error("Expected 1 axis")),
-        "ordinal" => Ok(CoordinateSystem::Ordinal(OrdinalCs { axes })),
+        "ordinal" => Ok(CoordinateSystem::Ordinal(OrdinalCs {
+            identifiers: Vec::new(),
+            axes,
+        })),
         "affine" | "spherical" | "parametric" | "TemporalDateTime" | "TemporalCount"
         | "TemporalMeasure" => Err(parse_error(format!(
             "{subtype} coordinate systems are not supported"
@@ -856,6 +867,80 @@ fn build_derived_projected_crs(j: &Object) -> Result<DerivedProjectedCrs, Error>
     let deriving_conversion = build_conversion(get_object(j, "conversion")?)?;
     let usage = build_usage(j)?;
     Ok(DerivedProjectedCrs {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        remarks: usage.remarks,
+        domains: usage.domains,
+        base_crs: Box::new(base_crs),
+        deriving_conversion,
+        coordinate_system,
+    })
+}
+
+fn build_geodetic_base_crs(j: &Object) -> Result<GeodeticBaseCrs, Error> {
+    GeodeticBaseCrs::from_crs(build_crs(get_object(j, "base_crs")?)?)
+        .ok_or_else(|| parse_error("base_crs not of expected type"))
+}
+
+fn coordinate_system_not_of_expected_type() -> Error {
+    parse_error("coordinate_system not of expected type")
+}
+
+fn build_derived_geographic_crs(j: &Object) -> Result<DerivedGeographicCrs, Error> {
+    // JSONParser::buildDerivedCRS<DerivedGeographicCRS, GeodeticCRS, EllipsoidalCS>
+    let base_crs = build_geodetic_base_crs(j)?;
+    let CoordinateSystem::Ellipsoidal(coordinate_system) =
+        build_coordinate_system(get_object(j, "coordinate_system")?)?
+    else {
+        return Err(coordinate_system_not_of_expected_type());
+    };
+    let deriving_conversion = build_conversion(get_object(j, "conversion")?)?;
+    let usage = build_usage(j)?;
+    Ok(DerivedGeographicCrs {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        remarks: usage.remarks,
+        domains: usage.domains,
+        base_crs: Box::new(base_crs),
+        deriving_conversion,
+        coordinate_system,
+    })
+}
+
+fn build_derived_geodetic_crs(j: &Object) -> Result<DerivedGeodeticCrs, Error> {
+    // the DerivedGeodeticCRS branch of JSONParser::create
+    let base_crs = build_geodetic_base_crs(j)?;
+    let CoordinateSystem::Cartesian(coordinate_system) =
+        build_coordinate_system(get_object(j, "coordinate_system")?)?
+    else {
+        return Err(coordinate_system_not_of_expected_type());
+    };
+    let deriving_conversion = build_conversion(get_object(j, "conversion")?)?;
+    let usage = build_usage(j)?;
+    Ok(DerivedGeodeticCrs {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        remarks: usage.remarks,
+        domains: usage.domains,
+        base_crs: Box::new(base_crs),
+        deriving_conversion,
+        coordinate_system,
+    })
+}
+
+fn build_derived_vertical_crs(j: &Object) -> Result<DerivedVerticalCrs, Error> {
+    // JSONParser::buildDerivedCRS<DerivedVerticalCRS, VerticalCRS, VerticalCS>
+    let Crs::Vertical(base_crs) = build_crs(get_object(j, "base_crs")?)? else {
+        return Err(parse_error("base_crs not of expected type"));
+    };
+    let CoordinateSystem::Vertical(coordinate_system) =
+        build_coordinate_system(get_object(j, "coordinate_system")?)?
+    else {
+        return Err(coordinate_system_not_of_expected_type());
+    };
+    let deriving_conversion = build_conversion(get_object(j, "conversion")?)?;
+    let usage = build_usage(j)?;
+    Ok(DerivedVerticalCrs {
         name: usage.name,
         identifiers: usage.identifiers,
         remarks: usage.remarks,

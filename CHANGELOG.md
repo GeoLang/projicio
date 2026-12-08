@@ -18,6 +18,25 @@ All notable changes to this project will be documented in this file.
   query of PROJ 9.9.0's `createProjectedCRSFromExisting` does, so a projected CRS named
   `unknown` finds the ESRI CRS defined by an ESRI WKT string, ESRI:102005 at 90, as
   `projinfo --identify` finds it. The registry keeps the base CRS of those 173 CRSs.
+- 2026-12-08: `Crs::DerivedGeographic`, `Crs::DerivedGeodetic` and `Crs::DerivedVertical` hold
+  PROJ 9.9.0's DerivedGeographicCRS, DerivedGeodeticCRS and DerivedVerticalCRS. `Crs::from_wkt`
+  reads them from WKT2 2015 and 2019, where it raised, and `Crs::from_projjson` from
+  PROJJSON. `Crs::to_wkt` writes them in WKT2 and refuses WKT1, except a DerivedVerticalCRS by
+  a vertical unit change or a height and depth reversal, which WKT1 writes as a VERT_CS, as
+  projinfo does. A GEODCRS derived by a geocentric Helmert method from a BASEGEODCRS with no
+  CS has a geocentric base CRS, as in io.cpp. Operations run from and to them through their
+  base CRS, as `createOperationsDerivedTo` builds them. Running the deriving conversion of a
+  derived geographic or geodetic CRS is not ported.
+- 2026-12-08: `create_coordinate_reference_system_from_urn` reads the OGC 07-092r2 7.5.4 URN of
+  a derived geographic, geodetic or vertical CRS as io.cpp's `createFromUserInput` builds it,
+  where it raised. A derived vertical CRS is named by its unit or by height and depth, so
+  `urn:ogc:def:crs,crs:EPSG::5714,cs:EPSG::6498,coordinateOperation:EPSG::7812` is `MSL depth`.
+- 2026-12-08: `EllipsoidalCs`, `CartesianCs`, `VerticalCs` and `OrdinalCs` have identifiers. A
+  coordinate system from the registry keeps its code, and PROJJSON writes it under a CRS
+  with no identifier, as projinfo does for
+  `urn:ogc:def:crs,crs:EPSG::4326,cs:EPSG::4400,coordinateOperation:EPSG::16031`.
+- 2026-12-08: The registry holds every PROJ and ESRI coordinate system in proj.db, PROJ:ENh
+  among them, which no CRS uses.
 - 2026-12-08: `Crs::from_user_input` and `Crs::from_user_input_with_proj4_init_rules` read a
   CRS from the text PROJ 9.9.0's io.cpp `createFromUserInput` reads, and `Transform` and
   `missing_grids` read their CRSs through them: PROJJSON, WKT, PROJ strings, OGC URNs, OGC CRS

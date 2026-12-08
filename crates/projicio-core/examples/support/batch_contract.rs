@@ -12,6 +12,9 @@ fn axes(crs: &Crs) -> &[CoordinateSystemAxis] {
         Crs::Compound(compound) => axes(&compound.components[0]),
         Crs::Engineering(engineering) => engineering.coordinate_system.axes(),
         Crs::DerivedProjected(derived) => derived.coordinate_system.axes(),
+        Crs::DerivedGeographic(derived) => &derived.coordinate_system.axes,
+        Crs::DerivedGeodetic(derived) => &derived.coordinate_system.axes,
+        Crs::DerivedVertical(derived) => &derived.coordinate_system.axes,
     }
 }
 
@@ -27,12 +30,17 @@ pub fn units_per_degree(crs: &Crs) -> f64 {
         Crs::Geographic(geographic) => {
             1.0_f64.to_radians() / geographic.coordinate_system.axes[0].unit.conversion_to_si
         }
+        Crs::DerivedGeographic(derived) => {
+            1.0_f64.to_radians() / derived.coordinate_system.axes[0].unit.conversion_to_si
+        }
         Crs::Compound(compound) => units_per_degree(&compound.components[0]),
         Crs::Geodetic(_)
         | Crs::Projected(_)
         | Crs::Bound(_)
         | Crs::Vertical(_)
         | Crs::Engineering(_)
-        | Crs::DerivedProjected(_) => 1.0,
+        | Crs::DerivedProjected(_)
+        | Crs::DerivedGeodetic(_)
+        | Crs::DerivedVertical(_) => 1.0,
     }
 }

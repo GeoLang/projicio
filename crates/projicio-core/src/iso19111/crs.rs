@@ -9,7 +9,7 @@ use super::coordinate_system::{
 };
 use super::datum::{EngineeringDatum, GeodeticDatum, VerticalDatum};
 use super::metadata::Identifier;
-use super::operation::{Conversion, Transformation};
+use super::operation::{Conversion, Transformation, single_operations_are_equivalent};
 use crate::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,6 +199,176 @@ impl DerivedProjectedCrs {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum GeodeticBaseCrs {
+    Geographic(GeographicCrs),
+    Geodetic(GeodeticCrs),
+}
+
+impl GeodeticBaseCrs {
+    pub fn from_crs(crs: Crs) -> Option<Self> {
+        match crs {
+            Crs::Geographic(crs) => Some(Self::Geographic(crs)),
+            Crs::Geodetic(crs) => Some(Self::Geodetic(crs)),
+            _ => None,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Geographic(crs) => &crs.name,
+            Self::Geodetic(crs) => &crs.name,
+        }
+    }
+
+    pub fn identifiers(&self) -> &[Identifier] {
+        match self {
+            Self::Geographic(crs) => &crs.identifiers,
+            Self::Geodetic(crs) => &crs.identifiers,
+        }
+    }
+
+    pub fn datum(&self) -> &GeodeticDatum {
+        match self {
+            Self::Geographic(crs) => &crs.datum,
+            Self::Geodetic(crs) => &crs.datum,
+        }
+    }
+
+    pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
+        match (self, other) {
+            (Self::Geographic(crs), Self::Geographic(other_crs)) => {
+                crs.is_equivalent_to(other_crs, criterion)
+            }
+            (Self::Geodetic(crs), Self::Geodetic(other_crs)) if criterion == Criterion::Strict => {
+                crs.is_strictly_equivalent_to(other_crs)
+            }
+            (Self::Geodetic(crs), Self::Geodetic(other_crs)) => crs.is_equivalent_to(other_crs),
+            _ => false,
+        }
+    }
+}
+
+impl From<GeodeticBaseCrs> for Crs {
+    fn from(crs: GeodeticBaseCrs) -> Self {
+        match crs {
+            GeodeticBaseCrs::Geographic(crs) => Crs::Geographic(crs),
+            GeodeticBaseCrs::Geodetic(crs) => Crs::Geodetic(crs),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DerivedGeographicCrs {
+    pub name: String,
+    pub identifiers: Vec<Identifier>,
+    pub remarks: String,
+    pub domains: Vec<ObjectDomain>,
+    pub base_crs: Box<GeodeticBaseCrs>,
+    pub deriving_conversion: Conversion,
+    pub coordinate_system: EllipsoidalCs,
+}
+
+impl DerivedGeographicCrs {
+    pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
+        // DerivedCRS::_isEquivalentTo, whose datum comparison the base CRS comparison covers
+        let cs_and_conversion_equivalent = if criterion == Criterion::Strict {
+            self.name.eq_ignore_ascii_case(&other.name)
+                && self
+                    .coordinate_system
+                    .is_strictly_equivalent_to(&other.coordinate_system)
+                && self
+                    .deriving_conversion
+                    .is_strictly_equivalent_to(&other.deriving_conversion)
+        } else {
+            self.coordinate_system
+                .is_equivalent_to(&other.coordinate_system)
+                && self.deriving_conversion.is_equivalent_to(
+                    &other.deriving_conversion,
+                    self.base_crs.datum().ellipsoid(),
+                    other.base_crs.datum().ellipsoid(),
+                )
+        };
+        cs_and_conversion_equivalent && self.base_crs.is_equivalent_to(&other.base_crs, criterion)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DerivedGeodeticCrs {
+    pub name: String,
+    pub identifiers: Vec<Identifier>,
+    pub remarks: String,
+    pub domains: Vec<ObjectDomain>,
+    pub base_crs: Box<GeodeticBaseCrs>,
+    pub deriving_conversion: Conversion,
+    pub coordinate_system: CartesianCs,
+}
+
+impl DerivedGeodeticCrs {
+    pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
+        // DerivedCRS::_isEquivalentTo, whose datum comparison the base CRS comparison covers
+        let cs_and_conversion_equivalent = if criterion == Criterion::Strict {
+            self.name.eq_ignore_ascii_case(&other.name)
+                && self
+                    .coordinate_system
+                    .is_strictly_equivalent_to(&other.coordinate_system)
+                && self
+                    .deriving_conversion
+                    .is_strictly_equivalent_to(&other.deriving_conversion)
+        } else {
+            self.coordinate_system
+                .is_equivalent_to(&other.coordinate_system)
+                && self.deriving_conversion.is_equivalent_to(
+                    &other.deriving_conversion,
+                    self.base_crs.datum().ellipsoid(),
+                    other.base_crs.datum().ellipsoid(),
+                )
+        };
+        cs_and_conversion_equivalent && self.base_crs.is_equivalent_to(&other.base_crs, criterion)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DerivedVerticalCrs {
+    pub name: String,
+    pub identifiers: Vec<Identifier>,
+    pub remarks: String,
+    pub domains: Vec<ObjectDomain>,
+    pub base_crs: Box<VerticalCrs>,
+    pub deriving_conversion: Conversion,
+    pub coordinate_system: VerticalCs,
+}
+
+impl DerivedVerticalCrs {
+    pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
+        // DerivedCRS::_isEquivalentTo, whose datum comparison the base CRS comparison covers
+        let conversion = &self.deriving_conversion;
+        let other_conversion = &other.deriving_conversion;
+        let cs_and_conversion_equivalent = if criterion == Criterion::Strict {
+            self.name.eq_ignore_ascii_case(&other.name)
+                && self
+                    .coordinate_system
+                    .is_strictly_equivalent_to(&other.coordinate_system)
+                && conversion.is_strictly_equivalent_to(other_conversion)
+        } else {
+            self.coordinate_system
+                .is_equivalent_to(&other.coordinate_system)
+                && single_operations_are_equivalent(
+                    &conversion.method,
+                    &conversion.parameter_values,
+                    &other_conversion.method,
+                    &other_conversion.parameter_values,
+                )
+        };
+        let bases_equivalent = if criterion == Criterion::Strict {
+            self.base_crs.is_strictly_equivalent_to(&other.base_crs)
+        } else {
+            self.base_crs.is_equivalent_to(&other.base_crs)
+        };
+        cs_and_conversion_equivalent && bases_equivalent
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct BoundCrs {
     pub name: String,
     pub identifiers: Vec<Identifier>,
@@ -294,15 +464,19 @@ impl CompoundCrs {
             Crs::Projected(crs) => crs.coordinate_system.axes.len(),
             Crs::Engineering(crs) => crs.coordinate_system.axes().len(),
             Crs::DerivedProjected(crs) => crs.coordinate_system.axes().len(),
+            Crs::DerivedGeographic(crs) => crs.coordinate_system.axes.len(),
             _ => 0,
         };
         let first = without_bound(first);
         let second = without_bound(second);
-        let second_is_vertical = matches!(second, Crs::Vertical(_));
+        let second_is_vertical = matches!(second, Crs::Vertical(_) | Crs::DerivedVertical(_));
         let second_is_vertical_or_one_axis_engineering = second_is_vertical
             || (matches!(second, Crs::Engineering(_)) && axis_count(second) == 1);
         let spatial = match first {
-            Crs::Geographic(_) | Crs::Projected(_) | Crs::DerivedProjected(_) => {
+            Crs::Geographic(_)
+            | Crs::Projected(_)
+            | Crs::DerivedProjected(_)
+            | Crs::DerivedGeographic(_) => {
                 axis_count(first) == 2 && second_is_vertical_or_one_axis_engineering
             }
             Crs::Engineering(_) => axis_count(first) <= 2 && second_is_vertical,
@@ -398,6 +572,9 @@ pub enum Crs {
     Compound(CompoundCrs),
     Engineering(EngineeringCrs),
     DerivedProjected(DerivedProjectedCrs),
+    DerivedGeographic(DerivedGeographicCrs),
+    DerivedGeodetic(DerivedGeodeticCrs),
+    DerivedVertical(DerivedVerticalCrs),
 }
 
 impl Crs {
@@ -411,6 +588,9 @@ impl Crs {
             Self::Compound(crs) => &crs.name,
             Self::Engineering(crs) => &crs.name,
             Self::DerivedProjected(crs) => &crs.name,
+            Self::DerivedGeographic(crs) => &crs.name,
+            Self::DerivedGeodetic(crs) => &crs.name,
+            Self::DerivedVertical(crs) => &crs.name,
         }
     }
 
@@ -424,6 +604,9 @@ impl Crs {
             Self::Compound(crs) => &crs.identifiers,
             Self::Engineering(crs) => &crs.identifiers,
             Self::DerivedProjected(crs) => &crs.identifiers,
+            Self::DerivedGeographic(crs) => &crs.identifiers,
+            Self::DerivedGeodetic(crs) => &crs.identifiers,
+            Self::DerivedVertical(crs) => &crs.identifiers,
         }
     }
 
@@ -459,6 +642,15 @@ impl Crs {
             (Self::DerivedProjected(crs), Self::DerivedProjected(other_crs)) => {
                 crs.is_equivalent_to(other_crs, criterion)
             }
+            (Self::DerivedGeographic(crs), Self::DerivedGeographic(other_crs)) => {
+                crs.is_equivalent_to(other_crs, criterion)
+            }
+            (Self::DerivedGeodetic(crs), Self::DerivedGeodetic(other_crs)) => {
+                crs.is_equivalent_to(other_crs, criterion)
+            }
+            (Self::DerivedVertical(crs), Self::DerivedVertical(other_crs)) => {
+                crs.is_equivalent_to(other_crs, criterion)
+            }
             _ => false,
         }
     }
@@ -467,7 +659,13 @@ impl Crs {
         // proj's CRS::extractGeographicCRS through extractGeodeticCRSRaw
         match self {
             Self::Geographic(crs) => Some(crs),
-            Self::Geodetic(_) | Self::Vertical(_) | Self::Engineering(_) => None,
+            // TODO: proj's extractGeographicCRS gives a DerivedGeographicCRS itself, which is a GeographicCRS
+            Self::Geodetic(_)
+            | Self::Vertical(_)
+            | Self::Engineering(_)
+            | Self::DerivedGeographic(_)
+            | Self::DerivedGeodetic(_)
+            | Self::DerivedVertical(_) => None,
             Self::Projected(crs) => Some(&*crs.base_crs),
             Self::DerivedProjected(crs) => Some(&*crs.base_crs.base_crs),
             Self::Bound(crs) => crs.source_crs.extract_geographic_crs(),
@@ -485,7 +683,11 @@ impl Crs {
             | Self::Geodetic(_)
             | Self::Projected(_)
             | Self::Engineering(_)
-            | Self::DerivedProjected(_) => None,
+            | Self::DerivedProjected(_)
+            | Self::DerivedGeographic(_)
+            | Self::DerivedGeodetic(_) => None,
+            // TODO: proj's extractVerticalCRS gives a DerivedVerticalCRS itself, which is a VerticalCRS
+            Self::DerivedVertical(_) => None,
         }
     }
 }

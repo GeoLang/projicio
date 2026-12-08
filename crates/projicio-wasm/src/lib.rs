@@ -4,13 +4,16 @@ use wasm_bindgen::prelude::*;
 
 fn is_geocentric_or_vertical(crs: &Crs) -> bool {
     match crs {
-        Crs::Geodetic(_) | Crs::Vertical(_) => true,
+        Crs::Geodetic(_) | Crs::Vertical(_) | Crs::DerivedGeodetic(_) | Crs::DerivedVertical(_) => {
+            true
+        }
         Crs::Bound(bound) => is_geocentric_or_vertical(&bound.source_crs),
         Crs::Geographic(_)
         | Crs::Projected(_)
         | Crs::Compound(_)
         | Crs::Engineering(_)
-        | Crs::DerivedProjected(_) => false,
+        | Crs::DerivedProjected(_)
+        | Crs::DerivedGeographic(_) => false,
     }
 }
 

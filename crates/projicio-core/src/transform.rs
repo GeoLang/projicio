@@ -147,6 +147,7 @@ pub(crate) fn axis_order_must_be_switched(crs: &Crs) -> bool {
     // crs.cpp CRS::mustAxisOrderBeSwitchedForVisualization
     match crs {
         Crs::Geographic(geographic) => axes_list_north_first(&geographic.coordinate_system.axes),
+        Crs::DerivedGeographic(derived) => axes_list_north_first(&derived.coordinate_system.axes),
         Crs::Projected(projected) => axes_list_north_first(&projected.coordinate_system.axes),
         Crs::DerivedProjected(derived) => {
             let axes = derived.coordinate_system.axes();
@@ -156,7 +157,12 @@ pub(crate) fn axis_order_must_be_switched(crs: &Crs) -> bool {
             .components
             .first()
             .is_some_and(axis_order_must_be_switched),
-        Crs::Bound(_) | Crs::Geodetic(_) | Crs::Vertical(_) | Crs::Engineering(_) => false,
+        Crs::Bound(_)
+        | Crs::Geodetic(_)
+        | Crs::Vertical(_)
+        | Crs::Engineering(_)
+        | Crs::DerivedGeodetic(_)
+        | Crs::DerivedVertical(_) => false,
     }
 }
 
@@ -219,7 +225,10 @@ fn axis_order_reversed(crs: &Crs) -> Result<Crs, Error> {
                 domains: geographic.domains.clone(),
                 deprecated: false,
                 datum: geographic.datum.clone(),
-                coordinate_system: EllipsoidalCs { axes },
+                coordinate_system: EllipsoidalCs {
+                    identifiers: Vec::new(),
+                    axes,
+                },
                 coordinate_system_is_implicit: false,
                 wkt1_compound_form: None,
             }))
@@ -235,7 +244,10 @@ fn axis_order_reversed(crs: &Crs) -> Result<Crs, Error> {
                 deprecated: false,
                 base_crs: projected.base_crs.clone(),
                 conversion: projected.conversion.clone(),
-                coordinate_system: CartesianCs { axes },
+                coordinate_system: CartesianCs {
+                    identifiers: Vec::new(),
+                    axes,
+                },
                 coordinate_system_is_implicit: false,
                 wkt1_compound_form: None,
             }))
@@ -250,7 +262,10 @@ fn axis_order_reversed(crs: &Crs) -> Result<Crs, Error> {
                 domains: derived.domains.clone(),
                 base_crs: derived.base_crs.clone(),
                 deriving_conversion: derived.deriving_conversion.clone(),
-                coordinate_system: CoordinateSystem::Cartesian(CartesianCs { axes }),
+                coordinate_system: CoordinateSystem::Cartesian(CartesianCs {
+                    identifiers: Vec::new(),
+                    axes,
+                }),
             }))
         }
         _ => Err(Error::UnsupportedCrs(format!(

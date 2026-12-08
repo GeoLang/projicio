@@ -208,11 +208,15 @@ fn resolved_crs(crs: &Crs, authority: OperationAuthority) -> Result<ResolvedCrs,
         Crs::Geographic(_) => NameTable::Geographic3dCrs,
         Crs::Projected(_) => NameTable::ProjectedCrs,
         Crs::Compound(_) => NameTable::CompoundCrs,
+        // TODO: proj's getResolvedCRS looks a DerivedGeographicCRS up by name as a GeographicCRS
         Crs::Geodetic(_)
         | Crs::Bound(_)
         | Crs::Vertical(_)
         | Crs::Engineering(_)
-        | Crs::DerivedProjected(_) => {
+        | Crs::DerivedProjected(_)
+        | Crs::DerivedGeographic(_)
+        | Crs::DerivedGeodetic(_)
+        | Crs::DerivedVertical(_) => {
             return Ok(ResolvedCrs {
                 crs: Arc::new(crs.clone()),
                 extent,
@@ -278,14 +282,18 @@ fn extracted_geodetic_datum(crs: &Crs) -> Option<&GeodeticDatum> {
     match crs {
         Crs::Projected(projected) => Some(&projected.base_crs.datum),
         Crs::DerivedProjected(derived) => Some(&derived.base_crs.base_crs.datum),
+        Crs::DerivedGeographic(derived) => Some(derived.base_crs.datum()),
+        Crs::DerivedGeodetic(derived) => Some(derived.base_crs.datum()),
         Crs::Bound(bound) => extracted_geodetic_datum(&bound.source_crs),
         Crs::Compound(compound) => compound
             .components
             .iter()
             .find_map(extracted_geodetic_datum),
-        Crs::Geographic(_) | Crs::Geodetic(_) | Crs::Vertical(_) | Crs::Engineering(_) => {
-            geodetic_datum(crs)
-        }
+        Crs::Geographic(_)
+        | Crs::Geodetic(_)
+        | Crs::Vertical(_)
+        | Crs::Engineering(_)
+        | Crs::DerivedVertical(_) => geodetic_datum(crs),
     }
 }
 
@@ -443,6 +451,18 @@ fn derived_crs_parts(crs: &Crs) -> Option<DerivedCrsParts<'_>> {
             base: Crs::Projected((*derived.base_crs).clone()),
             deriving_conversion: &derived.deriving_conversion,
         }),
+        Crs::DerivedGeographic(derived) => Some(DerivedCrsParts {
+            base: Crs::from((*derived.base_crs).clone()),
+            deriving_conversion: &derived.deriving_conversion,
+        }),
+        Crs::DerivedGeodetic(derived) => Some(DerivedCrsParts {
+            base: Crs::from((*derived.base_crs).clone()),
+            deriving_conversion: &derived.deriving_conversion,
+        }),
+        Crs::DerivedVertical(derived) => Some(DerivedCrsParts {
+            base: Crs::Vertical((*derived.base_crs).clone()),
+            deriving_conversion: &derived.deriving_conversion,
+        }),
         Crs::Geographic(_)
         | Crs::Geodetic(_)
         | Crs::Bound(_)
@@ -490,7 +510,10 @@ fn geodetic_kind(crs: &Crs) -> Option<usize> {
         | Crs::Vertical(_)
         | Crs::Compound(_)
         | Crs::Engineering(_)
-        | Crs::DerivedProjected(_) => None,
+        | Crs::DerivedProjected(_)
+        | Crs::DerivedGeographic(_)
+        | Crs::DerivedGeodetic(_)
+        | Crs::DerivedVertical(_) => None,
     }
 }
 
@@ -837,7 +860,10 @@ fn geodetic_nature(crs: &Crs) -> GeodeticCrsType {
         | Crs::Vertical(_)
         | Crs::Compound(_)
         | Crs::Engineering(_)
-        | Crs::DerivedProjected(_) => GeodeticCrsType::Geocentric,
+        | Crs::DerivedProjected(_)
+        | Crs::DerivedGeographic(_)
+        | Crs::DerivedGeodetic(_)
+        | Crs::DerivedVertical(_) => GeodeticCrsType::Geocentric,
     }
 }
 
@@ -863,7 +889,10 @@ fn first_domain_extent(crs: &Crs) -> Option<&Extent> {
         | Crs::Vertical(_)
         | Crs::Compound(_)
         | Crs::Engineering(_)
-        | Crs::DerivedProjected(_) => return None,
+        | Crs::DerivedProjected(_)
+        | Crs::DerivedGeographic(_)
+        | Crs::DerivedGeodetic(_)
+        | Crs::DerivedVertical(_) => return None,
     };
     domains.first()?.domain_of_validity.as_ref()
 }
@@ -1045,7 +1074,10 @@ impl<'a> Search<'a> {
             | Crs::Bound(_)
             | Crs::Compound(_)
             | Crs::Engineering(_)
-            | Crs::DerivedProjected(_) => {
+            | Crs::DerivedProjected(_)
+            | Crs::DerivedGeographic(_)
+            | Crs::DerivedGeodetic(_)
+            | Crs::DerivedVertical(_) => {
                 return Ok(None);
             }
         };

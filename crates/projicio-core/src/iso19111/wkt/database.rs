@@ -602,6 +602,7 @@ mod registry_objects {
             return None;
         }
         let expected = EllipsoidalCs {
+            identifiers: Vec::new(),
             axes: axes.to_vec(),
         };
         candidate

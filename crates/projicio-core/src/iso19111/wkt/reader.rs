@@ -44,7 +44,8 @@ use crate::iso19111::coordinate_system::{
     OrdinalCs, RangeMeaning, VerticalCs,
 };
 use crate::iso19111::crs::{
-    BoundCrs, CompoundCrs, Criterion, Crs, DerivedProjectedCrs, EngineeringCrs, GeodeticCrs,
+    BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticCrs, DerivedGeographicCrs,
+    DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs,
     GeographicCrs, GeoidModel, ProjectedCrs, VerticalCrs, Wkt1CompoundForm,
 };
 use crate::iso19111::datum::{
@@ -59,9 +60,11 @@ use crate::iso19111::metadata::{
     is_equivalent_name,
 };
 use crate::iso19111::method_and_parameter_codes::{
-    HEIGHT_TO_GEOGRAPHIC_3D, METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC,
+    HEIGHT_TO_GEOGRAPHIC_3D, METHOD_COORDINATE_FRAME_FULL_MATRIX_GEOCENTRIC,
+    METHOD_COORDINATE_FRAME_GEOCENTRIC, METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC,
     METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D,
-    METHOD_NTV2, PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
+    METHOD_NTV2, METHOD_TIME_DEPENDENT_COORDINATE_FRAME_GEOCENTRIC,
+    METHOD_TIME_DEPENDENT_POSITION_VECTOR_GEOCENTRIC, PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
 };
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue,
@@ -144,6 +147,7 @@ pub(in crate::iso19111) fn with_meridian(
 pub(in crate::iso19111) fn easting_northing(unit: &UnitOfMeasure) -> CartesianCs {
     // CartesianCS::createEastingNorthing
     CartesianCs {
+        identifiers: Vec::new(),
         axes: vec![
             axis("Easting", "E", AxisDirection::East, unit),
             axis("Northing", "N", AxisDirection::North, unit),
@@ -154,6 +158,7 @@ pub(in crate::iso19111) fn easting_northing(unit: &UnitOfMeasure) -> CartesianCs
 pub(in crate::iso19111) fn geocentric(unit: &UnitOfMeasure) -> CartesianCs {
     // CartesianCS::createGeocentric
     CartesianCs {
+        identifiers: Vec::new(),
         axes: vec![
             axis("Geocentric X", "X", AxisDirection::GeocentricX, unit),
             axis("Geocentric Y", "Y", AxisDirection::GeocentricY, unit),
@@ -302,7 +307,10 @@ fn promoted_geographic_crs(
         domains: promoted_domains(&crs.domains),
         deprecated: false,
         datum: crs.datum,
-        coordinate_system: EllipsoidalCs { axes },
+        coordinate_system: EllipsoidalCs {
+            identifiers: Vec::new(),
+            axes,
+        },
         coordinate_system_is_implicit: false,
         wkt1_compound_form: None,
     }
@@ -351,7 +359,10 @@ fn promoted_projected_crs(
             base_height,
         )),
         conversion: crs.conversion,
-        coordinate_system: CartesianCs { axes },
+        coordinate_system: CartesianCs {
+            identifiers: Vec::new(),
+            axes,
+        },
         coordinate_system_is_implicit: false,
         wkt1_compound_form: None,
     })
@@ -452,13 +463,10 @@ impl Parser {
                 "GEOCCS",
             ],
         ) {
-            if node
-                .look_for_child(&["BASEGEOGCRS", "BASEGEODCRS"])
-                .is_some()
-            {
-                return Err(unsupported("DerivedGeodeticCRS"));
-            }
-            let crs = self.build_geodetic_crs(node)?;
+            let crs = match node.look_for_child(&["BASEGEOGCRS", "BASEGEODCRS"]) {
+                Some(base_node) => self.build_derived_geodetic_crs(node, base_node)?,
+                None => Crs::from(self.build_geodetic_crs(node)?),
+            };
             return self.apply_horizontal_bound_crs_parameters(crs).map(Some);
         }
         if is_keyword(name, &["PROJCS", "PROJCRS", "PROJECTEDCRS"]) {
@@ -477,8 +485,10 @@ impl Parser {
             return self.apply_horizontal_bound_crs_parameters(crs).map(Some);
         }
         if is_keyword(name, &["VERT_CS", "VERTCS", "VERTCRS", "VERTICALCRS"]) {
-            if node.look_for_child(&["BASEVERTCRS"]).is_some() {
-                return Err(unsupported("DerivedVerticalCRS"));
+            if let Some(base_node) = node.look_for_child(&["BASEVERTCRS"]) {
+                return Ok(Some(Crs::DerivedVertical(
+                    self.build_derived_vertical_crs(node, base_node)?,
+                )));
             }
             return Ok(Some(Crs::Vertical(self.build_vertical_crs(node)?)));
         }
@@ -702,6 +712,7 @@ impl Parser {
         if ellipsoidal_up {
             let unit = coordinate_system.axes[0].unit.clone();
             coordinate_system = VerticalCs {
+                identifiers: Vec::new(),
                 axes: vec![axis("ellipsoidal height", "h", AxisDirection::Up, &unit)],
             };
         }
@@ -1821,6 +1832,7 @@ impl Parser {
                 }
                 let coordinate_system = if down {
                     VerticalCs {
+                        identifiers: Vec::new(),
                         axes: vec![axis("depth", "D", AxisDirection::Down, &unit)],
                     }
                 } else {
@@ -1896,16 +1908,28 @@ impl Parser {
 
         let has_two_or_three_axes = axis_count == 2 || axis_count == 3;
         if cs_type.eq_ignore_ascii_case("ellipsoidal") && has_two_or_three_axes {
-            return Ok(CoordinateSystem::Ellipsoidal(EllipsoidalCs { axes }));
+            return Ok(CoordinateSystem::Ellipsoidal(EllipsoidalCs {
+                identifiers: Vec::new(),
+                axes,
+            }));
         }
         if cs_type.eq_ignore_ascii_case("Cartesian") && has_two_or_three_axes {
-            return Ok(CoordinateSystem::Cartesian(CartesianCs { axes }));
+            return Ok(CoordinateSystem::Cartesian(CartesianCs {
+                identifiers: Vec::new(),
+                axes,
+            }));
         }
         if cs_type.eq_ignore_ascii_case("vertical") && axis_count == 1 {
-            return Ok(CoordinateSystem::Vertical(VerticalCs { axes }));
+            return Ok(CoordinateSystem::Vertical(VerticalCs {
+                identifiers: Vec::new(),
+                axes,
+            }));
         }
         if cs_type.eq_ignore_ascii_case("ordinal") {
-            return Ok(CoordinateSystem::Ordinal(OrdinalCs { axes }));
+            return Ok(CoordinateSystem::Ordinal(OrdinalCs {
+                identifiers: Vec::new(),
+                axes,
+            }));
         }
         if is_keyword(
             &cs_type,
@@ -1929,7 +1953,7 @@ impl Parser {
         Err(parse_error(format!("unhandled CS type: {cs_type}")))
     }
 
-    fn build_geodetic_crs(&mut self, node: &WktNode) -> Result<Crs, Error> {
+    fn build_geodetic_crs(&mut self, node: &WktNode) -> Result<GeodeticBaseCrs, Error> {
         let node_name = node.value.as_str();
         let datum_node = node.look_for_child(&["DATUM", "GEODETICDATUM", "TRF"]);
         let ensemble_node = node.look_for_child(&["ENSEMBLE"]);
@@ -2032,7 +2056,7 @@ impl Parser {
                         ellipsoidal = altered;
                     }
                 }
-                Ok(Crs::Geographic(GeographicCrs {
+                Ok(GeodeticBaseCrs::Geographic(GeographicCrs {
                     name,
                     identifiers,
                     remarks: properties.remarks,
@@ -2056,7 +2080,7 @@ impl Parser {
                         "Cartesian CS for a GeodeticCRS should have 3 axis",
                     ));
                 }
-                Ok(Crs::Geodetic(GeodeticCrs {
+                Ok(GeodeticBaseCrs::Geodetic(GeodeticCrs {
                     name,
                     identifiers: properties.identifiers,
                     remarks: properties.remarks,
@@ -2537,6 +2561,146 @@ impl Parser {
         self.build_cs(None, node, &UnitOfMeasure::none())
     }
 
+    fn build_deriving_conversion_and_cs(
+        &mut self,
+        node: &WktNode,
+    ) -> Result<(Conversion, CoordinateSystem), Error> {
+        let conversion_node = node
+            .look_for_child(&["DERIVINGCONVERSION"])
+            .ok_or_else(|| parse_error("Missing DERIVINGCONVERSION node"))?;
+        let none = UnitOfMeasure::none();
+        let deriving_conversion = self.build_conversion(conversion_node, &none, &none)?;
+        let cs_node = node
+            .look_for_child(&["CS"])
+            .ok_or_else(|| parse_error("Missing CS node"))?;
+        let coordinate_system = self.build_cs(Some(cs_node), node, &none)?;
+        Ok((deriving_conversion, coordinate_system))
+    }
+
+    fn build_derived_geodetic_crs(
+        &mut self,
+        node: &WktNode,
+        base_node: &WktNode,
+    ) -> Result<Crs, Error> {
+        // WKTParser::Private::buildDerivedGeodeticCRS
+        let (deriving_conversion, coordinate_system) =
+            self.build_deriving_conversion_and_cs(node)?;
+        if let CoordinateSystem::Cartesian(cartesian) = &coordinate_system {
+            if cartesian.axes.len() != 3 {
+                return Err(parse_error(
+                    "Cartesian CS for a GeodeticCRS should have 3 axis",
+                ));
+            }
+        }
+        let geocentric_method = matches!(
+            method_epsg_code(&deriving_conversion.method),
+            METHOD_COORDINATE_FRAME_GEOCENTRIC
+                | METHOD_COORDINATE_FRAME_FULL_MATRIX_GEOCENTRIC
+                | METHOD_POSITION_VECTOR_GEOCENTRIC
+                | METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC
+                | METHOD_TIME_DEPENDENT_POSITION_VECTOR_GEOCENTRIC
+                | METHOD_TIME_DEPENDENT_COORDINATE_FRAME_GEOCENTRIC
+        );
+        let base_is_geocentric = matches!(coordinate_system, CoordinateSystem::Cartesian(_))
+            && geocentric_method
+            && is_keyword(&base_node.value, &["BASEGEODCRS"])
+            && base_node.look_for_child(&["CS"]).is_none();
+        let base_crs = match self.build_geodetic_crs(base_node)? {
+            // buildGeodeticCRS with forceGeocentricIfNoCs gives the base CRS a geocentric CS
+            GeodeticBaseCrs::Geographic(geographic) if base_is_geocentric => {
+                GeodeticBaseCrs::Geodetic(GeodeticCrs {
+                    name: geographic.name,
+                    identifiers: geographic.identifiers,
+                    remarks: geographic.remarks,
+                    domains: geographic.domains,
+                    deprecated: geographic.deprecated,
+                    datum: geographic.datum,
+                    coordinate_system: geocentric(&UnitOfMeasure::metre()),
+                })
+            }
+            base_crs => base_crs,
+        };
+        let properties = self.build_properties(node, true)?;
+        match coordinate_system {
+            CoordinateSystem::Ellipsoidal(ellipsoidal) => {
+                let base_crs = match base_crs {
+                    GeodeticBaseCrs::Geographic(geographic)
+                        if ellipsoidal.axes.len() == 3
+                            && geographic.coordinate_system.axes.len() == 2 =>
+                    {
+                        let name = geographic.name.clone();
+                        GeodeticBaseCrs::Geographic(promoted_geographic_crs(
+                            geographic,
+                            name,
+                            axis(
+                                "Ellipsoidal height",
+                                "h",
+                                AxisDirection::Up,
+                                &UnitOfMeasure::metre(),
+                            ),
+                        ))
+                    }
+                    base_crs => base_crs,
+                };
+                Ok(Crs::DerivedGeographic(DerivedGeographicCrs {
+                    name: properties.name,
+                    identifiers: properties.identifiers,
+                    remarks: properties.remarks,
+                    domains: properties.domains,
+                    base_crs: Box::new(base_crs),
+                    deriving_conversion,
+                    coordinate_system: ellipsoidal,
+                }))
+            }
+            other if is_keyword(&node.value, &["GEOGCRS"]) => Err(parse_error(format!(
+                "ellipsoidal CS expected, but found {}",
+                other.wkt2_type()
+            ))),
+            CoordinateSystem::Cartesian(cartesian) => {
+                Ok(Crs::DerivedGeodetic(DerivedGeodeticCrs {
+                    name: properties.name,
+                    identifiers: properties.identifiers,
+                    remarks: properties.remarks,
+                    domains: properties.domains,
+                    base_crs: Box::new(base_crs),
+                    deriving_conversion,
+                    coordinate_system: cartesian,
+                }))
+            }
+            other => Err(parse_error(format!(
+                "unhandled CS type: {}",
+                other.wkt2_type()
+            ))),
+        }
+    }
+
+    fn build_derived_vertical_crs(
+        &mut self,
+        node: &WktNode,
+        base_node: &WktNode,
+    ) -> Result<DerivedVerticalCrs, Error> {
+        // WKTParser::Private::buildDerivedVerticalCRS
+        let base_crs = self.build_vertical_crs(base_node)?;
+        let (deriving_conversion, coordinate_system) =
+            self.build_deriving_conversion_and_cs(node)?;
+        let CoordinateSystem::Vertical(coordinate_system) = coordinate_system else {
+            return Err(parse_error(format!(
+                "vertical CS expected, but found {}",
+                coordinate_system.wkt2_type()
+            )));
+        };
+        let properties = self.build_properties(node, true)?;
+        Ok(DerivedVerticalCrs {
+            name: properties.name,
+            identifiers: properties.identifiers,
+            remarks: properties.remarks,
+            domains: properties.domains,
+            base_crs: Box::new(base_crs),
+            deriving_conversion,
+            coordinate_system,
+        })
+    }
+
     fn build_derived_projected_crs(
         &mut self,
         node: &WktNode,
@@ -2589,7 +2753,7 @@ impl Parser {
         let base_node = node
             .look_for_child(&["BASEGEODCRS", "BASEGEOGCRS", "GEOGCS"])
             .ok_or_else(|| parse_error("Missing BASEGEODCRS / BASEGEOGCRS / GEOGCS node"))?;
-        let Crs::Geographic(mut base) = self.build_geodetic_crs(base_node)? else {
+        let GeodeticBaseCrs::Geographic(mut base) = self.build_geodetic_crs(base_node)? else {
             return Err(unsupported("ProjectedCRS on a geocentric base CRS"));
         };
         let mut properties = self.build_properties(node, true)?;
@@ -2712,6 +2876,7 @@ impl Parser {
             let degree = UnitOfMeasure::degree();
             if method_code == METHOD_KROVAK {
                 cartesian = Some(CartesianCs {
+                    identifiers: Vec::new(),
                     axes: vec![
                         axis("Southing", "", AxisDirection::South, &linear_unit),
                         axis("Westing", "", AxisDirection::West, &linear_unit),
@@ -2738,6 +2903,7 @@ impl Parser {
                 }
             } else if method_code == METHOD_TRANSVERSE_MERCATOR_SOUTH_ORIENTATED {
                 cartesian = Some(CartesianCs {
+                    identifiers: Vec::new(),
                     axes: vec![
                         axis("Easting", "Y", AxisDirection::West, &linear_unit),
                         axis("Northing", "X", AxisDirection::South, &linear_unit),
@@ -2755,6 +2921,7 @@ impl Parser {
                 AxisDirection::Up,
                 &UnitOfMeasure::metre(),
             ));
+            base.coordinate_system.identifiers.clear();
             base.identifiers.clear();
             base.deprecated = false;
         }
@@ -3089,17 +3256,21 @@ fn normalize_axis_name(name: &str) -> String {
 
 fn alter_angular_unit(cs: &EllipsoidalCs, unit: &UnitOfMeasure) -> EllipsoidalCs {
     // EllipsoidalCS::alterAngularUnit changes the latitude and longitude axes
-    let mut altered = cs.clone();
-    for axis in altered.axes.iter_mut().take(2) {
+    let mut axes = cs.axes.clone();
+    for axis in axes.iter_mut().take(2) {
         axis.unit = unit.clone();
     }
-    altered
+    EllipsoidalCs {
+        identifiers: Vec::new(),
+        axes,
+    }
 }
 
 pub(in crate::iso19111) fn north_pole_easting_south_northing_south(
     unit: &UnitOfMeasure,
 ) -> CartesianCs {
     CartesianCs {
+        identifiers: Vec::new(),
         axes: vec![
             with_meridian(axis("Easting", "E", AxisDirection::South, unit), 90.0),
             with_meridian(axis("Northing", "N", AxisDirection::South, unit), 180.0),
@@ -3111,6 +3282,7 @@ pub(in crate::iso19111) fn south_pole_easting_north_northing_north(
     unit: &UnitOfMeasure,
 ) -> CartesianCs {
     CartesianCs {
+        identifiers: Vec::new(),
         axes: vec![
             with_meridian(axis("Easting", "E", AxisDirection::North, unit), 90.0),
             with_meridian(axis("Northing", "N", AxisDirection::North, unit), 0.0),
@@ -3561,6 +3733,7 @@ fn geodetic_source_of(crs: &Crs) -> Result<Crs, Error> {
         Crs::Geodetic(geodetic) => Ok(Crs::Geodetic(geodetic.clone())),
         Crs::Projected(projected) => Ok(Crs::Geographic((*projected.base_crs).clone())),
         Crs::DerivedProjected(derived) => Ok(Crs::Geographic((*derived.base_crs.base_crs).clone())),
+        Crs::DerivedGeographic(_) | Crs::DerivedGeodetic(_) => Ok(crs.clone()),
         Crs::Compound(compound) => compound
             .components
             .iter()
@@ -3568,9 +3741,9 @@ fn geodetic_source_of(crs: &Crs) -> Result<Crs, Error> {
             .ok_or_else(|| {
                 parse_error("Cannot find GeodeticCRS in sourceCRS of TOWGS84 transformation")
             }),
-        Crs::Bound(_) | Crs::Vertical(_) | Crs::Engineering(_) => Err(parse_error(
-            "Cannot find GeodeticCRS in sourceCRS of TOWGS84 transformation",
-        )),
+        Crs::Bound(_) | Crs::Vertical(_) | Crs::Engineering(_) | Crs::DerivedVertical(_) => Err(
+            parse_error("Cannot find GeodeticCRS in sourceCRS of TOWGS84 transformation"),
+        ),
     }
 }
 

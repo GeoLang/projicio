@@ -3,16 +3,18 @@ members = ["crates/*"]
 resolver = "2"
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 license = "MPL-2.0"
 repository = "https://github.com/GeoLang/projicio"
 authors = ["GeoLang <tiletopia@proton.me>"]
 description = "Coordinate reference system transformations"
 rust-version = "1.87"
+readme = "README.md"
+keywords = ["proj", "crs", "projection", "epsg", "geodesy"]
 
 [workspace.dependencies]
 proptest = "1"
 criterion = { version = "0.8", features = ["html_reports"] }
-projicio-core = { path = "crates/projicio-core", version = "0.2.0" }
-projicio-epsg-format = { path = "crates/projicio-epsg-format", version = "0.2.0" }
+projicio-core = { path = "crates/projicio-core", version = "0.2.1" }
+projicio-epsg-format = { path = "crates/projicio-epsg-format", version = "0.2.1" }

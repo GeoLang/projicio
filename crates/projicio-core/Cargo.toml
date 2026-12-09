@@ -6,11 +6,14 @@ edition.workspace = true
 license = "MPL-2.0 AND Apache-2.0 AND BSD-3-Clause AND MIT"
 repository.workspace = true
 rust-version.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories = ["science::geo"]
 # crates.io refuses crates over 10 MB
 exclude = ["tests/data"]
 
 [dependencies]
-geotiff-reader = { package = "geolang-geotiff-reader", version = "0.1.0", git = "https://github.com/GeoLang/geotiff-reader", rev = "b1218ad65b8ce823a98a3ea7a477e75568762a9b" }
+geotiff-reader = { package = "geolang-geotiff-reader", version = "0.1.0" }
 projicio-epsg-format = { workspace = true }
 serde_json = { version = "1.0.150", features = ["float_roundtrip"] }
 thiserror = "2"

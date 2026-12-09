@@ -24,6 +24,7 @@ section h2{font-size:1.9rem;color:var(--heading);margin-bottom:28px;border-botto
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
 .card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:20px}
 .card h3{color:var(--heading);margin-bottom:8px;font-size:1.1rem}
+.card p{margin:8px 0}
 .card ul{list-style:none;padding:0;margin:0}
 .card ul li{padding:3px 0;color:var(--text);font-size:.9rem}
 .card ul li::before{content:"✓ ";color:var(--accent2);font-weight:bold}
@@ -41,7 +42,7 @@ footer{border-top:1px solid var(--border);padding:32px 0;text-align:center;color
 <header>
 <div class="container">
 <h1>Projicio</h1>
-<p class="tagline">Pure-Rust coordinate reference system and map projection engine. No C PROJ, no GDAL, no data files to install.</p>
+<p class="tagline">Pure-Rust coordinate reference system and map projection engine, ported from PROJ 9.9.0. No C PROJ, no GDAL, no data files to install.</p>
 <div class="badges">
 <img src="https://img.shields.io/badge/license-MPL--2.0-blue" alt="License">
 <img src="https://img.shields.io/badge/Rust-2024-orange" alt="Rust">
@@ -49,6 +50,8 @@ footer{border-top:1px solid var(--border);padding:32px 0;text-align:center;color
 </div>
 <div class="hero">
 <a href="https://github.com/GeoLang/projicio">GitHub</a>
+<a href="https://crates.io/crates/projicio-core" class="secondary">crates.io</a>
+<a href="#proj" class="secondary">Checked against PROJ</a>
 <a href="https://github.com/GeoLang/projicio#quick-start" class="secondary">Quick Start</a>
 <a href="#projections" class="secondary">Projections</a>
 <a href="https://github.com/GeoLang/projicio/blob/master/docs/guide.md" class="secondary">Guide</a>
@@ -76,7 +79,8 @@ footer{border-top:1px solid var(--border);padding:32px 0;text-align:center;color
 <div class="card">
 <h3>Transform API</h3>
 <ul>
-<li>EPSG code, WKT1 or WKT2, PROJJSON, or a legacy PROJ string on either side</li>
+<li>An authority code, a CRS name, an OGC URN, WKT1 or WKT2, PROJJSON, or a legacy PROJ string on either side, read as PROJ's <code>createFromUserInput</code> reads them</li>
+<li>Coordinate epochs for time-dependent Helmert operations, point motion, velocity grids and deformation models</li>
 <li>Coordinate operations selected per point using algorithms ported from PROJ</li>
 <li>Longitude before latitude and easting before northing for CRSs whose first axis points north, as <code>proj_normalize_for_visualization</code> swaps them, other axis orders kept</li>
 <li><code>convert</code> answers where <code>cs2cs</code> answers, ballpark answers included, and <code>with_options</code> takes PROJ's <code>ALLOW_BALLPARK=NO</code> and <code>ONLY_BEST=YES</code></li>
@@ -111,7 +115,27 @@ footer{border-top:1px solid var(--border);padding:32px 0;text-align:center;color
 
 <section>
 <div class="container">
+<h2 id="proj">Checked against PROJ</h2>
+<div class="card">
+<p>projicio is a Rust port of PROJ 9.9.0. The proofs in <a href="https://github.com/GeoLang/projicio/tree/master/tools/proofs"><code>tools/proofs</code></a> compare it with PROJ 9.9.0 over the whole registry, and every one passes at 0.2.1:</p>
+<ul>
+<li>8,004 CRSs written byte for byte as <code>projinfo</code> writes them in WKT1 GDAL, WKT1 ESRI, WKT2 2015 and 2019, and 7,095 in PROJJSON</li>
+<li>19,285 registry objects built byte for byte as PROJ's authority factory builds them</li>
+<li>24,414 inputs identified as <code>projinfo --identify</code> identifies them</li>
+<li>2,946 operation, 5,417 conversion and 2,453 candidate PROJ strings byte for byte as <code>projinfo</code> writes them</li>
+<li>5,396 projected CRSs within 1 mm of <code>cs2cs</code>, and 1,494 datum transformations, 339 grid operations, 1,129 vertical, compound and concatenated operations and 458 deformation cases within 1 mm of <code>cct</code></li>
+<li>10,397 of 10,397 <code>cs2cs</code> agreement cases within 1 cm, from WGS 84 to every current EPSG CRS and over every current EPSG operation</li>
+</ul>
+<p>Where PROJ 9.9.0 refuses an operation it could run, or runs one wrongly, projicio gives the right answer, and each such case is listed with its reason in <a href="https://github.com/GeoLang/projicio/blob/master/tools/proj-agreement/deliberate_differences.tsv"><code>deliberate_differences.tsv</code></a> and <a href="https://github.com/GeoLang/projicio/blob/master/tools/proj-agreement/known_divergences.tsv"><code>known_divergences.tsv</code></a>. The full table is in the <a href="https://github.com/GeoLang/projicio#a-port-of-proj">README</a>.</p>
+</div>
+</div>
+</section>
+
+<section>
+<div class="container">
 <h2>Quick Start</h2>
+<pre><code>cargo add projicio-core
+cargo install projicio-cli</code></pre>
 <pre><code>use projicio_core::{Coord3d, Transform};
 
 // Transform from WGS84 geographic to Web Mercator

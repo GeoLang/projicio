@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-08
+
+### Added
+
+- 2026-12-08: `tools/proofs` holds the 18 proofs that compare projicio with PROJ 9.9.0, and
+  with GDAL where GDAL is the reference, over the whole registry, and `tools/proofs/run.sh`
+  runs them against a PROJ install. The README says projicio is a port of PROJ 9.9.0 and lists
+  each proof's result, and the guide and the site give the current agreement scores.
+
+### Fixed
+
+- 2026-12-08: The published crates hold LICENSE and the README, and projicio-core the license
+  texts under LICENSES of the code it ports, which the 0.2.0 crates left out. The crates have
+  keywords and categories, and the README names the EPSG Dataset terms of use.
+
 ## [0.2.0] - 2026-12-08
 
 ### Added

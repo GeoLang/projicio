@@ -361,10 +361,12 @@ PROJICIO_CS2CS=/path/to/proj-9.9.0/bin/cs2cs cargo test -p projicio-core --test 
 ```
 
 `tools/proj-agreement` measures agreement with `cs2cs` over every current EPSG CRS and
-operation, see [its README](../tools/proj-agreement/README.md). On its two original scores, `CandidateOperations` with
-`convert` lands within 1 cm of `cs2cs` for 97.6% of the CRSs reached from
-EPSG:4326 and 96.3% of the operations between geographic 2D CRSs. Most of the remaining
-cases are Helmert operations that still differ.
+operation, see [its README](../tools/proj-agreement/README.md). At 0.2.1, 10,397 of 10,397
+cases land within 1 cm of `cs2cs` or are refused by both, and 10,411 of 10,411 with no grids
+installed, outside the cases listed in `known_divergences.tsv`. The proofs in
+[`tools/proofs`](../tools/proofs/README.md) compare the CRS model, the writers, identification
+and every registry operation with PROJ 9.9.0 byte for byte or within 1 mm. The README lists
+their results.
 
 Between two different datums the accuracy is the accuracy of the operation PROJ picks,
 which is often a grid. Where its grid is not registered, the next operation runs, as in

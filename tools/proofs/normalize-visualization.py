@@ -1,8 +1,8 @@
-# proof: projicio normalizes the axis order of every current EPSG crs for visualization as PROJ 9.8.1 does, and of each BoundCRS projinfo builds to WGS 84 for one
+# proof: projicio normalizes the axis order of every current EPSG crs for visualization as PROJ 9.9.0 does, and of each BoundCRS projinfo builds to WGS 84 for one
 # input: projinfo -o PROJJSON for each current EPSG geodetic, projected, vertical, compound and engineering crs from proj.db,
 #        and projinfo --boundcrs-to-wgs84 -o PROJJSON for each of them where that writes a BoundCRS
 # pass: projicio reads each projjson, normalizes it and writes projjson equal byte for byte to what projinfo --normalize-axis-order writes for the same projjson, or both refuse
-# projinfo 9.8.1 has no --normalize-for-visualization, --normalize-axis-order is the undocumented flag that calls CRS::normalizeForVisualization
+# projinfo 9.9.0 has no --normalize-for-visualization, --normalize-axis-order is the undocumented flag that calls CRS::normalizeForVisualization
 # projinfo normalizes the projjson text and not EPSG:<code>, since projjson leaves out the ids of objects inside an identified crs and normalizing drops the crs id
 import subprocess
 import sqlite3

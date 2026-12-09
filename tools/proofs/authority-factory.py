@@ -97,7 +97,7 @@ def projinfo(item):
         command += ["-k", "datum"]
     reference = code if ":" in code else f"EPSG:{code}"
     completed = subprocess.run(command + [reference], capture_output=True, text=True)
-    # projinfo 9.8.1 reports a CRS it cannot write as WKT1 on stderr with exit status 0 and nothing on stdout
+    # projinfo 9.9.0 reports a CRS it cannot write as WKT1 on stderr with exit status 0 and nothing on stdout
     refused = completed.returncode != 0 or not completed.stdout or completed.stdout.startswith("Error when exporting")
     return None if refused else completed.stdout
 

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 2026-12-09: projicio is licensed under AGPL-3.0-or-later, was MPL-2.0, and projicio-core under
+  `AGPL-3.0-or-later AND Apache-2.0 AND BSD-3-Clause AND MIT`. `deny.toml` allows AGPL dependencies again.
+
 ## [0.2.1] - 2026-12-08
 
 ### Added

@@ -1,7 +1,7 @@
 # Projicio
 
 [![CI](https://github.com/GeoLang/projicio/actions/workflows/ci.yml/badge.svg)](https://github.com/GeoLang/projicio/actions)
-[![License: MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue.svg)](LICENSE)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
 
 A Rust port of PROJ 9.9.0. It has no C dependencies, and the EPSG, ESRI, IGNF and IAU
 registries are built in, so there is nothing else to install.
@@ -117,6 +117,6 @@ The [guide](docs/guide.md) covers each of these in detail.
 
 ## License
 
-MPL-2.0, see [LICENSE](LICENSE). projicio-core is `MPL-2.0 AND Apache-2.0 AND BSD-3-Clause AND MIT`, for the code under Credits.
+AGPL-3.0-or-later, see [LICENSE](LICENSE). projicio-core is `AGPL-3.0-or-later AND Apache-2.0 AND BSD-3-Clause AND MIT`, for the code under Credits.
 
 Copyright (C) 2026 Grok Image Compression Inc.

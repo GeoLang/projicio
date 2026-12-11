@@ -208,33 +208,35 @@ fn no_geokey_form(crs: &Crs, reason: &str) -> Error {
     ))
 }
 
-fn geotiff_view(crs: &Crs) -> Result<OgrSpatialReference<'_>, Error> {
+fn geotiff_view(crs: &Crs) -> Result<Option<OgrSpatialReference<'_>>, Error> {
     // IsSRSCompatibleOfGeoTIFF, then the nodes OGR reads the geokeys from
     let horizontal = horizontal_of(crs);
     let is_compound = matches!(crs, Crs::Compound(_));
-    if matches!(horizontal, Crs::Projected(_)) && !is_compound && axis_count(crs) == 3 {
-        return Err(no_geokey_form(
-            crs,
-            "GDAL keeps a projected 3D CRS out of the geokeys",
-        ));
-    }
+    let is_projected_3d =
+        matches!(horizontal, Crs::Projected(_)) && !is_compound && axis_count(crs) == 3;
     let has_epsg_code = !is_compound
         && matches!(horizontal, Crs::Geographic(_) | Crs::Projected(_))
         && horizontal
             .identifiers()
             .first()
             .is_some_and(|identifier| identifier.code_space.eq_ignore_ascii_case("EPSG"));
+    if !has_epsg_code && is_projected_3d {
+        return Ok(None);
+    }
     // IsSRSCompatibleOfGeoTIFF exports a geographic CRS in exportToWkt's default format, which falls back to WKT2
     if !has_epsg_code && !matches!(horizontal, Crs::Geographic(_)) {
-        let wkt = crs
-            .to_wkt_with_axes(WktDialect::Wkt1Gdal, WktLayout::SingleLine)
-            .map_err(|error| no_geokey_form(crs, &format!("it has no WKT1 form ({error})")))?;
-        if wkt.contains("custom_proj4") {
-            return Err(no_geokey_form(
-                crs,
-                "WKT1 holds it only as a custom_proj4 PROJ string",
-            ));
+        match crs.to_wkt_with_axes(WktDialect::Wkt1Gdal, WktLayout::SingleLine) {
+            Ok(wkt) if wkt.contains("custom_proj4") => return Ok(None),
+            Ok(_) => {}
+            Err(Error::UnsupportedWkt(_)) => return Ok(None),
+            Err(error) => return Err(error),
         }
+    }
+    if is_projected_3d {
+        return Err(no_geokey_form(
+            crs,
+            "GDAL writes a projected 3D CRS with its EPSG code only beside an ESRI PE string",
+        ));
     }
     // OGRSpatialReference::Private::refreshRootFromProjObj builds the tree from WKT2 when proj_as_wkt gives no WKT1
     let (wkt, nodes_are_wkt2) = match crs.to_non_strict_wkt_with_axes(WktDialect::Wkt1Gdal) {
@@ -245,11 +247,11 @@ fn geotiff_view(crs: &Crs) -> Result<OgrSpatialReference<'_>, Error> {
         ),
         Err(error) => return Err(error),
     };
-    Ok(OgrSpatialReference {
+    Ok(Some(OgrSpatialReference {
         crs,
         root: WktNode::parse(&wkt)?,
         nodes_are_wkt2,
-    })
+    }))
 }
 
 fn massaged_datum_name(name: &str) -> String {
@@ -885,9 +887,11 @@ fn ellipsoid_parameters(crs: &Crs) -> (f64, f64) {
 }
 
 impl Crs {
-    pub fn to_geokeys(&self) -> Result<GeoKeyDirectory, Error> {
+    pub fn to_geokeys(&self) -> Result<Option<GeoKeyDirectory>, Error> {
         // GTIFSetFromOGISDefnEx with GDAL's defaults, the standard key flavour and version AUTO
-        let view = geotiff_view(self)?;
+        let Some(view) = geotiff_view(self)? else {
+            return Ok(None);
+        };
         let horizontal = horizontal_of(self);
         let is_compound = matches!(self, Crs::Compound(_));
         let is_geographic = matches!(horizontal, Crs::Geographic(_));
@@ -1029,6 +1033,7 @@ impl Crs {
         };
 
         let projection = view.value("PROJECTION").map(str::to_string);
+        let mut unknown_projection = false;
         if projected != USER_DEFINED {
             writer.short(GT_MODEL_TYPE_KEY, i32::from(MODEL_TYPE_PROJECTED));
             writer.short(PROJECTED_CRS_KEY, projected);
@@ -1060,18 +1065,10 @@ impl Crs {
                         writer.short(PROJECTION_KEY, zone + if north { 16000 } else { 16100 });
                     }
                 }
-            } else {
-                let entry = PROJECTION_KEYS
-                    .iter()
-                    .find(|entry| entry.wkt1_name.eq_ignore_ascii_case(projection))
-                    .ok_or_else(|| {
-                        no_geokey_form(
-                            self,
-                            &format!(
-                                "GDAL writes projection {projection} only as an ESRI PE string"
-                            ),
-                        )
-                    })?;
+            } else if let Some(entry) = PROJECTION_KEYS
+                .iter()
+                .find(|entry| entry.wkt1_name.eq_ignore_ascii_case(projection))
+            {
                 writer.short(GT_MODEL_TYPE_KEY, i32::from(MODEL_TYPE_PROJECTED));
                 writer.short(PROJECTED_CRS_KEY, USER_DEFINED);
                 writer.short(PROJECTION_KEY, USER_DEFINED);
@@ -1090,14 +1087,17 @@ impl Crs {
                     };
                     writer.double(parameter.key, value);
                 }
+            } else {
+                unknown_projection = true;
             }
         } else if is_geographic {
             writer.short(GT_MODEL_TYPE_KEY, i32::from(MODEL_TYPE_GEOGRAPHIC));
         }
-        let write_esri_pe_string = projected == USER_DEFINED
-            && view
-                .extension("PROJ4")
-                .is_some_and(|proj4| proj4.contains("+proj=merc +a=6378137 +b=6378137"));
+        let write_esri_pe_string = unknown_projection
+            || projected == USER_DEFINED
+                && view
+                    .extension("PROJ4")
+                    .is_some_and(|proj4| proj4.contains("+proj=merc +a=6378137 +b=6378137"));
         if write_esri_pe_string {
             let esri = self.to_wkt(WktDialect::Wkt1Esri, WktLayout::SingleLine)?;
             writer
@@ -1285,6 +1285,6 @@ impl Crs {
             writer.short(VERTICAL_CRS_KEY, vertical_crs_value);
         }
 
-        Ok(writer.into_directory())
+        Ok(Some(writer.into_directory()))
     }
 }

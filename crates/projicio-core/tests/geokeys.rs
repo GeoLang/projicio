@@ -58,7 +58,7 @@ const CODELESS_LAMBERT_93: &str = r#"PROJCRS["RGF93 v1 / Lambert-93",BASEGEOGCRS
 #[test]
 fn codeless_crs_writes_the_user_defined_keys_gdal_writes() {
     let crs = Crs::from_wkt(CODELESS_LAMBERT_93).unwrap();
-    let keys = crs.to_geokeys().unwrap();
+    let keys = crs.to_geokeys().unwrap().unwrap();
     assert_eq!(keys.keys, codeless_lambert_93_keys());
 }
 
@@ -68,6 +68,7 @@ fn geographic_3d_crs_code_writes_the_keys_gdal_writes() {
     let keys = create_coordinate_reference_system(4979)
         .unwrap()
         .to_geokeys()
+        .unwrap()
         .unwrap();
     assert_eq!(
         keys.keys,
@@ -83,6 +84,7 @@ fn codeless_geographic_3d_crs_writes_the_user_defined_keys_gdal_writes() {
     let keys = Crs::from_wkt(CODELESS_TWD97_3D)
         .unwrap()
         .to_geokeys()
+        .unwrap()
         .unwrap();
     assert_eq!(
         keys.keys,
@@ -108,6 +110,7 @@ fn projected_crs_code_without_a_wkt1_form_writes_the_keys_gdal_writes() {
     let keys = create_coordinate_reference_system(6244)
         .unwrap()
         .to_geokeys()
+        .unwrap()
         .unwrap();
     assert_eq!(
         keys.keys,
@@ -129,7 +132,7 @@ fn codeless_pseudo_mercator_writes_its_esri_pe_string_with_a_user_defined_model_
         .unwrap()
         .replace(",ID[\"EPSG\",3857]", "");
     assert!(!wkt.contains("3857"));
-    let keys = Crs::from_wkt(&wkt).unwrap().to_geokeys().unwrap();
+    let keys = Crs::from_wkt(&wkt).unwrap().to_geokeys().unwrap().unwrap();
     // listgeo of gdal_translate -a_srs with EPSG:3857's WKT2 stripped of its ids shows GTModelTypeGeoKey User-Defined, GDAL 3.13.3
     assert!(keys.keys.contains(&short(1024, 32767)));
     assert!(keys.keys.iter().any(|key| key.id == 3073
@@ -201,17 +204,39 @@ fn custom_lambert_in_us_survey_feet_reads_as_gdal_reads_it() {
     assert!(crs.is_equivalent_to(&gdal, Criterion::Equivalent));
 }
 
+const MOLLWEIDE_ESRI_WKT: &str = r#"PROJCS["World_Mollweide",GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Mollweide"],PARAMETER["False_Easting",0.0],PARAMETER["False_Northing",0.0],PARAMETER["Central_Meridian",0.0],UNIT["Meter",1.0]]"#;
+
 #[test]
-fn projection_without_a_geokey_form_is_refused_by_its_method_name() {
-    let wkt = create_coordinate_reference_system(5514)
+fn projection_without_a_geotiff_code_writes_the_esri_pe_string_gdal_writes() {
+    // listgeo of gdal_create -a_srs with this WKT, GDAL 3.13.3, without GTRasterTypeGeoKey
+    let keys = Crs::from_wkt(MOLLWEIDE_ESRI_WKT)
         .unwrap()
-        .to_wkt(WktDialect::Wkt2_2019, WktLayout::SingleLine)
+        .to_geokeys()
+        .unwrap()
         .unwrap();
-    // gdal writes a Krovak CRS without its EPSG code only as an ESRI PE string
-    let wkt = wkt.replace(",ID[\"EPSG\",5514]", "");
-    assert!(!wkt.contains("5514"));
-    let error = Crs::from_wkt(&wkt).unwrap().to_geokeys().unwrap_err();
-    assert!(error.to_string().contains("Krovak"), "{error}");
+    assert_eq!(
+        keys.keys,
+        vec![
+            short(1024, 32767),
+            ascii(1026, "World_Mollweide"),
+            short(2048, 32767),
+            ascii(2049, "GCS Name = WGS 84|Primem = Greenwich|"),
+            short(2050, 6326),
+            short(2054, 9102),
+            double(2057, 6378137.0),
+            double(2059, 298.257223563),
+            double(2061, 0.0),
+            ascii(3073, &format!("ESRI PE String = {MOLLWEIDE_ESRI_WKT}")),
+            short(3076, 9001),
+        ]
+    );
+}
+
+#[test]
+fn crs_without_a_wkt1_form_has_no_geokeys() {
+    // gdal_create -a_srs "+proj=eqearth +datum=WGS84" writes no geokeys and the CRS to the .aux.xml, GDAL 3.13.3
+    let crs = Crs::from_user_input("+proj=eqearth +datum=WGS84 +type=crs").unwrap();
+    assert!(crs.to_geokeys().unwrap().is_none());
 }
 
 #[test]

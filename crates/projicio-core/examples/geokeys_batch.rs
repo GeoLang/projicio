@@ -54,7 +54,8 @@ fn write(definition: &str) -> String {
         Err(error) => return format!("error\tthe PROJJSON does not parse: {error}"),
     };
     match crs.to_geokeys() {
-        Ok(keys) => format!("keys\t{}", keys_json(&keys)),
+        Ok(Some(keys)) => format!("keys\t{}", keys_json(&keys)),
+        Ok(None) => "no geokeys".to_string(),
         Err(error) => format!("refused\t{error}"),
     }
 }

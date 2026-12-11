@@ -5,6 +5,7 @@
 # read pass: projicio's Crs::from_geokeys of the file's keys is_equivalent_to (Criterion::Equivalent) the CRS GDAL reads from the file
 # write pass: GDAL reads a GeoTIFF holding projicio's Crs::to_geokeys keys as a CRS equivalent to the one it reads from a file it wrote from the same PROJJSON
 #             (from "EPSG:<code>" GDAL also knows the ellipsoid code PROJJSON leaves out under a datum id, and writes VerticalGeoKey 5019 for EPSG:11046 from it)
+# no geokeys: projicio's Crs::to_geokeys gives none, a pass where GDAL writes no geokeys either and keeps the CRS in a .aux.xml
 # refusal: projicio raises an error; a write refusal is expected where GDAL itself writes no plain keys (an ESRI PE string or no geokeys)
 import json
 import os
@@ -190,11 +191,13 @@ for case, answer in zip(compare_cases, run_batch(compare_requests)):
     case["compare"] = answer
 
 
+def gdal_crs_keys(case):
+    return [key for key in case["gdal_keys"] or [] if key[0] != 1025]
+
+
 def gdal_wrote_plain_keys(case):
-    keys = case["gdal_keys"] or []
-    pe_string = any(key[0] == 3073 and str(key[2]).startswith("ESRI PE String = ") for key in keys)
-    crs_keys = [key for key in keys if key[0] != 1025]
-    return bool(crs_keys) and not pe_string
+    pe_string = any(key[0] == 3073 and str(key[2]).startswith("ESRI PE String = ") for key in gdal_crs_keys(case))
+    return bool(gdal_crs_keys(case)) and not pe_string
 
 
 tally = Counter()
@@ -223,6 +226,11 @@ for case, read_answer in zip(cases, read_answers):
         else:
             tally["write", *group, "refusal"] += 1
             refusal_reasons["write", reason] += 1
+    elif written == "no geokeys" and not gdal_crs_keys(case):
+        tally["write", *group, "pass, both without geokeys"] += 1
+    elif written == "no geokeys":
+        tally["write", *group, "fail"] += 1
+        failure_lines.append(f"write\t{label}\tno geokeys where GDAL writes them")
     elif not written.startswith("keys\t"):
         tally["write", *group, "fail"] += 1
         failure_lines.append(f"write\t{label}\t{written[:400]}")

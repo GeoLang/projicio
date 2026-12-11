@@ -790,17 +790,20 @@ meridian under a grad unit reads as GDAL gives it.
 
 `Crs::to_geokeys()` writes the keys GDAL's `GTIFSetFromOGISDefnEx` writes with its defaults:
 the code where the CRS has an EPSG one, else user-defined keys and citations. A CRS with no
-WKT1 form is written from its WKT2 nodes, as GDAL does. It raises where GDAL writes no plain
-keys, naming the method: a projected 3D CRS, a codeless projected CRS with no WKT1 form, and a
-projection with no GeoTIFF projection code, such as Krovak or Polar Stereographic (variant C),
-which GDAL writes only as an ESRI PE string.
+WKT1 form is written from its WKT2 nodes, as GDAL does. A projection with no GeoTIFF
+projection code, such as Mollweide or Krovak, is written as GDAL writes it: an
+`ESRI PE String = ` citation under a user-defined model type. It gives `None` where GDAL's
+`IsSRSCompatibleOfGeoTIFF` is false and GDAL writes no geokeys, keeping the CRS in the
+`.aux.xml`: a codeless projected 3D CRS, and a codeless projected CRS with no WKT1 form, such
+as Equal Earth. It raises for a projected 3D CRS with an EPSG code, which GDAL writes with an
+ESRI PE string beside the code.
 
 ```rust
 use projicio_core::iso19111::Crs;
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
 
 let crs = create_coordinate_reference_system(2154).unwrap();
-let keys = crs.to_geokeys().unwrap();
+let keys = crs.to_geokeys().unwrap().unwrap();
 let read = Crs::from_geokeys(&keys).unwrap();
 ```
 

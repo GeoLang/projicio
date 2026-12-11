@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
+- 2026-12-11: `Crs::to_geokeys` returns `Option<GeoKeyDirectory>`, `None` where GDAL writes no
+  geokeys and keeps the CRS in the `.aux.xml`: a codeless projected 3D CRS, and a codeless
+  projected CRS with no WKT1 form such as Equal Earth, which it refused. A projection with no
+  GeoTIFF projection code, such as Mollweide or Krovak, is written as GDAL writes it, an
+  `ESRI PE String = ` citation under a user-defined model type, where it was refused. Against
+  GDAL 3.13.3 on PROJ 9.9.0, the geokeys proof writes 12,637 of 12,638 files, where it wrote
+  12,556 and refused 82: GDAL reads the 30 ESRI PE strings as the CRS it reads from its own
+  file, and writes no geokeys for the 51 CRSs projicio gives none.
+
 ## [0.3.0] - 2026-12-10
 
 - 2026-12-10: projicio-core is on geolang-geotiff-reader 0.2, so the `GeoKey`, `GeoKeyDirectory` and

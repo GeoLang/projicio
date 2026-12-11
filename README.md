@@ -70,7 +70,7 @@ All 18 pass at 0.2.1. A case where both refuse counts as a pass.
 | `registry` | `proj.db` | 8,004 CRSs and 3,120 operations |
 | `wkt1-with-axes` | GDAL | 7,988 CRSs byte for byte |
 | `cf-grid-mapping` | GDAL netCDF driver | 5,907 CRSs and 26 grid mappings |
-| `geokeys` | GDAL GeoTIFF driver | 12,637 CRSs read and 12,556 written |
+| `geokeys` | GDAL GeoTIFF driver | 12,637 CRSs read and 12,637 written |
 | `auto-identify` | GDAL `AutoIdentifyEPSG` | 12,108 inputs |
 
 [`tools/proj-agreement`](tools/proj-agreement) compares with `cs2cs` from WGS 84 to every

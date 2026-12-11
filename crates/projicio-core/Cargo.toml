@@ -13,7 +13,7 @@ categories = ["science::geo"]
 exclude = ["tests/data"]
 
 [dependencies]
-geotiff-reader = { package = "geolang-geotiff-reader", version = "0.1.0" }
+geotiff-reader = { package = "geolang-geotiff-reader", version = "0.2" }
 projicio-epsg-format = { workspace = true }
 serde_json = { version = "1.0.150", features = ["float_roundtrip"] }
 thiserror = "2"

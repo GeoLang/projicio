@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
+- 2026-12-10: projicio-core is on geolang-geotiff-reader 0.2, so the `GeoKey`, `GeoKeyDirectory` and
+  `GeoKeyValue` it re-exports are 0.2's.
+
 - 2026-12-09: projicio is licensed under AGPL-3.0-or-later, was MPL-2.0, and projicio-core under
   `AGPL-3.0-or-later AND Apache-2.0 AND BSD-3-Clause AND MIT`. `deny.toml` allows AGPL dependencies again.
 

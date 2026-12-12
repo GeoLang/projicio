@@ -522,18 +522,6 @@ def datum_search_rows(db):
     return rows
 
 
-def geodetic_crs_remarks_rows(db):
-    # the remarks AuthorityFactory::createGeodeticCRS takes from the description, for the base CRS of each EPSG projected CRS
-    return [
-        ("crs_remarks", "geodetic_crs", f"EPSG:{code}", description)
-        for code, description in db.execute(
-            "SELECT code, description FROM geodetic_crs g WHERE auth_name = 'EPSG' AND description != '' AND EXISTS "
-            "(SELECT 1 FROM projected_crs p WHERE p.geodetic_crs_auth_name = 'EPSG' AND p.geodetic_crs_code = g.code) "
-            "ORDER BY code"
-        )
-    ]
-
-
 def datum_alias_rows(db):
     # the alias_name rows DatabaseContext::getAliases reads for geodetic datums, EPSG_OLD ones included
     return [
@@ -656,7 +644,6 @@ def generate_tsv(proj_db):
 
     rows.extend(esri_vertical_rows(db))
     rows.extend(datum_search_rows(db))
-    rows.extend(geodetic_crs_remarks_rows(db))
     rows.extend(datum_alias_rows(db))
 
     for row in rows:

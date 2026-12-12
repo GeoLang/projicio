@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
-use crate::iso19111::crs::{GeodeticBaseCrs, ProjectedCrs};
 use crate::iso19111::datum::ensemble_name_to_non_ensemble_name;
 use crate::iso19111::metadata::{Identifier, is_equivalent_name};
 
@@ -22,7 +21,6 @@ struct EsriNames {
         HashMap<&'static str, ((&'static str, &'static str), &'static str)>,
     // name, authority and code, official name, deprecated
     datum_search_lines: Vec<[&'static str; 4]>,
-    geodetic_crs_remarks: HashMap<&'static str, &'static str>,
     // authority and code, alias, source
     datum_aliases: Vec<(&'static str, &'static str, &'static str)>,
 }
@@ -101,9 +99,6 @@ impl EsriNames {
                     names
                         .datum_search_lines
                         .push([*name, *code_key, *official_name, *deprecated]);
-                }
-                ["crs_remarks", _, code_key, remarks] => {
-                    names.geodetic_crs_remarks.insert(*code_key, *remarks);
                 }
                 ["datum_alias", code_key, alias, source] => {
                     names.datum_aliases.push((*code_key, *alias, *source));
@@ -536,25 +531,6 @@ pub(in crate::iso19111) fn geodetic_datum_aliases_of_name(name: &str) -> &'stati
         .unwrap_or_default()
 }
 
-pub(super) fn registered_projected_crs(identifier: &Identifier) -> Option<ProjectedCrs> {
-    // AuthorityFactory::createProjectedCRS(code)
-    let mut projected = registry_objects::projected_crs_without_remarks(identifier)?;
-    // AuthorityFactory::createGeodeticCRS takes the remarks from the description in proj.db, which the registry leaves out
-    let remarks = projected.base_crs.identifiers().first().and_then(|base| {
-        esri_names()
-            .geodetic_crs_remarks
-            .get(code_key(base).as_str())
-            .copied()
-    });
-    if let Some(remarks) = remarks {
-        match &mut *projected.base_crs {
-            GeodeticBaseCrs::Geographic(base) => base.remarks = remarks.to_string(),
-            GeodeticBaseCrs::Geodetic(base) => base.remarks = remarks.to_string(),
-        }
-    }
-    Some(projected)
-}
-
 mod registry_objects {
     use crate::iso19111::authority_factory::{
         create_coordinate_reference_system, create_coordinate_reference_system_of,
@@ -617,7 +593,10 @@ mod registry_objects {
             .then_some(candidate)
     }
 
-    pub(super) fn projected_crs_without_remarks(identifier: &Identifier) -> Option<ProjectedCrs> {
+    pub(in super::super) fn registered_projected_crs(
+        identifier: &Identifier,
+    ) -> Option<ProjectedCrs> {
+        // AuthorityFactory::createProjectedCRS(code)
         match create_coordinate_reference_system(epsg_code(identifier)?) {
             Ok(Crs::Projected(projected)) => Some(projected),
             _ => None,
@@ -638,5 +617,5 @@ mod registry_objects {
 
 pub(super) use registry_objects::{
     geodetic_datum_aliases, geographic_crs_coordinate_system, registered_geodetic_datum,
-    registered_geographic_crs_with_axes,
+    registered_geographic_crs_with_axes, registered_projected_crs,
 };

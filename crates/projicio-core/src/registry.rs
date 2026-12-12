@@ -46,7 +46,7 @@ pub use projicio_epsg_format::records::{
     Measure, MeasuredVector, NkgDatum, NkgExtentRecord, NkgGeodeticCrsRecord, ObjectCode,
     OperationCode, OperationKind, OperationMethod, OperationRecord, OperationStep, ParameterValue,
     PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection, StepReference, SupersessionRecord,
-    TransformationParameters, UnitKind, UnitRecord, VerticalDatumRecord,
+    TransformationParameters, UnitKind, UnitRecord, Usage, VerticalDatumRecord,
 };
 
 static REGISTRY_BYTES: &[u8] = include_bytes!("../data/epsg.bin");
@@ -206,13 +206,13 @@ pub fn coordinate_system(code: u32) -> Option<&'static CoordinateSystemRecord<'s
     find_by_code(&registry().coordinate_systems, code, |system| system.code)
 }
 
-pub fn crs_definition(code: u32) -> Option<&'static CrsDefinitionRecord> {
+pub fn crs_definition(code: u32) -> Option<&'static CrsDefinitionRecord<'static>> {
     find_by_code(&registry().crs_definitions, code, |definition| {
         definition.code
     })
 }
 
-pub fn crs_definitions() -> &'static [CrsDefinitionRecord] {
+pub fn crs_definitions() -> &'static [CrsDefinitionRecord<'static>] {
     &registry().crs_definitions
 }
 
@@ -604,7 +604,7 @@ struct Registry {
     vertical_datums: Vec<VerticalDatumRecord<'static>>,
     engineering_datums: Vec<EngineeringDatumRecord<'static>>,
     coordinate_systems: Vec<CoordinateSystemRecord<'static>>,
-    crs_definitions: Vec<CrsDefinitionRecord>,
+    crs_definitions: Vec<CrsDefinitionRecord<'static>>,
     proj_compound_crs: Vec<ProjCompoundCrsRecord<'static>>,
     nkg_geodetic_crs: Vec<NkgGeodeticCrsRecord<'static>>,
     conversions: Vec<ConversionRecord<'static>>,
@@ -738,8 +738,9 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
     let coordinate_systems = decode_section(&table, SECTION_COORDINATE_SYSTEM, |reader| {
         CoordinateSystemRecord::decode(reader, &strings)
     })?;
-    let crs_definitions =
-        decode_section(&table, SECTION_CRS_DEFINITION, CrsDefinitionRecord::decode)?;
+    let crs_definitions = decode_section(&table, SECTION_CRS_DEFINITION, |reader| {
+        CrsDefinitionRecord::decode(reader, &strings)
+    })?;
     let conversions = decode_section(&table, SECTION_CONVERSION, |reader| {
         ConversionRecord::decode(reader, &strings)
     })?;
@@ -1331,7 +1332,13 @@ mod tests {
                 coordinate_system_code: ObjectCode::Epsg(4499),
             }
         );
-        assert_eq!(lambert_93.extent_codes, [ExtentCode::Authority(ignf("4"))]);
+        assert_eq!(
+            lambert_93.usages,
+            [Usage {
+                extent_code: ExtentCode::Authority(ignf("4")),
+                scope: "NATIONALE A CARACTERE LEGAL"
+            }]
+        );
         assert_eq!(
             extent(ExtentCode::Authority(ignf("4")))
                 .unwrap()
@@ -1558,7 +1565,19 @@ mod tests {
                 coordinate_system_code: 6422,
             }
         );
-        assert_eq!(nad83.extent_codes, [1350]);
+        assert_eq!(
+            nad83.usages,
+            [Usage {
+                extent_code: ExtentCode::Epsg(1350),
+                scope: "Geodesy."
+            }]
+        );
+        assert!(
+            nad83
+                .remarks
+                .unwrap()
+                .starts_with("Longitude is POSITIVE EAST.")
+        );
 
         let datum = geodetic_datum(6269).unwrap();
         assert_eq!(datum.name, "North American Datum 1983");
@@ -1662,7 +1681,14 @@ mod tests {
                 coordinate_system_code: 4400,
             }
         );
-        assert_eq!(zone.extent_codes, [2062]);
+        assert_eq!(
+            zone.usages,
+            [Usage {
+                extent_code: ExtentCode::Epsg(2062),
+                scope: "Navigation and medium accuracy spatial referencing."
+            }]
+        );
+        assert_eq!(zone.remarks, None);
 
         let utm = conversion(16032).unwrap();
         assert_eq!(utm.name, "UTM zone 32N");
@@ -1718,7 +1744,13 @@ mod tests {
             (CrsCode::Epsg(4269), CrsCode::Epsg(4326))
         );
         assert_eq!(operation.accuracy, Some(4.0));
-        assert_eq!(operation.extent_codes, [ExtentCode::Epsg(1325)]);
+        assert_eq!(
+            operation.usages,
+            [Usage {
+                extent_code: ExtentCode::Epsg(1325),
+                scope: "Military survey."
+            }]
+        );
 
         assert_eq!(
             *helmert(1188),
@@ -1748,7 +1780,13 @@ mod tests {
             (CrsCode::Epsg(4258), CrsCode::Epsg(4326))
         );
         assert_eq!(operation.accuracy, Some(1.0));
-        assert_eq!(operation.extent_codes, [ExtentCode::Epsg(4755)]);
+        assert_eq!(
+            operation.usages,
+            [Usage {
+                extent_code: ExtentCode::Epsg(4755),
+                scope: "(null/copy) Approximation for medium and low accuracy applications assuming equality between plate-fixed static and earth-fixed dynamic CRSs, ignoring static/dynamic CRS differences."
+            }]
+        );
         assert_eq!(helmert(1149).method.code, 9603);
         assert_eq!(helmert(1149).translation, metres([0.0, 0.0, 0.0]));
         assert_eq!(helmert(1149).epoch, None);
@@ -1762,7 +1800,13 @@ mod tests {
             (operation.source_crs_code, operation.target_crs_code),
             (CrsCode::Epsg(7789), CrsCode::Epsg(8401))
         );
-        assert_eq!(operation.extent_codes, [ExtentCode::Epsg(1298)]);
+        assert_eq!(
+            operation.usages,
+            [Usage {
+                extent_code: ExtentCode::Epsg(1298),
+                scope: "Geodesy. Defines ETRF2014."
+            }]
+        );
 
         let zero = |unit_code| MeasuredVector {
             values: [0.0, 0.0, 0.0],
@@ -1809,8 +1853,17 @@ mod tests {
         assert_eq!(
             coordinate_operation(OperationCode::Epsg(1240))
                 .unwrap()
-                .extent_codes,
-            [ExtentCode::Epsg(1262), ExtentCode::Epsg(4780)]
+                .usages,
+            [
+                Usage {
+                    extent_code: ExtentCode::Epsg(1262),
+                    scope: "Geodesy."
+                },
+                Usage {
+                    extent_code: ExtentCode::Epsg(4780),
+                    scope: "Oil and gas exploration and production."
+                }
+            ]
         );
     }
 
@@ -1952,7 +2005,13 @@ mod tests {
             (CrsCode::Epsg(4123), CrsCode::Epsg(10690))
         );
         assert_eq!(operation.accuracy, None);
-        assert_eq!(operation.extent_codes, [ExtentCode::Epsg(3333)]);
+        assert_eq!(
+            operation.usages,
+            [Usage {
+                extent_code: ExtentCode::Epsg(3333),
+                scope: "Not known."
+            }]
+        );
         let step = |reference, direction| OperationStep {
             reference,
             direction: Some(direction),
@@ -1979,7 +2038,13 @@ mod tests {
             (CrsCode::Epsg(4326), CrsCode::Epsg(9057))
         );
         assert_eq!(operation.accuracy, Some(2.0));
-        assert_eq!(operation.extent_codes, [ExtentCode::Epsg(1262)]);
+        assert_eq!(
+            operation.usages,
+            [Usage {
+                extent_code: ExtentCode::Epsg(1262),
+                scope: "Not known."
+            }]
+        );
         assert!(
             operations_between(CrsCode::Epsg(4326), CrsCode::Epsg(9057))
                 .iter()
@@ -2087,7 +2152,13 @@ mod tests {
         let deformation =
             coordinate_operation(OperationCode::Nkg("NKG_ETRF14_TO_ETRF2014")).unwrap();
         assert_eq!(deformation.source_crs_code, CrsCode::Nkg("ETRF14"));
-        assert_eq!(deformation.extent_codes, [ExtentCode::Nkg("EXTENT_2020")]);
+        assert_eq!(
+            deformation.usages,
+            [Usage {
+                extent_code: ExtentCode::Nkg("EXTENT_2020"),
+                scope: "Geodesy. High accuracy ETRS89 transformations"
+            }]
+        );
         let nkg_etrf14 = nkg_geodetic_crs("ETRF14").unwrap();
         assert_eq!(nkg_etrf14.name, "NKG_ETRF14");
         assert_eq!(nkg_etrf14.geodetic_type, GeodeticCrsType::Geocentric);
@@ -2146,7 +2217,13 @@ mod tests {
                 coordinate_system_code: 6499,
             }
         );
-        assert_eq!(navd88.extent_codes, [4161]);
+        assert_eq!(
+            navd88.usages,
+            [Usage {
+                extent_code: ExtentCode::Epsg(4161),
+                scope: "Geodesy, engineering survey, topographic mapping."
+            }]
+        );
         assert_eq!(
             vertical_datum(5103),
             Some(&VerticalDatumRecord {
@@ -2155,7 +2232,10 @@ mod tests {
                 frame_reference_epoch: None,
                 anchor_epoch: None,
                 ensemble: None,
-                extent_codes: vec![4161],
+                usages: vec![Usage {
+                    extent_code: ExtentCode::Epsg(4161),
+                    scope: "Geodesy, topographic mapping."
+                }],
             })
         );
         let height = coordinate_system(6499).unwrap();
@@ -2200,7 +2280,13 @@ mod tests {
             }
         );
         assert_eq!(compound.kind.coordinate_system_code(), None);
-        assert_eq!(compound.extent_codes, [3664]);
+        assert_eq!(
+            compound.usages,
+            [Usage {
+                extent_code: ExtentCode::Epsg(3664),
+                scope: "Engineering survey, topographic mapping."
+            }]
+        );
 
         let astra_minas = crs_definition(5800).unwrap();
         assert_eq!(
@@ -2210,7 +2296,13 @@ mod tests {
                 coordinate_system_code: 6507,
             }
         );
-        assert_eq!(astra_minas.extent_codes, [1265]);
+        assert_eq!(
+            astra_minas.usages,
+            [Usage {
+                extent_code: ExtentCode::Epsg(1265),
+                scope: "Oil and gas exploration and production."
+            }]
+        );
         assert_eq!(engineering_datum(9300).unwrap().name, "Astra Minas");
         // EPSG:9309 is a current engineering datum no current CRS uses
         assert_eq!(engineering_datum(9309).unwrap().name, "El Mene");
@@ -2226,7 +2318,13 @@ mod tests {
             (CrsCode::Epsg(4979), CrsCode::Epsg(5773))
         );
         assert_eq!(operation.accuracy, Some(1.0));
-        assert_eq!(operation.extent_codes, [ExtentCode::Epsg(1262)]);
+        assert_eq!(
+            operation.usages,
+            [Usage {
+                extent_code: ExtentCode::Epsg(1262),
+                scope: "Derivation of gravity-related heights from GNSS observations."
+            }]
+        );
         assert_eq!(
             operation.kind,
             OperationKind::GridTransformation(TransformationParameters {

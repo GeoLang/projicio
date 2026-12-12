@@ -152,29 +152,29 @@
 //!                  frame reference epoch optional decimal, anchor epoch
 //!                  optional decimal, ensemble accuracy optional decimal,
 //!                  ensemble member codes (empty unless the accuracy is
-//!                  present), extent codes
+//!                  present), usages
 //! vertical datum   code, name string, frame reference epoch optional
 //!                  decimal, anchor epoch optional decimal, ensemble accuracy
-//!                  optional decimal, ensemble member codes, extent codes
-//! engineering datum  code, name string, extent codes
+//!                  optional decimal, ensemble member codes, usages
+//! engineering datum  code, name string, usages
 //! coordinate system  code, kind u8 (1 Cartesian 2 ellipsoidal 3 vertical
 //!                  4 spherical),
 //!                  axis count varint, then per axis in axis order: name
 //!                  string, abbreviation string, orientation string, unit code
-//! CRS definition   code, kind u8 (1 geographic 2D 2 geographic 3D
+//! CRS definition   code, remarks optional string, kind u8 (1 geographic 2D 2 geographic 3D
 //!                  3 geocentric: datum code, coordinate system code;
 //!                  4 projected: base CRS code, conversion code, coordinate
 //!                  system code; 5 vertical and 6 engineering: datum code,
 //!                  coordinate system code; 7 compound: horizontal CRS code,
-//!                  vertical CRS code), extent codes
+//!                  vertical CRS code), usages
 //! conversion       code, name string, method, parameters
 //! operation        operation code, name string, remarks optional string,
 //!                  source CRS code, target CRS code (both encoded as an
 //!                  operation code is, EPSG, PROJ or NKG),
-//!                  accuracy optional decimal, authority extent codes, kind
+//!                  accuracy optional decimal, usages, kind
 //!                  u8, body
 //! PROJ compound CRS  code string, name string, horizontal CRS code,
-//!                  vertical CRS code, extent codes
+//!                  vertical CRS code, usages
 //! NKG area of use  code string, description string, west decimal, south
 //!                  decimal, east decimal, north decimal, in degrees
 //! NKG geodetic CRS code string, name string, remarks optional string, kind
@@ -182,8 +182,7 @@
 //!                  coordinate system code, datum code string, datum name
 //!                  string, ellipsoid code, prime meridian code, frame
 //!                  reference epoch optional decimal, anchor epoch optional
-//!                  decimal, datum authority extent codes, authority extent
-//!                  codes
+//!                  decimal, datum usages, usages
 //! grid alternative original name string, PROJ grid name optional string,
 //!                  old PROJ grid name optional string, format string,
 //!                  PROJ method string, URL optional string, flags u8
@@ -201,10 +200,10 @@
 //! authority geodetic datum  object code, name string, ellipsoid object
 //!                  code, prime meridian object code, frame reference epoch
 //!                  optional decimal, anchor optional string, anchor epoch
-//!                  optional decimal, authority extent codes
+//!                  optional decimal, usages
 //! authority vertical datum  object code, name string, frame reference
 //!                  epoch optional decimal, anchor epoch optional decimal,
-//!                  authority extent codes
+//!                  usages
 //! authority coordinate system  object code, kind u8, axis count varint,
 //!                  then per axis: name string, abbreviation string,
 //!                  orientation string, unit object code
@@ -220,7 +219,7 @@
 //!                  horizontal CRS code, vertical CRS code; 8 projected from
 //!                  proj.db's text_definition: the WKT string, base CRS
 //!                  code), authority
-//!                  extent codes
+//!                  usages
 //! authority area of use  authority code, description string, west decimal,
 //!                  south decimal, east decimal, north decimal, in degrees
 //! authority preference  source authority string, target authority string,
@@ -237,9 +236,9 @@
 //!             `authority code << 2 | 3`; CRS codes are encoded the same way
 //! object code  varint `EPSG code << 2`, `string << 2 | 1` for a PROJ code
 //!             or `authority code << 2 | 2`
-//! authority extent codes  count varint, then per area of use a varint
-//!             `EPSG code << 2`, `string << 2 | 1` for an NKG one or
-//!             `authority code << 2 | 2`
+//! usages      count varint, then per usage a varint `EPSG code << 2`,
+//!             `string << 2 | 1` for an NKG area of use or
+//!             `authority code << 2 | 2`, then the scope string
 //! ```
 //!
 //! Operation bodies by kind:
@@ -266,8 +265,8 @@
 //!                 PROJ:PROJString method
 //! ```
 //!
-//! Extent codes list every area of use in the order PROJ reads them: scopes
-//! naming large scale first, then proj.db row order.
+//! Usages list every area of use and its scope in the order PROJ reads them:
+//! scopes naming large scale first, then proj.db row order.
 
 #![forbid(unsafe_code)]
 
@@ -276,7 +275,7 @@ pub mod records;
 /// File magic, the first eight bytes of the container.
 pub const MAGIC: [u8; 8] = *b"EPSGMETA";
 /// Container format version. Bump on any layout or semantic change.
-pub const VERSION: u16 = 12;
+pub const VERSION: u16 = 13;
 /// Magic (8) + format version (2) + section count (2).
 pub const HEADER_SIZE: usize = 12;
 /// Tag (4) + record count (4) + byte offset (4) + byte length (4).

@@ -181,9 +181,8 @@ override. PROJ:CRS84_TO_EPSG_4326 and the two other
 axis order reversals proj.db files as transformations build as conversions, as in PROJ,
 without their area of use, which projicio's `Conversion` has no field for.
 
-The registry carries no scope text, and remarks for coordinate operations, NKG CRSs and
-ESRI, IGNF, IAU_2015 and OGC geodetic CRSs only. An object's area of use is proj.db's
-extent description, as projinfo writes it.
+The registry carries each object's scopes and areas of use, and the remarks of CRSs and
+coordinate operations. An area of use is proj.db's extent description, as projinfo writes it.
 
 ```rust
 use projicio_core::iso19111::authority_factory::{
@@ -200,9 +199,7 @@ println!("{}\n{}", lambert_93.to_projjson(), nad27_to_nad83.to_projjson().unwrap
 `crs <ESRI, IGNF, IAU_2015 or OGC>:<code>`, `operation <EPSG code>`, `operation PROJ:<code>`,
 `operation NKG:<code>` or `operation <ESRI or IGNF>:<code>` on stdin and prints the factory's
 PROJJSON for each, or `error <message>`, each record ending in a nul byte. Its output
-equals `projinfo [-k operation] <authority>:<code> -o PROJJSON -q` once the `scope` and
-`area` members, and the `remarks` members of objects other than coordinate operations, are
-dropped from both.
+equals `projinfo [-k operation] <authority>:<code> -o PROJJSON -q` byte for byte.
 
 The data is a binary blob generated from PROJ 9.9.0's proj.db (EPSG v13.102) by
 `tools/gen-epsg-registry`, a package outside the workspace so that building or testing

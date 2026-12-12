@@ -74,16 +74,12 @@ use crate::registry::{
     self, Authority, AuthorityCode, AuthorityCrsKind, CoordinateSystemKind, CrsCode,
     CrsDefinitionKind, DatumRecord, ExtentCode, GeodeticCrsType, HelmertParameters, ObjectCode,
     OperationCode, OperationKind, OperationRecord, OperationStep, StepDirection, StepReference,
-    TransformationParameters, UnitKind, VerticalDatumRecord,
+    TransformationParameters, UnitKind, Usage, VerticalDatumRecord,
 };
 use crate::{Error, ProjErrorCode};
 
 fn epsg_identifiers(code: u32) -> Vec<Identifier> {
     vec![Identifier::new(EPSG, &code.to_string())]
-}
-
-fn epsg_extent_codes(extent_codes: &[u32]) -> impl Iterator<Item = ExtentCode<'static>> + '_ {
-    extent_codes.iter().copied().map(ExtentCode::Epsg)
 }
 
 fn not_found(kind: &'static str, code: impl std::fmt::Display) -> Error {
@@ -300,7 +296,7 @@ fn reference_frame(record: &DatumRecord<'_>, name: &str) -> Result<GeodeticRefer
         name: name.to_string(),
         identifiers: epsg_identifiers(record.code),
         remarks: String::new(),
-        domains: usage_domains(epsg_extent_codes(&record.extent_codes))?,
+        domains: usage_domains(&record.usages)?,
         anchor: None,
         anchor_epoch: record.anchor_epoch,
         ellipsoid: create_ellipsoid(record.ellipsoid_code)?,
@@ -361,7 +357,7 @@ fn authority_reference_frame(code: ObjectCode<'_>) -> Result<GeodeticReferenceFr
         name: record.name.to_string(),
         identifiers: object_identifiers(code),
         remarks: String::new(),
-        domains: usage_domains(record.extent_codes.iter().copied())?,
+        domains: usage_domains(&record.usages)?,
         anchor: record.anchor.map(str::to_string),
         anchor_epoch: record.anchor_epoch,
         ellipsoid: create_ellipsoid_of(record.ellipsoid_code)?,
@@ -398,7 +394,7 @@ fn vertical_reference_frame(
         name: record.name.to_string(),
         identifiers: epsg_identifiers(record.code),
         remarks: String::new(),
-        domains: usage_domains(epsg_extent_codes(&record.extent_codes))?,
+        domains: usage_domains(&record.usages)?,
         anchor: None,
         anchor_epoch: record.anchor_epoch,
         dynamic: record
@@ -460,7 +456,7 @@ pub fn create_vertical_datum_of(code: ObjectCode<'_>) -> Result<VerticalReferenc
             name: record.name.to_string(),
             identifiers: object_identifiers(code),
             remarks: String::new(),
-            domains: usage_domains(record.extent_codes.iter().copied())?,
+            domains: usage_domains(&record.usages)?,
             anchor: None,
             anchor_epoch: record.anchor_epoch,
             dynamic: record
@@ -491,7 +487,7 @@ pub fn create_engineering_datum(code: u32) -> Result<EngineeringDatum, Error> {
         name: record.name.to_string(),
         identifiers: epsg_identifiers(code),
         remarks: String::new(),
-        domains: usage_domains(epsg_extent_codes(&record.extent_codes))?,
+        domains: usage_domains(&record.usages)?,
         anchor: None,
     })
 }
@@ -642,15 +638,14 @@ fn create_coordinate_system_of(code: ObjectCode<'_>) -> Result<CoordinateSystem,
 const WGS84_CRS: u32 = 4326;
 const WGS84_PINNED_EXTENT: u32 = 1262;
 
-fn usage_domains<'a>(
-    extent_codes: impl IntoIterator<Item = ExtentCode<'a>>,
-) -> Result<Vec<ObjectDomain>, Error> {
+fn usage_domains(usages: &[Usage<'_>]) -> Result<Vec<ObjectDomain>, Error> {
     let mut domains = Vec::new();
-    for code in extent_codes {
-        let extent = registry::extent(code).ok_or_else(|| Error::NoSuchAuthorityCode {
-            kind: "extent",
-            code: code.to_string(),
-        })?;
+    for usage in usages {
+        let extent =
+            registry::extent(usage.extent_code).ok_or_else(|| Error::NoSuchAuthorityCode {
+                kind: "extent",
+                code: usage.extent_code.to_string(),
+            })?;
         let bounding_box = extent
             .bounds
             .map(|bounds| {
@@ -658,8 +653,7 @@ fn usage_domains<'a>(
             })
             .transpose()?;
         domains.push(ObjectDomain {
-            // proj.db's scope text is left out of the registry
-            scope: None,
+            scope: Some(usage.scope.to_string()),
             domain_of_validity: Some(Extent {
                 description: Some(extent.description.to_string()),
                 geographic_bounding_box: bounding_box,
@@ -673,15 +667,17 @@ fn usage_domains<'a>(
 
 pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
     let definition = registry::crs_definition(code).ok_or_else(|| not_found("CRS", code))?;
-    let extent_codes: &[u32] = if code == WGS84_CRS {
-        &[WGS84_PINNED_EXTENT]
-    } else {
-        &definition.extent_codes
-    };
+    let mut usages = definition.usages.clone();
+    if code == WGS84_CRS {
+        for usage in &mut usages {
+            usage.extent_code = ExtentCode::Epsg(WGS84_PINNED_EXTENT);
+        }
+    }
     let metadata = registry::metadata(code).ok_or_else(|| not_found("CRS", code))?;
     let name = metadata.name.to_string();
     let identifiers = epsg_identifiers(code);
-    let domains = usage_domains(epsg_extent_codes(extent_codes))?;
+    let remarks = definition.remarks.unwrap_or_default().to_string();
+    let domains = usage_domains(&usages)?;
     let unsupported =
         |reason: &str| cannot_build("CRS", format!("EPSG:{code}"), reason.to_string());
     let coordinate_system_code = match definition.kind {
@@ -700,7 +696,7 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
             return Ok(Crs::Compound(CompoundCrs {
                 name,
                 identifiers,
-                remarks: String::new(),
+                remarks,
                 domains,
                 components,
             }));
@@ -734,7 +730,7 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
         ) => Ok(Crs::Geographic(GeographicCrs {
             name,
             identifiers,
-            remarks: String::new(),
+            remarks,
             domains,
             deprecated: metadata.deprecated,
             datum: create_geodetic_datum_or_ensemble(datum_code)?,
@@ -752,7 +748,7 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
         ) => Ok(Crs::Geodetic(GeodeticCrs {
             name,
             identifiers,
-            remarks: String::new(),
+            remarks,
             domains,
             deprecated: metadata.deprecated,
             datum: create_geodetic_datum_or_ensemble(datum_code)?,
@@ -772,7 +768,7 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
             Ok(Crs::Projected(ProjectedCrs {
                 name,
                 identifiers,
-                remarks: String::new(),
+                remarks,
                 domains,
                 deprecated: metadata.deprecated,
                 base_crs: Box::new(base_crs),
@@ -790,7 +786,7 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
             Ok(Crs::Vertical(VerticalCrs {
                 name,
                 identifiers,
-                remarks: String::new(),
+                remarks,
                 domains,
                 datum: create_vertical_datum_or_ensemble(datum_code)?,
                 coordinate_system,
@@ -802,7 +798,7 @@ pub fn create_coordinate_reference_system(code: u32) -> Result<Crs, Error> {
             Ok(Crs::Engineering(EngineeringCrs {
                 name,
                 identifiers,
-                remarks: String::new(),
+                remarks,
                 domains,
                 datum: create_engineering_datum(datum_code)?,
                 coordinate_system,
@@ -833,7 +829,7 @@ fn create_proj_compound_crs(code: &str) -> Result<Crs, Error> {
         name: definition.name.to_string(),
         identifiers: vec![Identifier::new("PROJ", code)],
         remarks: String::new(),
-        domains: usage_domains(epsg_extent_codes(&definition.extent_codes))?,
+        domains: usage_domains(&definition.usages)?,
         components,
     }))
 }
@@ -850,7 +846,7 @@ fn create_nkg_geodetic_crs(code: &str) -> Result<Crs, Error> {
         name: datum.name.to_string(),
         identifiers: vec![Identifier::new("NKG", datum.code)],
         remarks: String::new(),
-        domains: usage_domains(datum.extent_codes.iter().copied())?,
+        domains: usage_domains(&datum.usages)?,
         anchor: None,
         anchor_epoch: datum.anchor_epoch,
         ellipsoid: create_ellipsoid(datum.ellipsoid_code)?,
@@ -865,7 +861,7 @@ fn create_nkg_geodetic_crs(code: &str) -> Result<Crs, Error> {
     let name = definition.name.to_string();
     let identifiers = vec![Identifier::new("NKG", code)];
     let remarks = definition.remarks.unwrap_or_default().to_string();
-    let domains = usage_domains(definition.extent_codes.iter().copied())?;
+    let domains = usage_domains(&definition.usages)?;
     match (
         definition.geodetic_type,
         create_coordinate_system(definition.coordinate_system_code)?,
@@ -908,7 +904,7 @@ fn create_authority_crs(code: AuthorityCode<'_>) -> Result<Crs, Error> {
     let record = registry::authority_crs(code).ok_or_else(|| authority_not_found("CRS", code))?;
     let name = record.name.to_string();
     let identifiers = vec![Identifier::new(code.authority.name(), code.code)];
-    let domains = usage_domains(record.extent_codes.iter().copied())?;
+    let domains = usage_domains(&record.usages)?;
     let unsupported = |reason: &str| cannot_build("CRS", code, reason.to_string());
     match record.kind {
         AuthorityCrsKind::Geodetic {
@@ -1195,7 +1191,7 @@ fn operation_common(record: &OperationRecord<'static>) -> Result<OperationCommon
         name: record.name.to_string(),
         identifiers: operation_identifiers(record.code),
         remarks: record.remarks.unwrap_or_default().to_string(),
-        domains: usage_domains(record.extent_codes.iter().copied())?,
+        domains: usage_domains(&record.usages)?,
         source_crs: shared_coordinate_reference_system_of(record.source_crs_code)?,
         target_crs: shared_coordinate_reference_system_of(record.target_crs_code)?,
         accuracies: record_accuracies(record.accuracy),
@@ -2951,7 +2947,7 @@ fn concatenated_operation(
         name: record.name.to_string(),
         identifiers: operation_identifiers(code),
         remarks: record.remarks.unwrap_or_default().to_string(),
-        domains: usage_domains(record.extent_codes.iter().copied())?,
+        domains: usage_domains(&record.usages)?,
         source_crs: chain_source,
         target_crs: chain_target,
         steps,

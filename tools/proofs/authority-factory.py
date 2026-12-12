@@ -2,7 +2,7 @@
 # input: projinfo -o PROJJSON for each crs, each NKG geodetic crs, each geodetic, vertical and engineering datum the registry holds (current, used by a crs, or an ensemble member),
 #        every current EPSG operation between EPSG crs, each PROJ-authority operation between EPSG crs, and each NKG operation between EPSG and NKG crs, from proj.db,
 #        and projinfo -o WKT1_GDAL for each geodetic and projected crs
-# pass: every object builds and its projjson equals projinfo's byte for byte once scope lines, and remarks lines outside coordinate operations, are dropped from both,
+# pass: every object builds and its projjson equals projinfo's byte for byte,
 #       and the first line of the factory's WKT1 GDAL of each geodetic and projected crs equals projinfo's, which carries the " (deprecated)" mark PROJJSON has no member for,
 #       or both refuse that WKT1
 # deprecated operations stay out: create_coordinate_operation raises for the 598 deprecated EPSG operations, which projinfo -k operation builds and createOperations never uses
@@ -13,8 +13,6 @@ import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-# the registry keeps remarks for coordinate operations only
-STORED_REMARKS_TYPES = ('"Transformation"', '"ConcatenatedOperation"', '"PointMotionOperation"')
 WKT1_KINDS = ("geographic 2D", "geographic 3D", "geocentric", "projected")
 PASSES = ("identical", "both refused")
 
@@ -64,29 +62,6 @@ objects += [
 ]
 
 
-def without_unstored_text(projjson):
-    lines = []
-    # the "type" of each enclosing object, innermost last
-    object_types = []
-    for line in projjson.rstrip("\n").split("\n"):
-        member = line.lstrip()
-        if member.startswith("}"):
-            object_types.pop()
-        if object_types and member.startswith('"type": '):
-            object_types[-1] = member[len('"type": '):].rstrip(",")
-        remarks_stored = bool(object_types) and object_types[-1] in STORED_REMARKS_TYPES
-        unstored = member.startswith('"scope":') or (member.startswith('"remarks":') and not remarks_stored)
-        if member.endswith("{"):
-            object_types.append(None)
-        if not unstored:
-            lines.append(line)
-            continue
-        # a dropped last member leaves a trailing comma on the line before it
-        if not line.endswith(",") and lines and lines[-1].endswith(","):
-            lines[-1] = lines[-1][:-1]
-    return "\n".join(lines)
-
-
 def projinfo(item):
     kind, code, _, _ = item
     output_format = "WKT1_GDAL" if kind == "wkt1" else "PROJJSON"
@@ -119,9 +94,9 @@ for ((kind, code, detail, status), text), result in zip(inputs, written):
         verdict = "refused"
     elif kind == "wkt1":
         verdict = "identical" if result.split("\n")[0] == text.split("\n")[0] else "differs"
-    elif without_unstored_text(result) == without_unstored_text(text):
+    elif result.rstrip("\n") == text.rstrip("\n"):
         verdict = "identical"
-    elif json.loads(without_unstored_text(result)) == json.loads(without_unstored_text(text)):
+    elif json.loads(result) == json.loads(text):
         verdict = "same values, different text"
     else:
         verdict = "differs"
@@ -140,7 +115,7 @@ for status in ("current", "deprecated"):
     print(f"{status}: {counts}")
 failures = sum(n for (_, verdict), n in verdicts.items() if verdict not in PASSES)
 if failures == 0:
-    print(f"PROOF PASS: the factory's projjson equals projinfo's byte for byte for all {len(inputs)} objects, scope and non-operation remarks dropped, every WKT1 GDAL first line matches, and projicio refuses every WKT1 projinfo refuses")
+    print(f"PROOF PASS: the factory's projjson equals projinfo's byte for byte for all {len(inputs)} objects, every WKT1 GDAL first line matches, and projicio refuses every WKT1 projinfo refuses")
     sys.exit(0)
 print(f"PROOF FAIL: {failures} of {len(inputs)} objects differ or are refused")
 sys.exit(1)

@@ -289,7 +289,7 @@ pub struct DatumRecord<'a> {
     pub frame_reference_epoch: Option<f64>,
     pub anchor_epoch: Option<f64>,
     pub ensemble: Option<DatumEnsemble>,
-    pub extent_codes: Vec<u32>,
+    pub usages: Vec<Usage<'a>>,
 }
 
 impl<'a> DatumRecord<'a> {
@@ -301,7 +301,7 @@ impl<'a> DatumRecord<'a> {
         write::optional_decimal(out, self.frame_reference_epoch);
         write::optional_decimal(out, self.anchor_epoch);
         write_ensemble(out, self.ensemble.as_ref());
-        write_codes(out, &self.extent_codes);
+        write_usages(out, &self.usages, strings);
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
@@ -313,7 +313,7 @@ impl<'a> DatumRecord<'a> {
             frame_reference_epoch: reader.optional_decimal()?,
             anchor_epoch: reader.optional_decimal()?,
             ensemble: read_ensemble(reader)?,
-            extent_codes: read_codes(reader)?,
+            usages: read_usages(reader, strings)?,
         })
     }
 }
@@ -326,7 +326,7 @@ pub struct VerticalDatumRecord<'a> {
     pub frame_reference_epoch: Option<f64>,
     pub anchor_epoch: Option<f64>,
     pub ensemble: Option<DatumEnsemble>,
-    pub extent_codes: Vec<u32>,
+    pub usages: Vec<Usage<'a>>,
 }
 
 impl<'a> VerticalDatumRecord<'a> {
@@ -336,7 +336,7 @@ impl<'a> VerticalDatumRecord<'a> {
         write::optional_decimal(out, self.frame_reference_epoch);
         write::optional_decimal(out, self.anchor_epoch);
         write_ensemble(out, self.ensemble.as_ref());
-        write_codes(out, &self.extent_codes);
+        write_usages(out, &self.usages, strings);
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
@@ -346,7 +346,7 @@ impl<'a> VerticalDatumRecord<'a> {
             frame_reference_epoch: reader.optional_decimal()?,
             anchor_epoch: reader.optional_decimal()?,
             ensemble: read_ensemble(reader)?,
-            extent_codes: read_codes(reader)?,
+            usages: read_usages(reader, strings)?,
         })
     }
 }
@@ -355,21 +355,21 @@ impl<'a> VerticalDatumRecord<'a> {
 pub struct EngineeringDatumRecord<'a> {
     pub code: u32,
     pub name: &'a str,
-    pub extent_codes: Vec<u32>,
+    pub usages: Vec<Usage<'a>>,
 }
 
 impl<'a> EngineeringDatumRecord<'a> {
     pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
         write_code(out, self.code);
         write_string(out, self.name, strings);
-        write_codes(out, &self.extent_codes);
+        write_usages(out, &self.usages, strings);
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
         Some(Self {
             code: reader.code()?,
             name: strings.string(reader)?,
-            extent_codes: read_codes(reader)?,
+            usages: read_usages(reader, strings)?,
         })
     }
 }
@@ -510,16 +510,19 @@ impl CrsDefinitionKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CrsDefinitionRecord {
+pub struct CrsDefinitionRecord<'a> {
     pub code: u32,
     pub kind: CrsDefinitionKind,
+    // proj.db's description column, which proj reads as the crs remarks
+    pub remarks: Option<&'a str>,
     // in the order proj gives the crs domains
-    pub extent_codes: Vec<u32>,
+    pub usages: Vec<Usage<'a>>,
 }
 
-impl CrsDefinitionRecord {
-    pub fn encode(&self, out: &mut Vec<u8>) {
+impl<'a> CrsDefinitionRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
         write_code(out, self.code);
+        write_optional_string(out, self.remarks, strings);
         let (tag, codes) = match self.kind {
             CrsDefinitionKind::Geodetic {
                 geodetic_type,
@@ -560,11 +563,12 @@ impl CrsDefinitionRecord {
         for code in codes {
             write_code(out, code);
         }
-        write_codes(out, &self.extent_codes);
+        write_usages(out, &self.usages, strings);
     }
 
-    pub fn decode(reader: &mut Reader<'_>) -> Option<Self> {
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
         let code = reader.code()?;
+        let remarks = strings.optional_string(reader)?;
         let tag = reader.u8()?;
         let kind = match tag {
             PROJECTED_CRS_TAG => CrsDefinitionKind::Projected {
@@ -593,7 +597,8 @@ impl CrsDefinitionRecord {
         Some(Self {
             code,
             kind,
-            extent_codes: read_codes(reader)?,
+            remarks,
+            usages: read_usages(reader, strings)?,
         })
     }
 }
@@ -1183,39 +1188,48 @@ const EXTENT_CODE_AUTHORITY: u64 = 2;
 const EXTENT_CODE_KIND_BITS: u32 = 2;
 const EXTENT_CODE_KIND_MASK: u64 = (1 << EXTENT_CODE_KIND_BITS) - 1;
 
-fn write_extent_codes<'a>(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Usage<'a> {
+    pub extent_code: ExtentCode<'a>,
+    // proj.db's scope text, which proj writes as the domain's scope
+    pub scope: &'a str,
+}
+
+fn write_usages<'a>(
     out: &mut Vec<u8>,
-    codes: &[ExtentCode<'a>],
+    usages: &[Usage<'a>],
     strings: &mut impl FnMut(&'a str) -> u32,
 ) {
-    write::varint(out, codes.len() as u64);
-    for code in codes {
-        let (payload, kind) = match *code {
+    write::varint(out, usages.len() as u64);
+    for usage in usages {
+        let (payload, kind) = match usage.extent_code {
             ExtentCode::Epsg(code) => (u64::from(code), 0),
             ExtentCode::Nkg(code) => (u64::from(strings(code)), EXTENT_CODE_NKG),
             ExtentCode::Authority(code) => (code.payload(strings), EXTENT_CODE_AUTHORITY),
         };
         write::varint(out, (payload << EXTENT_CODE_KIND_BITS) | kind);
+        write_string(out, usage.scope, strings);
     }
 }
 
-fn read_extent_codes<'a>(
-    reader: &mut Reader<'a>,
-    strings: &StringTable<'a>,
-) -> Option<Vec<ExtentCode<'a>>> {
+fn read_usages<'a>(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Vec<Usage<'a>>> {
     let count = reader.varint()?;
     (0..count)
         .map(|_| {
             let value = reader.varint()?;
             let payload = value >> EXTENT_CODE_KIND_BITS;
-            match value & EXTENT_CODE_KIND_MASK {
-                0 => Some(ExtentCode::Epsg(u32::try_from(payload).ok()?)),
-                EXTENT_CODE_NKG => Some(ExtentCode::Nkg(string_payload(payload, strings)?)),
-                EXTENT_CODE_AUTHORITY => Some(ExtentCode::Authority(AuthorityCode::from_payload(
-                    payload, strings,
-                )?)),
-                _ => None,
-            }
+            let extent_code = match value & EXTENT_CODE_KIND_MASK {
+                0 => ExtentCode::Epsg(u32::try_from(payload).ok()?),
+                EXTENT_CODE_NKG => ExtentCode::Nkg(string_payload(payload, strings)?),
+                EXTENT_CODE_AUTHORITY => {
+                    ExtentCode::Authority(AuthorityCode::from_payload(payload, strings)?)
+                }
+                _ => return None,
+            };
+            Some(Usage {
+                extent_code,
+                scope: strings.string(reader)?,
+            })
         })
         .collect()
 }
@@ -1260,7 +1274,7 @@ pub struct NkgDatum<'a> {
     // set only for dynamic datums
     pub frame_reference_epoch: Option<f64>,
     pub anchor_epoch: Option<f64>,
-    pub extent_codes: Vec<ExtentCode<'a>>,
+    pub usages: Vec<Usage<'a>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1273,7 +1287,7 @@ pub struct NkgGeodeticCrsRecord<'a> {
     pub coordinate_system_code: u32,
     pub datum: NkgDatum<'a>,
     // in the order proj gives the crs domains
-    pub extent_codes: Vec<ExtentCode<'a>>,
+    pub usages: Vec<Usage<'a>>,
 }
 
 impl<'a> NkgGeodeticCrsRecord<'a> {
@@ -1289,8 +1303,8 @@ impl<'a> NkgGeodeticCrsRecord<'a> {
         write_code(out, self.datum.prime_meridian_code);
         write::optional_decimal(out, self.datum.frame_reference_epoch);
         write::optional_decimal(out, self.datum.anchor_epoch);
-        write_extent_codes(out, &self.datum.extent_codes, strings);
-        write_extent_codes(out, &self.extent_codes, strings);
+        write_usages(out, &self.datum.usages, strings);
+        write_usages(out, &self.usages, strings);
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
@@ -1307,9 +1321,9 @@ impl<'a> NkgGeodeticCrsRecord<'a> {
                 prime_meridian_code: reader.code()?,
                 frame_reference_epoch: reader.optional_decimal()?,
                 anchor_epoch: reader.optional_decimal()?,
-                extent_codes: read_extent_codes(reader, strings)?,
+                usages: read_usages(reader, strings)?,
             },
-            extent_codes: read_extent_codes(reader, strings)?,
+            usages: read_usages(reader, strings)?,
         })
     }
 }
@@ -1321,7 +1335,7 @@ pub struct ProjCompoundCrsRecord<'a> {
     pub horizontal_crs_code: u32,
     pub vertical_crs_code: u32,
     // in the order proj gives the crs domains
-    pub extent_codes: Vec<u32>,
+    pub usages: Vec<Usage<'a>>,
 }
 
 impl<'a> ProjCompoundCrsRecord<'a> {
@@ -1330,7 +1344,7 @@ impl<'a> ProjCompoundCrsRecord<'a> {
         write_string(out, self.name, strings);
         write_code(out, self.horizontal_crs_code);
         write_code(out, self.vertical_crs_code);
-        write_codes(out, &self.extent_codes);
+        write_usages(out, &self.usages, strings);
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
@@ -1339,7 +1353,7 @@ impl<'a> ProjCompoundCrsRecord<'a> {
             name: strings.string(reader)?,
             horizontal_crs_code: reader.code()?,
             vertical_crs_code: reader.code()?,
-            extent_codes: read_codes(reader)?,
+            usages: read_usages(reader, strings)?,
         })
     }
 }
@@ -1462,7 +1476,7 @@ pub struct OperationRecord<'a> {
     pub target_crs_code: CrsCode<'a>,
     pub accuracy: Option<f64>,
     // in the order proj gives the operation domains
-    pub extent_codes: Vec<ExtentCode<'a>>,
+    pub usages: Vec<Usage<'a>>,
     pub kind: OperationKind<'a>,
 }
 
@@ -1474,7 +1488,7 @@ impl<'a> OperationRecord<'a> {
         self.source_crs_code.encode(out, strings);
         self.target_crs_code.encode(out, strings);
         write::optional_decimal(out, self.accuracy);
-        write_extent_codes(out, &self.extent_codes, strings);
+        write_usages(out, &self.usages, strings);
         match &self.kind {
             OperationKind::HelmertTransformation(parameters) => {
                 write::u8(out, OPERATION_HELMERT);
@@ -1509,7 +1523,7 @@ impl<'a> OperationRecord<'a> {
         let source_crs_code = CrsCode::decode(reader, strings)?;
         let target_crs_code = CrsCode::decode(reader, strings)?;
         let accuracy = reader.optional_decimal()?;
-        let extent_codes = read_extent_codes(reader, strings)?;
+        let usages = read_usages(reader, strings)?;
         let kind = match reader.u8()? {
             OPERATION_HELMERT => OperationKind::HelmertTransformation(Box::new(
                 HelmertParameters::decode(reader, strings)?,
@@ -1539,7 +1553,7 @@ impl<'a> OperationRecord<'a> {
             source_crs_code,
             target_crs_code,
             accuracy,
-            extent_codes,
+            usages,
             kind,
         })
     }
@@ -1814,7 +1828,7 @@ pub struct AuthorityGeodeticDatumRecord<'a> {
     // proj.db's anchor text, which only IAU_2015 datums have, such as "Viking 1 lander: 47.95137 W"
     pub anchor: Option<&'a str>,
     pub anchor_epoch: Option<f64>,
-    pub extent_codes: Vec<ExtentCode<'a>>,
+    pub usages: Vec<Usage<'a>>,
 }
 
 impl<'a> AuthorityGeodeticDatumRecord<'a> {
@@ -1826,7 +1840,7 @@ impl<'a> AuthorityGeodeticDatumRecord<'a> {
         write::optional_decimal(out, self.frame_reference_epoch);
         write_optional_string(out, self.anchor, strings);
         write::optional_decimal(out, self.anchor_epoch);
-        write_extent_codes(out, &self.extent_codes, strings);
+        write_usages(out, &self.usages, strings);
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
@@ -1838,7 +1852,7 @@ impl<'a> AuthorityGeodeticDatumRecord<'a> {
             frame_reference_epoch: reader.optional_decimal()?,
             anchor: strings.optional_string(reader)?,
             anchor_epoch: reader.optional_decimal()?,
-            extent_codes: read_extent_codes(reader, strings)?,
+            usages: read_usages(reader, strings)?,
         })
     }
 }
@@ -1850,7 +1864,7 @@ pub struct AuthorityVerticalDatumRecord<'a> {
     // set only for dynamic datums
     pub frame_reference_epoch: Option<f64>,
     pub anchor_epoch: Option<f64>,
-    pub extent_codes: Vec<ExtentCode<'a>>,
+    pub usages: Vec<Usage<'a>>,
 }
 
 impl<'a> AuthorityVerticalDatumRecord<'a> {
@@ -1859,7 +1873,7 @@ impl<'a> AuthorityVerticalDatumRecord<'a> {
         write_string(out, self.name, strings);
         write::optional_decimal(out, self.frame_reference_epoch);
         write::optional_decimal(out, self.anchor_epoch);
-        write_extent_codes(out, &self.extent_codes, strings);
+        write_usages(out, &self.usages, strings);
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
@@ -1868,7 +1882,7 @@ impl<'a> AuthorityVerticalDatumRecord<'a> {
             name: strings.string(reader)?,
             frame_reference_epoch: reader.optional_decimal()?,
             anchor_epoch: reader.optional_decimal()?,
-            extent_codes: read_extent_codes(reader, strings)?,
+            usages: read_usages(reader, strings)?,
         })
     }
 }
@@ -1995,7 +2009,7 @@ pub struct AuthorityCrsRecord<'a> {
     pub deprecated: bool,
     pub kind: AuthorityCrsKind<'a>,
     // in the order proj gives the crs domains
-    pub extent_codes: Vec<ExtentCode<'a>>,
+    pub usages: Vec<Usage<'a>>,
 }
 
 impl<'a> AuthorityCrsRecord<'a> {
@@ -2049,7 +2063,7 @@ impl<'a> AuthorityCrsRecord<'a> {
                 vertical_crs_code.encode(out, strings);
             }
         }
-        write_extent_codes(out, &self.extent_codes, strings);
+        write_usages(out, &self.usages, strings);
     }
 
     pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
@@ -2087,7 +2101,7 @@ impl<'a> AuthorityCrsRecord<'a> {
             remarks,
             deprecated,
             kind,
-            extent_codes: read_extent_codes(reader, strings)?,
+            usages: read_usages(reader, strings)?,
         })
     }
 }
@@ -2120,6 +2134,13 @@ mod tests {
         }
     }
 
+    fn epsg_usage(code: u32) -> Usage<'static> {
+        Usage {
+            extent_code: ExtentCode::Epsg(code),
+            scope: "Geodesy.",
+        }
+    }
+
     fn method(code: u32, name: &'static str) -> OperationMethod<'static> {
         OperationMethod { code, name }
     }
@@ -2133,7 +2154,7 @@ mod tests {
             source_crs_code: CrsCode::Epsg(7789),
             target_crs_code: CrsCode::Epsg(8401),
             accuracy: Some(0.0),
-            extent_codes: vec![ExtentCode::Epsg(1298)],
+            usages: vec![epsg_usage(1298)],
             kind: OperationKind::HelmertTransformation(Box::new(HelmertParameters {
                 method: method(1053, "Time-dependent Position Vector tfm (geocentric)"),
                 translation: MeasuredVector {
@@ -2187,7 +2208,7 @@ mod tests {
             source_crs_code: CrsCode::Epsg(10805),
             target_crs_code: CrsCode::Epsg(10873),
             accuracy: Some(0.005),
-            extent_codes: vec![ExtentCode::Epsg(1352)],
+            usages: vec![epsg_usage(1352)],
             kind: OperationKind::GridTransformation(TransformationParameters {
                 method: method(
                     1142,
@@ -2229,7 +2250,7 @@ mod tests {
             source_crs_code: CrsCode::Epsg(4123),
             target_crs_code: CrsCode::Epsg(10690),
             accuracy: Some(0.03),
-            extent_codes: vec![ExtentCode::Epsg(3333)],
+            usages: vec![epsg_usage(3333)],
             kind: OperationKind::ConcatenatedOperation(vec![
                 step(StepReference::Conversion(18193), None),
                 step(StepReference::Operation(OperationCode::Epsg(10703)), None),
@@ -2243,7 +2264,7 @@ mod tests {
             source_crs_code: CrsCode::Epsg(4258),
             target_crs_code: CrsCode::Epsg(5514),
             accuracy: None,
-            extent_codes: vec![ExtentCode::Epsg(1079)],
+            usages: vec![epsg_usage(1079)],
             kind: OperationKind::ConcatenatedOperation(vec![
                 step(
                     StepReference::Operation(OperationCode::Epsg(5226)),
@@ -2293,7 +2314,7 @@ mod tests {
             source_crs_code: CrsCode::Epsg(4937),
             target_crs_code: CrsCode::Proj("S_JTSK_BALTIC_HEIGHT"),
             accuracy: Some(0.05),
-            extent_codes: vec![ExtentCode::Epsg(1079)],
+            usages: vec![epsg_usage(1079)],
             kind: OperationKind::ProjStringTransformation(
                 "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=pop +v_3 +omit_fwd ",
             ),
@@ -2305,7 +2326,7 @@ mod tests {
             source_crs_code: CrsCode::Epsg(7922),
             target_crs_code: CrsCode::Epsg(4936),
             accuracy: Some(0.005),
-            extent_codes: vec![ExtentCode::Epsg(1352)],
+            usages: vec![epsg_usage(1352)],
             kind: OperationKind::ProjStringTransformation(
                 "+proj=deformation +dt=-5 +grids=eur_nkg_nkgrf17vel.tif",
             ),
@@ -2315,7 +2336,7 @@ mod tests {
             name: "S-JTSK / Krovak + Baltic 1957 height",
             horizontal_crs_code: 5513,
             vertical_crs_code: 8357,
-            extent_codes: vec![1079],
+            usages: vec![epsg_usage(1079)],
         };
 
         let encoded = encode(|out, strings| {
@@ -2364,9 +2385,15 @@ mod tests {
                 prime_meridian_code: 8901,
                 frame_reference_epoch: Some(2000.0),
                 anchor_epoch: None,
-                extent_codes: vec![ExtentCode::Nkg("EXTENT_2020")],
+                usages: vec![Usage {
+                    extent_code: ExtentCode::Nkg("EXTENT_2020"),
+                    scope: "Geodesy.",
+                }],
             },
-            extent_codes: vec![ExtentCode::Nkg("EXTENT_2020")],
+            usages: vec![Usage {
+                extent_code: ExtentCode::Nkg("EXTENT_2020"),
+                scope: "Geodesy.",
+            }],
         };
         let operation = OperationRecord {
             code: OperationCode::Nkg("NKG_ETRF14_TO_ETRF2014"),
@@ -2375,7 +2402,10 @@ mod tests {
             source_crs_code: CrsCode::Nkg("ETRF14"),
             target_crs_code: CrsCode::Epsg(8401),
             accuracy: Some(0.01),
-            extent_codes: vec![ExtentCode::Nkg("EXTENT_2020")],
+            usages: vec![Usage {
+                extent_code: ExtentCode::Nkg("EXTENT_2020"),
+                scope: "Geodesy.",
+            }],
             kind: OperationKind::ProjStringTransformation(
                 "+proj=deformation +t_epoch=2000.0 +grids=eur_nkg_nkgrf17vel.tif",
             ),
@@ -2453,7 +2483,7 @@ mod tests {
                 accuracy: 2.0,
                 member_codes: vec![1166, 1152, 1153],
             }),
-            extent_codes: vec![1262],
+            usages: vec![epsg_usage(1262)],
         };
         let coordinate_system = CoordinateSystemRecord {
             code: 4499,
@@ -2498,7 +2528,8 @@ mod tests {
                 conversion_code: 18085,
                 coordinate_system_code: 4499,
             },
-            extent_codes: vec![1096],
+            remarks: None,
+            usages: vec![epsg_usage(1096)],
         };
         let geocentric = CrsDefinitionRecord {
             code: 4978,
@@ -2507,7 +2538,8 @@ mod tests {
                 datum_code: 6326,
                 coordinate_system_code: 6500,
             },
-            extent_codes: vec![1262],
+            remarks: Some("Earth-centred, Earth-fixed."),
+            usages: vec![epsg_usage(1262)],
         };
         let alternative = GridAlternativeRecord {
             original_name: "rdtrans2008",
@@ -2523,14 +2555,19 @@ mod tests {
             direct_download: true,
         };
 
-        let mut payload = Vec::new();
-        projected.encode(&mut payload);
-        geocentric.encode(&mut payload);
+        let definitions = encode(|out, strings| {
+            projected.encode(out, &mut |text| strings(text));
+            geocentric.encode(out, &mut |text| strings(text));
+        });
+        let definition_strings =
+            StringTable::decode(&definitions.strings, definitions.string_count).unwrap();
         let encoded = encode(|out, strings| alternative.encode(out, &mut |text| strings(text)));
         let strings = StringTable::decode(&encoded.strings, encoded.string_count).unwrap();
 
         assert_eq!(
-            decode_records(&payload, 2, CrsDefinitionRecord::decode),
+            decode_records(&definitions.payload, 2, |reader| {
+                CrsDefinitionRecord::decode(reader, &definition_strings)
+            }),
             Some(vec![projected, geocentric])
         );
         assert_eq!(
@@ -2550,7 +2587,8 @@ mod tests {
                     datum_code: 5103,
                     coordinate_system_code: 6499,
                 },
-                extent_codes: vec![4161],
+                remarks: None,
+                usages: vec![epsg_usage(4161)],
             },
             CrsDefinitionRecord {
                 code: 5498,
@@ -2558,7 +2596,8 @@ mod tests {
                     horizontal_crs_code: 4269,
                     vertical_crs_code: 5703,
                 },
-                extent_codes: vec![1323],
+                remarks: None,
+                usages: vec![epsg_usage(1323)],
             },
             CrsDefinitionRecord {
                 code: 5800,
@@ -2566,15 +2605,21 @@ mod tests {
                     datum_code: 9300,
                     coordinate_system_code: 6507,
                 },
-                extent_codes: vec![1265],
+                remarks: None,
+                usages: vec![epsg_usage(1265)],
             },
         ];
-        let mut payload = Vec::new();
-        for definition in &definitions {
-            definition.encode(&mut payload);
-        }
+        let encoded = encode(|out, strings| {
+            for definition in &definitions {
+                definition.encode(out, &mut |text| strings(text));
+            }
+        });
+        let strings = StringTable::decode(&encoded.strings, encoded.string_count).unwrap();
 
-        let decoded = decode_records(&payload, 3, CrsDefinitionRecord::decode).unwrap();
+        let decoded = decode_records(&encoded.payload, 3, |reader| {
+            CrsDefinitionRecord::decode(reader, &strings)
+        })
+        .unwrap();
 
         assert_eq!(decoded, definitions);
         assert_eq!(decoded[0].kind.coordinate_system_code(), Some(6499));
@@ -2592,7 +2637,7 @@ mod tests {
                 accuracy: 0.4,
                 member_codes: vec![5130, 5131, 5101],
             }),
-            extent_codes: vec![4606],
+            usages: vec![epsg_usage(4606)],
         };
         let dynamic = VerticalDatumRecord {
             code: 5208,
@@ -2600,12 +2645,12 @@ mod tests {
             frame_reference_epoch: Some(2000.0),
             anchor_epoch: None,
             ensemble: None,
-            extent_codes: vec![3313],
+            usages: vec![epsg_usage(3313)],
         };
         let engineering = EngineeringDatumRecord {
             code: 9300,
             name: "Astra Minas",
-            extent_codes: vec![1265],
+            usages: vec![epsg_usage(1265)],
         };
         let vertical_system = CoordinateSystemRecord {
             code: 6499,
@@ -2702,7 +2747,10 @@ mod tests {
                 conversion_code: ObjectCode::Authority(ignf("PRC014052")),
                 coordinate_system_code: ObjectCode::Epsg(4499),
             },
-            extent_codes: vec![ExtentCode::Authority(ignf("4"))],
+            usages: vec![Usage {
+                extent_code: ExtentCode::Authority(ignf("4")),
+                scope: "Geodesy.",
+            }],
         };
         let ellipsoid = AuthorityEllipsoidRecord {
             code: iau("49900"),
@@ -2720,7 +2768,7 @@ mod tests {
             frame_reference_epoch: None,
             anchor: Some("Viking 1 lander: 47.95137 W"),
             anchor_epoch: None,
-            extent_codes: Vec::new(),
+            usages: Vec::new(),
         };
         let coordinate_system = AuthorityCoordinateSystemRecord {
             code: ObjectCode::Proj("OGRAPHIC_NORTH_WEST"),
@@ -2747,7 +2795,10 @@ mod tests {
             source_crs_code: CrsCode::Authority(ignf("NTFPGRAD")),
             target_crs_code: CrsCode::Epsg(4326),
             accuracy: Some(1.0),
-            extent_codes: vec![ExtentCode::Authority(ignf("4"))],
+            usages: vec![Usage {
+                extent_code: ExtentCode::Authority(ignf("4")),
+                scope: "Geodesy.",
+            }],
             kind: OperationKind::ConcatenatedOperation(vec![
                 OperationStep {
                     reference: StepReference::Operation(OperationCode::Authority(ignf("TSG1240"))),

@@ -1916,10 +1916,10 @@ impl<'a> Search<'a> {
             if !authority.issued(directed.operation.code) {
                 continue;
             }
-            for extent_code in &directed.operation.extent_codes {
+            for usage in &directed.operation.usages {
                 rows.push(Row {
                     directed,
-                    area: registry_area(*extent_code)?,
+                    area: registry_area(usage.extent_code)?,
                 });
             }
         }
@@ -2271,10 +2271,10 @@ impl<'a> Search<'a> {
             .flatten()
             .filter(|extent| !extent.bounding_box.is_world())
             .collect();
-        for first_code in &pair.first.operation.extent_codes {
-            let first = registry_area(*first_code)?;
-            for second_code in &pair.second.operation.extent_codes {
-                let second = registry_area(*second_code)?;
+        for first_usage in &pair.first.operation.usages {
+            let first = registry_area(first_usage.extent_code)?;
+            for second_usage in &pair.second.operation.usages {
+                let second = registry_area(second_usage.extent_code)?;
                 let intersects = first.intersects(&second)
                     && extra
                         .iter()
@@ -2420,14 +2420,14 @@ impl<'a> Search<'a> {
                         continue;
                     }
                     let datum_key = format!("{}:{}", other.datum_code_space, other.datum_code);
-                    for extent_code in &operation.extent_codes {
+                    for usage in &operation.usages {
                         steps
                             .entry(datum_key.clone())
                             .or_default()
                             .push(DatumPivotStep {
                                 situation,
                                 code: operation.code,
-                                bounding_box: registry_area(*extent_code)?.bounding_box,
+                                bounding_box: registry_area(usage.extent_code)?.bounding_box,
                             });
                     }
                 }

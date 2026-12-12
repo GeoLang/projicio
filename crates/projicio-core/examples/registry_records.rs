@@ -1,7 +1,7 @@
 use projicio_core::registry::{
     self, CoordinateSystemKind, CrsCode, CrsDefinitionKind, CrsKind, EllipsoidShape, ExtentCode,
     GeodeticCrsType, GridFileReference, Measure, MeasuredVector, OperationCode, OperationKind,
-    ParameterValue, StepDirection, StepReference, TransformationParameters, UnitKind,
+    ParameterValue, StepDirection, StepReference, TransformationParameters, UnitKind, Usage,
 };
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Write};
@@ -27,12 +27,12 @@ fn crs_code(code: CrsCode<'_>) -> Value {
     }
 }
 
-fn extent_codes(codes: &[ExtentCode<'_>]) -> Value {
-    codes
+fn extent_codes(usages: &[Usage<'_>]) -> Value {
+    usages
         .iter()
-        .map(|code| match code {
+        .map(|usage| match usage.extent_code {
             ExtentCode::Epsg(code) => json!(code),
-            ExtentCode::Nkg(_) | ExtentCode::Authority(_) => json!(code.to_string()),
+            ExtentCode::Nkg(_) | ExtentCode::Authority(_) => json!(usage.extent_code.to_string()),
         })
         .collect()
 }
@@ -247,7 +247,7 @@ fn record(kind: &str, key: &str) -> Value {
             json!({
                 "kind": kind,
                 "coordinate_system_code": crs.kind.coordinate_system_code(),
-                "extent_codes": crs.extent_codes,
+                "extent_codes": extent_codes(&crs.usages),
             })
         }),
         "conversion" => registry::conversion(code()).map_or(Value::Null, |conversion| {
@@ -268,7 +268,7 @@ fn record(kind: &str, key: &str) -> Value {
                         "source_crs_code": crs_code(operation.source_crs_code),
                         "target_crs_code": crs_code(operation.target_crs_code),
                         "accuracy": operation.accuracy,
-                        "extent_codes": extent_codes(&operation.extent_codes),
+                        "extent_codes": extent_codes(&operation.usages),
                         "kind": operation_kind(&operation.kind),
                     })
                 })

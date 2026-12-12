@@ -205,100 +205,26 @@ const NON_GEODETIC_OPERATION_FIXTURES: [(OperationCode<'static>, &str); 18] = [
     ),
 ];
 
-// the registry leaves out proj.db's scope text, and keeps remarks for coordinate operations only
-const STORED_REMARKS_TYPES: [&str; 3] = [
-    "\"Transformation\"",
-    "\"ConcatenatedOperation\"",
-    "\"PointMotionOperation\"",
-];
-
-fn without_unstored_text(projjson: &str) -> String {
-    let mut lines: Vec<String> = Vec::new();
-    // the "type" of each enclosing object, innermost last
-    let mut object_types: Vec<Option<&str>> = Vec::new();
-    for line in projjson.trim_end_matches('\n').lines() {
-        let member = line.trim_start();
-        if member.starts_with('}') {
-            object_types.pop();
-        }
-        if let (Some(object_type), Some(value)) =
-            (object_types.last_mut(), member.strip_prefix("\"type\": "))
-        {
-            *object_type = Some(value.trim_end_matches(','));
-        }
-        let remarks_stored = object_types
-            .last()
-            .copied()
-            .flatten()
-            .is_some_and(|object_type| STORED_REMARKS_TYPES.contains(&object_type));
-        let unstored = member.starts_with("\"scope\": ")
-            || (member.starts_with("\"remarks\": ") && !remarks_stored);
-        if member.ends_with('{') {
-            object_types.push(None);
-        }
-        if !unstored {
-            lines.push(line.to_string());
-            continue;
-        }
-        // a dropped last member leaves a trailing comma on the line before it
-        let previous_needs_no_comma = !line.ends_with(',');
-        if let Some(previous) = lines.last_mut() {
-            if previous_needs_no_comma && previous.ends_with(',') {
-                previous.pop();
-            }
-        }
-    }
-    lines.join("\n")
-}
-
-#[test]
-fn unstored_text_is_dropped_with_its_comma() {
-    let projjson = "{\n  \"type\": \"GeographicCRS\",\n  \"scope\": \"S\",\n  \"id\": 1,\n  \"remarks\": \"R\"\n}\n";
-    assert_eq!(
-        without_unstored_text(projjson),
-        "{\n  \"type\": \"GeographicCRS\",\n  \"id\": 1\n}"
-    );
-}
-
-#[test]
-fn operation_remarks_are_kept_and_nested_crs_remarks_dropped() {
-    let projjson = "{\n  \"type\": \"Transformation\",\n  \"source_crs\": {\n    \"type\": \"GeographicCRS\",\n    \"remarks\": \"C\"\n  },\n  \"remarks\": \"O\"\n}\n";
-    assert_eq!(
-        without_unstored_text(projjson),
-        "{\n  \"type\": \"Transformation\",\n  \"source_crs\": {\n    \"type\": \"GeographicCRS\"\n  },\n  \"remarks\": \"O\"\n}"
-    );
-}
-
 #[test]
 fn factory_crs_write_the_projjson_projinfo_writes() {
     for (code, projjson) in CRS_FIXTURES {
         let crs = create_coordinate_reference_system(code)
             .unwrap_or_else(|error| panic!("EPSG:{code}: {error}"));
         assert_eq!(
-            without_unstored_text(&crs.to_projjson()),
-            without_unstored_text(projjson),
+            crs.to_projjson(),
+            projjson.trim_end_matches('\n'),
             "EPSG:{code}"
         );
     }
 }
 
 #[test]
-fn factory_nkg_crs_write_the_projjson_projinfo_writes_remarks_included() {
-    let remarks = |projjson: &str| {
-        serde_json::from_str::<serde_json::Value>(projjson).unwrap()["remarks"].clone()
-    };
+fn factory_nkg_crs_write_the_projjson_projinfo_writes() {
     for (code, projjson) in NKG_CRS_FIXTURES {
         let written = create_coordinate_reference_system_of(CrsCode::Nkg(code))
             .unwrap_or_else(|error| panic!("NKG:{code}: {error}"))
             .to_projjson();
-        assert_eq!(
-            without_unstored_text(&written),
-            without_unstored_text(projjson),
-            "NKG:{code}"
-        );
-        // the registry keeps the remarks of NKG CRSs, which without_unstored_text drops for every CRS
-        assert!(remarks(projjson).is_string());
-        assert_eq!(remarks(&written), remarks(projjson), "NKG:{code}");
+        assert_eq!(written, projjson.trim_end_matches('\n'), "NKG:{code}");
     }
     assert_eq!(
         create_coordinate_reference_system_of(CrsCode::Nkg("NO_SUCH_CRS"))
@@ -337,11 +263,7 @@ fn factory_datums_write_the_projjson_projinfo_writes() {
     ];
     for (name, written, projjson) in cases {
         let written = written.unwrap_or_else(|error| panic!("{name}: {error}"));
-        assert_eq!(
-            without_unstored_text(&written),
-            without_unstored_text(projjson),
-            "{name}"
-        );
+        assert_eq!(written, projjson.trim_end_matches('\n'), "{name}");
     }
 }
 
@@ -349,8 +271,8 @@ fn assert_factory_writes_projinfo_projjson(code: OperationCode<'_>, projjson: &s
     let operation =
         create_coordinate_operation(code).unwrap_or_else(|error| panic!("{code}: {error}"));
     assert_eq!(
-        without_unstored_text(&operation.to_projjson().unwrap()),
-        without_unstored_text(projjson),
+        operation.to_projjson().unwrap(),
+        projjson.trim_end_matches('\n'),
         "{code}"
     );
 }
@@ -937,10 +859,7 @@ fn combined_crs_urn_builds_the_compound_crs_projinfo_writes() {
             create_coordinate_reference_system(5773).unwrap(),
         ]
     );
-    assert_eq!(
-        without_unstored_text(&crs.to_projjson()),
-        without_unstored_text(projjson)
-    );
+    assert_eq!(crs.to_projjson(), projjson.trim_end_matches('\n'));
 }
 
 #[test]

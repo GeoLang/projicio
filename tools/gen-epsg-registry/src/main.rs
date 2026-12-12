@@ -24,7 +24,7 @@ use projicio_epsg_format::records::{
     Measure, MeasuredVector, NkgDatum, NkgExtentRecord, NkgGeodeticCrsRecord, ObjectCode,
     OperationCode, OperationKind, OperationMethod, OperationRecord, OperationStep, ParameterValue,
     PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection, StepReference, StringIndex,
-    SupersessionRecord, TransformationParameters, UnitKind, UnitRecord, VerticalDatumRecord,
+    SupersessionRecord, TransformationParameters, UnitKind, UnitRecord, Usage, VerticalDatumRecord,
 };
 use projicio_epsg_format::{
     CRS_KIND_GEOGRAPHIC, CRS_KIND_OTHER, CRS_KIND_PROJECTED, FLAG_DEPRECATED, HEADER_SIZE, MAGIC,
@@ -132,11 +132,6 @@ fn main() {
         &mut |text| string_index.index(text),
     ));
     sections.extend([
-        Section {
-            tag: SECTION_CRS_DEFINITION,
-            record_count: selection.crs_definitions.len(),
-            payload: encode_each(&selection.crs_definitions, |record, out| record.encode(out)),
-        },
         Section {
             tag: SECTION_SUPERSESSION,
             record_count: selection.supersessions.len(),
@@ -705,7 +700,7 @@ struct EpsgTables {
     vertical_datums: BTreeMap<u32, VerticalDatumRecord<'static>>,
     engineering_datums: BTreeMap<u32, EngineeringDatumRecord<'static>>,
     coordinate_systems: BTreeMap<u32, CoordinateSystemRecord<'static>>,
-    crs_definitions: BTreeMap<u32, CrsDefinitionRecord>,
+    crs_definitions: BTreeMap<u32, CrsDefinitionRecord<'static>>,
     proj_compound_crs: BTreeMap<&'static str, ProjCompoundCrsRecord<'static>>,
     nkg_extents: BTreeMap<&'static str, NkgExtentRecord<'static>>,
     nkg_geodetic_crs: BTreeMap<&'static str, NkgGeodeticCrsRecord<'static>>,
@@ -866,20 +861,14 @@ fn crs_code(authority: &str, code: &'static str) -> CrsCode<'static> {
     }
 }
 
-#[derive(Debug, PartialEq)]
-struct UsageExtent {
-    authority: &'static str,
-    code: &'static str,
-}
-
-type Usages = BTreeMap<String, Vec<UsageExtent>>;
+type Usages = BTreeMap<String, Vec<Usage<'static>>>;
 
 // keyed by the object code as proj.db's text, since proj's own codes are not numbers
 fn load_usages(connection: &Connection, table: &str, authority: &str) -> Usages {
     // proj's createPropertiesSearchUsages orders domains by scope score, then by usage authority and code, and leaves out the PROJ unknown extent and scope that IAU_2015 objects use
     let sql = format!(
         "SELECT CAST(usage.object_code AS TEXT), usage.extent_auth_name,
-                CAST(usage.extent_code AS TEXT)
+                CAST(usage.extent_code AS TEXT), scope.scope
          FROM usage
          JOIN scope
            ON scope.auth_name = usage.scope_auth_name
@@ -898,40 +887,25 @@ fn load_usages(connection: &Connection, table: &str, authority: &str) -> Usages 
     );
     let mut usages = Usages::new();
     for_each_row(connection, &sql, |row| {
+        let extent_code = column_text(row, 2);
+        let extent_code = match column_text(row, 1) {
+            EPSG => ExtentCode::Epsg(parse_code(extent_code, "extent")),
+            NKG => ExtentCode::Nkg(extent_code),
+            other => ExtentCode::Authority(authority_code(other, extent_code)),
+        };
         usages
             .entry(column_text(row, 0).to_string())
             .or_default()
-            .push(UsageExtent {
-                authority: column_text(row, 1),
-                code: column_text(row, 2),
+            .push(Usage {
+                extent_code,
+                scope: column_text(row, 3),
             });
     });
     usages
 }
 
-fn authority_extent_codes_of(usages: &Usages, code: &str) -> Vec<ExtentCode<'static>> {
-    usages
-        .get(code)
-        .into_iter()
-        .flatten()
-        .map(|extent| match extent.authority {
-            EPSG => ExtentCode::Epsg(parse_code(extent.code, "extent")),
-            NKG => ExtentCode::Nkg(extent.code),
-            other => ExtentCode::Authority(authority_code(other, extent.code)),
-        })
-        .collect()
-}
-
-fn extent_codes_of(usages: &Usages, code: &str) -> Vec<u32> {
-    authority_extent_codes_of(usages, code)
-        .into_iter()
-        .map(|extent_code| match extent_code {
-            ExtentCode::Epsg(extent_code) => extent_code,
-            ExtentCode::Nkg(_) | ExtentCode::Authority(_) => fatal(format!(
-                "proj.db gives {code} the area of use {extent_code}, and the registry holds areas of use of other authorities only for objects and operations of those authorities"
-            )),
-        })
-        .collect()
+fn usages_of(usages: &Usages, code: &str) -> Vec<Usage<'static>> {
+    usages.get(code).cloned().unwrap_or_default()
 }
 
 fn usages_by_authority(
@@ -1081,7 +1055,7 @@ fn load_datums(connection: &Connection, usages: &Usages) -> BTreeMap<u32, DatumR
                 frame_reference_epoch: column_optional_number(row, 6),
                 anchor_epoch: column_optional_number(row, 8),
                 ensemble,
-                extent_codes: extent_codes_of(usages, &code.to_string()),
+                usages: usages_of(usages, &code.to_string()),
             };
             insert_unique(&mut datums, code, datum, "datum");
         },
@@ -1108,7 +1082,7 @@ fn load_vertical_datums(
                 frame_reference_epoch: column_optional_number(row, 2),
                 anchor_epoch: column_optional_number(row, 4),
                 ensemble: ensemble_of(code, column_optional_number(row, 3), &mut members),
-                extent_codes: extent_codes_of(usages, &code.to_string()),
+                usages: usages_of(usages, &code.to_string()),
             };
             insert_unique(&mut datums, code, datum, "vertical datum");
         },
@@ -1131,7 +1105,7 @@ fn load_engineering_datums(
             let datum = EngineeringDatumRecord {
                 code,
                 name: column_text(row, 1),
-                extent_codes: extent_codes_of(usages, &code.to_string()),
+                usages: usages_of(usages, &code.to_string()),
             };
             insert_unique(&mut datums, code, datum, "engineering datum");
         },
@@ -1208,12 +1182,17 @@ const GEODETIC_CRS_TYPES_BY_NAME: [(&str, GeodeticCrsType); 4] = [
     ("other", GeodeticCrsType::Other),
 ];
 
-fn load_geodetic_crs(connection: &Connection, usages: &Usages) -> Vec<CrsDefinitionRecord> {
+fn remarks_column(row: &Row<'_>, column: usize) -> Option<&'static str> {
+    // proj's createPropertiesSearchUsages sets no remarks for an empty description
+    column_optional_text(row, column).filter(|remarks| !remarks.is_empty())
+}
+
+fn load_geodetic_crs(connection: &Connection, usages: &Usages) -> Vec<CrsDefinitionRecord<'static>> {
     let mut definitions = Vec::new();
     for_each_row(
         connection,
         "SELECT code, type, coordinate_system_auth_name, coordinate_system_code,
-                datum_auth_name, datum_code
+                datum_auth_name, datum_code, description
          FROM geodetic_crs
          WHERE auth_name = 'EPSG'",
         |row| {
@@ -1229,20 +1208,21 @@ fn load_geodetic_crs(connection: &Connection, usages: &Usages) -> Vec<CrsDefinit
                     datum_code: required_epsg_reference(row, 4),
                     coordinate_system_code: required_epsg_reference(row, 2),
                 },
-                extent_codes: extent_codes_of(usages, &code.to_string()),
+                remarks: remarks_column(row, 6),
+                usages: usages_of(usages, &code.to_string()),
             });
         },
     );
     definitions
 }
 
-fn load_projected_crs(connection: &Connection, usages: &Usages) -> Vec<CrsDefinitionRecord> {
+fn load_projected_crs(connection: &Connection, usages: &Usages) -> Vec<CrsDefinitionRecord<'static>> {
     let mut definitions = Vec::new();
     for_each_row(
         connection,
         "SELECT code, coordinate_system_auth_name, coordinate_system_code,
                 geodetic_crs_auth_name, geodetic_crs_code, conversion_auth_name,
-                conversion_code
+                conversion_code, description
          FROM projected_crs
          WHERE auth_name = 'EPSG'",
         |row| {
@@ -1254,7 +1234,8 @@ fn load_projected_crs(connection: &Connection, usages: &Usages) -> Vec<CrsDefini
                     conversion_code: required_epsg_reference(row, 5),
                     coordinate_system_code: required_epsg_reference(row, 1),
                 },
-                extent_codes: extent_codes_of(usages, &code.to_string()),
+                remarks: remarks_column(row, 7),
+                usages: usages_of(usages, &code.to_string()),
             });
         },
     );
@@ -1266,13 +1247,13 @@ fn load_crs_on_datum(
     table: &str,
     usages: &Usages,
     kind_of: impl Fn(u32, u32) -> CrsDefinitionKind,
-) -> Vec<CrsDefinitionRecord> {
+) -> Vec<CrsDefinitionRecord<'static>> {
     let mut definitions = Vec::new();
     for_each_row(
         connection,
         &format!(
             "SELECT code, coordinate_system_auth_name, coordinate_system_code,
-                    datum_auth_name, datum_code
+                    datum_auth_name, datum_code, description
              FROM {}
              WHERE auth_name = 'EPSG'",
             quote_identifier(table)
@@ -1285,7 +1266,8 @@ fn load_crs_on_datum(
                     required_epsg_reference(row, 3),
                     required_epsg_reference(row, 1),
                 ),
-                extent_codes: extent_codes_of(usages, &code.to_string()),
+                remarks: remarks_column(row, 5),
+                usages: usages_of(usages, &code.to_string()),
             });
         },
     );
@@ -1310,7 +1292,7 @@ fn load_proj_compound_crs(
                 name: column_text(row, 1),
                 horizontal_crs_code: required_epsg_reference(row, 2),
                 vertical_crs_code: required_epsg_reference(row, 4),
-                extent_codes: extent_codes_of(usages, code),
+                usages: usages_of(usages, code),
             };
             insert_unique(&mut definitions, code, definition, "PROJ compound CRS");
         },
@@ -1378,8 +1360,7 @@ fn load_nkg_geodetic_crs(
             let definition = NkgGeodeticCrsRecord {
                 code,
                 name: column_text(row, 1),
-                // proj's createPropertiesSearchUsages sets no remarks for an empty description
-                remarks: column_optional_text(row, 2).filter(|remarks| !remarks.is_empty()),
+                remarks: remarks_column(row, 2),
                 geodetic_type: named(
                     &GEODETIC_CRS_TYPES_BY_NAME,
                     column_text(row, 3),
@@ -1393,9 +1374,9 @@ fn load_nkg_geodetic_crs(
                     prime_meridian_code: required_epsg_reference(row, 11),
                     frame_reference_epoch: column_optional_number(row, 13),
                     anchor_epoch: column_optional_number(row, 14),
-                    extent_codes: authority_extent_codes_of(datum_usages, datum_code),
+                    usages: usages_of(datum_usages, datum_code),
                 },
-                extent_codes: authority_extent_codes_of(usages, code),
+                usages: usages_of(usages, code),
             };
             insert_unique(&mut definitions, code, definition, "NKG geodetic CRS");
         },
@@ -1403,12 +1384,12 @@ fn load_nkg_geodetic_crs(
     definitions
 }
 
-fn load_compound_crs(connection: &Connection, usages: &Usages) -> Vec<CrsDefinitionRecord> {
+fn load_compound_crs(connection: &Connection, usages: &Usages) -> Vec<CrsDefinitionRecord<'static>> {
     let mut definitions = Vec::new();
     for_each_row(
         connection,
         "SELECT code, horiz_crs_auth_name, horiz_crs_code, vertical_crs_auth_name,
-                vertical_crs_code
+                vertical_crs_code, description
          FROM compound_crs
          WHERE auth_name = 'EPSG'",
         |row| {
@@ -1419,7 +1400,8 @@ fn load_compound_crs(connection: &Connection, usages: &Usages) -> Vec<CrsDefinit
                     horizontal_crs_code: required_epsg_reference(row, 1),
                     vertical_crs_code: required_epsg_reference(row, 3),
                 },
-                extent_codes: extent_codes_of(usages, &code.to_string()),
+                remarks: remarks_column(row, 5),
+                usages: usages_of(usages, &code.to_string()),
             });
         },
     );
@@ -1518,12 +1500,11 @@ fn read_operation(
     OperationRecord {
         code,
         name: column_text(row, 1),
-        // proj's createPropertiesSearchUsages sets no remarks for an empty description
-        remarks: column_optional_text(row, remarks_index).filter(|remarks| !remarks.is_empty()),
+        remarks: remarks_column(row, remarks_index),
         source_crs_code: operation_crs_code(row, 2),
         target_crs_code: operation_crs_code(row, 4),
         accuracy: column_optional_number(row, 6),
-        extent_codes: authority_extent_codes_of(usages, &code.code_text()),
+        usages: usages_of(usages, &code.code_text()),
         kind,
     }
 }
@@ -2023,7 +2004,7 @@ fn load_authority_geodetic_datums(
                 // proj's createGeodeticDatumOrEnsemble sets no anchor for an empty one
                 anchor: column_optional_text(row, 9).filter(|anchor| !anchor.is_empty()),
                 anchor_epoch: column_optional_number(row, 10),
-                extent_codes: authority_extent_codes_of(
+                usages: usages_of(
                     &usages[column_text(row, 0)],
                     &code.code_text(),
                 ),
@@ -2056,7 +2037,7 @@ fn load_authority_vertical_datums(
                 name: column_text(row, 2),
                 frame_reference_epoch: column_optional_number(row, 3),
                 anchor_epoch: column_optional_number(row, 5),
-                extent_codes: authority_extent_codes_of(
+                usages: usages_of(
                     &usages[column_text(row, 0)],
                     &code.code_text(),
                 ),
@@ -2175,7 +2156,7 @@ fn read_authority_crs(
         remarks,
         deprecated: column_flag(row, row.as_ref().column_count() - 1),
         kind,
-        extent_codes: authority_extent_codes_of(&usages[column_text(row, 0)], code.code),
+        usages: usages_of(&usages[column_text(row, 0)], code.code),
     }
 }
 
@@ -2211,9 +2192,7 @@ fn load_authority_crs(
                 datum_code: required_object_reference(row, 7),
                 coordinate_system_code: required_object_reference(row, 5),
             };
-            // proj's createPropertiesSearchUsages sets no remarks for an empty description
-            let remarks = column_optional_text(row, 3).filter(|remarks| !remarks.is_empty());
-            definitions.push(read_authority_crs(row, &usages, remarks, kind));
+            definitions.push(read_authority_crs(row, &usages, remarks_column(row, 3), kind));
         },
     );
 
@@ -2372,7 +2351,7 @@ struct Selection<'t> {
     vertical_datums: Vec<&'t VerticalDatumRecord<'static>>,
     engineering_datums: Vec<&'t EngineeringDatumRecord<'static>>,
     coordinate_systems: Vec<&'t CoordinateSystemRecord<'static>>,
-    crs_definitions: Vec<&'t CrsDefinitionRecord>,
+    crs_definitions: Vec<&'t CrsDefinitionRecord<'static>>,
     proj_compound_crs: Vec<&'t ProjCompoundCrsRecord<'static>>,
     nkg_extents: Vec<&'t NkgExtentRecord<'static>>,
     nkg_geodetic_crs: Vec<&'t NkgGeodeticCrsRecord<'static>>,
@@ -2397,7 +2376,6 @@ struct AuthorityObjects<'t> {
     coordinate_systems: Vec<&'t AuthorityCoordinateSystemRecord<'static>>,
     conversions: Vec<&'t AuthorityConversionRecord<'static>>,
     crs: Vec<&'t AuthorityCrsRecord<'static>>,
-    extent_codes: BTreeSet<ExtentCode<'static>>,
     epsg_references: EpsgReferences,
 }
 
@@ -2538,21 +2516,6 @@ fn select_authority_objects(tables: &EpsgTables) -> AuthorityObjects<'_> {
                 .map(|parameter| parameter.unit_code)
         }));
 
-    let extent_codes = crs
-        .iter()
-        .flat_map(|definition| definition.extent_codes.iter().copied())
-        .chain(
-            geodetic_datums
-                .iter()
-                .flat_map(|datum| datum.extent_codes.iter().copied()),
-        )
-        .chain(
-            vertical_datums
-                .iter()
-                .flat_map(|datum| datum.extent_codes.iter().copied()),
-        )
-        .collect();
-
     AuthorityObjects {
         units,
         ellipsoids,
@@ -2562,7 +2525,6 @@ fn select_authority_objects(tables: &EpsgTables) -> AuthorityObjects<'_> {
         coordinate_systems,
         conversions,
         crs,
-        extent_codes,
         epsg_references,
     }
 }
@@ -2696,7 +2658,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
     );
 
     // proj's factory builds deprecated EPSG CRSs too
-    let crs_definitions: Vec<&CrsDefinitionRecord> = tables.crs_definitions.values().collect();
+    let crs_definitions: Vec<&CrsDefinitionRecord<'static>> = tables.crs_definitions.values().collect();
     // the authority objects reference EPSG objects that no EPSG object references, which the EPSG sections hold too
     let authority = select_authority_objects(tables);
     let epsg_references = &authority.epsg_references;
@@ -2799,65 +2761,37 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         })
         .collect();
 
-    let authority_extent_codes: BTreeSet<ExtentCode<'static>> = all_operations()
-        .flat_map(|operation| operation.extent_codes.iter().copied())
-        .chain(nkg_geodetic_crs.iter().flat_map(|definition| {
-            definition
-                .extent_codes
+    let usages = all_operations()
+        .flat_map(|operation| &operation.usages)
+        .chain(
+            nkg_geodetic_crs
                 .iter()
-                .chain(&definition.datum.extent_codes)
-                .copied()
-        }))
-        .chain(authority.extent_codes.iter().copied())
-        .collect();
-    let nkg_extent_codes: BTreeSet<&'static str> = authority_extent_codes
-        .iter()
-        .filter_map(|code| match code {
-            ExtentCode::Nkg(code) => Some(*code),
-            ExtentCode::Epsg(_) | ExtentCode::Authority(_) => None,
-        })
-        .collect();
+                .flat_map(|definition| definition.usages.iter().chain(&definition.datum.usages)),
+        )
+        .chain(crs_definitions.iter().flat_map(|definition| &definition.usages))
+        .chain(proj_compound_crs.iter().flat_map(|definition| &definition.usages))
+        .chain(datums.iter().flat_map(|datum| &datum.usages))
+        .chain(vertical_datums.iter().flat_map(|datum| &datum.usages))
+        .chain(engineering_datums.iter().flat_map(|datum| &datum.usages))
+        .chain(authority.crs.iter().flat_map(|definition| &definition.usages))
+        .chain(authority.geodetic_datums.iter().flat_map(|datum| &datum.usages))
+        .chain(authority.vertical_datums.iter().flat_map(|datum| &datum.usages));
+    let mut extent_codes = BTreeSet::new();
+    let mut nkg_extent_codes = BTreeSet::new();
+    let mut authority_area_codes = BTreeSet::new();
+    for usage in usages {
+        match usage.extent_code {
+            ExtentCode::Epsg(code) => extent_codes.insert(code),
+            ExtentCode::Nkg(code) => nkg_extent_codes.insert(code),
+            ExtentCode::Authority(code) => authority_area_codes.insert(code),
+        };
+    }
     let nkg_extents = lookup_all(&tables.nkg_extents, &nkg_extent_codes, "NKG area of use");
-    let authority_area_codes: BTreeSet<AuthorityCode<'static>> = authority_extent_codes
-        .iter()
-        .filter_map(|code| match code {
-            ExtentCode::Authority(code) => Some(*code),
-            ExtentCode::Epsg(_) | ExtentCode::Nkg(_) => None,
-        })
-        .collect();
     let authority_extents = lookup_all(
         &tables.authority_extents,
         &authority_area_codes,
         "area of use",
     );
-    let extent_codes = crs_definitions
-        .iter()
-        .flat_map(|definition| definition.extent_codes.iter().copied())
-        .chain(authority_extent_codes.iter().filter_map(|code| match code {
-            ExtentCode::Epsg(code) => Some(*code),
-            ExtentCode::Nkg(_) | ExtentCode::Authority(_) => None,
-        }))
-        .chain(
-            proj_compound_crs
-                .iter()
-                .flat_map(|definition| definition.extent_codes.iter().copied()),
-        )
-        .chain(
-            datums
-                .iter()
-                .flat_map(|datum| datum.extent_codes.iter().copied()),
-        )
-        .chain(
-            vertical_datums
-                .iter()
-                .flat_map(|datum| datum.extent_codes.iter().copied()),
-        )
-        .chain(
-            engineering_datums
-                .iter()
-                .flat_map(|datum| datum.extent_codes.iter().copied()),
-        )
-        .collect();
 
     let supersessions = tables
         .supersessions
@@ -2996,6 +2930,13 @@ fn encode_string_referencing_sections(
 ) -> Vec<Section> {
     let authority = &selection.authority;
     vec![
+        Section {
+            tag: SECTION_CRS_DEFINITION,
+            record_count: selection.crs_definitions.len(),
+            payload: encode_each(&selection.crs_definitions, |record, out| {
+                record.encode(out, strings)
+            }),
+        },
         Section {
             tag: SECTION_UNIT_OF_MEASURE,
             record_count: selection.units.len(),

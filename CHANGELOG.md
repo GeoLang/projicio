@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+- 2026-12-12: the registry carries proj.db's scope for every area of use and the remarks of
+  EPSG CRSs, so WKT2 and PROJJSON of an EPSG object write PROJ's `SCOPE` and `REMARK` where
+  they wrote `SCOPE["unknown"]` and no remarks. Registry records replace `extent_codes` with
+  `usages`, each a `Usage` of an `ExtentCode` and a scope, and `CrsDefinitionRecord` has
+  `remarks`. Registry format version 13. The authority factory's PROJJSON equals projinfo
+  9.9.0's byte for byte for all 19,285 objects of the authority-factory proof, scope and
+  remarks included. The blob grows from 2.61 MB to 2.75 MB.
+
 ## [0.4.0] - 2026-12-11
 
 - 2026-12-11: `Crs::to_geokeys` returns `Option<GeoKeyDirectory>`, `None` where GDAL writes no

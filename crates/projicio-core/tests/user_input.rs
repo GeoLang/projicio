@@ -3,23 +3,6 @@ use projicio_core::iso19111::{Crs, WktDialect, WktLayout};
 use projicio_core::registry::{Authority, AuthorityCode, CrsCode};
 use projicio_core::{Coord3d, Error, ProjErrorCode, Transform};
 
-fn without_unstored_text(wkt: &str) -> String {
-    // the registry leaves out proj.db's scope text and EPSG CRS remarks, which projicio writes as SCOPE["unknown"] and no REMARK
-    let mut text = wkt.to_string();
-    let mut searched_from = 0;
-    while let Some(found) = text[searched_from..].find("SCOPE[\"") {
-        let start = searched_from + found + "SCOPE[\"".len();
-        let end = start + text[start..].find("\"]").unwrap();
-        text.replace_range(start..end, "unknown");
-        searched_from = start;
-    }
-    while let Some(start) = text.find(",REMARK[\"") {
-        let end = start + text[start..].find("\"]").unwrap() + "\"]".len();
-        text.replace_range(start..end, "");
-    }
-    text
-}
-
 #[test]
 fn user_input_reads_the_crs_projinfo_writes() {
     let expected = [
@@ -109,7 +92,7 @@ fn user_input_reads_the_crs_projinfo_writes() {
         assert_eq!(
             crs.to_wkt(WktDialect::Wkt2_2019, WktLayout::SingleLine)
                 .unwrap(),
-            without_unstored_text(wkt),
+            wkt,
             "{text}"
         );
     }

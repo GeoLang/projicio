@@ -25,11 +25,11 @@ use projicio_epsg_format::{
     SECTION_AUTHORITY_PRIME_MERIDIAN, SECTION_AUTHORITY_UNIT_OF_MEASURE,
     SECTION_AUTHORITY_VERTICAL_DATUM, SECTION_CELESTIAL_BODY, SECTION_CONVERSION,
     SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM, SECTION_CRS, SECTION_CRS_DEFINITION,
-    SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID, SECTION_ENGINEERING_DATUM,
-    SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE, SECTION_NKG_EXTENT,
-    SECTION_NKG_GEODETIC_CRS, SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN,
-    SECTION_PROJ_COMPOUND_CRS, SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE,
-    SECTION_VERTICAL_DATUM, VERSION, read,
+    SECTION_CRS_DEPRECATION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID,
+    SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE,
+    SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS, SECTION_NON_GEODETIC_OPERATION,
+    SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS, SECTION_STRING, SECTION_SUPERSESSION,
+    SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION, read,
 };
 use std::sync::OnceLock;
 use thiserror::Error;
@@ -41,12 +41,12 @@ pub use projicio_epsg_format::records::{
     AuthorityPreferenceRecord, AuthorityPrimeMeridianRecord, AuthorityUnitRecord,
     AuthorityVerticalDatumRecord, Axis, CelestialBodyRecord, ConversionRecord,
     CoordinateSystemKind, CoordinateSystemRecord, CrsCode, CrsDefinitionKind, CrsDefinitionRecord,
-    DatumEnsemble, DatumRecord, EllipsoidRecord, EllipsoidShape, EngineeringDatumRecord,
-    ExtentCode, GeodeticCrsType, GridAlternativeRecord, GridFileReference, HelmertParameters,
-    Measure, MeasuredVector, NkgDatum, NkgExtentRecord, NkgGeodeticCrsRecord, ObjectCode,
-    OperationCode, OperationKind, OperationMethod, OperationRecord, OperationStep, ParameterValue,
-    PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection, StepReference, SupersessionRecord,
-    TransformationParameters, UnitKind, UnitRecord, Usage, VerticalDatumRecord,
+    CrsDeprecationRecord, DatumEnsemble, DatumRecord, EllipsoidRecord, EllipsoidShape,
+    EngineeringDatumRecord, ExtentCode, GeodeticCrsType, GridAlternativeRecord, GridFileReference,
+    HelmertParameters, Measure, MeasuredVector, NkgDatum, NkgExtentRecord, NkgGeodeticCrsRecord,
+    ObjectCode, OperationCode, OperationKind, OperationMethod, OperationRecord, OperationStep,
+    ParameterValue, PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection, StepReference,
+    SupersessionRecord, TransformationParameters, UnitKind, UnitRecord, Usage, VerticalDatumRecord,
 };
 
 static REGISTRY_BYTES: &[u8] = include_bytes!("../data/epsg.bin");
@@ -318,6 +318,24 @@ pub fn authority_crs_definitions() -> &'static [AuthorityCrsRecord<'static>] {
 
 pub fn celestial_bodies() -> &'static [CelestialBodyRecord<'static>] {
     &registry().celestial_bodies
+}
+
+pub fn non_deprecated_crs(code: CrsCode<'_>) -> Vec<CrsCode<'static>> {
+    // proj's DatabaseContext::getNonDeprecated, which keeps the rows proj itself is the source of where a crs has any
+    let rows = equal_range(&registry().crs_deprecations, code, |deprecation| {
+        deprecation.deprecated
+    });
+    let from_proj: Vec<CrsCode<'static>> = rows
+        .iter()
+        .filter(|deprecation| deprecation.proj_source)
+        .map(|deprecation| deprecation.replacement)
+        .collect();
+    if !from_proj.is_empty() {
+        return from_proj;
+    }
+    rows.iter()
+        .map(|deprecation| deprecation.replacement)
+        .collect()
 }
 
 pub fn allowed_authorities(source_authority: &str, target_authority: &str) -> Vec<&'static str> {
@@ -625,6 +643,7 @@ struct Registry {
     authority_extents: Vec<Extent>,
     authority_preferences: Vec<AuthorityPreferenceRecord<'static>>,
     celestial_bodies: Vec<CelestialBodyRecord<'static>>,
+    crs_deprecations: Vec<CrsDeprecationRecord<'static>>,
 }
 
 impl Registry {
@@ -888,6 +907,9 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
     let celestial_bodies = decode_section(&table, SECTION_CELESTIAL_BODY, |reader| {
         CelestialBodyRecord::decode(reader, &strings)
     })?;
+    let crs_deprecations = decode_section(&table, SECTION_CRS_DEPRECATION, |reader| {
+        CrsDeprecationRecord::decode(reader, &strings)
+    })?;
     require_sorted(
         authority_units.iter().map(|unit| unit.code),
         SECTION_AUTHORITY_UNIT_OF_MEASURE,
@@ -929,6 +951,12 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
     require_sorted(
         authority_extents.iter().map(|extent| extent.code),
         SECTION_AUTHORITY_EXTENT,
+    )?;
+    require_sorted(
+        crs_deprecations
+            .iter()
+            .map(|deprecation| (deprecation.deprecated, deprecation.replacement)),
+        SECTION_CRS_DEPRECATION,
     )?;
     let authority_extents = authority_extents
         .into_iter()
@@ -977,6 +1005,7 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
         authority_extents,
         authority_preferences,
         celestial_bodies,
+        crs_deprecations,
     })
 }
 
@@ -1312,6 +1341,10 @@ mod tests {
         assert_eq!(
             registry.celestial_bodies.len(),
             provenance_count("celestial_bodies")
+        );
+        assert_eq!(
+            registry.crs_deprecations.len(),
+            provenance_count("crs_deprecations")
         );
     }
 
@@ -1996,6 +2029,27 @@ mod tests {
         );
         assert!(supersessions(1188).is_empty());
     }
+    #[test]
+    fn deprecated_crs_name_their_replacements() {
+        // sqlite3 proj.db "SELECT * FROM deprecation WHERE deprecated_code IN ('3785', '4172', '2181')"
+        assert_eq!(
+            non_deprecated_crs(CrsCode::Epsg(3785)),
+            [CrsCode::Epsg(3857)]
+        );
+        assert_eq!(
+            non_deprecated_crs(CrsCode::Epsg(4172)),
+            [CrsCode::Epsg(4190), CrsCode::Epsg(4694)]
+        );
+        let esri = |code| {
+            CrsCode::Authority(AuthorityCode {
+                authority: Authority::Esri,
+                code,
+            })
+        };
+        assert_eq!(non_deprecated_crs(esri("2181")), [esri("102550")]);
+        assert!(non_deprecated_crs(CrsCode::Epsg(4326)).is_empty());
+    }
+
     #[test]
     fn proj_authority_concatenated_operation_keeps_step_directions() {
         let operation = coordinate_operation(OperationCode::Proj("KKJ_TO_EUREF_FIN")).unwrap();

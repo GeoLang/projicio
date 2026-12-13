@@ -19,12 +19,13 @@ use projicio_epsg_format::records::{
     AuthorityPreferenceRecord, AuthorityPrimeMeridianRecord, AuthorityUnitRecord,
     AuthorityVerticalDatumRecord, Axis, CelestialBodyRecord, ConversionRecord,
     CoordinateSystemKind, CoordinateSystemRecord, CrsCode, CrsDefinitionKind, CrsDefinitionRecord,
-    DatumEnsemble, DatumRecord, EllipsoidRecord, EllipsoidShape, EngineeringDatumRecord,
-    ExtentCode, GeodeticCrsType, GridAlternativeRecord, GridFileReference, HelmertParameters,
-    Measure, MeasuredVector, NkgDatum, NkgExtentRecord, NkgGeodeticCrsRecord, ObjectCode,
-    OperationCode, OperationKind, OperationMethod, OperationRecord, OperationStep, ParameterValue,
-    PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection, StepReference, StringIndex,
-    SupersessionRecord, TransformationParameters, UnitKind, UnitRecord, Usage, VerticalDatumRecord,
+    CrsDeprecationRecord, DatumEnsemble, DatumRecord, EllipsoidRecord, EllipsoidShape,
+    EngineeringDatumRecord, ExtentCode, GeodeticCrsType, GridAlternativeRecord, GridFileReference,
+    HelmertParameters, Measure, MeasuredVector, NkgDatum, NkgExtentRecord, NkgGeodeticCrsRecord,
+    ObjectCode, OperationCode, OperationKind, OperationMethod, OperationRecord, OperationStep,
+    ParameterValue, PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection, StepReference,
+    StringIndex, SupersessionRecord, TransformationParameters, UnitKind, UnitRecord, Usage,
+    VerticalDatumRecord,
 };
 use projicio_epsg_format::{
     CRS_KIND_GEOGRAPHIC, CRS_KIND_OTHER, CRS_KIND_PROJECTED, FLAG_DEPRECATED, HEADER_SIZE, MAGIC,
@@ -34,11 +35,11 @@ use projicio_epsg_format::{
     SECTION_AUTHORITY_PRIME_MERIDIAN, SECTION_AUTHORITY_UNIT_OF_MEASURE,
     SECTION_AUTHORITY_VERTICAL_DATUM, SECTION_CELESTIAL_BODY, SECTION_CONVERSION,
     SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM, SECTION_CRS, SECTION_CRS_DEFINITION,
-    SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID, SECTION_ENGINEERING_DATUM,
-    SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE, SECTION_NKG_EXTENT,
-    SECTION_NKG_GEODETIC_CRS, SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN,
-    SECTION_PROJ_COMPOUND_CRS, SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE,
-    SECTION_VERTICAL_DATUM, VERSION, write,
+    SECTION_CRS_DEPRECATION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID,
+    SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE,
+    SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS, SECTION_NON_GEODETIC_OPERATION,
+    SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS, SECTION_STRING, SECTION_SUPERSESSION,
+    SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION, write,
 };
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, Row};
@@ -186,6 +187,7 @@ fn main() {
         authority_extents: selection.authority_extents.len(),
         authority_preferences: selection.authority_preferences.len(),
         celestial_bodies: selection.celestial_bodies.len(),
+        crs_deprecations: selection.crs_deprecations.len(),
     };
 
     let provenance = Provenance {
@@ -720,6 +722,7 @@ struct EpsgTables {
     authority_extents: BTreeMap<AuthorityCode<'static>, AuthorityExtentRecord<'static>>,
     authority_preferences: Vec<AuthorityPreferenceRecord<'static>>,
     celestial_bodies: Vec<CelestialBodyRecord<'static>>,
+    crs_deprecations: Vec<CrsDeprecationRecord<'static>>,
 }
 
 fn load_epsg_tables(connection: &Connection) -> EpsgTables {
@@ -818,6 +821,7 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
         authority_extents: load_authority_extents(connection),
         authority_preferences: load_authority_preferences(connection),
         celestial_bodies: load_celestial_bodies(connection),
+        crs_deprecations: load_crs_deprecations(connection),
     }
 }
 
@@ -2328,6 +2332,33 @@ fn load_authority_preferences(connection: &Connection) -> Vec<AuthorityPreferenc
     preferences
 }
 
+fn load_crs_deprecations(connection: &Connection) -> Vec<CrsDeprecationRecord<'static>> {
+    // proj's CRS::getNonDeprecated reads the rows of these tables only
+    let mut deprecations = Vec::new();
+    for_each_row(
+        connection,
+        "SELECT deprecated_auth_name, deprecated_code, replacement_auth_name, replacement_code, source
+         FROM deprecation
+         WHERE table_name IN ('geodetic_crs', 'projected_crs', 'vertical_crs', 'compound_crs')",
+        |row| {
+            deprecations.push(CrsDeprecationRecord {
+                deprecated: crs_code(column_text(row, 0), column_code_text(row, 1)),
+                replacement: crs_code(column_text(row, 2), column_code_text(row, 3)),
+                proj_source: column_optional_text(row, 4) == Some(PROJ),
+            });
+        },
+    );
+    deprecations.sort_by_key(|deprecation| {
+        (
+            deprecation.deprecated,
+            deprecation.replacement,
+            deprecation.proj_source,
+        )
+    });
+    deprecations.dedup();
+    deprecations
+}
+
 fn load_celestial_bodies(connection: &Connection) -> Vec<CelestialBodyRecord<'static>> {
     let mut bodies = Vec::new();
     for_each_row(
@@ -2365,6 +2396,7 @@ struct Selection<'t> {
     authority_extents: Vec<&'t AuthorityExtentRecord<'static>>,
     authority_preferences: &'t [AuthorityPreferenceRecord<'static>],
     celestial_bodies: &'t [CelestialBodyRecord<'static>],
+    crs_deprecations: Vec<&'t CrsDeprecationRecord<'static>>,
 }
 
 struct AuthorityObjects<'t> {
@@ -2803,6 +2835,22 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         })
         .collect();
 
+    let held_authority_crs: BTreeSet<AuthorityCode<'static>> = authority
+        .crs
+        .iter()
+        .map(|definition| definition.code)
+        .collect();
+    let is_held = |code: CrsCode<'static>| match code {
+        CrsCode::Epsg(_) => true,
+        CrsCode::Authority(code) => held_authority_crs.contains(&code),
+        CrsCode::Proj(_) | CrsCode::Nkg(_) => false,
+    };
+    let crs_deprecations = tables
+        .crs_deprecations
+        .iter()
+        .filter(|deprecation| is_held(deprecation.deprecated) && is_held(deprecation.replacement))
+        .collect();
+
     Selection {
         units,
         ellipsoids,
@@ -2825,6 +2873,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         authority_extents,
         authority_preferences: &tables.authority_preferences,
         celestial_bodies: &tables.celestial_bodies,
+        crs_deprecations,
     }
 }
 
@@ -3111,6 +3160,13 @@ fn encode_string_referencing_sections(
                     record.encode(&mut out, strings);
                     out
                 }),
+        },
+        Section {
+            tag: SECTION_CRS_DEPRECATION,
+            record_count: selection.crs_deprecations.len(),
+            payload: encode_each(&selection.crs_deprecations, |record, out| {
+                record.encode(out, strings)
+            }),
         },
     ]
 }
@@ -3449,6 +3505,7 @@ struct Counts {
     authority_extents: usize,
     authority_preferences: usize,
     celestial_bodies: usize,
+    crs_deprecations: usize,
 }
 
 fn write_file(path: &Path, contents: &[u8]) {

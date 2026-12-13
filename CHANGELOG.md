@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-13
+
+- 2026-12-13: the registry carries proj.db's `deprecation` rows for geodetic, projected,
+  vertical and compound CRSs, 1467 of them, and `registry::non_deprecated_crs` returns the
+  replacements of a deprecated CRS as PROJ's `DatabaseContext::getNonDeprecated` gives them,
+  the rows PROJ is the source of first. GDAL's `importFromEPSGA` takes a deprecated CRS's
+  replacement where there is exactly one. Registry format version 14, with the new section
+  tag 33. The blob grows from 2.75 MB to 2.76 MB.
+
 ## [0.5.0] - 2026-12-12
 
 - 2026-12-12: the registry carries proj.db's scope for every area of use and the remarks of

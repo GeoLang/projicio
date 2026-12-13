@@ -1650,6 +1650,30 @@ impl SupersessionRecord {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CrsDeprecationRecord<'a> {
+    pub deprecated: CrsCode<'a>,
+    pub replacement: CrsCode<'a>,
+    // proj's DatabaseContext::getNonDeprecated keeps only the rows proj itself is the source of when a crs has any
+    pub proj_source: bool,
+}
+
+impl<'a> CrsDeprecationRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        self.deprecated.encode(out, strings);
+        self.replacement.encode(out, strings);
+        write::u8(out, u8::from(self.proj_source));
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            deprecated: CrsCode::decode(reader, strings)?,
+            replacement: CrsCode::decode(reader, strings)?,
+            proj_source: read_flag(reader)?,
+        })
+    }
+}
+
 fn read_flag(reader: &mut Reader<'_>) -> Option<bool> {
     match reader.u8()? {
         0 => Some(false),

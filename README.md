@@ -3,8 +3,9 @@
 [![CI](https://github.com/GeoLang/projicio/actions/workflows/ci.yml/badge.svg)](https://github.com/GeoLang/projicio/actions)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
 
-A Rust port of PROJ 9.9.0. It has no C dependencies, and the EPSG, ESRI, IGNF and IAU
-registries are built in, so there is nothing else to install.
+A Rust port of PROJ 9.9.0 with built-in EPSG, ESRI, IGNF and IAU registries.
+Operations that use datum or deformation grids need the matching files
+[registered at runtime](docs/guide.md#datum-shift-grids).
 
 The [`proj`](https://github.com/georust/proj) crate binds the C++ library. projicio
 reimplements it, so it needs no C++ toolchain or libproj and builds for
@@ -50,7 +51,8 @@ $ projicio --grid us_noaa_conus.tif=/usr/share/proj/us_noaa_conus.tif \
 The CRS model, the readers and writers, CRS identification, the operation search and the
 projections, datum transformations and grid readers follow PROJ's C++ code. The proofs in
 [`tools/proofs`](tools/proofs) compare projicio with PROJ 9.9.0 over the whole registry.
-All 18 pass at 0.2.1. A case where both refuse counts as a pass.
+The proof suite passed at the 0.2.1 baseline shown below. A case where both
+refuse counts as a pass.
 
 | Proof | Reference | Result |
 |---|---|---|
@@ -70,15 +72,16 @@ All 18 pass at 0.2.1. A case where both refuse counts as a pass.
 | `registry` | `proj.db` | 8,004 CRSs and 3,120 operations |
 | `wkt1-with-axes` | GDAL | 7,988 CRSs byte for byte |
 | `cf-grid-mapping` | GDAL netCDF driver | 5,907 CRSs and 26 grid mappings |
-| `geokeys` | GDAL GeoTIFF driver | 12,637 CRSs read and 12,637 written |
+| `geokeys` | GDAL GeoTIFF driver | At 0.2.1, 12,637 CRSs read and 12,556 written. See [later results](CHANGELOG.md) for updates. |
 | `auto-identify` | GDAL `AutoIdentifyEPSG` | 12,108 inputs |
 
 [`tools/proj-agreement`](tools/proj-agreement) compares with `cs2cs` from WGS 84 to every
-current EPSG CRS and over every current EPSG operation. All 10,397 cases agree within 1 cm or
-are refused by both, and all 10,411 with no grids installed.
+current EPSG CRS and over every current EPSG operation. At the 0.2.1 baseline, all 10,397
+scored cases with grids and 10,411 without grids either agreed within 1 cm or were refused
+by both engines.
 
-Where PROJ 9.9.0 refuses an operation it could run, or runs one wrongly, projicio gives the
-right answer. Each of these cases is listed with its reason in
+The agreement reports track intentional differences and known divergences separately. The
+reasons are recorded in
 [`deliberate_differences.tsv`](tools/proj-agreement/deliberate_differences.tsv) and
 [`known_divergences.tsv`](tools/proj-agreement/known_divergences.tsv). The proofs count them
 as passing and the agreement counts leave them out.

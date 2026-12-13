@@ -42,7 +42,7 @@ footer{border-top:1px solid var(--border);padding:32px 0;text-align:center;color
 <header>
 <div class="container">
 <h1>Projicio</h1>
-<p class="tagline">Pure-Rust coordinate reference system and map projection engine, ported from PROJ 9.9.0. No C PROJ, no GDAL, no data files to install.</p>
+<p class="tagline">Pure-Rust coordinate reference system and map projection engine, ported from PROJ 9.9.0. CRS registries are built in. Grid-based operations use files you register at runtime.</p>
 <div class="badges">
 <img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License">
 <img src="https://img.shields.io/badge/Rust-2024-orange" alt="Rust">
@@ -124,9 +124,9 @@ footer{border-top:1px solid var(--border);padding:32px 0;text-align:center;color
 <li>24,414 inputs identified as <code>projinfo --identify</code> identifies them</li>
 <li>2,946 operation, 5,417 conversion and 2,453 candidate PROJ strings byte for byte as <code>projinfo</code> writes them</li>
 <li>5,396 projected CRSs within 1 mm of <code>cs2cs</code>, and 1,494 datum transformations, 339 grid operations, 1,129 vertical, compound and concatenated operations and 458 deformation cases within 1 mm of <code>cct</code></li>
-<li>10,397 of 10,397 <code>cs2cs</code> agreement cases within 1 cm, from WGS 84 to every current EPSG CRS and over every current EPSG operation</li>
+<li>At 0.2.1, 10,397 of 10,397 scored <code>cs2cs</code> cases with grids installed agreed within 1 cm or were refused by both engines. The harness covers current EPSG CRSs from WGS 84 and current EPSG operations.</li>
 </ul>
-<p>Where PROJ 9.9.0 refuses an operation it could run, or runs one wrongly, projicio gives the right answer, and each such case is listed with its reason in <a href="https://github.com/GeoLang/projicio/blob/master/tools/proj-agreement/deliberate_differences.tsv"><code>deliberate_differences.tsv</code></a> and <a href="https://github.com/GeoLang/projicio/blob/master/tools/proj-agreement/known_divergences.tsv"><code>known_divergences.tsv</code></a>. The full table is in the <a href="https://github.com/GeoLang/projicio#a-port-of-proj">README</a>.</p>
+<p>The agreement total excludes recorded deliberate differences and known divergences. See <a href="https://github.com/GeoLang/projicio/blob/master/tools/proj-agreement/deliberate_differences.tsv"><code>deliberate_differences.tsv</code></a>, <a href="https://github.com/GeoLang/projicio/blob/master/tools/proj-agreement/known_divergences.tsv"><code>known_divergences.tsv</code></a>, and the <a href="https://github.com/GeoLang/projicio#a-port-of-proj">proof summary</a> for scope and reasons.</p>
 </div>
 </div>
 </section>

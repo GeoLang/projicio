@@ -21,7 +21,10 @@ fn grids_in_proj_data_are_found_and_read_when_an_operation_uses_them() {
     assert!(horizontal_shift_grid::is_available("us_nga_egm96_15.tif"));
     assert!(!horizontal_shift_grid::is_registered("us_nga_egm96_15.tif"));
     let transform = Transform::new("EPSG:4979", "EPSG:5773").unwrap();
-    let height = transform.convert(Coord3d::new(2.35, 48.85, 100.0)).unwrap().z;
+    let height = transform
+        .convert(Coord3d::new(2.35, 48.85, 100.0))
+        .unwrap()
+        .z;
     assert!((height - CS2CS_4979_5773_HEIGHT).abs() < 1e-6, "{height}");
     assert!(horizontal_shift_grid::is_registered("us_nga_egm96_15.tif"));
 }

@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-14
+
+- 2026-12-14: `horizontal_shift_grid::search_proj_directories` makes grids in PROJ's search
+  directories available without registering them: the user writable directory, then
+  `PROJ_DATA` or `PROJ_LIB`, else `/usr/share/proj` and `/usr/local/share/proj`. A grid found
+  there counts as available when candidates are picked, as `pj_open_lib` finds it, and is read
+  when an operation first uses it.
 - 2026-12-14: A UTM conversion from an EPSG code, such as that of EPSG:32633, takes its central
   meridian from the zone as `+proj=utm` does in tmerc.cpp, `(zone + 0.5) * PI / 30 - PI`, since
   conversion.cpp writes a UTM conversion as `+proj=utm +zone`. It took the origin longitude in

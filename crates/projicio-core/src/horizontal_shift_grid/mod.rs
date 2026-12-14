@@ -15,8 +15,11 @@ mod xyzgridshift;
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::env;
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use std::path::Path;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
 use crate::iso19111::authority_factory::{
@@ -203,8 +206,82 @@ fn registered_grid(file_name: &str) -> Option<RegisteredGrid> {
     })
 }
 
+static SEARCHES_PROJ_DIRECTORIES: AtomicBool = AtomicBool::new(false);
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+pub fn search_proj_directories() {
+    SEARCHES_PROJ_DIRECTORIES.store(true, Ordering::Relaxed);
+}
+
+fn user_writable_directory() -> PathBuf {
+    // filemanager.cpp proj_context_get_user_writable_directory
+    if let Some(directory) =
+        env::var_os("PROJ_USER_WRITABLE_DIRECTORY").filter(|value| !value.is_empty())
+    {
+        return PathBuf::from(directory);
+    }
+    let base = if cfg!(windows) {
+        env::var_os("LOCALAPPDATA")
+            .or_else(|| env::var_os("TEMP"))
+            .map_or_else(|| PathBuf::from("c:/users"), PathBuf::from)
+    } else if let Some(xdg_data_home) = env::var_os("XDG_DATA_HOME") {
+        PathBuf::from(xdg_data_home)
+    } else if let Some(home) = env::var_os("HOME") {
+        match cfg!(target_os = "macos") {
+            true => PathBuf::from(home).join("Library/Application Support"),
+            false => PathBuf::from(home).join(".local/share"),
+        }
+    } else {
+        PathBuf::from("/tmp")
+    };
+    base.join("proj")
+}
+
+fn proj_directories() -> Vec<PathBuf> {
+    // filemanager.cpp pj_get_default_searchpaths
+    let mut directories = Vec::new();
+    let skips_user_directory = env::var_os("PROJ_SKIP_READ_USER_WRITABLE_DIRECTORY")
+        .is_some_and(|value| !value.is_empty());
+    if !skips_user_directory {
+        directories.push(user_writable_directory());
+    }
+    let proj_data = env::var_os("PROJ_DATA")
+        .or_else(|| env::var_os("PROJ_LIB"))
+        .filter(|value| !value.is_empty());
+    match proj_data {
+        Some(paths) => directories.extend(env::split_paths(&paths)),
+        // libproj searches the data directory it was built with when PROJ_DATA is unset, and these are where distributions and source builds install it
+        None if cfg!(unix) => {
+            directories.extend(["/usr/share/proj", "/usr/local/share/proj"].map(PathBuf::from));
+        }
+        None => {}
+    }
+    directories
+}
+
+fn proj_directory_holding(file_name: &str) -> Option<PathBuf> {
+    if !SEARCHES_PROJ_DIRECTORIES.load(Ordering::Relaxed) {
+        return None;
+    }
+    let names = accepted_names(file_name);
+    proj_directories()
+        .into_iter()
+        .find(|directory| names.iter().any(|name| directory.join(name).is_file()))
+}
+
+fn loaded_grid(file_name: &str) -> Result<Option<RegisteredGrid>, Error> {
+    if let Some(grid) = registered_grid(file_name) {
+        return Ok(Some(grid));
+    }
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    if let Some(directory) = proj_directory_holding(file_name) {
+        register_from_directory(&directory, file_name)?;
+    }
+    Ok(registered_grid(file_name))
+}
+
 fn required_grid(file_name: &str) -> Result<RegisteredGrid, Error> {
-    registered_grid(file_name).ok_or_else(|| {
+    loaded_grid(file_name)?.ok_or_else(|| {
         Error::GridError(format!(
             "grid {file_name} is not registered, register it under any of {}",
             accepted_names(file_name).join(", ")
@@ -213,12 +290,13 @@ fn required_grid(file_name: &str) -> Result<RegisteredGrid, Error> {
 }
 
 pub fn is_available(file_name: &str) -> bool {
-    registered_grid(file_name).is_some()
+    // grids.cpp counts a grid available when it finds the file, and reads it only when an operation uses it
+    registered_grid(file_name).is_some() || proj_directory_holding(file_name).is_some()
 }
 
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub fn register_from_directory(directory: &Path, file_name: &str) -> Result<(), Error> {
-    if is_available(file_name) {
+    if registered_grid(file_name).is_some() {
         return Ok(());
     }
     let names = accepted_names(file_name);
@@ -399,7 +477,7 @@ fn opened_list_member<Grids>(
 ) -> Result<Option<Grids>, Error> {
     // grids.cpp getListOfGridSets, pj_vgrid_init and pj_generic_grid_init leave out a grid marked optional that is missing or that they cannot open, and any other such grid fails the list
     let grid = if entry.optional {
-        let Some(grid) = registered_grid(entry.name) else {
+        let Some(grid) = loaded_grid(entry.name).ok().flatten() else {
             return Ok(None);
         };
         grid

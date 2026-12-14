@@ -276,6 +276,15 @@ operation whose grid was not registered then is left out of the candidates, as `
 PROJ's shipped proj.ini leaves out an operation whose grid is missing, and the next one PROJ
 would try runs.
 
+`horizontal_shift_grid::search_proj_directories()` makes projicio also find grids where
+PROJ 9.8.1 looks for them: the user writable directory (`PROJ_USER_WRITABLE_DIRECTORY`, else
+`$XDG_DATA_HOME/proj`, else `~/.local/share/proj`, unless
+`PROJ_SKIP_READ_USER_WRITABLE_DIRECTORY` is set), then each directory of `PROJ_DATA`, or of
+`PROJ_LIB` without it. Without either, `/usr/share/proj` and then `/usr/local/share/proj`
+stand in for the data directory libproj was built with. A grid found there counts as
+available when `Transform::new` picks candidates, and is read when an operation first uses
+it. Not on wasm.
+
 `missing_grids(spec)` lists, for the operations PROJ finds from that CRS to WGS 84 when the
 grids proj.db knows on the CDN count as available, every name that satisfies a grid they need
 and that is not registered, in the order of the operations. Any one name of a grid satisfies

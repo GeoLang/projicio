@@ -80,6 +80,8 @@ fn test_transform_utm_zone() {
     assert!(northing > 5_000_000.0);
 }
 
+// macos's libm gives an easting 1 ulp below the bits glibc's libm gives here and in PROJ
+#[cfg(target_os = "linux")]
 #[test]
 fn utm_zones_from_epsg_codes_match_proj_bit_for_bit() {
     // cs2cs from PROJ 9.8.1 and gdal's osr, where cct over projinfo's pipeline gives a northing 1 ulp higher

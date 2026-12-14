@@ -50,7 +50,8 @@ pub(crate) use proj_string::{
 };
 pub(crate) use wkt::{
     METHOD_POLE_ROTATION_GRIB, METHOD_POLE_ROTATION_NETCDF, ProjectionByName, ProjectionStepCrs,
-    as_double, mapping_for_method, method_epsg_code, nadgrids_filename, parameter_si_value,
-    parameter_value_in_unit, projection_by_name, projection_step_text, web_mercator_extension,
+    UtmZone, as_double, mapping_for_method, method_epsg_code, nadgrids_filename,
+    parameter_si_value, parameter_value_in_unit, projection_by_name, projection_step_text,
+    utm_zone, web_mercator_extension,
 };
 pub use wkt::{WktDialect, WktLayout};

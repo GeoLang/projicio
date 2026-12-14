@@ -8,6 +8,7 @@ use super::{
 };
 use crate::iso19111::dmstor;
 use crate::iso19111::proj_pipeline::PipelineStep;
+use crate::operation_factory::execution::utm_central_meridian;
 use crate::projection::epsg_method::math::adjlon;
 use crate::projection::epsg_method::options_without_epsg_method::{
     CentralLine, ObliqueMercatorDefinition, TransverseMercatorAlgorithm, oblique_mercator,
@@ -121,7 +122,7 @@ fn utm_origin_and_scale(
         None => (((adjlon(given.lam0) + PI) * 30.0 / PI).floor() as i64).clamp(0, 59),
     };
     Ok(OriginAndScale {
-        lam0: (zone_index as f64 + 0.5) * PI / 30.0 - PI,
+        lam0: utm_central_meridian(zone_index),
         phi0: 0.0,
         x0: 500_000.0,
         y0: if step.has("south") { 10_000_000.0 } else { 0.0 },

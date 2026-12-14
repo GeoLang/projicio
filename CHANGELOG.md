@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 2026-12-14: A UTM conversion from an EPSG code, such as that of EPSG:32633, takes its central
+  meridian from the zone as `+proj=utm` does in tmerc.cpp, `(zone + 0.5) * PI / 30 - PI`, since
+  conversion.cpp writes a UTM conversion as `+proj=utm +zone`. It took the origin longitude in
+  degrees, 5 ulps away for zone 33, so eastings differed from PROJ's by about 1.3e-9 m and
+  northings by 1 ulp. EPSG:4326 to EPSG:32633 now equals `cs2cs` and GDAL's osr bit for bit.
+
 ## [0.6.1] - 2026-12-13
 
 - 2026-12-13: `iso19111::datum::datum_name_from_wkt1` is public. It names a WKT1 datum as

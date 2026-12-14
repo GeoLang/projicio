@@ -3628,14 +3628,14 @@ fn polar_stereographic(projected_node: &WktNode, units: &DefaultUnits) -> Option
     None
 }
 
-pub(in crate::iso19111) struct UtmZone {
-    pub(in crate::iso19111) zone: i32,
-    pub(in crate::iso19111) north: bool,
+pub(crate) struct UtmZone {
+    pub(crate) zone: i32,
+    pub(crate) north: bool,
 }
 
 const PARAMETER_LONGITUDE_OF_ORIGIN: i32 = 8833;
 
-pub(in crate::iso19111) fn utm_zone(conversion: &Conversion) -> Option<UtmZone> {
+pub(crate) fn utm_zone(conversion: &Conversion) -> Option<UtmZone> {
     // Conversion::isUTM
     if method_epsg_code(&conversion.method) != METHOD_TRANSVERSE_MERCATOR {
         return None;

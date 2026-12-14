@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-13
+
+- 2026-12-13: `iso19111::datum::datum_name_from_wkt1` is public. It names a WKT1 datum as
+  PROJ's `proj_create_geographic_crs` does, which GDAL's `SetGeogCS` reaches. It searched EPSG
+  datums only, where PROJ searches every authority in canonical name order, so
+  `Pico_De_Las_Nieves` kept its name where PROJ gives `Pico de las Nieves 1984`. GeoTIFF
+  geokeys read through it.
+
 ## [0.6.0] - 2026-12-13
 
 - 2026-12-13: the registry carries proj.db's `deprecation` rows for geodetic, projected,

@@ -763,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "projicio-cli"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "clap",
  "projicio-core",
@@ -771,7 +771,7 @@ dependencies = [
 
 [[package]]
 name = "projicio-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "criterion",
  "geolang-geotiff-reader",
@@ -784,11 +784,11 @@ dependencies = [
 
 [[package]]
 name = "projicio-epsg-format"
-version = "0.6.0"
+version = "0.6.1"
 
 [[package]]
 name = "projicio-wasm"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "projicio-core",
  "wasm-bindgen",

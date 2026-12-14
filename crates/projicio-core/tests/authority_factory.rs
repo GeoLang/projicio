@@ -7,7 +7,9 @@ use projicio_core::iso19111::authority_factory::{
 };
 use projicio_core::iso19111::common::UnitType;
 use projicio_core::iso19111::coordinate_system::{AxisDirection, CoordinateSystem};
-use projicio_core::iso19111::datum::{EllipsoidShape, GeodeticDatum, VerticalDatum};
+use projicio_core::iso19111::datum::{
+    EllipsoidShape, GeodeticDatum, VerticalDatum, datum_name_from_wkt1,
+};
 use projicio_core::iso19111::operation::ParameterValue;
 use projicio_core::iso19111::{CoordinateOperation, Crs, WktDialect, WktLayout};
 use projicio_core::operation_factory::{ProjPipeline, proj_string_text};
@@ -1349,4 +1351,21 @@ fn derived_crs_urn_of_a_geographic_crs_and_a_vertical_cs_is_refused() {
             .contains("unsupported combination of baseCRS, CS and coordinateOperation"),
         "{error}"
     );
+}
+
+#[test]
+fn wkt1_datum_names_read_as_proj_create_geographic_crs_reads_them() {
+    // gdal 3.13 SetGeogCS with proj 9.9, exported as WKT2_2019
+    let names = [
+        ("Pico_De_Las_Nieves", "Pico de las Nieves 1984"),
+        (
+            "Militar_Geographische_Institut",
+            "Militar-Geographische Institut",
+        ),
+        ("Pulkovo_1942_Adj_1983", "Pulkovo_1942_Adj_1983"),
+        ("WGS_1984", "World Geodetic System 1984"),
+    ];
+    for (name, expected) in names {
+        assert_eq!(datum_name_from_wkt1(name), expected, "{name}");
+    }
 }

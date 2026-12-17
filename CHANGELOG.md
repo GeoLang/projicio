@@ -55,6 +55,11 @@ All notable changes to this project will be documented in this file.
   operation of that authority, where all but EPSG raised, and one with a conversion's code gives no
   operation, where it raised. EPSG, ESRI and PROJ are read in any case in a URN, as
   `urn:ogc:def:crs:epsg::4326`, where it raised.
+- 2026-12-17: `ProjPipeline` reads `+title=` as PROJ does, where it raised: a title at the start may
+  have several words without quotes, and one after `+proj=pipeline` or in a step is a parameter of it.
+- 2026-12-17: A compound CRS on a projected CRS that keeps its PROJ string converts when several
+  operations are found, such as to EPSG:4267, and a conversion step to such a CRS in a concatenated
+  operation is written as projinfo writes it. Both raised.
 - 2026-12-16: The guide lists every case where projicio differs from PROJ 9.9.0, under "Differences
   from PROJ".
 

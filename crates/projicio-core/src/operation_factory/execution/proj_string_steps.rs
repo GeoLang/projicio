@@ -72,7 +72,7 @@ use crate::{Ellipsoid, Error};
 mod proj4_extension;
 
 pub(crate) use proj4_extension::{
-    keeps_proj_string_extension, operation_through_proj_string_extensions,
+    keeps_proj_string_extension, legacy_crs_steps, operation_through_proj_string_extensions,
 };
 
 const DEGREE: f64 = PI / 180.0;

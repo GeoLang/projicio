@@ -44,7 +44,10 @@ use crate::iso19111::proj_init::{
 use crate::iso19111::proj_pipeline::{
     PipelineStep, StepParameter, parse_pipeline, quoted_if_needed, written,
 };
-use crate::iso19111::{Crs, dmstor, proj_named_ellipsoid, proj_prime_meridian_definition, words};
+use crate::iso19111::{
+    Crs, dmstor, proj_named_ellipsoid, proj_prime_meridian_definition, words,
+    words_with_whole_title,
+};
 use crate::iso19111::{proj_name_has_epsg_method, proj_string_extension};
 use crate::projection::by_proj_name::{
     ProjNamedProjection, ProjectionParameters, SETUPS_SETTING_ES_TO_ZERO, SetupError,
@@ -1756,13 +1759,13 @@ struct GlobalParameters {
 }
 
 fn global_parameters(text: &str, words: &[String]) -> Result<GlobalParameters, NotExecutable> {
-    // io.cpp PROJStringSyntaxParser keeps the words of a pipeline before its first +step, other than +inv and +proj=pipeline, as parameters pipeline.cpp gives every step
-    if !words.iter().any(|word| word == "proj=pipeline") {
+    // io.cpp PROJStringSyntaxParser keeps the words of a pipeline before its first +step, other than +inv, +proj=pipeline and a +title= before it, as parameters pipeline.cpp gives every step
+    let Some(pipeline_index) = words.iter().position(|word| word == "proj=pipeline") else {
         return Ok(GlobalParameters {
             text_without_them: text.to_string(),
             parameters: Vec::new(),
         });
-    }
+    };
     let first_step = words
         .iter()
         .position(|word| word == "step")
@@ -1773,7 +1776,7 @@ fn global_parameters(text: &str, words: &[String]) -> Result<GlobalParameters, N
         let global = index < first_step
             && word != "proj=pipeline"
             && word != "inv"
-            && !word.starts_with("title=");
+            && !(index < pipeline_index && word.starts_with("title="));
         if !global {
             append_word(&mut text_without_them, word);
             continue;
@@ -1965,7 +1968,7 @@ impl ProjPipeline {
             return Self::created(&proj_string, rules);
         }
         let not_executable = |error: NotExecutable| creation_error(text, error);
-        let words = words(text)?;
+        let words = words_with_whole_title(text)?;
         if let Some(definition) = init_definition(&words) {
             return Self::from_init_definition(text, &definition, rules);
         }

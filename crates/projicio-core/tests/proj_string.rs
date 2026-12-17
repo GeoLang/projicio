@@ -4,7 +4,7 @@ use projicio_core::horizontal_shift_grid;
 use projicio_core::iso19111::authority_factory::{
     create_coordinate_operation, create_coordinate_reference_system,
 };
-use projicio_core::iso19111::{Criterion, Crs, WktDialect, WktLayout};
+use projicio_core::iso19111::{CoordinateOperation, Criterion, Crs, WktDialect, WktLayout};
 use projicio_core::operation_factory::{
     CandidateOperation, CandidateOperations, ProjPipeline, proj_string_text,
 };
@@ -500,6 +500,182 @@ fn compound_crs_run_to_a_crs_that_keeps_its_proj_string() {
         [-110.0, 49.0, 30.480060960122],
         1e-11,
     );
+}
+
+#[test]
+fn compound_crs_with_a_kept_proj_string_picks_its_operation_by_area_as_cs2cs() {
+    // proj990.sh cs2cs -d 9 "$(cat utm_17_keeping_utm_18_navd88.wkt)" EPSG:4267, whose areas of use the kept zone 18 places and the zone 17 conversion does not
+    let compound = include_str!("data/proj_string/utm_17_keeping_utm_18_navd88.wkt");
+    for (point, [latitude, longitude, height]) in [
+        (
+            [500_000.0, 4_000_000.0, 10.0],
+            [36.144616770, -75.000366400, 9.999963612],
+        ),
+        (
+            [500_000.0, 5_500_000.0, 10.0],
+            [49.652450992, -75.000279179, 9.999939199],
+        ),
+        (
+            [500_000.0, 2_500_000.0, 10.0],
+            [22.606856804, -75.0, 9.999984554],
+        ),
+    ] {
+        assert_close(
+            converted(compound, "EPSG:4267", point),
+            [longitude, latitude, height],
+            2e-9,
+        );
+    }
+    // proj990.sh cs2cs -d 9 EPSG:4267 "$(cat utm_17_keeping_utm_18_navd88.wkt)" at 36.1447 -75 10 and 50 -75 10
+    for (latitude, expected) in [
+        (36.1447, [500032.963472633, 4000009.23154295, 10.000036386]),
+        (50.0, [500020.152669863, 5538641.144726613, 10.000061425]),
+    ] {
+        assert_close(
+            converted("EPSG:4267", compound, [-75.0, latitude, 10.0]),
+            expected,
+            1e-6,
+        );
+    }
+}
+
+#[test]
+fn bound_and_derived_crs_run_the_proj_string_their_base_keeps_as_cs2cs() {
+    let compound = include_str!("data/proj_string/utm_17_keeping_utm_18_navd88.wkt");
+    let start = compound.find("PROJCRS[").unwrap();
+    let end = compound.find(",\n    VERTCRS[").unwrap();
+    let projected = &compound[start..end];
+    let bound = format!(
+        r#"{}BOUNDCRS[SOURCECRS[{projected}],TARGETCRS[GEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[ellipsoidal,2],AXIS["latitude",north],AXIS["longitude",east],ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",4326]]],ABRIDGEDTRANSFORMATION["shift",METHOD["Geocentric translations (geog2D domain)",ID["EPSG",9603]],PARAMETER["X-axis translation",10,ID["EPSG",8605]],PARAMETER["Y-axis translation",20,ID["EPSG",8606]],PARAMETER["Z-axis translation",30,ID["EPSG",8607]]]]{}"#,
+        &compound[..start],
+        &compound[end..]
+    );
+    let derived = format!(
+        r#"DERIVEDPROJCRS["derived",BASE{projected},DERIVINGCONVERSION["shift",METHOD["Affine parametric transformation",ID["EPSG",9624]],PARAMETER["A0",100,LENGTHUNIT["metre",1],ID["EPSG",8623]],PARAMETER["A1",1,SCALEUNIT["coefficient",1],ID["EPSG",8624]],PARAMETER["A2",0,SCALEUNIT["coefficient",1],ID["EPSG",8625]],PARAMETER["B0",200,LENGTHUNIT["metre",1],ID["EPSG",8639]],PARAMETER["B1",0,SCALEUNIT["coefficient",1],ID["EPSG",8640]],PARAMETER["B2",1,SCALEUNIT["coefficient",1],ID["EPSG",8641]]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]"#
+    );
+    // echo "500000 4000000 10" | proj990.sh cs2cs -d 9 "<source>" <target>
+    for (source, target, expected) in [
+        (
+            bound.as_str(),
+            "EPSG:4979",
+            [-75.0, 36.144718099, 5.815541348],
+        ),
+        (
+            &bound,
+            "EPSG:4267",
+            [-75.000366400, 36.144616770, 5.815541348],
+        ),
+        (
+            &derived,
+            "EPSG:4326",
+            [-75.001111547, 36.142914948, 9.999963615],
+        ),
+        (compound, "EPSG:4979", [-75.0, 36.144718099, 9.999963612]),
+    ] {
+        assert_close(
+            converted(source, target, [500_000.0, 4_000_000.0, 10.0]),
+            expected,
+            2e-9,
+        );
+    }
+}
+
+#[test]
+fn conversion_step_to_a_crs_with_a_kept_proj_string_is_written_as_projinfo_writes_it() {
+    // proj990.sh projinfo @concatenated_to_utm_17_keeping_utm_18.json -o PROJ -q --single-line
+    let operation = CoordinateOperation::from_projjson(include_str!(
+        "data/proj_string/concatenated_to_utm_17_keeping_utm_18.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        proj_string_text(&operation).unwrap(),
+        "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=utm +zone=17 +ellps=WGS84"
+    );
+}
+
+#[test]
+fn titles_of_operations_run_as_cct() {
+    // echo "12 55 0 0" | proj990.sh cct -d 9 @<file with the definition>
+    let without_south = [691875.632139661, 6098907.825005012, 0.0];
+    let south = [691875.632139661, 16098907.825005012, 0.0];
+    for (definition, expected) in [
+        ("+title=foo +proj=utm +zone=32", without_south),
+        (
+            "+title=several south words +proj=utm +zone=32",
+            without_south,
+        ),
+        (
+            " +title=several south words +proj=utm +zone=32",
+            without_south,
+        ),
+        (
+            "+title=\"several south words\" +proj=utm +zone=32",
+            without_south,
+        ),
+        ("+proj=utm +zone=32 +title=several south words", south),
+        (
+            "+title=several south words +proj=pipeline +step +proj=utm +zone=32",
+            without_south,
+        ),
+        (
+            "+title=foo +ellps=bessel +proj=pipeline +step +proj=utm +zone=32",
+            [691852.081288114, 6098276.189028313, 0.0],
+        ),
+        (
+            "+proj=pipeline +title=foo +step +proj=utm +zone=32",
+            without_south,
+        ),
+        (
+            "+proj=pipeline +title=several south words +step +proj=utm +zone=32",
+            south,
+        ),
+        (
+            "+proj=pipeline +step +title=several south words +proj=utm +zone=32",
+            south,
+        ),
+        (
+            "+proj=pipeline +step +proj=utm +zone=32 +title=\"several south words\"",
+            without_south,
+        ),
+    ] {
+        let pipeline =
+            ProjPipeline::new(definition).unwrap_or_else(|error| panic!("{definition}: {error}"));
+        let [x, y, z, _] = pipeline
+            .forward([12_f64.to_radians(), 55_f64.to_radians(), 0.0, 0.0])
+            .unwrap();
+        assert_close([x, y, z], expected, 1e-6);
+    }
+    // echo "600000 100000 0 0" | proj990.sh cct -d 9 @<file with the definition>
+    let [longitude, latitude, ..] =
+        ProjPipeline::new("+title=several south words +init=nad27:2101 +inv")
+            .unwrap()
+            .forward([600_000.0, 100_000.0, 0.0, 0.0])
+            .unwrap();
+    assert_close(
+        [longitude.to_degrees(), latitude.to_degrees(), 0.0],
+        [-78.241648750, 42.271847535, 0.0],
+        1e-9,
+    );
+    // cct refuses +title=foo with error 1026, "Missing proj"
+    assert!(matches!(
+        ProjPipeline::new("+title=foo").err(),
+        Some(Error::Proj {
+            code: ProjErrorCode::InvalidOpMissingArg,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn title_with_a_parameter_name_among_its_words_is_one_title() {
+    // proj990.sh cct refuses this definition with "Invalid value for zone", and gives this point without the title
+    let [x, y, z, _] = ProjPipeline::new("+title=UTM zone 31 +proj=utm +zone=32")
+        .unwrap()
+        .forward([12_f64.to_radians(), 55_f64.to_radians(), 0.0, 0.0])
+        .unwrap();
+    assert_close([x, y, z], [691875.632139661, 6098907.825005012, 0.0], 1e-6);
+    // proj990.sh cct runs +proj=noop for this definition
+    assert!(ProjPipeline::new("+title=a b proj=utm +zone=32").is_err());
 }
 
 #[test]

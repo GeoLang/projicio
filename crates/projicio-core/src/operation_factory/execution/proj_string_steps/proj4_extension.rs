@@ -286,7 +286,7 @@ fn legacy_crs_texts(crs: &Crs, shift: &DatumShift) -> Result<Vec<String>, Error>
     }
 }
 
-fn legacy_crs_steps(crs: &Crs) -> Result<Vec<PipelineStep>, Error> {
+pub(crate) fn legacy_crs_steps(crs: &Crs) -> Result<Vec<PipelineStep>, Error> {
     let mut steps = Vec::new();
     for text in legacy_crs_texts(crs, &DatumShift::None)? {
         steps.extend(parse_pipeline(&text)?);

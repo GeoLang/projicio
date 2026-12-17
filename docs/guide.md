@@ -410,6 +410,8 @@ the reason.
 | `+proj=horner` number with text after it, in the last coefficient, `+range` or `+inv_tolerance` | reads the number before the text | raises |
 | Unnamed ellipsoid in the PROJ string of an identified CRS | writes `+b` in some cases | always writes `+rf` |
 | Parameter value with a tab or `;` in a PROJ string that is written out | writes it without quotes, so it splits when read again | quotes it |
+| Unquoted `+title=` of several words with a parameter name among them, such as `+title=UTM zone 31 +proj=utm +zone=32` | reads the words as parameters too, so it raises "Invalid value for zone" | reads one title and runs |
+| Unquoted `+title=` of several words followed by a `proj=` without its `+`, such as `+title=a b proj=utm +zone=32` | reads the `proj=` as part of the title and runs `+proj=noop` | raises |
 | Seven-value `+towgs84` whose rotations are copied from an EPSG Coordinate Frame transformation, such as EPSG:1024 | `projinfo` reverses the rotation signs, `cs2cs` uses the signs given | always reverses them |
 | `+proj=topocentric` in a unit other than the metre | converts the geocentric coordinates to that unit before the topocentric step, so the result is wrong | converts the topocentric result |
 | `+proj=topocentric` with its origin as `+lon_0`, `+lat_0` and `+h_0` | writes a geocentric origin of 0, 0, 0, and operations fail with "Mismatched units" | computes the geocentric origin |

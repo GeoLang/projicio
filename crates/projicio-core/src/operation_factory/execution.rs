@@ -14,7 +14,8 @@ pub use proj_pipeline::{CoordinateUnits, ProjPipeline};
 pub(crate) use proj_pipeline::{RotatedProjection, rotated_projection};
 pub use proj_string_steps::proj_string_text;
 pub(crate) use proj_string_steps::{
-    keeps_proj_string_extension, operation_through_proj_string_extensions, proj_string_export,
+    keeps_proj_string_extension, legacy_crs_steps, operation_through_proj_string_extensions,
+    proj_string_export,
 };
 
 use super::candidate::{CandidateOperation, INVERSE_OF, inverse_step, steps_of};
@@ -54,12 +55,12 @@ use crate::iso19111::method_and_parameter_codes::{
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
 };
-use crate::iso19111::proj_pipeline::{PipelineStep, is_inverse_step, parse_pipeline};
+use crate::iso19111::proj_pipeline::{PipelineStep, is_inverse_step, parse_pipeline, written};
 use crate::iso19111::{
     CoordinateOperation, Crs, DerivedGeodeticCrs, DerivedGeographicCrs, GeodeticBaseCrs,
     METHOD_POLE_ROTATION_GRIB, METHOD_POLE_ROTATION_NETCDF, ProjBasedOperation, ProjectedCrs,
     ProjectionByName, ROTATED_GEOGRAPHIC_METHOD_PREFIXES, UtmZone, VerticalHorizontalCrs,
-    mapping_for_method, method_epsg_code, proj_string_extension, projection_by_name, utm_zone,
+    mapping_for_method, method_epsg_code, projection_by_name, utm_zone,
 };
 use crate::projection::epsg_method::math::adjlon;
 use crate::projection::epsg_method::{
@@ -1952,17 +1953,6 @@ fn projected_component(crs: &Crs) -> Option<&ProjectedCrs> {
     }
 }
 
-fn refuse_proj_string_extension(projected: &ProjectedCrs) -> Result<(), NotExecutable> {
-    // proj runs the PROJ string a CRS keeps in place of its conversion, which operation_through_proj_string_extensions builds as a single operation
-    match proj_string_extension(&projected.remarks) {
-        Some(extension) => Err(NotExecutable::unported(format!(
-            "{} keeps the PROJ string {extension}, and operations through it are not ported",
-            projected.name
-        ))),
-        None => Ok(()),
-    }
-}
-
 fn compile_conversion(
     method: MethodCode,
     conversion: &Conversion,
@@ -1999,9 +1989,6 @@ fn compile_conversion(
         ),
         _ => {
             let (forward_source, forward_target) = method.forward(source, target);
-            if let Some(projected) = projected_component(forward_target) {
-                refuse_proj_string_extension(projected)?;
-            }
             let forward_source_end = conversion_source_end(forward_source)?;
             let forward_target_end = conversion_target_end(forward_target)?;
             let target_datum = conversion_target_datum(forward_target).ok_or_else(|| {
@@ -3186,6 +3173,8 @@ enum GeographicToCrsKind {
         metres_per_unit: f64,
         conversion: GeocentricConversion,
     },
+    // crs_to_crs.cpp create_operation_to_geog_crs runs createOperationsFromProj4Ext for a CRS that keeps a PROJ string
+    ProjString(ProjPipeline),
     // crs_to_crs.cpp create_operation_to_geog_crs runs createOperationsDerivedTo, through the base CRS and then the deriving conversion
     Derived {
         base: Box<GeographicToCrs>,
@@ -3256,8 +3245,16 @@ impl GeographicToCrs {
     pub(crate) fn new(crs: &Crs) -> Result<Self, NotExecutable> {
         let kind = match crs {
             Crs::Geographic(_) => GeographicToCrsKind::Geographic(geographic_axes(crs)?),
+            Crs::Projected(_) if keeps_proj_string_extension(crs) => {
+                let text = parse_pipeline("+proj=unitconvert +xy_in=deg +xy_out=rad")
+                    .and_then(|mut steps| {
+                        steps.extend(legacy_crs_steps(crs)?);
+                        Ok(written(steps))
+                    })
+                    .map_err(|error| NotExecutable::unported(error.to_string()))?;
+                GeographicToCrsKind::ProjString(ProjPipeline::compile(&text)?)
+            }
             Crs::Projected(projected) => {
-                refuse_proj_string_extension(projected)?;
                 let base = Crs::from((*projected.base_crs).clone());
                 let geographic = geographic_axes(&base)?;
                 let conversion = &projected.conversion;
@@ -3372,6 +3369,12 @@ impl GeographicToCrs {
                 let [x, y, _] = planar.encode([projected.x, projected.y, 0.0]);
                 Some([x, y])
             }
+            GeographicToCrsKind::ProjString(pipeline) => {
+                let [x, y, _, _] = pipeline
+                    .forward([longitude, latitude, 0.0, f64::INFINITY])
+                    .ok()?;
+                Some([x, y])
+            }
             GeographicToCrsKind::Geocentric { .. }
             | GeographicToCrsKind::DerivedGeocentric { .. } => Some([longitude, latitude]),
             GeographicToCrsKind::Derived {
@@ -3407,6 +3410,7 @@ impl GeographicToCrs {
             }
             GeographicToCrsKind::Geographic(_)
             | GeographicToCrsKind::Projected { .. }
+            | GeographicToCrsKind::ProjString(_)
             | GeographicToCrsKind::Derived { .. } => Some([native[0], native[1]]),
         }
     }

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::proj_string::words;
+use super::proj_string::words_with_whole_title;
 use super::projjson::proj_to_string;
 use super::wkt::as_double;
 use crate::{Error, ProjErrorCode};
@@ -67,10 +67,10 @@ fn parameter(word: &str) -> StepParameter {
 }
 
 pub(crate) fn parse_pipeline(text: &str) -> Result<Vec<PipelineStep>, Error> {
-    // io.cpp PROJStringSyntaxParser, without +init= steps, +title= and parameters given to every step
-    let words = words(text)?;
-    let unsupported = |word: &str| word.starts_with("init=") || word.starts_with("title=");
-    if let Some(word) = words.iter().find(|word| unsupported(word)) {
+    // io.cpp PROJStringSyntaxParser, without +init= steps and parameters given to every step
+    let words = words_with_whole_title(text)?;
+    let is_title = |word: &str| word.starts_with("title=");
+    if let Some(word) = words.iter().find(|word| word.starts_with("init=")) {
         return Err(refused(text, &format!("+{word} is not supported")));
     }
     if !words.iter().any(|word| word == "proj=pipeline") {
@@ -79,12 +79,22 @@ pub(crate) fn parse_pipeline(text: &str) -> Result<Vec<PipelineStep>, Error> {
             inverted: false,
             parameters: Vec::new(),
         };
-        for word in words.iter().filter(|word| *word != "step") {
+        for word in words
+            .iter()
+            .filter(|word| *word != "step" && !is_title(word))
+        {
             match word.strip_prefix("proj=") {
                 Some(name) if step.name.is_empty() => step.name = name.to_string(),
                 _ if word == "inv" => step.inverted = true,
                 _ => step.parameters.push(parameter(word)),
             }
+        }
+        if step.name.is_empty() && words.first().is_some_and(|word| is_title(word)) {
+            // init.cpp refuses a string that starts with +title= and has no +proj= with this error code
+            return Err(Error::Proj {
+                code: ProjErrorCode::InvalidOpMissingArg,
+                reason: format!("{text}: it names no +proj= step"),
+            });
         }
         if step.name.is_empty() {
             return Err(wrong_syntax(text, "it names no +proj= step"));
@@ -111,6 +121,10 @@ pub(crate) fn parse_pipeline(text: &str) -> Result<Vec<PipelineStep>, Error> {
                 inverted: false,
                 parameters: Vec::new(),
             });
+            continue;
+        }
+        // io.cpp PROJStringSyntaxParser keeps a +title= after +proj=pipeline as a parameter
+        if !in_pipeline && is_title(word) {
             continue;
         }
         let Some(step) = steps.last_mut() else {
@@ -1066,6 +1080,35 @@ mod tests {
             "+proj=pipeline +ellps=GRS80 +step +proj=cart",
         ] {
             assert!(parse_pipeline(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn titles_are_dropped_or_kept_as_projinfo_writes_them() {
+        // PROJ 9.9.0 projinfo -o PROJ -q --single-line "<input>" for each input
+        for (input, expected) in [
+            (
+                "+title=several south words +proj=utm +zone=32",
+                "+proj=utm +zone=32",
+            ),
+            (
+                "+proj=utm +zone=32 +title=several south words",
+                "+proj=utm +zone=32 +south +words",
+            ),
+            (
+                "+title=several south words +proj=pipeline +step +proj=utm +zone=32",
+                "+proj=utm +zone=32",
+            ),
+            (
+                "+proj=pipeline +step +title=several south words +proj=utm +zone=32",
+                "+proj=utm +title=several +south +words +zone=32",
+            ),
+            (
+                "+proj=pipeline +step +proj=utm +zone=32 +title=\"several south words\"",
+                "+proj=utm +zone=32 +title=\"several south words\"",
+            ),
+        ] {
+            assert_eq!(written(parse_pipeline(input).unwrap()), expected, "{input}");
         }
     }
 

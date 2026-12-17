@@ -43,11 +43,11 @@ pub(crate) use identify::{
     DatumKind, NameSearch, NameTable, first_epsg_geographic_crs_named, objects_named,
 };
 use proj_string::utm_zone_conversion;
-pub(crate) use proj_string::words;
 pub(crate) use proj_string::{
     ROTATED_GEOGRAPHIC_METHOD_PREFIXES, dmstor, proj_name_has_epsg_method,
     proj_prime_meridian_definition, proj_string_extension, remarks_with_proj_string_extension,
 };
+pub(crate) use proj_string::{words, words_with_whole_title};
 pub(crate) use wkt::{
     METHOD_POLE_ROTATION_GRIB, METHOD_POLE_ROTATION_NETCDF, ProjectionByName, ProjectionStepCrs,
     UtmZone, as_double, mapping_for_method, method_epsg_code, nadgrids_filename,

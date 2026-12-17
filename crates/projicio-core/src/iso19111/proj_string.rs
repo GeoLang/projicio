@@ -152,6 +152,25 @@ pub(crate) fn words(text: &str) -> Result<Vec<String>, Error> {
     Ok(merge_greedy_separators(words))
 }
 
+pub(crate) fn words_with_whole_title(text: &str) -> Result<Vec<String>, Error> {
+    let text = text.trim_start();
+    let Some(after) = text
+        .strip_prefix("+title=")
+        .filter(|after| !after.starts_with('"'))
+    else {
+        return words(text);
+    };
+    match after.find(" +") {
+        // io.cpp PROJStringSyntaxParser reads "+title=several words +foo=bar" as one title
+        Some(plus) if after[..plus].contains(' ') => {
+            let mut whole = vec![format!("title={}", &after[..plus])];
+            whole.extend(words(&after[plus..])?);
+            Ok(whole)
+        }
+        _ => words(text),
+    }
+}
+
 struct Parsed {
     // io.cpp PROJStringSyntaxParser names the step by its +init= when there is one, as Step::isInit
     step: Step,
@@ -161,25 +180,9 @@ struct Parsed {
 
 fn parse_syntax(text: &str) -> Result<Parsed, Error> {
     // PROJStringSyntaxParser for a string with no pipeline, which holds at most one step
-    let text = text.trim();
-    let mut title = String::new();
-    let mut rest = text;
-    // PROJStringSyntaxParser reads "+title=several words +foo=bar" as one title
-    if let Some(after) = text
-        .strip_prefix("+title=")
-        .filter(|after| !after.starts_with('"'))
-    {
-        let plus = after.find(" +");
-        let space = after.find(' ');
-        if let (Some(plus), Some(space)) = (plus, space) {
-            if space < plus {
-                title = after[..plus].to_string();
-                rest = &after[plus..];
-            }
-        }
-    }
-    let words = words(rest)?;
+    let words = words_with_whole_title(text)?;
     let named_by_init = words.iter().any(|word| word.starts_with("init="));
+    let mut title = String::new();
     let mut name: Option<String> = None;
     let mut parameters = Vec::new();
     for word in words {

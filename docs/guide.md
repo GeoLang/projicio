@@ -1062,9 +1062,10 @@ A vertical CRS or datum without an identifier is looked up by name as
 `createOperationsVertToGeog` and `findCandidateVertCRSForDatum` do, through
 `createObjectsFromNameEx`'s search of proj.db's vertical CRS and vertical datum names of every
 authority, deprecated rows and aliases included (`data/crs_and_vertical_datum_names.tsv`, embedded),
-where a deprecated row after a current one ends the search. A single match that is a current
-EPSG object goes on as in PROJ, no match or two fall through to the database results and the
-ballpark operation, and a single match outside the registry raises naming it. A BoundCRS of
+where a deprecated row after a current one ends the search. A single match equivalent to it,
+deprecated or not, goes on as in PROJ, so a vertical CRS named Yellow Sea on the datum Yellow
+Sea 1956 resolves to the deprecated EPSG:5704. Without one, the search falls through to the
+database results and the ballpark operation. A BoundCRS of
 a vertical CRS to a geographic CRS runs through its hub as `createOperationsBoundToGeog` does,
 and its GravityRelatedHeight to Geographic3D transformation runs as a forward `vgridshift`.
 A compound CRS whose horizontal component is a BoundCRS of a projected CRS goes through its
@@ -1085,11 +1086,9 @@ named NAD27 lists the operations of EPSG:4267, and `EPSG:5513+8357` resolves to
 compound CRS carrying the PROJ identifier does. A CRS without usage takes the extent of the
 match, equivalent or not, and a compound CRS without usage takes the intersection of its
 components' extents, so a WKT1 PROJCS with an EPSG identifier and no extent filters the
-candidates by the registered extent. A CRS whose name finds a single CRS outside the
-registry, an IAU_2015 CRS on a spherical coordinate system or a projected CRS on one, raises
-naming it. A CRS whose name or identifier finds an ESRI, IGNF, IAU_2015 or OGC CRS resolves
-to it as to an EPSG one, so a PROJJSON CRS without identifiers named
-GCS_Graciosa_Base_SW_1948 lists the ESRI operations of ESRI:37241, as projinfo does.
+candidates by the registered extent. A CRS whose name or identifier finds an ESRI, IGNF,
+IAU_2015 or OGC CRS resolves to it as to an EPSG one, so a PROJJSON CRS without identifiers
+named GCS_Graciosa_Base_SW_1948 lists the ESRI operations of ESRI:37241, as projinfo does.
 
 Inside the search, a geographic, projected or vertical CRS left without an identifier the
 registry holds is looked up by name as `buildCRSIds` does, and a single match equivalent to it

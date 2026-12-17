@@ -103,24 +103,19 @@ fn registered_code_by_name(
     crs: &Crs,
     table: NameTable,
     authority: OperationAuthority,
-) -> Result<Option<CrsCode<'static>>, Error> {
+) -> Option<CrsCode<'static>> {
     // the single match the tryToIdentifyByName lambda of getResolvedCRS and the lookup by name of buildCRSIds take
     let name = crs.name();
     if matches!(name, "unknown" | "unnamed") {
-        return Ok(None);
+        return None;
     }
     let matches = objects_named(table, name, exact_name_search_up_to_two(authority));
     let [found] = matches.as_slice() else {
-        return Ok(None);
+        return None;
     };
-    registered_crs_code(found.code_space, found.code)
-        .map(Some)
-        .ok_or_else(|| {
-            Error::UnsupportedCrs(format!(
-                "{name} has no identifier and its name finds {}:{}, which the registry does not hold",
-                found.code_space, found.code
-            ))
-        })
+    let code = registered_crs_code(found.code_space, found.code)
+        .expect("CRSs of the name table are registered");
+    Some(code)
 }
 
 fn registered_by_first_identifier(crs: &Crs) -> Result<Option<Arc<Crs>>, Error> {
@@ -221,7 +216,7 @@ fn resolved_crs(crs: &Crs, authority: OperationAuthority) -> Result<ResolvedCrs,
         let registered = registered_by_first_identifier(crs)?;
         return Ok(matched_against(crs, registered, extent).into_resolved(crs));
     }
-    let registered = registered_code_by_name(crs, name_table, authority)?
+    let registered = registered_code_by_name(crs, name_table, authority)
         .map(shared_coordinate_reference_system_of)
         .transpose()?;
     let matched = matched_against(crs, registered, extent);
@@ -1128,7 +1123,7 @@ impl<'a> Search<'a> {
         if let Some(cached) = self.crs_code_by_name.get(&key) {
             return Ok(*cached);
         }
-        let code = match registered_code_by_name(crs, table, self.context.authority)? {
+        let code = match registered_code_by_name(crs, table, self.context.authority) {
             Some(code) => crs
                 .is_equivalent_to(
                     &create_coordinate_reference_system_of(code)?,
@@ -2041,12 +2036,8 @@ impl<'a> Search<'a> {
                     .as_reference_frame()
             }
             code_space => {
-                let datum_code = registry_datum_code(code_space, found.code).ok_or_else(|| {
-                    Error::UnsupportedCrs(format!(
-                        "the datum {} has no identifier and its name finds {}:{}, which the registry does not hold",
-                        frame.name, found.code_space, found.code
-                    ))
-                })?;
+                let datum_code = registry_datum_code(code_space, found.code)
+                    .expect("geodetic datums of the name table are registered");
                 create_geodetic_datum_of(datum_code)?
             }
         };
@@ -3445,4 +3436,48 @@ fn geographic_to_geographic(
         reason: "empty intersection of area of validity of concatenated operations".to_string(),
     })?;
     Ok(operation.with_ballpark(!same_datum))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::registry::ObjectNameTable;
+
+    #[test]
+    fn every_named_crs_is_registered() {
+        for record in registry::crs_and_vertical_datum_names() {
+            if record.table == ObjectNameTable::VerticalDatum {
+                continue;
+            }
+            assert!(
+                registered_crs_code(record.auth_name, record.code).is_some(),
+                "{record:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_named_geodetic_datum_is_registered() {
+        let codes: Vec<(&str, &str)> = include_str!("../../data/esri_names.tsv")
+            .lines()
+            .filter_map(|line| line.strip_prefix("datum_search\t"))
+            .map(|fields| {
+                let identifier = fields.split('\t').nth(1).unwrap();
+                identifier.split_once(':').unwrap()
+            })
+            .collect();
+        assert!(!codes.is_empty());
+        for (code_space, code) in codes {
+            if code_space == "NKG" {
+                assert!(
+                    !registry::nkg_geodetic_crs_with_datum(code).is_empty(),
+                    "NKG:{code}"
+                );
+                continue;
+            }
+            let datum_code = registry_datum_code(code_space, code)
+                .unwrap_or_else(|| panic!("{code_space}:{code}"));
+            create_geodetic_datum_of(datum_code).unwrap();
+        }
+    }
 }

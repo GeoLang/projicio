@@ -1597,7 +1597,7 @@ impl Search<'_> {
         // proj's findCandidateVertCRSForDatum
         let datum = vertical.datum.as_reference_frame();
         if identified_by_name_only(&datum.identifiers, &datum.name) {
-            return self.vertical_crs_for_datum_named(&datum, &vertical.name);
+            return self.vertical_crs_for_datum_named(&datum);
         }
         let mut candidates = Vec::new();
         for identifier in &datum.identifiers {
@@ -1623,7 +1623,6 @@ impl Search<'_> {
     fn vertical_crs_for_datum_named(
         &mut self,
         datum: &VerticalReferenceFrame,
-        vertical_name: &str,
     ) -> Result<Vec<Crs>, Error> {
         // the lookup by name in proj's findCandidateVertCRSForDatum, which goes on only with a single match
         let matches = objects_named(
@@ -1634,15 +1633,8 @@ impl Search<'_> {
         let [found] = matches.as_slice() else {
             return Ok(Vec::new());
         };
-        let code = (!found.deprecated)
-            .then(|| registered_vertical_datum_code(found.code_space, found.code))
-            .flatten()
-            .ok_or_else(|| {
-                Error::UnsupportedCrs(format!(
-                    "the vertical datum {} of {vertical_name} has no identifier and its name finds {}:{}, which the registry does not hold",
-                    datum.name, found.code_space, found.code
-                ))
-            })?;
+        let code = registered_vertical_datum_code(found.code_space, found.code)
+            .expect("vertical datums of the name table are registered");
         if !datum.is_equivalent_to(&create_vertical_datum_of(code)?) {
             return Ok(Vec::new());
         }
@@ -1665,15 +1657,8 @@ impl Search<'_> {
         let [found] = matches.as_slice() else {
             return Ok(None);
         };
-        let code = (!found.deprecated)
-            .then(|| registered_crs_code(found.code_space, found.code))
-            .flatten()
-            .ok_or_else(|| {
-                Error::UnsupportedCrs(format!(
-                    "{} has no identifier and its name finds {}:{}, which the registry does not hold",
-                    vertical.name, found.code_space, found.code
-                ))
-            })?;
+        let code = registered_crs_code(found.code_space, found.code)
+            .expect("CRSs of the name table are registered");
         let registered = self.registered_crs(code)?;
         let equivalent = matches!(&registered, Crs::Vertical(registered_vertical) if vertical.is_equivalent_to(registered_vertical));
         Ok(equivalent.then_some(registered))
@@ -2739,6 +2724,18 @@ mod tests {
                 expected.identifiers(),
                 "EPSG:{code}"
             );
+        }
+    }
+
+    #[test]
+    fn every_named_vertical_datum_is_registered() {
+        for record in registry::crs_and_vertical_datum_names() {
+            if record.table != ObjectNameTable::VerticalDatum {
+                continue;
+            }
+            let datum_code = registered_vertical_datum_code(record.auth_name, record.code)
+                .unwrap_or_else(|| panic!("{record:?}"));
+            create_vertical_datum_of(datum_code).unwrap();
         }
     }
 

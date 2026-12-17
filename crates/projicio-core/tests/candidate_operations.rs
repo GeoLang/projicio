@@ -326,6 +326,28 @@ fn vertical_crs_named_as_an_esri_vertical_crs_it_differs_from_keeps_the_ballpark
     assert_vertical_wkt_to_wgs84_3d_lists_as_projinfo("hvd_height_without_identifier.wkt");
 }
 
+#[test]
+fn vertical_crs_whose_name_finds_a_deprecated_crs_alone_resolves_to_it_as_projinfo_does() {
+    // proj.db gives the name Yellow Sea to the deprecated EPSG:5704 alone
+    let wkt_file = "yellow_sea_without_identifier.wkt";
+    assert_vertical_wkt_to_wgs84_3d_lists_as_projinfo(wkt_file);
+    let source = Crs::from_wkt(read(wkt_file).trim_end()).unwrap();
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&source, &crs(4979), &context).unwrap();
+    // projinfo -s "$(cat yellow_sea_without_identifier.wkt)" -t EPSG:4979 --spatial-test intersects -o PROJJSON gives source_crs the id EPSG:5704
+    let identifier = &operations[0].operation().source_crs().identifiers()[0];
+    assert_eq!(
+        (identifier.code_space.as_str(), identifier.code.as_str()),
+        ("EPSG", "5704")
+    );
+}
+
+#[test]
+fn vertical_datum_whose_name_finds_a_deprecated_datum_alone_lists_as_projinfo() {
+    // proj.db gives the name D_Bermuda_2000 to the deprecated ESRI:from_geogdatum_ESRI_106271 alone, the datum of ESRI:115887
+    assert_vertical_wkt_to_wgs84_3d_lists_as_projinfo("renamed_height_on_d_bermuda_2000.wkt");
+}
+
 fn etrs89_3d_to_compound_listed_as_projinfo(
     target: &Crs,
     projinfo_file: &str,

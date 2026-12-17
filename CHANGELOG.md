@@ -63,6 +63,9 @@ All notable changes to this project will be documented in this file.
 - 2026-12-17: The registry has proj.db's two NRCAN operations, NAD83(CSRS)v7 to CGVD28 height, so
   `NRCAN:HT2_1997_NAD83CSRSV7` builds and runs, where it raised. Registry format version 16, with
   the authority of an authority code in three bits.
+- 2026-12-17: A vertical CRS or vertical datum without an identifier whose name finds only a
+  deprecated one, such as `Yellow Sea` (EPSG:5704) or `D_Bermuda_2000`, lists its operations as PROJ
+  does, where the search raised `Error::UnsupportedCrs`.
 - 2026-12-16: The guide lists every case where projicio differs from PROJ 9.9.0, under "Differences
   from PROJ".
 

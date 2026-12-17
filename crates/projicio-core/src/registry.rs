@@ -25,9 +25,9 @@ use projicio_epsg_format::{
     SECTION_AUTHORITY_PRIME_MERIDIAN, SECTION_AUTHORITY_UNIT_OF_MEASURE,
     SECTION_AUTHORITY_VERTICAL_DATUM, SECTION_CELESTIAL_BODY, SECTION_CONVERSION,
     SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM, SECTION_CRS, SECTION_CRS_DEFINITION,
-    SECTION_CRS_DEPRECATION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID,
-    SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GEOID_MODEL,
-    SECTION_GRID_RESOURCE, SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS,
+    SECTION_CRS_DEPRECATION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_DEPRECATED_OPERATION,
+    SECTION_ELLIPSOID, SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT,
+    SECTION_GEOID_MODEL, SECTION_GRID_RESOURCE, SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS,
     SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS,
     SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION,
     read,
@@ -380,6 +380,10 @@ pub fn non_geodetic_operation(
     find_operation(&registry().non_geodetic_operations, code)
 }
 
+pub fn deprecated_operation(code: OperationCode<'_>) -> Option<&'static OperationRecord<'static>> {
+    find_operation(&registry().deprecated_operations, code)
+}
+
 fn find_operation<'r>(
     operations: &'r [OperationRecord<'static>],
     code: OperationCode<'_>,
@@ -640,6 +644,7 @@ struct Registry {
     conversions: Vec<ConversionRecord<'static>>,
     operations: Vec<OperationRecord<'static>>,
     non_geodetic_operations: Vec<OperationRecord<'static>>,
+    deprecated_operations: Vec<OperationRecord<'static>>,
     grid_alternatives: Vec<GridAlternativeRecord<'static>>,
     supersessions: Vec<SupersessionRecord>,
     operation_endpoints: Vec<OperationEndpoint>,
@@ -783,6 +788,9 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
         decode_section(&table, SECTION_NON_GEODETIC_OPERATION, |reader| {
             OperationRecord::decode(reader, &strings)
         })?;
+    let deprecated_operations = decode_section(&table, SECTION_DEPRECATED_OPERATION, |reader| {
+        OperationRecord::decode(reader, &strings)
+    })?;
     let grid_alternatives = decode_section(&table, SECTION_GRID_RESOURCE, |reader| {
         GridAlternativeRecord::decode(reader, &strings)
     })?;
@@ -851,6 +859,7 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
     for (records, tag) in [
         (&operations, SECTION_COORDINATE_OPERATION),
         (&non_geodetic_operations, SECTION_NON_GEODETIC_OPERATION),
+        (&deprecated_operations, SECTION_DEPRECATED_OPERATION),
     ] {
         if records.windows(2).any(|pair| pair[0].code >= pair[1].code) {
             return Err(RegistryError::UnsortedSection { tag });
@@ -1012,6 +1021,7 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
         conversions,
         operations,
         non_geodetic_operations,
+        deprecated_operations,
         grid_alternatives,
         supersessions,
         operation_endpoints,
@@ -1307,6 +1317,10 @@ mod tests {
         assert_eq!(
             registry.non_geodetic_operations.len(),
             provenance_count("non_geodetic_operations")
+        );
+        assert_eq!(
+            registry.deprecated_operations.len(),
+            provenance_count("deprecated_operations")
         );
         assert_eq!(
             registry.grid_alternatives.len(),

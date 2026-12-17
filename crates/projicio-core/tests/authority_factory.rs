@@ -314,6 +314,20 @@ fn proj_axis_order_reversals_filed_as_transformations_write_what_projinfo_writes
 }
 
 #[test]
+fn factory_builds_deprecated_operations_as_projinfo() {
+    // projinfo -q -k operation -o PROJJSON EPSG:<code>, with the code in the file name
+    for (code, projjson) in [
+        (1087, include_str!("data/projjson/operation_epsg_1087.json")),
+        (1472, include_str!("data/projjson/operation_epsg_1472.json")),
+        (8190, include_str!("data/projjson/operation_epsg_8190.json")),
+    ] {
+        assert_factory_writes_projinfo_projjson(OperationCode::Epsg(code), projjson);
+    }
+    // projinfo -k operation EPSG:10095: cannot build transformation EPSG:10095: non double value
+    assert!(create_coordinate_operation(OperationCode::Epsg(10095)).is_err());
+}
+
+#[test]
 fn factory_operations_between_non_geodetic_crs_write_the_projjson_projinfo_writes() {
     for (code, projjson) in NON_GEODETIC_OPERATION_FIXTURES {
         assert_factory_writes_projinfo_projjson(code, projjson);

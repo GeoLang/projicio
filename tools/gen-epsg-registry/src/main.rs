@@ -35,7 +35,7 @@ use projicio_epsg_format::{
     SECTION_AUTHORITY_PRIME_MERIDIAN, SECTION_AUTHORITY_UNIT_OF_MEASURE,
     SECTION_AUTHORITY_VERTICAL_DATUM, SECTION_CELESTIAL_BODY, SECTION_CONVERSION,
     SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM, SECTION_CRS, SECTION_CRS_DEFINITION,
-    SECTION_CRS_DEPRECATION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID,
+    SECTION_CRS_DEPRECATION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_DEPRECATED_OPERATION, SECTION_ELLIPSOID,
     SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GEOID_MODEL,
     SECTION_GRID_RESOURCE, SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS,
     SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS,
@@ -49,6 +49,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+
+use OperationStatus::{Current, Deprecated};
 
 const REGISTRY_FILE: &str = "epsg.bin";
 const PROVENANCE_FILE: &str = "epsg.provenance.json";
@@ -175,6 +177,7 @@ fn main() {
         conversions: selection.conversions.len(),
         coordinate_operations: selection.operations.len(),
         non_geodetic_operations: selection.non_geodetic_operations.len(),
+        deprecated_operations: selection.deprecated_operations.len(),
         grid_alternatives: selection.grid_alternatives.len(),
         supersessions: selection.supersessions.len(),
         authority_units_of_measure: selection.authority.units.len(),
@@ -710,6 +713,7 @@ struct EpsgTables {
     nkg_geodetic_crs: BTreeMap<&'static str, NkgGeodeticCrsRecord<'static>>,
     conversions: BTreeMap<u32, ConversionRecord<'static>>,
     current_operations: BTreeMap<OperationCode<'static>, OperationRecord<'static>>,
+    deprecated_operations: BTreeMap<OperationCode<'static>, OperationRecord<'static>>,
     grid_alternatives: BTreeMap<&'static str, GridAlternativeRecord<'static>>,
     supersessions: Vec<SupersessionRecord>,
     authority_units: BTreeMap<ObjectCode<'static>, AuthorityUnitRecord<'static>>,
@@ -726,6 +730,12 @@ struct EpsgTables {
     celestial_bodies: Vec<CelestialBodyRecord<'static>>,
     crs_deprecations: Vec<CrsDeprecationRecord<'static>>,
     geoid_models: Vec<GeoidModelRecord<'static>>,
+}
+
+#[derive(Clone, Copy)]
+enum OperationStatus {
+    Current,
+    Deprecated,
 }
 
 fn load_epsg_tables(connection: &Connection) -> EpsgTables {
@@ -765,26 +775,26 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
 
     let mut current_operations = BTreeMap::new();
     let operations = [
-        load_helmert_transformations(connection, EPSG, &usages("helmert_transformation")),
-        load_helmert_transformations(connection, PROJ, &proj_usages("helmert_transformation")),
-        load_grid_transformations(connection, EPSG, &usages("grid_transformation")),
-        load_grid_transformations(connection, PROJ, &proj_usages("grid_transformation")),
-        load_other_transformations(connection, EPSG, &usages("other_transformation")),
-        load_other_transformations(connection, PROJ, &proj_usages("other_transformation")),
-        load_helmert_transformations(connection, NKG, &nkg_usages("helmert_transformation")),
-        load_other_transformations(connection, NKG, &nkg_usages("other_transformation")),
-        load_concatenated_operations(connection, EPSG, &usages("concatenated_operation")),
-        load_concatenated_operations(connection, PROJ, &proj_usages("concatenated_operation")),
-        load_concatenated_operations(connection, NKG, &nkg_usages("concatenated_operation")),
-        load_helmert_transformations(connection, ESRI, &esri_usages("helmert_transformation")),
-        load_grid_transformations(connection, ESRI, &esri_usages("grid_transformation")),
-        load_other_transformations(connection, ESRI, &esri_usages("other_transformation")),
-        load_concatenated_operations(connection, ESRI, &esri_usages("concatenated_operation")),
-        load_helmert_transformations(connection, IGNF, &ignf_usages("helmert_transformation")),
-        load_grid_transformations(connection, IGNF, &ignf_usages("grid_transformation")),
-        load_other_transformations(connection, IGNF, &ignf_usages("other_transformation")),
-        load_concatenated_operations(connection, IGNF, &ignf_usages("concatenated_operation")),
-        load_grid_transformations(connection, NRCAN, &nrcan_usages("grid_transformation")),
+        load_helmert_transformations(connection, EPSG, Current, &usages("helmert_transformation")),
+        load_helmert_transformations(connection, PROJ, Current, &proj_usages("helmert_transformation")),
+        load_grid_transformations(connection, EPSG, Current, &usages("grid_transformation")),
+        load_grid_transformations(connection, PROJ, Current, &proj_usages("grid_transformation")),
+        load_other_transformations(connection, EPSG, Current, &usages("other_transformation")),
+        load_other_transformations(connection, PROJ, Current, &proj_usages("other_transformation")),
+        load_helmert_transformations(connection, NKG, Current, &nkg_usages("helmert_transformation")),
+        load_other_transformations(connection, NKG, Current, &nkg_usages("other_transformation")),
+        load_concatenated_operations(connection, EPSG, Current, &usages("concatenated_operation")),
+        load_concatenated_operations(connection, PROJ, Current, &proj_usages("concatenated_operation")),
+        load_concatenated_operations(connection, NKG, Current, &nkg_usages("concatenated_operation")),
+        load_helmert_transformations(connection, ESRI, Current, &esri_usages("helmert_transformation")),
+        load_grid_transformations(connection, ESRI, Current, &esri_usages("grid_transformation")),
+        load_other_transformations(connection, ESRI, Current, &esri_usages("other_transformation")),
+        load_concatenated_operations(connection, ESRI, Current, &esri_usages("concatenated_operation")),
+        load_helmert_transformations(connection, IGNF, Current, &ignf_usages("helmert_transformation")),
+        load_grid_transformations(connection, IGNF, Current, &ignf_usages("grid_transformation")),
+        load_other_transformations(connection, IGNF, Current, &ignf_usages("other_transformation")),
+        load_concatenated_operations(connection, IGNF, Current, &ignf_usages("concatenated_operation")),
+        load_grid_transformations(connection, NRCAN, Current, &nrcan_usages("grid_transformation")),
     ];
     for operation in operations.into_iter().flatten() {
         insert_unique(
@@ -792,6 +802,33 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
             operation.code,
             operation,
             "coordinate operation",
+        );
+    }
+
+    // EPSG is the only authority with deprecated operations in proj.db 9.9.0
+    let mut deprecated_operations = BTreeMap::new();
+    let operations = [
+        load_helmert_transformations(
+            connection,
+            EPSG,
+            Deprecated,
+            &usages("helmert_transformation"),
+        ),
+        load_grid_transformations(connection, EPSG, Deprecated, &usages("grid_transformation")),
+        load_other_transformations(connection, EPSG, Deprecated, &usages("other_transformation")),
+        load_concatenated_operations(
+            connection,
+            EPSG,
+            Deprecated,
+            &usages("concatenated_operation"),
+        ),
+    ];
+    for operation in operations.into_iter().flatten() {
+        insert_unique(
+            &mut deprecated_operations,
+            operation.code,
+            operation,
+            "deprecated coordinate operation",
         );
     }
 
@@ -813,6 +850,7 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
         ),
         conversions: load_conversions(connection),
         current_operations,
+        deprecated_operations,
         grid_alternatives: load_grid_alternatives(connection),
         supersessions: load_supersessions(connection),
         authority_units: load_authority_units(connection),
@@ -1484,8 +1522,15 @@ fn load_conversions(connection: &Connection) -> BTreeMap<u32, ConversionRecord<'
 const OPERATION_COLUMNS: &str = "code, name, source_crs_auth_name, source_crs_code, \
      target_crs_auth_name, target_crs_code, accuracy";
 
-fn current_operations_of(authority: &str) -> String {
-    format!("auth_name = {} AND deprecated = 0", quote_string(authority))
+fn operations_of(authority: &str, status: OperationStatus) -> String {
+    let deprecated = match status {
+        Current => 0,
+        Deprecated => 1,
+    };
+    format!(
+        "auth_name = {} AND deprecated = {deprecated}",
+        quote_string(authority)
+    )
 }
 
 fn operation_code(row: &Row<'_>, authority: &str) -> OperationCode<'static> {
@@ -1563,6 +1608,7 @@ fn read_optional_measure(row: &Row<'_>, first_index: usize) -> Option<Measure> {
 fn load_helmert_transformations(
     connection: &Connection,
     authority: &str,
+    status: OperationStatus,
     usages: &Usages,
 ) -> Vec<OperationRecord<'static>> {
     let sql = format!(
@@ -1579,7 +1625,7 @@ fn load_helmert_transformations(
                 px, py, pz, pivot_uom_auth_name, pivot_uom_code, description
          FROM helmert_transformation
          WHERE {}",
-        current_operations_of(authority)
+        operations_of(authority, status)
     );
     let mut operations = Vec::new();
     for_each_row(connection, &sql, |row| {
@@ -1621,6 +1667,7 @@ fn read_optional_grid(row: &Row<'_>, first_index: usize) -> Option<GridFileRefer
 fn load_grid_transformations(
     connection: &Connection,
     authority: &str,
+    status: OperationStatus,
     usages: &Usages,
 ) -> Vec<OperationRecord<'static>> {
     let sql = format!(
@@ -1631,7 +1678,7 @@ fn load_grid_transformations(
          FROM grid_transformation
          WHERE {}",
         parameter_columns(GRID_TRANSFORMATION_PARAMETER_SLOTS),
-        current_operations_of(authority)
+        operations_of(authority, status)
     );
     let mut operations = Vec::new();
     for_each_row(connection, &sql, |row| {
@@ -1657,16 +1704,18 @@ fn load_grid_transformations(
 fn load_other_transformations(
     connection: &Connection,
     authority: &str,
+    status: OperationStatus,
     usages: &Usages,
 ) -> Vec<OperationRecord<'static>> {
+    // proj refuses EPSG:10095, 10096 and 10097 with "non double value", since their parameter values are null in proj.db
     let sql = format!(
         "SELECT {OPERATION_COLUMNS}, method_auth_name, method_code, method_name,
                 grid_param_auth_name, grid_param_code, grid_param_name, grid_name,
                 interpolation_crs_auth_name, interpolation_crs_code, {}, description
          FROM other_transformation
-         WHERE {}",
+         WHERE {} AND NOT (deprecated = 1 AND param1_code IS NOT NULL AND param1_value IS NULL)",
         parameter_columns(OTHER_TRANSFORMATION_PARAMETER_SLOTS),
-        current_operations_of(authority)
+        operations_of(authority, status)
     );
     let mut operations = Vec::new();
     for_each_row(connection, &sql, |row| {
@@ -1708,6 +1757,7 @@ fn load_other_transformations(
 fn load_concatenated_operations(
     connection: &Connection,
     authority: &str,
+    status: OperationStatus,
     usages: &Usages,
 ) -> Vec<OperationRecord<'static>> {
     let mut steps_by_operation = BTreeMap::<String, Vec<OperationStep<'static>>>::new();
@@ -1773,7 +1823,7 @@ fn load_concatenated_operations(
         "SELECT {OPERATION_COLUMNS}, description
          FROM concatenated_operation
          WHERE {}",
-        current_operations_of(authority)
+        operations_of(authority, status)
     );
     let mut operations = Vec::new();
     for_each_row(connection, &sql, |row| {
@@ -2412,6 +2462,7 @@ struct Selection<'t> {
     conversions: Vec<&'t ConversionRecord<'static>>,
     operations: Vec<&'t OperationRecord<'static>>,
     non_geodetic_operations: Vec<&'t OperationRecord<'static>>,
+    deprecated_operations: Vec<&'t OperationRecord<'static>>,
     grid_alternatives: Vec<&'t GridAlternativeRecord<'static>>,
     supersessions: Vec<&'t SupersessionRecord>,
     extent_codes: BTreeSet<u32>,
@@ -2687,7 +2738,15 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         &non_geodetic_operation_codes,
         "current coordinate operation",
     );
-    let all_operations = || operations.iter().chain(&non_geodetic_operations);
+    // proj's factory builds a deprecated operation from its code, and createOperations never finds one
+    let deprecated_operations: Vec<&OperationRecord<'static>> =
+        tables.deprecated_operations.values().collect();
+    let all_operations = || {
+        operations
+            .iter()
+            .chain(&non_geodetic_operations)
+            .chain(&deprecated_operations)
+    };
     let proj_compound_crs_codes: BTreeSet<&'static str> = all_operations()
         .flat_map(|operation| [operation.source_crs_code, operation.target_crs_code])
         .filter_map(|code| match code {
@@ -2890,6 +2949,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         conversions,
         operations,
         non_geodetic_operations,
+        deprecated_operations,
         grid_alternatives,
         supersessions,
         extent_codes,
@@ -3074,6 +3134,13 @@ fn encode_string_referencing_sections(
             tag: SECTION_NON_GEODETIC_OPERATION,
             record_count: selection.non_geodetic_operations.len(),
             payload: encode_each(&selection.non_geodetic_operations, |record, out| {
+                record.encode(out, strings)
+            }),
+        },
+        Section {
+            tag: SECTION_DEPRECATED_OPERATION,
+            record_count: selection.deprecated_operations.len(),
+            payload: encode_each(&selection.deprecated_operations, |record, out| {
                 record.encode(out, strings)
             }),
         },
@@ -3528,6 +3595,7 @@ struct Counts {
     conversions: usize,
     coordinate_operations: usize,
     non_geodetic_operations: usize,
+    deprecated_operations: usize,
     grid_alternatives: usize,
     supersessions: usize,
     authority_units_of_measure: usize,

@@ -1,0 +1,109 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "Transformation",
+  "name": "ATS77 to NAD83(CSRS98) (1)",
+  "source_crs": {
+    "type": "GeographicCRS",
+    "name": "ATS77",
+    "datum": {
+      "type": "GeodeticReferenceFrame",
+      "name": "Average Terrestrial System 1977",
+      "ellipsoid": {
+        "name": "Average Terrestrial System 1977",
+        "semi_major_axis": 6378135,
+        "inverse_flattening": 298.257
+      }
+    },
+    "coordinate_system": {
+      "subtype": "ellipsoidal",
+      "axis": [
+        {
+          "name": "Geodetic latitude",
+          "abbreviation": "Lat",
+          "direction": "north",
+          "unit": "degree"
+        },
+        {
+          "name": "Geodetic longitude",
+          "abbreviation": "Lon",
+          "direction": "east",
+          "unit": "degree"
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 4122
+    },
+    "remarks": "In use from 1979. To be phased out in late 1990's."
+  },
+  "target_crs": {
+    "type": "GeographicCRS",
+    "name": "NAD83(CSRS98)",
+    "datum": {
+      "type": "GeodeticReferenceFrame",
+      "name": "NAD83 Canadian Spatial Reference System",
+      "ellipsoid": {
+        "name": "GRS 1980",
+        "semi_major_axis": 6378137,
+        "inverse_flattening": 298.257222101
+      }
+    },
+    "coordinate_system": {
+      "subtype": "ellipsoidal",
+      "axis": [
+        {
+          "name": "Geodetic latitude",
+          "abbreviation": "Lat",
+          "direction": "north",
+          "unit": {
+            "type": "AngularUnit",
+            "name": "degree minute second hemisphere",
+            "conversion_factor": 0.0174532925199433
+          }
+        },
+        {
+          "name": "Geodetic longitude",
+          "abbreviation": "Long",
+          "direction": "east",
+          "unit": {
+            "type": "AngularUnit",
+            "name": "degree minute second hemisphere",
+            "conversion_factor": 0.0174532925199433
+          }
+        }
+      ]
+    },
+    "id": {
+      "authority": "EPSG",
+      "code": 4140
+    },
+    "remarks": "In New Brunswick superseded ATS77 from 1999."
+  },
+  "method": {
+    "name": "HORIZONTAL_SHIFT_GTIFF"
+  },
+  "parameters": [
+    {
+      "name": "Latitude and longitude difference file",
+      "value": "ca_nrc_NB7783v2.tif",
+      "id": {
+        "authority": "EPSG",
+        "code": 8656
+      }
+    }
+  ],
+  "scope": "?",
+  "area": "Canada - New Brunswick.",
+  "bbox": {
+    "south_latitude": 44.56,
+    "west_longitude": -69.05,
+    "north_latitude": 48.07,
+    "east_longitude": -63.7
+  },
+  "id": {
+    "authority": "DERIVED_FROM(EPSG)",
+    "code": 1472
+  },
+  "remarks": "Introduced in 1999. Can be taken as an approximate transformation ATS77 to WGS 84 - see code 1688."
+}

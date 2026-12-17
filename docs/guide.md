@@ -163,8 +163,8 @@ compound steps of concatenated operations. A deprecated EPSG CRS builds with `de
 set on its `GeographicCrs`, `GeodeticCrs` or `ProjectedCrs`, which only WKT1 GDAL shows, as
 projinfo does, by writing ` (deprecated)` after its name. Reading that WKT sets the flag
 again, and PROJJSON carries none. Unknown codes raise
-`Error::NoSuchAuthorityCode` naming the kind and code, and so do the 598 deprecated EPSG
-operations, which projinfo builds and PROJ's operation search never uses. `create_coordinate_reference_system_of(CrsCode::Nkg(code))` builds an NKG geodetic CRS.
+`Error::NoSuchAuthorityCode` naming the kind and code. A deprecated EPSG operation builds from its
+code, and the operation search never lists it, as in PROJ. `create_coordinate_reference_system_of(CrsCode::Nkg(code))` builds an NKG geodetic CRS.
 
 The registry also holds proj.db's ESRI, IGNF, IAU_2015 and OGC geodetic, projected,
 vertical and compound CRSs, deprecated ones included, with every datum of those

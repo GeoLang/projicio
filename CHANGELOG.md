@@ -66,6 +66,9 @@ All notable changes to this project will be documented in this file.
 - 2026-12-17: A vertical CRS or vertical datum without an identifier whose name finds only a
   deprecated one, such as `Yellow Sea` (EPSG:5704) or `D_Bermuda_2000`, lists its operations as PROJ
   does, where the search raised `Error::UnsupportedCrs`.
+- 2026-12-17: EPSG's deprecated coordinate operations build and run from their code, such as
+  EPSG:1087, where they raised. The operation search never lists them, as in PROJ. Registry format
+  version 17, with the new section `SECTION_DEPRECATED_OPERATION`.
 - 2026-12-16: The guide lists every case where projicio differs from PROJ 9.9.0, under "Differences
   from PROJ".
 

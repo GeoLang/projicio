@@ -79,8 +79,9 @@
 //! - [`SECTION_CRS_DEPRECATION`] — proj.db's deprecation rows for geodetic,
 //!   projected, vertical and compound CRSs
 //! - [`SECTION_GEOID_MODEL`] — proj.db's geoid_model rows
+//! - [`SECTION_DEPRECATED_OPERATION`] — EPSG's deprecated coordinate operations
 //!
-//! Tag 15 is reserved and unassigned. Tags 35 and above are free for future
+//! Tag 15 is reserved and unassigned. Tags 36 and above are free for future
 //! use.
 //!
 //! # Records
@@ -121,7 +122,7 @@
 //!
 //! # Compact records
 //!
-//! Tags 4 to 14 and 16 to 34 are encoded and decoded by [`records`]. Their fields follow
+//! Tags 4 to 14 and 16 to 35 are encoded and decoded by [`records`]. Their fields follow
 //! each other with no fixed offsets:
 //!
 //! - `varint` is unsigned LEB128. Codes, counts and string references are
@@ -283,7 +284,7 @@ pub mod records;
 /// File magic, the first eight bytes of the container.
 pub const MAGIC: [u8; 8] = *b"EPSGMETA";
 /// Container format version. Bump on any layout or semantic change.
-pub const VERSION: u16 = 16;
+pub const VERSION: u16 = 17;
 /// Magic (8) + format version (2) + section count (2).
 pub const HEADER_SIZE: usize = 12;
 /// Tag (4) + record count (4) + byte offset (4) + byte length (4).
@@ -326,8 +327,9 @@ pub const SECTION_AUTHORITY_PREFERENCE: u32 = 31;
 pub const SECTION_CELESTIAL_BODY: u32 = 32;
 pub const SECTION_CRS_DEPRECATION: u32 = 33;
 pub const SECTION_GEOID_MODEL: u32 = 34;
+pub const SECTION_DEPRECATED_OPERATION: u32 = 35;
 /// Tags below this value are assigned or reserved by this crate.
-pub const FIRST_UNRESERVED_SECTION_TAG: u32 = 35;
+pub const FIRST_UNRESERVED_SECTION_TAG: u32 = 36;
 
 /// A CRS expressed in longitude and latitude.
 pub const CRS_KIND_GEOGRAPHIC: u8 = 1;

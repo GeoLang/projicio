@@ -1486,8 +1486,9 @@ fn create_operation_with_known_inverse(
     code: OperationCode<'_>,
     grid_names: GridNames,
 ) -> Result<KnownInverse<CoordinateOperation>, Error> {
-    let record =
-        registry::operation_in_either_section(code).ok_or_else(|| Error::NoSuchAuthorityCode {
+    let record = registry::operation_in_either_section(code)
+        .or_else(|| registry::deprecated_operation(code))
+        .ok_or_else(|| Error::NoSuchAuthorityCode {
             kind: "coordinate operation",
             code: code.to_string(),
         })?;

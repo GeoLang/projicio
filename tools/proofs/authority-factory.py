@@ -1,11 +1,10 @@
 # proof: projicio's authority factory builds every EPSG geodetic, projected, vertical, compound and engineering crs, deprecated ones included, every NKG geodetic crs, every registry datum and every registry operation, as projinfo does
 # input: projinfo -o PROJJSON for each crs, each NKG geodetic crs, each geodetic, vertical and engineering datum the registry holds (current, used by a crs, or an ensemble member),
-#        every current EPSG operation between EPSG crs, each PROJ-authority operation between EPSG crs, and each NKG operation between EPSG and NKG crs, from proj.db,
+#        every EPSG operation between EPSG crs, deprecated ones included, each PROJ-authority and NRCAN operation between EPSG crs, and each NKG operation between EPSG and NKG crs, from proj.db,
 #        and projinfo -o WKT1_GDAL for each geodetic and projected crs
 # pass: every object builds and its projjson equals projinfo's byte for byte,
 #       and the first line of the factory's WKT1 GDAL of each geodetic and projected crs equals projinfo's, which carries the " (deprecated)" mark PROJJSON has no member for,
 #       or both refuse that WKT1
-# deprecated operations stay out: create_coordinate_operation raises for the 598 deprecated EPSG operations, which projinfo -k operation builds and createOperations never uses
 import json
 import sqlite3
 import subprocess
@@ -49,14 +48,14 @@ for table, crs_table in (
     query = f"SELECT code, deprecated FROM {table} WHERE auth_name = 'EPSG' AND ({' OR '.join(held)})"
     for code, deprecated in db.execute(query):
         objects.append((table, str(code), table, "deprecated" if deprecated else "current"))
-for auth_name, code, table in db.execute(
-    "SELECT o.auth_name, o.code, o.table_name FROM coordinate_operation_view o "
-    "WHERE o.deprecated = 0 AND o.table_name != 'conversion' AND ("
-    "(o.auth_name IN ('EPSG', 'PROJ') AND o.source_crs_auth_name = 'EPSG' AND o.target_crs_auth_name = 'EPSG') "
+for auth_name, code, table, deprecated in db.execute(
+    "SELECT o.auth_name, o.code, o.table_name, o.deprecated FROM coordinate_operation_view o "
+    "WHERE o.table_name != 'conversion' AND ("
+    "(o.auth_name IN ('EPSG', 'PROJ', 'NRCAN') AND o.source_crs_auth_name = 'EPSG' AND o.target_crs_auth_name = 'EPSG') "
     "OR (o.auth_name = 'NKG' AND o.source_crs_auth_name IN ('EPSG', 'NKG') AND o.target_crs_auth_name IN ('EPSG', 'NKG')))"
 ):
     name = str(code) if auth_name == "EPSG" else f"{auth_name}:{code}"
-    objects.append(("operation", name, f"{auth_name} {table}", "current"))
+    objects.append(("operation", name, f"{auth_name} {table}", "deprecated" if deprecated else "current"))
 objects += [
     ("wkt1", code, detail, status) for kind, code, detail, status in list(objects) if kind == "crs" and detail in WKT1_KINDS
 ]

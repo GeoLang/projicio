@@ -46,7 +46,13 @@ use crate::iso19111::method_and_parameter_codes::{
     METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_IGN, METHOD_GEOGRAPHIC_2D_OFFSETS,
     METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS, METHOD_GEOGRAPHIC_3D_OFFSETS,
     METHOD_GEOGRAPHIC_GEOCENTRIC, METHOD_GEOGRAPHIC2D_OFFSETS_BY_TIN_INTERPOLATION_JSON,
-    METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_LONGITUDE_ROTATION, METHOD_NADCON, METHOD_NADCON5_2D,
+    METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_LONGITUDE_ROTATION,
+    METHOD_MOLODENSKY_BADEKAS_COORDINATE_FRAME_GEOCENTRIC,
+    METHOD_MOLODENSKY_BADEKAS_COORDINATE_FRAME_GEOGRAPHIC_2D,
+    METHOD_MOLODENSKY_BADEKAS_COORDINATE_FRAME_GEOGRAPHIC_3D,
+    METHOD_MOLODENSKY_BADEKAS_POSITION_VECTOR_GEOCENTRIC,
+    METHOD_MOLODENSKY_BADEKAS_POSITION_VECTOR_GEOGRAPHIC_2D,
+    METHOD_MOLODENSKY_BADEKAS_POSITION_VECTOR_GEOGRAPHIC_3D, METHOD_NADCON, METHOD_NADCON5_2D,
     METHOD_NTV1, METHOD_NTV2, METHOD_VERTICAL_OFFSET, METHOD_VERTICAL_OFFSET_AND_SLOPE,
     METHOD_VERTICAL_OFFSET_BY_TIN_INTERPOLATION_JSON, PARAMETER_EASTING_OFFSET,
     PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE, PARAMETER_NORTHING_OFFSET,
@@ -2422,6 +2428,34 @@ const HELMERT_PARAMETER_CODES: [u32; 15] = [
     8605, 8606, 8607, 8608, 8609, 8610, 8611, 1040, 1041, 1042, 1043, 1044, 1045, 1046, 1047,
 ];
 
+fn writes_height_push_and_pop(method_code: i32, source: &Crs, target: &Crs) -> bool {
+    // singleoperation.cpp exportToPROJStringGeneric's addPushPopV3, where a BoundCRS is neither a GeographicCRS nor a CompoundCRS
+    let geographic_axis_count = |crs: &Crs| match crs {
+        Crs::Geographic(geographic) => Some(geographic.coordinate_system.axes.len()),
+        Crs::DerivedGeographic(derived) => Some(derived.coordinate_system.axes.len()),
+        _ => None,
+    };
+    let is_compound = |crs: &Crs| matches!(crs, Crs::Compound(_));
+    match method_code {
+        METHOD_MOLODENSKY_BADEKAS_COORDINATE_FRAME_GEOGRAPHIC_2D
+        | METHOD_MOLODENSKY_BADEKAS_POSITION_VECTOR_GEOGRAPHIC_2D => true,
+        METHOD_MOLODENSKY_BADEKAS_COORDINATE_FRAME_GEOCENTRIC
+        | METHOD_MOLODENSKY_BADEKAS_POSITION_VECTOR_GEOCENTRIC
+        | METHOD_MOLODENSKY_BADEKAS_COORDINATE_FRAME_GEOGRAPHIC_3D
+        | METHOD_MOLODENSKY_BADEKAS_POSITION_VECTOR_GEOGRAPHIC_3D => false,
+        _ => {
+            let ends = [(source, target), (target, source)];
+            let geographic_3d_and_compound = ends
+                .iter()
+                .any(|(crs, other)| geographic_axis_count(crs) == Some(3) && is_compound(other));
+            let has_2d_or_compound_end = ends
+                .iter()
+                .any(|(crs, _)| geographic_axis_count(crs) == Some(2) || is_compound(crs));
+            has_2d_or_compound_end && !geographic_3d_and_compound
+        }
+    }
+}
+
 fn compile_geodetic_transformation(
     method: &MethodCode,
     parameter_values: &[OperationParameterValue],
@@ -2463,16 +2497,6 @@ fn compile_geodetic_transformation(
             method.code,
             METHOD_GEOGRAPHIC_3D_OFFSETS | METHOD_GEOGRAPHIC_2D_WITH_HEIGHT_OFFSETS
         );
-        let geographic_3d = |crs: &Crs| matches!(crs, Crs::Geographic(geographic) if geographic.coordinate_system.axes.len() == 3);
-        let compound = |crs: &Crs| matches!(crs, Crs::Compound(_));
-        // singleoperation.cpp pushes and pops no height for a Helmert step between a geographic 3D CRS and a compound CRS, as for EPSG:10905
-        let geographic_3d_and_compound = !geographic_method
-            && ((geographic_3d(source) && compound(target))
-                || (compound(source) && geographic_3d(target)));
-        let keep_input_height = !adds_height_offset
-            && !geographic_3d_and_compound
-            && (source_axes.metres_per_height_unit.is_none()
-                || target_axes.metres_per_height_unit.is_none());
         if geographic_method {
             let (forward_source_ellipsoid, forward_target_ellipsoid) = if method.inverse {
                 (&target_axes.ellipsoid, &source_axes.ellipsoid)
@@ -2491,9 +2515,12 @@ fn compile_geodetic_transformation(
                 target: target_axes,
                 transformation,
                 inverse: method.inverse,
-                keep_input_height,
+                keep_input_height: !adds_height_offset
+                    && (source_axes.metres_per_height_unit.is_none()
+                        || target_axes.metres_per_height_unit.is_none()),
             }]);
         }
+        let keep_input_height = writes_height_push_and_pop(method.code, source, target);
         let helmert =
             geocentric_transformation_from_epsg_method(method.unsigned_code()?, &parameters)
                 .map_err(unported)?;

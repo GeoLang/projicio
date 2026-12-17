@@ -38,6 +38,10 @@ use crate::horizontal_shift_grid::{
 use crate::iso19111::authority_factory::{
     OperationOrConversion, create_coordinate_operation_from_urn,
 };
+use crate::iso19111::method_and_parameter_codes::{
+    METHOD_MOLODENSKY_BADEKAS_COORDINATE_FRAME_GEOCENTRIC,
+    METHOD_MOLODENSKY_BADEKAS_POSITION_VECTOR_GEOCENTRIC,
+};
 use crate::iso19111::proj_init::{
     Proj4InitRules, init_file_section, registry_crs, registry_crs_init,
 };
@@ -72,8 +76,6 @@ const METHOD_COORDINATE_FRAME_GEOCENTRIC: u32 = 1032;
 const METHOD_POSITION_VECTOR_GEOCENTRIC: u32 = 1033;
 const METHOD_TIME_DEPENDENT_POSITION_VECTOR_GEOCENTRIC: u32 = 1053;
 const METHOD_TIME_DEPENDENT_COORDINATE_FRAME_GEOCENTRIC: u32 = 1056;
-const METHOD_MOLODENSKY_BADEKAS_POSITION_VECTOR_GEOCENTRIC: u32 = 1061;
-const METHOD_MOLODENSKY_BADEKAS_COORDINATE_FRAME_GEOCENTRIC: u32 = 1034;
 const METHOD_NTV2: u32 = 9615;
 const METHOD_GEOGRAPHIC3D_OFFSETS: u32 = 9660;
 const PARAMETER_LATITUDE_OFFSET: u32 = 8601;
@@ -1263,8 +1265,9 @@ fn molodensky_badekas(step: &PipelineStep) -> Result<StepOperator, NotExecutable
         (8618, value("py")?),
         (8667, value("pz")?),
     ]);
-    let helmert = geocentric_transformation_from_epsg_method(method_code, &parameters)
-        .map_err(|error| refused(step, &error.to_string()))?;
+    let helmert =
+        geocentric_transformation_from_epsg_method(method_code.unsigned_abs(), &parameters)
+            .map_err(|error| refused(step, &error.to_string()))?;
     let helmert = if step_flag(step, "exact")? {
         helmert.with_exact_rotation()
     } else {

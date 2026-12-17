@@ -3126,6 +3126,7 @@ impl<'a> Search<'a> {
         // proj's createOperationsBoundToGeog, without its Clarke 1866 grid case
         let hub = &*bound.target_crs;
         let hub_is_geographic = matches!(hub, Crs::Geographic(_));
+        let hub_is_target_in_2d = matches!(hub, Crs::Geographic(hub) if vertical::is_2d_part_of_3d(ExtractedGeographicCrs::Geographic(hub), target_geographic));
         let base = &*bound.source_crs;
         if let (Crs::Vertical(_), Crs::Geographic(hub_geographic)) = (base, hub) {
             return self.vertical_bound_to_geographic(
@@ -3169,7 +3170,7 @@ impl<'a> Search<'a> {
 
         let mut tried_hub_as_target = false;
         if let Some(base_geographic) = base_geographic.as_ref().filter(|_| hub_is_geographic) {
-            if crs_equivalent(hub, target) {
+            if crs_equivalent(hub, target) || hub_is_target_in_2d {
                 tried_hub_as_target = true;
                 let intermediate = if crs_equivalent(base_geographic, transformation.source_crs()) {
                     None

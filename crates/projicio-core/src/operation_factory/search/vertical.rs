@@ -70,7 +70,10 @@ fn ellipsoidal_height_metre() -> CoordinateSystemAxis {
     CoordinateSystemAxis::ellipsoidal_height_up(&UnitOfMeasure::metre())
 }
 
-fn is_2d_part_of_3d(geographic: ExtractedGeographicCrs<'_>, other: &GeographicCrs) -> bool {
+pub(super) fn is_2d_part_of_3d(
+    geographic: ExtractedGeographicCrs<'_>,
+    other: &GeographicCrs,
+) -> bool {
     // proj's GeographicCRS::is2DPartOf3D
     let (axes, other_axes) = (
         &geographic.coordinate_system().axes,

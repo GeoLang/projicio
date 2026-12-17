@@ -78,6 +78,11 @@ All notable changes to this project will be documented in this file.
 - 2026-12-17: WKT writes a TIMEEXTENT date without quotes when it starts with a digit and has no
   space, as PROJ does, where `2013-W02` was quoted. Engineering datums named `unknown` and
   `unnamed` are equivalent.
+- 2026-12-17: A BoundCRS on a geographic 2D CRS converts heights to and from a geocentric CRS through its
+  Helmert transformation, as PROJ does, where the height was kept as it was, 35 m off at 40N 100W
+  for a translation from Clarke 1866. A Molodensky-Badekas transformation keeps the height only when
+  its method is of the geographic 2D domain. From a BoundCRS to its hub CRS in 3D the search gives
+  the BoundCRS's transformation alone, as projinfo does.
 - 2026-12-16: The guide lists every case where projicio differs from PROJ 9.9.0, under "Differences
   from PROJ".
 

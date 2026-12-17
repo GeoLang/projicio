@@ -2636,6 +2636,79 @@ fn projected_crs_on_a_geocentric_base_runs_its_inverse_projection_alone_as_cs2cs
     );
 }
 
+fn clarke_1866_bound_crs(method_and_parameters: &str) -> Crs {
+    Crs::from_wkt(&format!(
+        r#"BOUNDCRS[SOURCECRS[GEOGCRS["my",DATUM["my datum",ELLIPSOID["Clarke 1866",6378206.4,294.978698213898,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]],CS[ellipsoidal,2],AXIS["latitude",north,ORDER[1],ANGLEUNIT["degree",0.0174532925199433]],AXIS["longitude",east,ORDER[2],ANGLEUNIT["degree",0.0174532925199433]]]],TARGETCRS[GEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]],CS[ellipsoidal,2],AXIS["latitude",north,ORDER[1],ANGLEUNIT["degree",0.0174532925199433]],AXIS["longitude",east,ORDER[2],ANGLEUNIT["degree",0.0174532925199433]],ID["EPSG",4326]]],ABRIDGEDTRANSFORMATION["my to WGS 84",{method_and_parameters}]]"#
+    ))
+    .unwrap()
+}
+
+#[test]
+fn geographic_2d_bound_crs_converts_heights_to_and_from_geocentric_as_cs2cs() {
+    let geocentric = crs(4978);
+    let badekas_parameters = r#"PARAMETER["X-axis translation",-8,ID["EPSG",8605]],PARAMETER["Y-axis translation",160,ID["EPSG",8606]],PARAMETER["Z-axis translation",176,ID["EPSG",8607]],PARAMETER["X-axis rotation",1,ID["EPSG",8608]],PARAMETER["Y-axis rotation",2,ID["EPSG",8609]],PARAMETER["Z-axis rotation",3,ID["EPSG",8610]],PARAMETER["Scale difference",1.000004,ID["EPSG",8611]],PARAMETER["Ordinate 1 of evaluation point",-849640,ID["EPSG",8617]],PARAMETER["Ordinate 2 of evaluation point",-4818500,ID["EPSG",8618]],PARAMETER["Ordinate 3 of evaluation point",4077800,ID["EPSG",8667]]"#;
+    // echo 40 -100 50 | cs2cs 9.9.0 -f %.9f "<bound>" EPSG:4978, and echo -849646.728073 -4818380.671766 4077995.881885 | cs2cs -f %.9f EPSG:4978 "<bound>"
+    for (bound, to_geocentric, height_from_geocentric) in [
+        (
+            clarke_1866_bound_crs(
+                r#"METHOD["Geocentric translations (geog2D domain)",ID["EPSG",9603]],PARAMETER["X-axis translation",-8,ID["EPSG",8605]],PARAMETER["Y-axis translation",160,ID["EPSG",8606]],PARAMETER["Z-axis translation",176,ID["EPSG",8607]]"#,
+            ),
+            [-849646.728073419, -4818380.671765895, 4077995.881885295],
+            49.999999835,
+        ),
+        (
+            clarke_1866_bound_crs(&format!(
+                r#"METHOD["Molodensky-Badekas (CF geog3D domain)",ID["EPSG",1039]],{badekas_parameters}"#
+            )),
+            [-849646.728852661, -4818380.671850691, 4077995.882174339],
+            49.999646415,
+        ),
+        (
+            clarke_1866_bound_crs(&format!(
+                r#"METHOD["Molodensky-Badekas (CF geog2D domain)",ID["EPSG",9636]],{badekas_parameters}"#
+            )),
+            [-849651.413480798, -4818407.238564719, 4078018.518222867],
+            14.784213315,
+        ),
+    ] {
+        assert_within(
+            only_operation(&bound, &geocentric)
+                .convert([40.0, -100.0, 50.0])
+                .unwrap(),
+            to_geocentric,
+            METRE_TOLERANCE,
+        );
+        let from_geocentric = only_operation(&geocentric, &bound)
+            .convert([-849646.728073, -4818380.671766, 4077995.881885])
+            .unwrap();
+        assert_within(
+            from_geocentric,
+            [40.0, -100.0, height_from_geocentric],
+            METRE_TOLERANCE,
+        );
+    }
+    // echo 40 -100 50 | cs2cs 9.9.0 -f %.9f "<bound>" EPSG:4326
+    for (method, height) in [
+        (
+            r#"METHOD["Molodensky-Badekas (CF geog3D domain)",ID["EPSG",1039]]"#,
+            14.784566906,
+        ),
+        (
+            r#"METHOD["Molodensky-Badekas (CF geog2D domain)",ID["EPSG",9636]]"#,
+            50.0,
+        ),
+    ] {
+        let bound = clarke_1866_bound_crs(&format!("{method},{badekas_parameters}"));
+        assert_within(
+            only_operation(&bound, &crs(4326))
+                .convert([40.0, -100.0, 50.0])
+                .unwrap(),
+            [40.000009483, -100.000417628, height],
+            METRE_TOLERANCE,
+        );
+    }
+}
+
 const AFFINE_SITE_CRS: &str = r#"ENGCRS["Rotated site grid",BASEENGCRS["Site grid",EDATUM["Site datum"]],DERIVINGCONVERSION["rotation",METHOD["Affine parametric transformation",ID["EPSG",9624]],PARAMETER["A0",100,LENGTHUNIT["metre",1],ID["EPSG",8623]],PARAMETER["A1",1,SCALEUNIT["coefficient",1],ID["EPSG",8624]],PARAMETER["A2",0.5,SCALEUNIT["coefficient",1],ID["EPSG",8625]],PARAMETER["B0",200,LENGTHUNIT["metre",1],ID["EPSG",8639]],PARAMETER["B1",-0.5,SCALEUNIT["coefficient",1],ID["EPSG",8640]],PARAMETER["B2",1,SCALEUNIT["coefficient",1],ID["EPSG",8641]]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]"#;
 
 #[test]

@@ -759,7 +759,7 @@ PROJJSON. Operations from it run the inverse of its deriving conversion, then th
 from its base projected CRS, as PROJ's `createOperationsDerivedTo` builds them, and
 operations to it run those inverted. A 3D Affine parametric deriving conversion converts the
 units and axes of the base and derived CRSs around its affine step, as PROJ 9.9.0 does. An engineering CRS reads and writes an ordinal
-coordinate system, whose axes have no unit. A vertical CRS whose datum has a PROJ4_GRIDS
+coordinate system, whose axes have no unit, and an affine one. A vertical CRS whose datum has a PROJ4_GRIDS
 extension reads as a BoundCRS by that geoid grid, to the geographic CRS of its COMPD_CS in 3D, or
 to EPSG:4979 when there is none or it is not in degrees from Greenwich. It writes back
 as that extension in WKT1 GDAL. WKT1 ESRI leaves the grid out, and raises for a hub not named
@@ -770,7 +770,7 @@ component of a compound CRS, or a later one, never the first. A compound CRS con
 components do, and the rest of these CRSs convert only to and from the CRSs they share a base
 with, by a deriving conversion that runs. The VERSION of an ABRIDGEDTRANSFORMATION writes back to
 WKT2:2019, that of a conversion is dropped, and a quoted parameter value writes back to WKT2 and
-has no value in PROJJSON. An affine coordinate system raises. EPSG identifiers give a WKT1 geographic CRS its EPSG axes, ESRI
+has no value in PROJJSON. EPSG identifiers give a WKT1 geographic CRS its EPSG axes, ESRI
 names map to and from EPSG names, and a WKT1 datum name takes the name of the first datum
 of any authority in proj.db that PROJ's name search finds.
 

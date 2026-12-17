@@ -15,9 +15,9 @@ use crate::iso19111::coordinate_operation::{
     ConcatenatedOperation, CoordinateOperation, PointMotionOperation,
 };
 use crate::iso19111::coordinate_system::{
-    AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, GeodeticCs,
-    Meridian, OrdinalCs, ParametricCs, RangeMeaning, SphericalCs, TemporalCs, TemporalCsType,
-    VerticalCs,
+    AffineCs, AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs,
+    GeodeticCs, Meridian, OrdinalCs, ParametricCs, RangeMeaning, SphericalCs, TemporalCs,
+    TemporalCsType, VerticalCs,
 };
 use crate::iso19111::crs::{
     BoundCrs, CompoundCrs, Crs, DerivedGeodeticBaseCrs, DerivedGeodeticCrs, DerivedGeographicCrs,
@@ -809,11 +809,17 @@ fn build_coordinate_system(j: &Object) -> Result<CoordinateSystem, Error> {
             identifiers: Vec::new(),
             axes,
         })),
+        "affine" if axis_count_is_valid => Ok(CoordinateSystem::Affine(AffineCs {
+            identifiers: Vec::new(),
+            axes,
+        })),
         "spherical" if axis_count_is_valid => Ok(CoordinateSystem::Spherical(SphericalCs {
             identifiers: Vec::new(),
             axes,
         })),
-        "ellipsoidal" | "Cartesian" | "spherical" => Err(parse_error("Expected 2 or 3 axis")),
+        "ellipsoidal" | "Cartesian" | "affine" | "spherical" => {
+            Err(parse_error("Expected 2 or 3 axis"))
+        }
         "vertical" if axes.len() == 1 => Ok(CoordinateSystem::Vertical(VerticalCs {
             identifiers: Vec::new(),
             axes,
@@ -832,7 +838,6 @@ fn build_coordinate_system(j: &Object) -> Result<CoordinateSystem, Error> {
         "vertical" | "parametric" | "TemporalDateTime" | "TemporalCount" | "TemporalMeasure" => {
             Err(parse_error("Expected 1 axis"))
         }
-        "affine" => Err(parse_error("affine coordinate systems are not supported")),
         _ => Err(parse_error("Unhandled value for subtype")),
     }
 }

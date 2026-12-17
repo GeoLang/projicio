@@ -1,0 +1,8 @@
+TIMECRS["Unix Time",
+    TDATUM["Unix epoch",
+        CALENDAR["proleptic Gregorian"],
+        TIMEORIGIN[1970-01-01T00:00:00Z]],
+    CS[TemporalCount,1],
+        AXIS["time (T)",future,
+            TIMEUNIT["second",1]],
+    ID["OGC","UnixTime"]]

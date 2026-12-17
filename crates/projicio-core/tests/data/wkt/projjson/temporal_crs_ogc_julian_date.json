@@ -1,0 +1,29 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "TemporalCRS",
+  "name": "Julian Date",
+  "datum": {
+    "name": "The beginning of the Julian period.",
+    "calendar": "proleptic Gregorian",
+    "time_origin": "-4714-11-24T12:00:00Z"
+  },
+  "coordinate_system": {
+    "subtype": "TemporalCount",
+    "axis": [
+      {
+        "name": "Time",
+        "abbreviation": "T",
+        "direction": "future",
+        "unit": {
+          "type": "TimeUnit",
+          "name": "day",
+          "conversion_factor": 0
+        }
+      }
+    ]
+  },
+  "id": {
+    "authority": "OGC",
+    "code": "JulianDate"
+  }
+}

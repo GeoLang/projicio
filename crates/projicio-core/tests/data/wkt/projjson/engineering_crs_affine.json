@@ -1,0 +1,31 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "EngineeringCRS",
+  "name": "Site grid",
+  "datum": {
+    "name": "Site datum"
+  },
+  "coordinate_system": {
+    "subtype": "affine",
+    "axis": [
+      {
+        "name": "Site x",
+        "abbreviation": "x",
+        "direction": "northEast",
+        "unit": "metre"
+      },
+      {
+        "name": "Site y",
+        "abbreviation": "y",
+        "direction": "north",
+        "unit": "metre"
+      },
+      {
+        "name": "Site z",
+        "abbreviation": "z",
+        "direction": "up",
+        "unit": "metre"
+      }
+    ]
+  }
+}

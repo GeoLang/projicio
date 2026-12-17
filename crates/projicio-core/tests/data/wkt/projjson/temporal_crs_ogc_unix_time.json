@@ -1,0 +1,29 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "TemporalCRS",
+  "name": "Unix Time",
+  "datum": {
+    "name": "Unix epoch",
+    "calendar": "proleptic Gregorian",
+    "time_origin": "1970-01-01T00:00:00Z"
+  },
+  "coordinate_system": {
+    "subtype": "TemporalCount",
+    "axis": [
+      {
+        "name": "Time",
+        "abbreviation": "T",
+        "direction": "future",
+        "unit": {
+          "type": "TimeUnit",
+          "name": "second",
+          "conversion_factor": 1
+        }
+      }
+    ]
+  },
+  "id": {
+    "authority": "OGC",
+    "code": "UnixTime"
+  }
+}

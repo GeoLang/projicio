@@ -1,0 +1,12 @@
+ENGCRS["Site grid",
+    EDATUM["Site datum"],
+    CS[affine,3],
+        AXIS["site x (x)",northEast,
+            ORDER[1],
+            LENGTHUNIT["metre",1]],
+        AXIS["site y (y)",north,
+            ORDER[2],
+            LENGTHUNIT["metre",1]],
+        AXIS["site z (z)",up,
+            ORDER[3],
+            LENGTHUNIT["metre",1]]]

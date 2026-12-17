@@ -22,17 +22,18 @@ use super::coordinate_operation::{
 };
 use super::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, GeodeticCs,
-    Meridian, SphericalCs, VerticalCs,
+    Meridian, SphericalCs, TemporalCs, TemporalCsType, VerticalCs,
 };
 use super::crs::{
     CompoundCrs, Criterion, Crs, DerivedGeodeticBaseCrs, DerivedGeodeticCrs, DerivedGeographicCrs,
     DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs,
-    GeographicCrs, ProjectedCrs, VerticalCrs,
+    GeographicCrs, ProjectedCrs, TemporalCrs, VerticalCrs,
 };
 use super::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
-    GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
-    WKT1_GEOID_MODEL_DERIVED, ensemble_name_to_non_ensemble_name,
+    GeodeticReferenceFrame, PROLEPTIC_GREGORIAN_CALENDAR, PrimeMeridian, TemporalDatum,
+    VerticalDatum, VerticalReferenceFrame, WKT1_GEOID_MODEL_DERIVED,
+    ensemble_name_to_non_ensemble_name,
 };
 use super::metadata::{EPSG, Extent, GeographicBoundingBox, Identifier};
 use super::method_and_parameter_codes::{
@@ -899,7 +900,78 @@ fn create_nkg_geodetic_crs(code: &str) -> Result<Crs, Error> {
     }
 }
 
+fn ogc_temporal_crs(code: &str) -> Option<Crs> {
+    // factory.cpp AuthorityFactory::createCoordinateReferenceSystem builds these three without proj.db, and gives the day no length
+    let day = || UnitOfMeasure {
+        name: "day".to_string(),
+        unit_type: UnitType::Time,
+        conversion_to_si: 0.0,
+        ..UnitOfMeasure::none()
+    };
+    let (name, datum_name, temporal_origin, unit) = match code {
+        "AnsiDate" => (
+            "Ansi Date",
+            "Epoch time for the ANSI date (1-Jan-1601, 00h00 UTC) as day 1.",
+            "1600-12-31T00:00:00Z",
+            day(),
+        ),
+        "JulianDate" => (
+            "Julian Date",
+            "The beginning of the Julian period.",
+            "-4714-11-24T12:00:00Z",
+            day(),
+        ),
+        "UnixTime" => (
+            "Unix Time",
+            "Unix epoch",
+            "1970-01-01T00:00:00Z",
+            UnitOfMeasure::second(),
+        ),
+        _ => return None,
+    };
+    Some(Crs::Temporal(TemporalCrs {
+        name: name.to_string(),
+        identifiers: vec![Identifier::new("OGC", code)],
+        remarks: String::new(),
+        domains: Vec::new(),
+        datum: TemporalDatum {
+            name: datum_name.to_string(),
+            identifiers: Vec::new(),
+            remarks: String::new(),
+            domains: Vec::new(),
+            calendar: PROLEPTIC_GREGORIAN_CALENDAR.to_string(),
+            temporal_origin: Some(temporal_origin.to_string()),
+        },
+        coordinate_system: TemporalCs {
+            identifiers: Vec::new(),
+            axes: vec![CoordinateSystemAxis {
+                name: "Time".to_string(),
+                identifiers: Vec::new(),
+                abbreviation: "T".to_string(),
+                direction: AxisDirection::Future,
+                unit,
+                minimum_value: None,
+                maximum_value: None,
+                range_meaning: None,
+                meridian: None,
+            }],
+            temporal_type: TemporalCsType::Count,
+        },
+    }))
+}
+
 fn create_authority_crs(code: AuthorityCode<'_>) -> Result<Crs, Error> {
+    if code.authority == Authority::Ogc {
+        if let Some(crs) = ogc_temporal_crs(code.code) {
+            return Ok(crs);
+        }
+        if code.code == "84" {
+            return create_authority_crs(AuthorityCode {
+                code: "CRS84",
+                ..code
+            });
+        }
+    }
     // factory.cpp createGeodeticCRS, createProjectedCRS, createVerticalCRS and createCompoundCRS for the ESRI, IGNF, IAU_2015 and OGC authorities
     let record = registry::authority_crs(code).ok_or_else(|| authority_not_found("CRS", code))?;
     let name = record.name.to_string();

@@ -376,6 +376,12 @@ impl VerticalCs {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct AffineCs {
+    pub identifiers: Vec<Identifier>,
+    pub axes: Vec<CoordinateSystemAxis>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct OrdinalCs {
     pub identifiers: Vec<Identifier>,
     pub axes: Vec<CoordinateSystemAxis>,
@@ -405,6 +411,7 @@ pub struct ParametricCs {
 pub enum CoordinateSystem {
     Ellipsoidal(EllipsoidalCs),
     Cartesian(CartesianCs),
+    Affine(AffineCs),
     Spherical(SphericalCs),
     Vertical(VerticalCs),
     Ordinal(OrdinalCs),
@@ -429,6 +436,7 @@ impl CoordinateSystem {
         match self {
             Self::Ellipsoidal(cs) => &cs.axes,
             Self::Cartesian(cs) => &cs.axes,
+            Self::Affine(cs) => &cs.axes,
             Self::Spherical(cs) => &cs.axes,
             Self::Vertical(cs) => &cs.axes,
             Self::Ordinal(cs) => &cs.axes,
@@ -441,6 +449,7 @@ impl CoordinateSystem {
         match self {
             Self::Ellipsoidal(cs) => &cs.identifiers,
             Self::Cartesian(cs) => &cs.identifiers,
+            Self::Affine(cs) => &cs.identifiers,
             Self::Spherical(cs) => &cs.identifiers,
             Self::Vertical(cs) => &cs.identifiers,
             Self::Ordinal(cs) => &cs.identifiers,
@@ -453,6 +462,7 @@ impl CoordinateSystem {
         match self {
             Self::Ellipsoidal(_) => "ellipsoidal",
             Self::Cartesian(_) => "Cartesian",
+            Self::Affine(_) => "affine",
             Self::Spherical(_) => "spherical",
             Self::Vertical(_) => "vertical",
             Self::Ordinal(_) => "ordinal",
@@ -470,6 +480,7 @@ impl CoordinateSystem {
             Self::Temporal(_) => "temporal",
             Self::Ellipsoidal(_)
             | Self::Cartesian(_)
+            | Self::Affine(_)
             | Self::Spherical(_)
             | Self::Vertical(_)
             | Self::Ordinal(_)

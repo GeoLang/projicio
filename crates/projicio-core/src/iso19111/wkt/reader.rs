@@ -43,9 +43,9 @@ use crate::iso19111::authority_factory::{
 };
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use crate::iso19111::coordinate_system::{
-    AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, GeodeticCs,
-    Meridian, OrdinalCs, ParametricCs, RangeMeaning, SphericalCs, TemporalCs, TemporalCsType,
-    VerticalCs,
+    AffineCs, AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs,
+    GeodeticCs, Meridian, OrdinalCs, ParametricCs, RangeMeaning, SphericalCs, TemporalCs,
+    TemporalCsType, VerticalCs,
 };
 use crate::iso19111::crs::{
     BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticCrs, DerivedGeographicCrs,
@@ -2157,6 +2157,12 @@ impl Parser {
                 axes,
             }));
         }
+        if cs_type.eq_ignore_ascii_case("affine") && has_two_or_three_axes {
+            return Ok(CoordinateSystem::Affine(AffineCs {
+                identifiers: Vec::new(),
+                axes,
+            }));
+        }
         if cs_type.eq_ignore_ascii_case("spherical") && has_two_or_three_axes {
             return Ok(CoordinateSystem::Spherical(SphericalCs {
                 identifiers: Vec::new(),
@@ -2197,13 +2203,16 @@ impl Parser {
                 temporal_type,
             }));
         }
-        if cs_type.eq_ignore_ascii_case("affine") {
-            return Err(unsupported(&format!("{cs_type} coordinate system")));
-        }
         if temporal_type.is_some()
             || is_keyword(
                 &cs_type,
-                &["ellipsoidal", "Cartesian", "vertical", "parametric"],
+                &[
+                    "ellipsoidal",
+                    "Cartesian",
+                    "affine",
+                    "vertical",
+                    "parametric",
+                ],
             )
         {
             return Err(parse_error(format!(
@@ -2365,7 +2374,8 @@ impl Parser {
                     other.wkt2_type()
                 )))
             }
-            other @ (CoordinateSystem::Vertical(_)
+            other @ (CoordinateSystem::Affine(_)
+            | CoordinateSystem::Vertical(_)
             | CoordinateSystem::Ordinal(_)
             | CoordinateSystem::Temporal(_)
             | CoordinateSystem::Parametric(_)) => Err(parse_error(format!(
@@ -3089,6 +3099,7 @@ impl Parser {
         let mut cartesian = match coordinate_system {
             CoordinateSystem::Cartesian(cartesian) => Some(cartesian),
             CoordinateSystem::Ellipsoidal(_)
+            | CoordinateSystem::Affine(_)
             | CoordinateSystem::Spherical(_)
             | CoordinateSystem::Vertical(_)
             | CoordinateSystem::Ordinal(_)

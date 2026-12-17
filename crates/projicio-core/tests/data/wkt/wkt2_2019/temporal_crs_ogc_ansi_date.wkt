@@ -1,0 +1,8 @@
+TIMECRS["Ansi Date",
+    TDATUM["Epoch time for the ANSI date (1-Jan-1601, 00h00 UTC) as day 1.",
+        CALENDAR["proleptic Gregorian"],
+        TIMEORIGIN[1600-12-31T00:00:00Z]],
+    CS[TemporalCount,1],
+        AXIS["time (T)",future,
+            TIMEUNIT["day"]],
+    ID["OGC","AnsiDate"]]

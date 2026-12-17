@@ -57,6 +57,10 @@ impl UnitOfMeasure {
         Self::epsg("arc-second", PI / 180.0 / 3600.0, UnitType::Angular, "9104")
     }
 
+    pub fn second() -> Self {
+        Self::epsg("second", 1.0, UnitType::Time, "1040")
+    }
+
     pub fn scale_unity() -> Self {
         Self::epsg("unity", 1.0, UnitType::Scale, "9201")
     }

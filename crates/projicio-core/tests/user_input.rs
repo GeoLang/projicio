@@ -99,6 +99,42 @@ fn user_input_reads_the_crs_projinfo_writes() {
 }
 
 #[test]
+fn ogc_temporal_codes_read_as_projinfo_reads_them() {
+    for (text, expected) in [
+        (
+            "OGC:AnsiDate",
+            include_str!("data/wkt/projjson/temporal_crs_ogc_ansi_date.json"),
+        ),
+        (
+            "ogc:JulianDate",
+            include_str!("data/wkt/projjson/temporal_crs_ogc_julian_date.json"),
+        ),
+        (
+            "urn:ogc:def:crs:OGC::UnixTime",
+            include_str!("data/wkt/projjson/temporal_crs_ogc_unix_time.json"),
+        ),
+    ] {
+        assert_eq!(
+            Crs::from_user_input(text).unwrap().to_projjson(),
+            expected.trim_end(),
+            "{text}"
+        );
+    }
+    // projinfo 9.9.0 OGC:ansidate prints "crs not found"
+    assert!(Crs::from_user_input("OGC:ansidate").is_err());
+    assert_eq!(
+        Crs::from_user_input("EPSG:4326+OGC:UnixTime")
+            .unwrap()
+            .name(),
+        "WGS 84 + Unix Time"
+    );
+    assert_eq!(
+        Crs::from_user_input("OGC:84").unwrap(),
+        Crs::from_user_input("OGC:CRS84").unwrap()
+    );
+}
+
+#[test]
 fn a_versioned_authority_reads_as_its_versioned_name() {
     // projinfo "IAU:49900" -o WKT2_2019 --single-line -q writes the CRS of "IAU_2015:49900", proj.db's versioned_auth_name_mapping giving IAU version 2015 the name IAU_2015
     let iau_2015 = create_coordinate_reference_system_of(CrsCode::Authority(AuthorityCode {

@@ -83,6 +83,9 @@ All notable changes to this project will be documented in this file.
   for a translation from Clarke 1866. A Molodensky-Badekas transformation keeps the height only when
   its method is of the geographic 2D domain. From a BoundCRS to its hub CRS in 3D the search gives
   the BoundCRS's transformation alone, as projinfo does.
+- 2026-12-17: WKT2 and PROJJSON read and write an affine coordinate system, where they raised.
+- 2026-12-17: `OGC:AnsiDate`, `OGC:JulianDate` and `OGC:UnixTime` build their temporal CRSs, and
+  `OGC:84` builds `OGC:CRS84`. All four raised.
 - 2026-12-16: The guide lists every case where projicio differs from PROJ 9.9.0, under "Differences
   from PROJ".
 

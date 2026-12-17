@@ -865,16 +865,6 @@ fn proj_wkt2_dynamic_frame_keeps_epoch_model_and_anchor() {
     assert_eq!(crs.coordinate_system.axes[2].name, "Ellipsoidal height");
 }
 
-#[test]
-fn affine_coordinate_system_raises() {
-    let engineering = r#"ENGCRS["x",EDATUM["y"],CS[affine,2],AXIS["(x)",east],AXIS["(y)",north],LENGTHUNIT["metre",1]]"#;
-    let error = Crs::from_wkt(engineering).unwrap_err();
-    assert!(
-        matches!(&error, Error::UnsupportedCrs(message) if message == "affine coordinate system"),
-        "{error}"
-    );
-}
-
 struct ProjinfoFixture {
     name: &'static str,
     wkt2_2019: &'static str,
@@ -900,6 +890,31 @@ const DERIVED_ENGINEERING_PROJJSON: &str =
 const BOUND_CRS_WITH_OPERATION_VERSION: ProjinfoFixture =
     projinfo_fixture!("bound_crs_with_operation_version");
 
+fn assert_reads_and_writes_as_projinfo(fixture: &ProjinfoFixture) {
+    let name = fixture.name;
+    let from_wkt = parse_wkt(name, fixture.wkt2_2019);
+    let from_projjson = Crs::from_projjson(fixture.projjson).unwrap();
+    assert_eq!(
+        written(name, &from_wkt, WktDialect::Wkt2_2019, WktLayout::MultiLine),
+        projinfo_text(fixture.wkt2_2019),
+        "{name}"
+    );
+    for crs in [&from_wkt, &parse_wkt(name, fixture.wkt2_2015)] {
+        assert_eq!(
+            written(name, crs, WktDialect::Wkt2_2015, WktLayout::MultiLine),
+            projinfo_text(fixture.wkt2_2015),
+            "{name}"
+        );
+    }
+    for crs in [&from_wkt, &from_projjson] {
+        assert_eq!(crs.to_projjson(), projinfo_text(fixture.projjson), "{name}");
+    }
+    assert!(
+        from_projjson.is_equivalent_to(&from_wkt, Criterion::Strict),
+        "{name}"
+    );
+}
+
 #[test]
 fn temporal_and_parametric_crs_read_and_write_as_projinfo() {
     for fixture in [
@@ -908,6 +923,9 @@ fn temporal_and_parametric_crs_read_and_write_as_projinfo() {
         projinfo_fixture!("temporal_crs_count_without_factor"),
         projinfo_fixture!("temporal_crs_measure"),
         projinfo_fixture!("temporal_crs_with_usage"),
+        projinfo_fixture!("temporal_crs_ogc_ansi_date"),
+        projinfo_fixture!("temporal_crs_ogc_julian_date"),
+        projinfo_fixture!("temporal_crs_ogc_unix_time"),
         projinfo_fixture!("parametric_crs"),
         projinfo_fixture!("derived_temporal_crs"),
         projinfo_fixture!("derived_parametric_crs"),
@@ -915,29 +933,60 @@ fn temporal_and_parametric_crs_read_and_write_as_projinfo() {
         projinfo_fixture!("compound_crs_spatio_parametric"),
         BOUND_CRS_WITH_OPERATION_VERSION,
     ] {
-        let name = fixture.name;
-        let from_wkt = parse_wkt(name, fixture.wkt2_2019);
-        let from_projjson = Crs::from_projjson(fixture.projjson).unwrap();
+        assert_reads_and_writes_as_projinfo(&fixture);
+    }
+}
+
+#[test]
+fn affine_coordinate_system_reads_and_writes_as_projinfo() {
+    let fixture = projinfo_fixture!("engineering_crs_affine");
+    assert_reads_and_writes_as_projinfo(&fixture);
+    let crs = parse_wkt(fixture.name, fixture.wkt2_2019);
+    // projinfo 9.9.0 -q @engineering_crs_affine.wkt -o WKT1:GDAL, and -o WKT1:ESRI
+    for (dialect, expected) in [
+        (
+            WktDialect::Wkt1Gdal,
+            r#"LOCAL_CS["Site grid",LOCAL_DATUM["Site datum",32767],UNIT["metre",1],AXIS["Site x",OTHER],AXIS["Site y",NORTH],AXIS["Site z",UP]]"#,
+        ),
+        (
+            WktDialect::Wkt1Esri,
+            r#"LOCAL_CS["Site grid",LOCAL_DATUM["Site datum",32767],UNIT["Meter",1.0],AXIS["Site x",OTHER],AXIS["Site y",NORTH],AXIS["Site z",UP]]"#,
+        ),
+    ] {
         assert_eq!(
-            written(name, &from_wkt, WktDialect::Wkt2_2019, WktLayout::MultiLine),
-            projinfo_text(fixture.wkt2_2019),
-            "{name}"
-        );
-        for crs in [&from_wkt, &parse_wkt(name, fixture.wkt2_2015)] {
-            assert_eq!(
-                written(name, crs, WktDialect::Wkt2_2015, WktLayout::MultiLine),
-                projinfo_text(fixture.wkt2_2015),
-                "{name}"
-            );
-        }
-        for crs in [&from_wkt, &from_projjson] {
-            assert_eq!(crs.to_projjson(), projinfo_text(fixture.projjson), "{name}");
-        }
-        assert!(
-            from_projjson.is_equivalent_to(&from_wkt, Criterion::Strict),
-            "{name}"
+            written(fixture.name, &crs, dialect, WktLayout::SingleLine),
+            expected
         );
     }
+    let cartesian = parse_wkt(
+        "Cartesian site grid",
+        &fixture.wkt2_2019.replace("CS[affine,3]", "CS[Cartesian,3]"),
+    );
+    assert!(!crs.is_equivalent_to(&cartesian, Criterion::Equivalent));
+}
+
+#[test]
+fn malformed_affine_coordinate_system_raises_as_projinfo() {
+    for (wkt, message) in [
+        (
+            r#"ENGCRS["x",EDATUM["y"],CS[affine,1],AXIS["(x)",east],LENGTHUNIT["metre",1]]"#,
+            "buildCS: invalid CS axis count for affine",
+        ),
+        (
+            r#"GEODCRS["x",DATUM["d",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[affine,2],AXIS["(x)",east],AXIS["(y)",north],LENGTHUNIT["metre",1]]"#,
+            "unhandled CS type: affine",
+        ),
+        (
+            r#"GEOGCRS["x",DATUM["d",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[affine,2],AXIS["(x)",east],AXIS["(y)",north],LENGTHUNIT["metre",1]]"#,
+            "ellipsoidal CS expected, but found affine",
+        ),
+    ] {
+        let error = Crs::from_wkt(wkt).unwrap_err().to_string();
+        assert!(error.contains(message), "{error}");
+    }
+    let one_axis = r#"{"type":"EngineeringCRS","name":"x","datum":{"name":"y"},"coordinate_system":{"subtype":"affine","axis":[{"name":"","abbreviation":"x","direction":"east","unit":"metre"}]}}"#;
+    let error = Crs::from_projjson(one_axis).unwrap_err().to_string();
+    assert!(error.contains("Expected 2 or 3 axis"), "{error}");
 }
 
 #[test]

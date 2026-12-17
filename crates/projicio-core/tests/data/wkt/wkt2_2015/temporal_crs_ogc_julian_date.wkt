@@ -1,0 +1,7 @@
+TIMECRS["Julian Date",
+    TDATUM["The beginning of the Julian period.",
+        TIMEORIGIN["-4714-11-24T12:00:00Z"]],
+    CS[temporal,1],
+        AXIS["time (T)",future,
+            TIMEUNIT["day"]],
+    ID["OGC","JulianDate"]]

@@ -282,7 +282,7 @@ PROJ's shipped proj.ini leaves out an operation whose grid is missing, and the n
 would try runs.
 
 `horizontal_shift_grid::search_proj_directories()` makes projicio also find grids where
-PROJ 9.8.1 looks for them: the user writable directory (`PROJ_USER_WRITABLE_DIRECTORY`, else
+PROJ 9.9.0 looks for them: the user writable directory (`PROJ_USER_WRITABLE_DIRECTORY`, else
 `$XDG_DATA_HOME/proj`, else `~/.local/share/proj`, unless
 `PROJ_SKIP_READ_USER_WRITABLE_DIRECTORY` is set), then each directory of `PROJ_DATA`, or of
 `PROJ_LIB` without it. Without either, `/usr/share/proj` and then `/usr/local/share/proj`
@@ -612,7 +612,7 @@ its own height.
 on geocentric coordinates, for operations between geocentric CRSs.
 `GeocentricConversion` converts geodetic to geocentric coordinates and back.
 
-The math is ported from PROJ 9.8's `helmert.cpp`, `cart.cpp`, `affine.cpp` and
+The math is ported from PROJ 9.9.0's `helmert.cpp`, `cart.cpp`, `affine.cpp` and
 `latlong.cpp`, and the method mapping from `singleoperation.cpp`. It covers geocentric
 translations (1031, 9603, 1035), position vector (1033, 9606, 1037), coordinate frame
 (1032, 9607, 1038), coordinate frame full matrix (1132, 1133, 1140), their time-dependent

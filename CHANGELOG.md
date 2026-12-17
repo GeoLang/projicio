@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-17
+
+- 2026-12-17: geolang-geotiff-reader is at 0.3. `GeoKey`, `GeoKeyDirectory` and `GeoKeyValue`,
+  which projicio-core re-exports, are that version's types, so a crate that passes them to
+  projicio needs geolang-geotiff-reader 0.3 too.
+
 ## [0.7.0] - 2026-12-17
 
 - 2026-12-17: Security. After `search_proj_directories()`, a grid name with a directory in it,

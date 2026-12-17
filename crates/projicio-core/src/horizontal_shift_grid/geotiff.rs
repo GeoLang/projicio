@@ -109,6 +109,7 @@ impl GeoTiffRaster {
                 let scale = self.scales.get(band).copied();
                 stored
                     .widened()
+                    .expect("GeoTiffDirectories opens only samples that fit an f64")
                     .into_iter()
                     .map(|value| match scale {
                         // grids.cpp GTiffGrid::readValue leaves nodata unscaled
@@ -418,7 +419,10 @@ pub(super) fn read_geotiff_rasters(
             extent: geometry.extent,
             south_row_first: geometry.south_row_first,
             scales: band_scales(directory).map_err(in_ifd)?,
-            nodata: layout.nodata().map(|nodata| nodata as f32),
+            nodata: layout
+                .nodata()
+                .and_then(geotiff_reader::Nodata::f64)
+                .map(|nodata| nodata as f32),
         }));
     }
     Ok(rasters)

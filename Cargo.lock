@@ -487,9 +487,9 @@ dependencies = [
 
 [[package]]
 name = "geolang-geotiff-reader"
-version = "0.2.4"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e50c097c05ecb06fc8a3ed37e9c32162d406dad15c759d55f86c72f2ad169e98"
+checksum = "de9fec3f9a39965c7846bad7cfd4c3a85369efbbcc0bc956af7d2c3c511b7c28"
 dependencies = [
  "flate2",
  "hayro-ccitt",
@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "projicio-cli"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "clap",
  "projicio-core",
@@ -814,7 +814,7 @@ dependencies = [
 
 [[package]]
 name = "projicio-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "criterion",
  "geolang-geotiff-reader",
@@ -827,11 +827,11 @@ dependencies = [
 
 [[package]]
 name = "projicio-epsg-format"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "projicio-wasm"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "projicio-core",
  "wasm-bindgen",

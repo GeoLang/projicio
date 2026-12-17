@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-17
+
 - 2026-12-17: Security. After `search_proj_directories()`, a grid name with a directory in it,
   such as `+nadgrids=/etc/passwd` or `+nadgrids=../a.gsb`, is not opened. A server that takes a
   PROJ string from its callers could be made to read any file. `register_file` and

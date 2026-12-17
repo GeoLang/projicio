@@ -6,15 +6,16 @@ use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, le
 use crate::iso19111::coordinate_operation::{
     ConcatenatedOperation, CoordinateOperation, PointMotionOperation,
 };
-use crate::iso19111::coordinate_system::{CoordinateSystemAxis, Meridian};
+use crate::iso19111::coordinate_system::{CoordinateSystem, CoordinateSystemAxis, Meridian};
 use crate::iso19111::crs::{
     BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticBaseCrs, DerivedGeodeticCrs,
-    DerivedGeographicCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, GeoidModel,
-    ProjectedCrs, VerticalCrs,
+    DerivedGeographicCrs, DerivedSingleBaseCrs, DerivedSingleCrs, GeodeticBaseCrs, GeodeticCrs,
+    GeographicCrs, GeoidModel, ProjectedCrs, SingleCrs, VerticalCrs,
 };
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, EnsembleMember,
-    GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
+    GeodeticDatum, GeodeticReferenceFrame, ParametricDatum, PrimeMeridian, TemporalDatum,
+    VerticalDatum, VerticalReferenceFrame,
 };
 use crate::iso19111::metadata::{Identifier, authority_and_version};
 use crate::iso19111::operation::{
@@ -646,6 +647,8 @@ fn write_parameter_value(f: &mut Formatter, parameter_value: &OperationParameter
                     }
                 }
                 ParameterValue::Filename(filename) => f.key_string("value", filename),
+                // proj 9.9.0's OperationParameterValue::_exportToJSON writes no value for a string
+                ParameterValue::Text(_) => {}
                 ParameterValue::Integer(value) => {
                     f.writer.add_key("value");
                     f.writer.add_integer(i64::from(*value));
@@ -882,23 +885,105 @@ fn write_engineering_datum(f: &mut Formatter, datum: &EngineeringDatum) {
     );
 }
 
-fn write_engineering_crs(f: &mut Formatter, crs: &EngineeringCrs) {
-    // EngineeringCRS::_exportToJSON
-    f.object(Some("EngineeringCRS"), !crs.identifiers.is_empty(), |f| {
+fn write_temporal_datum(f: &mut Formatter, datum: &TemporalDatum) {
+    // TemporalDatum::_exportToJSON
+    f.object(Some("TemporalDatum"), !datum.identifiers.is_empty(), |f| {
+        f.key_string("name", &datum.name);
+        f.key_string("calendar", &datum.calendar);
+        if let Some(origin) = &datum.temporal_origin {
+            f.key_string("time_origin", origin);
+        }
+        write_usage(f, &datum.domains, &datum.identifiers, &datum.remarks);
+    });
+}
+
+fn write_parametric_datum(f: &mut Formatter, datum: &ParametricDatum) {
+    // ParametricDatum::_exportToJSON
+    f.object(
+        Some("ParametricDatum"),
+        !datum.identifiers.is_empty(),
+        |f| {
+            f.key_string("name", &datum.name);
+            if let Some(anchor) = &datum.anchor {
+                f.key_string("anchor", anchor);
+            }
+            write_usage(f, &datum.domains, &datum.identifiers, &datum.remarks);
+        },
+    );
+}
+
+struct SingleCrsSchema<Datum> {
+    object_type: &'static str,
+    derived_object_type: &'static str,
+    write_datum: fn(&mut Formatter, &Datum),
+}
+
+const ENGINEERING_CRS: SingleCrsSchema<EngineeringDatum> = SingleCrsSchema {
+    object_type: "EngineeringCRS",
+    derived_object_type: "DerivedEngineeringCRS",
+    write_datum: write_engineering_datum,
+};
+
+const TEMPORAL_CRS: SingleCrsSchema<TemporalDatum> = SingleCrsSchema {
+    object_type: "TemporalCRS",
+    derived_object_type: "DerivedTemporalCRS",
+    write_datum: write_temporal_datum,
+};
+
+const PARAMETRIC_CRS: SingleCrsSchema<ParametricDatum> = SingleCrsSchema {
+    object_type: "ParametricCRS",
+    derived_object_type: "DerivedParametricCRS",
+    write_datum: write_parametric_datum,
+};
+
+fn write_single_crs<Datum, Cs: Clone + Into<CoordinateSystem>>(
+    f: &mut Formatter,
+    crs: &SingleCrs<Datum, Cs>,
+    schema: &SingleCrsSchema<Datum>,
+) {
+    // EngineeringCRS::_exportToJSON, TemporalCRS::_exportToJSON and ParametricCRS::_exportToJSON
+    let coordinate_system: CoordinateSystem = crs.coordinate_system.clone().into();
+    f.object(Some(schema.object_type), !crs.identifiers.is_empty(), |f| {
         f.name_or_unnamed(&crs.name);
         f.writer.add_key("datum");
         f.omit_type_in_immediate_child = true;
-        write_engineering_datum(f, &crs.datum);
+        (schema.write_datum)(f, &crs.datum);
         f.writer.add_key("coordinate_system");
         f.omit_type_in_immediate_child = true;
         write_coordinate_system(
             f,
-            crs.coordinate_system.wkt2_type(),
-            crs.coordinate_system.identifiers(),
-            crs.coordinate_system.axes(),
+            coordinate_system.wkt2_type(),
+            coordinate_system.identifiers(),
+            coordinate_system.axes(),
         );
         write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
     });
+}
+
+fn write_derived_single_crs<Datum, Cs: Clone + Into<CoordinateSystem>>(
+    f: &mut Formatter,
+    crs: &DerivedSingleCrs<Datum, Cs>,
+    schema: &SingleCrsSchema<Datum>,
+) {
+    let coordinate_system: CoordinateSystem = crs.coordinate_system.clone().into();
+    write_derived_crs(
+        f,
+        &DerivedCrsParts {
+            object_type: schema.derived_object_type,
+            name: &crs.name,
+            identifiers: &crs.identifiers,
+            remarks: &crs.remarks,
+            domains: &crs.domains,
+            deriving_conversion: &crs.deriving_conversion,
+            coordinate_system_subtype: coordinate_system.wkt2_type(),
+            coordinate_system_identifiers: coordinate_system.identifiers(),
+            axes: coordinate_system.axes(),
+        },
+        |f| match &*crs.base_crs {
+            DerivedSingleBaseCrs::Single(base) => write_single_crs(f, base, schema),
+            DerivedSingleBaseCrs::Derived(base) => write_derived_single_crs(f, base, schema),
+        },
+    );
 }
 
 struct DerivedCrsParts<'a> {
@@ -998,7 +1083,12 @@ fn write_crs(f: &mut Formatter, crs: &Crs) {
         Crs::Bound(crs) => write_bound_crs(f, crs),
         Crs::Vertical(crs) => write_vertical_crs(f, crs),
         Crs::Compound(crs) => write_compound_crs(f, crs),
-        Crs::Engineering(crs) => write_engineering_crs(f, crs),
+        Crs::Engineering(crs) => write_single_crs(f, crs, &ENGINEERING_CRS),
+        Crs::Temporal(crs) => write_single_crs(f, crs, &TEMPORAL_CRS),
+        Crs::Parametric(crs) => write_single_crs(f, crs, &PARAMETRIC_CRS),
+        Crs::DerivedEngineering(crs) => write_derived_single_crs(f, crs, &ENGINEERING_CRS),
+        Crs::DerivedTemporal(crs) => write_derived_single_crs(f, crs, &TEMPORAL_CRS),
+        Crs::DerivedParametric(crs) => write_derived_single_crs(f, crs, &PARAMETRIC_CRS),
         Crs::DerivedProjected(crs) => write_derived_crs(
             f,
             &DerivedCrsParts {

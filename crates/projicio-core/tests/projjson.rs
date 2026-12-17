@@ -221,11 +221,67 @@ fn model_ellipsoid_converts_to_the_projection_ellipsoid() {
 }
 
 #[test]
-fn unsupported_crs_types_raise() {
-    let temporal = r#"{"type": "TemporalCRS", "name": "GPS time"}"#;
-    let err = Crs::from_projjson(temporal).unwrap_err();
-    assert!(matches!(err, Error::InvalidProjJson(_)), "{err}");
-    assert!(err.to_string().contains("TemporalCRS"), "{err}");
+fn malformed_temporal_and_derived_crs_raise_as_projinfo() {
+    let temporal = json_value(include_str!(
+        "data/wkt/projjson/temporal_crs_date_time.json"
+    ));
+    let derived = json_value(include_str!("data/wkt/projjson/derived_temporal_crs.json"));
+    let parametric = json_value(include_str!(
+        "data/wkt/projjson/derived_parametric_crs.json"
+    ));
+    let replaced = |projjson: &Value, pointer: &str, value: Value| {
+        let mut edited = projjson.clone();
+        *edited.pointer_mut(pointer).unwrap() = value;
+        edited.to_string()
+    };
+    let mut without_calendar = temporal.clone();
+    without_calendar["datum"]
+        .as_object_mut()
+        .unwrap()
+        .remove("calendar");
+    let axis = temporal["coordinate_system"]["axis"][0].clone();
+    // projinfo refuses each with this message
+    for (projjson, message) in [
+        (without_calendar.to_string(), "Missing \"calendar\" key"),
+        (
+            replaced(&temporal, "/coordinate_system/subtype", "temporal".into()),
+            "Unhandled value for subtype",
+        ),
+        (
+            replaced(
+                &temporal,
+                "/coordinate_system/axis",
+                vec![axis.clone(), axis].into(),
+            ),
+            "Expected 1 axis",
+        ),
+        (
+            replaced(
+                &temporal,
+                "/coordinate_system",
+                parametric["coordinate_system"].clone(),
+            ),
+            "coordinate_system not of expected type",
+        ),
+        (
+            replaced(&derived, "/base_crs", parametric["base_crs"].clone()),
+            "base_crs not of expected type",
+        ),
+        (
+            replaced(
+                &derived,
+                "/coordinate_system",
+                parametric["coordinate_system"].clone(),
+            ),
+            "coordinate_system not of expected type",
+        ),
+    ] {
+        let error = Crs::from_projjson(&projjson).unwrap_err();
+        assert!(
+            matches!(&error, Error::InvalidProjJson(refusal) if refusal == message),
+            "{error}"
+        );
+    }
 }
 
 #[test]

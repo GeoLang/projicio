@@ -1,0 +1,42 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "TemporalCRS",
+  "name": "Full",
+  "datum": {
+    "name": "Unix epoch",
+    "calendar": "proleptic Gregorian",
+    "time_origin": "1970-01-01T00:00:00Z"
+  },
+  "coordinate_system": {
+    "subtype": "TemporalCount",
+    "axis": [
+      {
+        "name": "Time",
+        "abbreviation": "T",
+        "direction": "future",
+        "unit": {
+          "type": "TimeUnit",
+          "name": "second",
+          "conversion_factor": 1
+        }
+      }
+    ]
+  },
+  "scope": "Timestamps.",
+  "area": "World.",
+  "bbox": {
+    "south_latitude": -90,
+    "west_longitude": -180,
+    "north_latitude": 90,
+    "east_longitude": 180
+  },
+  "temporal_extent": {
+    "start": "2013-01-01",
+    "end": "2013-12-31"
+  },
+  "id": {
+    "authority": "OGC",
+    "code": "UnixTime"
+  },
+  "remarks": "POSIX time"
+}

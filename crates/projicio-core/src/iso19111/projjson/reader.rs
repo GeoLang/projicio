@@ -16,17 +16,18 @@ use crate::iso19111::coordinate_operation::{
 };
 use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, GeodeticCs,
-    Meridian, OrdinalCs, RangeMeaning, SphericalCs, VerticalCs,
+    Meridian, OrdinalCs, ParametricCs, RangeMeaning, SphericalCs, TemporalCs, TemporalCsType,
+    VerticalCs,
 };
 use crate::iso19111::crs::{
     BoundCrs, CompoundCrs, Crs, DerivedGeodeticBaseCrs, DerivedGeodeticCrs, DerivedGeographicCrs,
-    DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs,
-    GeographicCrs, GeoidModel, ProjectedCrs, VerticalCrs,
+    DerivedProjectedCrs, DerivedSingleBaseCrs, DerivedSingleCrs, DerivedVerticalCrs,
+    GeodeticBaseCrs, GeodeticCrs, GeographicCrs, GeoidModel, ProjectedCrs, SingleCrs, VerticalCrs,
 };
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
-    GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
-    WKT1_GEOID_MODEL_DERIVED, guess_body_name,
+    GeodeticReferenceFrame, ParametricDatum, PrimeMeridian, TemporalDatum, VerticalDatum,
+    VerticalReferenceFrame, WKT1_GEOID_MODEL_DERIVED, guess_body_name,
 };
 use crate::iso19111::identify::registered_ensemble_code_named;
 use crate::iso19111::metadata::{
@@ -362,16 +363,49 @@ fn build_crs(j: &Object) -> Result<Crs, Error> {
         "BoundCRS" => Ok(Crs::Bound(build_bound_crs(j)?)),
         "VerticalCRS" => Ok(Crs::Vertical(build_vertical_crs(j)?)),
         "CompoundCRS" => Ok(Crs::Compound(build_compound_crs(j)?)),
-        "EngineeringCRS" => Ok(Crs::Engineering(build_engineering_crs(j)?)),
+        "EngineeringCRS" => {
+            build_single_crs(j, build_engineering_datum, Some).map(Crs::Engineering)
+        }
+        "TemporalCRS" => build_single_crs(j, build_temporal_datum, CoordinateSystem::into_temporal)
+            .map(Crs::Temporal),
+        "ParametricCRS" => {
+            build_single_crs(j, build_parametric_datum, CoordinateSystem::into_parametric)
+                .map(Crs::Parametric)
+        }
         "DerivedProjectedCRS" => Ok(Crs::DerivedProjected(build_derived_projected_crs(j)?)),
         "DerivedGeographicCRS" => Ok(Crs::DerivedGeographic(build_derived_geographic_crs(j)?)),
         "DerivedGeodeticCRS" => Ok(Crs::DerivedGeodetic(build_derived_geodetic_crs(j)?)),
         "DerivedVerticalCRS" => Ok(Crs::DerivedVertical(build_derived_vertical_crs(j)?)),
-        "ParametricCRS"
-        | "TemporalCRS"
-        | "DerivedEngineeringCRS"
-        | "DerivedParametricCRS"
-        | "DerivedTemporalCRS" => Err(parse_error(format!("{object_type} is not supported"))),
+        "DerivedEngineeringCRS" => build_derived_single_crs(
+            j,
+            |base| match base {
+                Crs::Engineering(base) => Some(DerivedSingleBaseCrs::Single(base)),
+                Crs::DerivedEngineering(base) => Some(DerivedSingleBaseCrs::Derived(base)),
+                _ => None,
+            },
+            Some,
+        )
+        .map(Crs::DerivedEngineering),
+        "DerivedTemporalCRS" => build_derived_single_crs(
+            j,
+            |base| match base {
+                Crs::Temporal(base) => Some(DerivedSingleBaseCrs::Single(base)),
+                Crs::DerivedTemporal(base) => Some(DerivedSingleBaseCrs::Derived(base)),
+                _ => None,
+            },
+            CoordinateSystem::into_temporal,
+        )
+        .map(Crs::DerivedTemporal),
+        "DerivedParametricCRS" => build_derived_single_crs(
+            j,
+            |base| match base {
+                Crs::Parametric(base) => Some(DerivedSingleBaseCrs::Single(base)),
+                Crs::DerivedParametric(base) => Some(DerivedSingleBaseCrs::Derived(base)),
+                _ => None,
+            },
+            CoordinateSystem::into_parametric,
+        )
+        .map(Crs::DerivedParametric),
         _ => Err(parse_error("Object is not a CRS")),
     }
 }
@@ -759,6 +793,13 @@ fn build_coordinate_system(j: &Object) -> Result<CoordinateSystem, Error> {
         })
         .collect::<Result<Vec<_>, Error>>()?;
     let axis_count_is_valid = axes.len() == 2 || axes.len() == 3;
+    let temporal_cs = |temporal_type, axes| {
+        Ok(CoordinateSystem::Temporal(TemporalCs {
+            identifiers: Vec::new(),
+            axes,
+            temporal_type,
+        }))
+    };
     match subtype.as_str() {
         "ellipsoidal" if axis_count_is_valid => Ok(CoordinateSystem::Ellipsoidal(EllipsoidalCs {
             identifiers: Vec::new(),
@@ -777,14 +818,21 @@ fn build_coordinate_system(j: &Object) -> Result<CoordinateSystem, Error> {
             identifiers: Vec::new(),
             axes,
         })),
-        "vertical" => Err(parse_error("Expected 1 axis")),
         "ordinal" => Ok(CoordinateSystem::Ordinal(OrdinalCs {
             identifiers: Vec::new(),
             axes,
         })),
-        "affine" | "parametric" | "TemporalDateTime" | "TemporalCount" | "TemporalMeasure" => Err(
-            parse_error(format!("{subtype} coordinate systems are not supported")),
-        ),
+        "parametric" if axes.len() == 1 => Ok(CoordinateSystem::Parametric(ParametricCs {
+            identifiers: Vec::new(),
+            axes,
+        })),
+        "TemporalDateTime" if axes.len() == 1 => temporal_cs(TemporalCsType::DateTime, axes),
+        "TemporalCount" if axes.len() == 1 => temporal_cs(TemporalCsType::Count, axes),
+        "TemporalMeasure" if axes.len() == 1 => temporal_cs(TemporalCsType::Measure, axes),
+        "vertical" | "parametric" | "TemporalDateTime" | "TemporalCount" | "TemporalMeasure" => {
+            Err(parse_error("Expected 1 axis"))
+        }
+        "affine" => Err(parse_error("affine coordinate systems are not supported")),
         _ => Err(parse_error("Unhandled value for subtype")),
     }
 }
@@ -972,25 +1020,87 @@ fn build_compound_crs(j: &Object) -> Result<CompoundCrs, Error> {
     })
 }
 
-fn build_engineering_crs(j: &Object) -> Result<EngineeringCrs, Error> {
-    // JSONParser::buildCRS<EngineeringCRS> with buildEngineeringDatum
-    let datum_object = get_object(j, "datum")?;
-    let datum_usage = build_usage(datum_object)?;
-    let datum = EngineeringDatum {
-        name: datum_usage.name,
-        identifiers: datum_usage.identifiers,
-        remarks: datum_usage.remarks,
-        domains: datum_usage.domains,
-        anchor: get_optional_string(datum_object, "anchor")?,
-    };
-    let coordinate_system = build_coordinate_system(get_object(j, "coordinate_system")?)?;
+fn build_engineering_datum(j: &Object) -> Result<EngineeringDatum, Error> {
     let usage = build_usage(j)?;
-    Ok(EngineeringCrs {
+    Ok(EngineeringDatum {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        remarks: usage.remarks,
+        domains: usage.domains,
+        anchor: get_optional_string(j, "anchor")?,
+    })
+}
+
+fn build_temporal_datum(j: &Object) -> Result<TemporalDatum, Error> {
+    // JSONParser::buildTemporalDatum
+    let calendar = get_string(j, "calendar")?;
+    let usage = build_usage(j)?;
+    Ok(TemporalDatum {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        remarks: usage.remarks,
+        domains: usage.domains,
+        calendar,
+        temporal_origin: get_optional_string(j, "time_origin")?.filter(|origin| !origin.is_empty()),
+    })
+}
+
+fn build_parametric_datum(j: &Object) -> Result<ParametricDatum, Error> {
+    let usage = build_usage(j)?;
+    Ok(ParametricDatum {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        remarks: usage.remarks,
+        domains: usage.domains,
+        anchor: get_optional_string(j, "anchor")?,
+    })
+}
+
+fn build_single_crs<Datum, Cs>(
+    j: &Object,
+    build_datum: fn(&Object) -> Result<Datum, Error>,
+    narrow_coordinate_system: fn(CoordinateSystem) -> Option<Cs>,
+) -> Result<SingleCrs<Datum, Cs>, Error> {
+    // JSONParser::buildCRS
+    let datum = build_datum(get_object(j, "datum")?)?;
+    let coordinate_system = narrow_coordinate_system(build_coordinate_system(get_object(
+        j,
+        "coordinate_system",
+    )?)?)
+    .ok_or_else(coordinate_system_not_of_expected_type)?;
+    let usage = build_usage(j)?;
+    Ok(SingleCrs {
         name: usage.name,
         identifiers: usage.identifiers,
         remarks: usage.remarks,
         domains: usage.domains,
         datum,
+        coordinate_system,
+    })
+}
+
+fn build_derived_single_crs<Datum, Cs>(
+    j: &Object,
+    narrow_base_crs: fn(Crs) -> Option<DerivedSingleBaseCrs<Datum, Cs>>,
+    narrow_coordinate_system: fn(CoordinateSystem) -> Option<Cs>,
+) -> Result<DerivedSingleCrs<Datum, Cs>, Error> {
+    // JSONParser::buildDerivedCRS, whose base CRS may itself be derived
+    let base_crs = narrow_base_crs(build_crs(get_object(j, "base_crs")?)?)
+        .ok_or_else(|| parse_error("base_crs not of expected type"))?;
+    let coordinate_system = narrow_coordinate_system(build_coordinate_system(get_object(
+        j,
+        "coordinate_system",
+    )?)?)
+    .ok_or_else(coordinate_system_not_of_expected_type)?;
+    let deriving_conversion = build_conversion(get_object(j, "conversion")?)?;
+    let usage = build_usage(j)?;
+    Ok(DerivedSingleCrs {
+        name: usage.name,
+        identifiers: usage.identifiers,
+        remarks: usage.remarks,
+        domains: usage.domains,
+        base_crs: Box::new(base_crs),
+        deriving_conversion,
         coordinate_system,
     })
 }
@@ -1245,6 +1355,7 @@ fn build_bound_crs(j: &Object) -> Result<BoundCrs, Error> {
         parameter_values,
         accuracies: Vec::new(),
         is_inverse_transformation: false,
+        operation_version: None,
     };
     if explicit_source {
         transformation.interpolation_crs =
@@ -1321,6 +1432,7 @@ fn build_transformation(j: &Object) -> Result<Transformation, Error> {
         parameter_values,
         accuracies: build_accuracies(j)?,
         is_inverse_transformation: false,
+        operation_version: None,
     })
 }
 

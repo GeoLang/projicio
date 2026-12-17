@@ -66,6 +66,7 @@ pub(crate) fn transformation(
         parameter_values,
         accuracies,
         is_inverse_transformation: false,
+        operation_version: None,
     }))
     .with_ballpark(has_ballpark_transformation)
 }
@@ -79,9 +80,16 @@ pub(crate) fn geodetic_datum(crs: &Crs) -> Option<&GeodeticDatum> {
         | Crs::Vertical(_)
         | Crs::Compound(_)
         | Crs::Engineering(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
         | Crs::DerivedProjected(_) => None,
         // proj's createOperations sends a derived CRS through createOperationsDerivedTo, never between geodetic datums
-        Crs::DerivedGeographic(_) | Crs::DerivedGeodetic(_) | Crs::DerivedVertical(_) => None,
+        Crs::DerivedGeographic(_)
+        | Crs::DerivedGeodetic(_)
+        | Crs::DerivedVertical(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => None,
     }
 }
 
@@ -114,6 +122,11 @@ pub(crate) fn axis_count(crs: &Crs) -> usize {
         Crs::DerivedGeographic(derived) => derived.coordinate_system.axes.len(),
         Crs::DerivedGeodetic(derived) => derived.coordinate_system.axes().len(),
         Crs::DerivedVertical(derived) => derived.coordinate_system.axes.len(),
+        Crs::Temporal(crs) => crs.coordinate_system.axes.len(),
+        Crs::Parametric(crs) => crs.coordinate_system.axes.len(),
+        Crs::DerivedEngineering(crs) => crs.coordinate_system.axes().len(),
+        Crs::DerivedTemporal(crs) => crs.coordinate_system.axes.len(),
+        Crs::DerivedParametric(crs) => crs.coordinate_system.axes.len(),
     }
 }
 

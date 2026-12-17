@@ -13,7 +13,12 @@ fn is_geocentric_or_vertical(crs: &Crs) -> bool {
         | Crs::Compound(_)
         | Crs::Engineering(_)
         | Crs::DerivedProjected(_)
-        | Crs::DerivedGeographic(_) => false,
+        | Crs::DerivedGeographic(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => false,
     }
 }
 

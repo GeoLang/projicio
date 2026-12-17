@@ -44,8 +44,8 @@ use crate::iso19111::method_and_parameter_codes::METHOD_CHANGE_VERTICAL_UNIT;
 use crate::iso19111::operation::{Conversion, Transformation};
 use crate::iso19111::{
     BoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs, DerivedGeodeticBaseCrs,
-    ExtractedGeographicCrs, GeographicCrs, NameSearch, NameTable, PointMotionOperation,
-    ProjBasedOperation, VerticalHorizontalCrs, objects_named,
+    DerivedSingleBaseCrs, ExtractedGeographicCrs, GeographicCrs, NameSearch, NameTable,
+    PointMotionOperation, ProjBasedOperation, VerticalHorizontalCrs, objects_named,
 };
 use crate::registry::{
     self, Authority, AuthorityCode, AuthorityCrsKind, CrsCode, CrsDefinitionKind,
@@ -205,7 +205,12 @@ fn resolved_crs(crs: &Crs, authority: OperationAuthority) -> Result<ResolvedCrs,
         | Crs::Engineering(_)
         | Crs::DerivedProjected(_)
         | Crs::DerivedGeodetic(_)
-        | Crs::DerivedVertical(_) => {
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => {
             return Ok(ResolvedCrs {
                 crs: Arc::new(crs.clone()),
                 extent,
@@ -282,7 +287,12 @@ fn extracted_geodetic_datum(crs: &Crs) -> Option<&GeodeticDatum> {
         | Crs::Geodetic(_)
         | Crs::Vertical(_)
         | Crs::Engineering(_)
-        | Crs::DerivedVertical(_) => geodetic_datum(crs),
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => geodetic_datum(crs),
     }
 }
 
@@ -452,12 +462,35 @@ fn derived_crs_parts(crs: &Crs) -> Option<DerivedCrsParts<'_>> {
             base: Crs::Vertical((*derived.base_crs).clone()),
             deriving_conversion: &derived.deriving_conversion,
         }),
+        Crs::DerivedEngineering(derived) => Some(DerivedCrsParts {
+            base: match &*derived.base_crs {
+                DerivedSingleBaseCrs::Single(base) => Crs::Engineering(base.clone()),
+                DerivedSingleBaseCrs::Derived(base) => Crs::DerivedEngineering(base.clone()),
+            },
+            deriving_conversion: &derived.deriving_conversion,
+        }),
+        Crs::DerivedTemporal(derived) => Some(DerivedCrsParts {
+            base: match &*derived.base_crs {
+                DerivedSingleBaseCrs::Single(base) => Crs::Temporal(base.clone()),
+                DerivedSingleBaseCrs::Derived(base) => Crs::DerivedTemporal(base.clone()),
+            },
+            deriving_conversion: &derived.deriving_conversion,
+        }),
+        Crs::DerivedParametric(derived) => Some(DerivedCrsParts {
+            base: match &*derived.base_crs {
+                DerivedSingleBaseCrs::Single(base) => Crs::Parametric(base.clone()),
+                DerivedSingleBaseCrs::Derived(base) => Crs::DerivedParametric(base.clone()),
+            },
+            deriving_conversion: &derived.deriving_conversion,
+        }),
         Crs::Geographic(_)
         | Crs::Geodetic(_)
         | Crs::Bound(_)
         | Crs::Vertical(_)
         | Crs::Compound(_)
-        | Crs::Engineering(_) => None,
+        | Crs::Engineering(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_) => None,
     }
 }
 
@@ -550,7 +583,12 @@ fn geodetic_kind(crs: &Crs) -> Option<usize> {
         | Crs::DerivedProjected(_)
         | Crs::DerivedGeographic(_)
         | Crs::DerivedGeodetic(_)
-        | Crs::DerivedVertical(_) => None,
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => None,
     }
 }
 
@@ -900,7 +938,12 @@ fn geodetic_nature(crs: &Crs) -> GeodeticCrsType {
         | Crs::DerivedProjected(_)
         | Crs::DerivedGeographic(_)
         | Crs::DerivedGeodetic(_)
-        | Crs::DerivedVertical(_) => GeodeticCrsType::Geocentric,
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => GeodeticCrsType::Geocentric,
     }
 }
 
@@ -929,7 +972,12 @@ fn first_domain_extent(crs: &Crs) -> Option<&Extent> {
         | Crs::DerivedProjected(_)
         | Crs::DerivedGeographic(_)
         | Crs::DerivedGeodetic(_)
-        | Crs::DerivedVertical(_) => return None,
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => return None,
     };
     domains.first()?.domain_of_validity.as_ref()
 }
@@ -1114,7 +1162,12 @@ impl<'a> Search<'a> {
             | Crs::DerivedProjected(_)
             | Crs::DerivedGeographic(_)
             | Crs::DerivedGeodetic(_)
-            | Crs::DerivedVertical(_) => {
+            | Crs::DerivedVertical(_)
+            | Crs::Temporal(_)
+            | Crs::Parametric(_)
+            | Crs::DerivedEngineering(_)
+            | Crs::DerivedTemporal(_)
+            | Crs::DerivedParametric(_) => {
                 return Ok(None);
             }
         };
@@ -3051,7 +3104,8 @@ impl<'a> Search<'a> {
             target_crs: Arc::new(source.clone()),
         })
         .inverse()?;
-        if crs_equivalent(&base, target) {
+        // an EngineeringCRS, TemporalCRS or ParametricCRS is equivalent to a CRS derived from it, and not the other way round
+        if crs_equivalent(&base, target) && crs_equivalent(target, &base) {
             found.push(first);
             return Ok(());
         }

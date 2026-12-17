@@ -1,0 +1,14 @@
+TIMECRS["Full",
+    TDATUM["Unix epoch",
+        CALENDAR["proleptic Gregorian"],
+        TIMEORIGIN[1970-01-01T00:00:00Z]],
+    CS[TemporalCount,1],
+        AXIS["time (T)",future,
+            TIMEUNIT["second",1]],
+    USAGE[
+        SCOPE["Timestamps."],
+        AREA["World."],
+        BBOX[-90,-180,90,180],
+        TIMEEXTENT[2013-01-01,2013-12-31]],
+    ID["OGC","UnixTime"],
+    REMARK["POSIX time"]]

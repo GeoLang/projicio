@@ -5,12 +5,15 @@ use std::sync::Arc;
 use super::common::ObjectDomain;
 use super::coordinate_system::{
     AxisDirection, AxisOrder, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs,
-    GeodeticCs, VerticalCs,
+    GeodeticCs, ParametricCs, TemporalCs, VerticalCs,
 };
-use super::datum::{EngineeringDatum, GeodeticDatum, VerticalDatum};
+use super::datum::{
+    EngineeringDatum, GeodeticDatum, ParametricDatum, SingleCrsDatum, TemporalDatum, VerticalDatum,
+};
 use super::metadata::Identifier;
 use super::operation::{Conversion, Transformation, single_operations_are_equivalent};
 use crate::Error;
+use crate::operation_factory::axis_count;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Criterion {
@@ -665,35 +668,47 @@ fn without_bound(crs: &Crs) -> &Crs {
 
 impl CompoundCrs {
     pub fn check_components(components: &[Crs]) -> Result<(), Error> {
-        // CompoundCRS::create for spatial components, the model holds no temporal or parametric CRS
+        // CompoundCRS::create, where a derived CRS is a CRS of the type it derives from
         let invalid = |reason: &str| Err(Error::InvalidCompoundCrs(reason.to_string()));
         let [first, second, ..] = components else {
             return invalid("compound CRS should have at least 2 components");
-        };
-        let axis_count = |crs: &Crs| match crs {
-            Crs::Geographic(crs) => crs.coordinate_system.axes.len(),
-            Crs::Projected(crs) => crs.coordinate_system.axes.len(),
-            Crs::Engineering(crs) => crs.coordinate_system.axes().len(),
-            Crs::DerivedProjected(crs) => crs.coordinate_system.axes().len(),
-            Crs::DerivedGeographic(crs) => crs.coordinate_system.axes.len(),
-            _ => 0,
         };
         let first = without_bound(first);
         let second = without_bound(second);
         let second_is_vertical = matches!(second, Crs::Vertical(_) | Crs::DerivedVertical(_));
         let second_is_vertical_or_one_axis_engineering = second_is_vertical
-            || (matches!(second, Crs::Engineering(_)) && axis_count(second) == 1);
-        let spatial = match first {
+            || (matches!(second, Crs::Engineering(_) | Crs::DerivedEngineering(_))
+                && axis_count(second) == 1);
+        let second_is_temporal_or_parametric = matches!(
+            second,
+            Crs::Temporal(_)
+                | Crs::DerivedTemporal(_)
+                | Crs::Parametric(_)
+                | Crs::DerivedParametric(_)
+        );
+        let allowed = match first {
             Crs::Geographic(_)
             | Crs::Projected(_)
             | Crs::DerivedProjected(_)
             | Crs::DerivedGeographic(_) => {
-                axis_count(first) == 2 && second_is_vertical_or_one_axis_engineering
+                second_is_temporal_or_parametric
+                    || (axis_count(first) == 2 && second_is_vertical_or_one_axis_engineering)
             }
-            Crs::Engineering(_) => axis_count(first) <= 2 && second_is_vertical,
-            _ => false,
+            Crs::Engineering(_) | Crs::DerivedEngineering(_) => {
+                second_is_temporal_or_parametric || (axis_count(first) <= 2 && second_is_vertical)
+            }
+            Crs::Geodetic(_)
+            | Crs::DerivedGeodetic(_)
+            | Crs::Vertical(_)
+            | Crs::DerivedVertical(_) => second_is_temporal_or_parametric,
+            Crs::Bound(_)
+            | Crs::Compound(_)
+            | Crs::Temporal(_)
+            | Crs::DerivedTemporal(_)
+            | Crs::Parametric(_)
+            | Crs::DerivedParametric(_) => false,
         };
-        if !spatial {
+        if !allowed {
             return invalid(
                 "components of the compound CRS do not belong to one of the allowed combinations of http://docs.opengeospatial.org/as/18-005r5/18-005r5.html#34",
             );
@@ -716,14 +731,18 @@ impl CompoundCrs {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct EngineeringCrs {
+pub struct SingleCrs<Datum, Cs> {
     pub name: String,
     pub identifiers: Vec<Identifier>,
     pub remarks: String,
     pub domains: Vec<ObjectDomain>,
-    pub datum: EngineeringDatum,
-    pub coordinate_system: CoordinateSystem,
+    pub datum: Datum,
+    pub coordinate_system: Cs,
 }
+
+pub type EngineeringCrs = SingleCrs<EngineeringDatum, CoordinateSystem>;
+pub type TemporalCrs = SingleCrs<TemporalDatum, TemporalCs>;
+pub type ParametricCrs = SingleCrs<ParametricDatum, ParametricCs>;
 
 fn unspecified_xy_matches_easting_northing(
     axes: &[CoordinateSystemAxis],
@@ -744,19 +763,25 @@ fn unspecified_xy_matches_easting_northing(
             || (named(other_axes, "X", "Y") && named(axes, "Easting", "Northing")))
 }
 
-impl EngineeringCrs {
+impl<Datum, Cs> SingleCrs<Datum, Cs>
+where
+    Datum: SingleCrsDatum,
+    Cs: Clone + Into<CoordinateSystem>,
+{
     pub fn is_equivalent_to(&self, other: &Self) -> bool {
-        // EngineeringCRS::_isEquivalentTo
-        if !self.datum.is_equivalent_to(&other.datum) {
+        // EngineeringCRS::_isEquivalentTo, whose X and Y case never applies to the one axis of a TemporalCRS or ParametricCRS
+        if !self
+            .datum
+            .is_equivalent_by(&other.datum, Criterion::Equivalent)
+        {
             return false;
         }
-        if self
-            .coordinate_system
-            .is_equivalent_to(&other.coordinate_system)
-        {
+        let coordinate_system: CoordinateSystem = self.coordinate_system.clone().into();
+        let other_coordinate_system: CoordinateSystem = other.coordinate_system.clone().into();
+        if coordinate_system.is_equivalent_to(&other_coordinate_system) {
             return true;
         }
-        match (&self.coordinate_system, &other.coordinate_system) {
+        match (&coordinate_system, &other_coordinate_system) {
             (CoordinateSystem::Cartesian(cs), CoordinateSystem::Cartesian(other_cs)) => {
                 unspecified_xy_matches_easting_northing(&cs.axes, &other_cs.axes)
             }
@@ -766,10 +791,134 @@ impl EngineeringCrs {
 
     pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
         self.name.eq_ignore_ascii_case(&other.name)
-            && self.datum.is_strictly_equivalent_to(&other.datum)
+            && self.datum.is_equivalent_by(&other.datum, Criterion::Strict)
             && self
                 .coordinate_system
-                .is_strictly_equivalent_to(&other.coordinate_system)
+                .clone()
+                .into()
+                .is_strictly_equivalent_to(&other.coordinate_system.clone().into())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DerivedSingleCrs<Datum, Cs> {
+    pub name: String,
+    pub identifiers: Vec<Identifier>,
+    pub remarks: String,
+    pub domains: Vec<ObjectDomain>,
+    pub base_crs: Box<DerivedSingleBaseCrs<Datum, Cs>>,
+    pub deriving_conversion: Conversion,
+    pub coordinate_system: Cs,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum DerivedSingleBaseCrs<Datum, Cs> {
+    Single(SingleCrs<Datum, Cs>),
+    Derived(DerivedSingleCrs<Datum, Cs>),
+}
+
+pub type DerivedEngineeringCrs = DerivedSingleCrs<EngineeringDatum, CoordinateSystem>;
+pub type DerivedTemporalCrs = DerivedSingleCrs<TemporalDatum, TemporalCs>;
+pub type DerivedParametricCrs = DerivedSingleCrs<ParametricDatum, ParametricCs>;
+
+impl<Datum, Cs> DerivedSingleBaseCrs<Datum, Cs> {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Single(crs) => &crs.name,
+            Self::Derived(crs) => &crs.name,
+        }
+    }
+
+    pub fn identifiers(&self) -> &[Identifier] {
+        match self {
+            Self::Single(crs) => &crs.identifiers,
+            Self::Derived(crs) => &crs.identifiers,
+        }
+    }
+
+    pub fn datum(&self) -> &Datum {
+        match self {
+            Self::Single(crs) => &crs.datum,
+            Self::Derived(crs) => crs.base_crs.datum(),
+        }
+    }
+}
+
+impl<Datum, Cs> DerivedSingleCrs<Datum, Cs>
+where
+    Datum: SingleCrsDatum + Clone,
+    Cs: Clone + Into<CoordinateSystem>,
+{
+    fn as_single_crs(&self) -> SingleCrs<Datum, Cs> {
+        // crs.cpp DerivedCRSTemplate builds the CRS type it derives from on its base CRS's datum
+        SingleCrs {
+            name: self.name.clone(),
+            identifiers: self.identifiers.clone(),
+            remarks: self.remarks.clone(),
+            domains: self.domains.clone(),
+            datum: self.base_crs.datum().clone(),
+            coordinate_system: self.coordinate_system.clone(),
+        }
+    }
+
+    pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
+        // DerivedCRS::_isEquivalentTo, whose datum comparison the base CRS comparison covers
+        let conversion = &self.deriving_conversion;
+        let other_conversion = &other.deriving_conversion;
+        let coordinate_system: CoordinateSystem = self.coordinate_system.clone().into();
+        let other_coordinate_system: CoordinateSystem = other.coordinate_system.clone().into();
+        let cs_and_conversion_equivalent = if criterion == Criterion::Strict {
+            self.name.eq_ignore_ascii_case(&other.name)
+                && coordinate_system.is_strictly_equivalent_to(&other_coordinate_system)
+                && conversion.is_strictly_equivalent_to(other_conversion)
+        } else {
+            coordinate_system.is_equivalent_to(&other_coordinate_system)
+                && single_operations_are_equivalent(
+                    &conversion.method,
+                    &conversion.parameter_values,
+                    &other_conversion.method,
+                    &other_conversion.parameter_values,
+                )
+        };
+        cs_and_conversion_equivalent && self.base_crs.is_equivalent_to(&other.base_crs, criterion)
+    }
+}
+
+fn single_crs_is_equivalent_to<Datum, Cs>(
+    crs: &SingleCrs<Datum, Cs>,
+    other: &SingleCrs<Datum, Cs>,
+    criterion: Criterion,
+) -> bool
+where
+    Datum: SingleCrsDatum,
+    Cs: Clone + Into<CoordinateSystem>,
+{
+    match criterion {
+        Criterion::Strict => crs.is_strictly_equivalent_to(other),
+        Criterion::Equivalent | Criterion::EquivalentExceptAxisOrderGeogcrs => {
+            crs.is_equivalent_to(other)
+        }
+    }
+}
+
+impl<Datum, Cs> DerivedSingleBaseCrs<Datum, Cs>
+where
+    Datum: SingleCrsDatum + Clone,
+    Cs: Clone + Into<CoordinateSystem>,
+{
+    pub fn is_equivalent_to(&self, other: &Self, criterion: Criterion) -> bool {
+        match (self, other) {
+            (Self::Single(crs), Self::Single(other_crs)) => {
+                single_crs_is_equivalent_to(crs, other_crs, criterion)
+            }
+            (Self::Single(crs), Self::Derived(other_crs)) => {
+                single_crs_is_equivalent_to(crs, &other_crs.as_single_crs(), criterion)
+            }
+            (Self::Derived(crs), Self::Derived(other_crs)) => {
+                crs.is_equivalent_to(other_crs, criterion)
+            }
+            (Self::Derived(_), Self::Single(_)) => false,
+        }
     }
 }
 
@@ -786,6 +935,11 @@ pub enum Crs {
     DerivedGeographic(DerivedGeographicCrs),
     DerivedGeodetic(DerivedGeodeticCrs),
     DerivedVertical(DerivedVerticalCrs),
+    Temporal(TemporalCrs),
+    Parametric(ParametricCrs),
+    DerivedEngineering(DerivedEngineeringCrs),
+    DerivedTemporal(DerivedTemporalCrs),
+    DerivedParametric(DerivedParametricCrs),
 }
 
 impl Crs {
@@ -802,6 +956,11 @@ impl Crs {
             Self::DerivedGeographic(crs) => &crs.name,
             Self::DerivedGeodetic(crs) => &crs.name,
             Self::DerivedVertical(crs) => &crs.name,
+            Self::Temporal(crs) => &crs.name,
+            Self::Parametric(crs) => &crs.name,
+            Self::DerivedEngineering(crs) => &crs.name,
+            Self::DerivedTemporal(crs) => &crs.name,
+            Self::DerivedParametric(crs) => &crs.name,
         }
     }
 
@@ -818,6 +977,11 @@ impl Crs {
             Self::DerivedGeographic(crs) => &crs.identifiers,
             Self::DerivedGeodetic(crs) => &crs.identifiers,
             Self::DerivedVertical(crs) => &crs.identifiers,
+            Self::Temporal(crs) => &crs.identifiers,
+            Self::Parametric(crs) => &crs.identifiers,
+            Self::DerivedEngineering(crs) => &crs.identifiers,
+            Self::DerivedTemporal(crs) => &crs.identifiers,
+            Self::DerivedParametric(crs) => &crs.identifiers,
         }
     }
 
@@ -844,11 +1008,32 @@ impl Crs {
             (Self::Compound(crs), Self::Compound(other_crs)) => {
                 crs.is_equivalent_to(other_crs, criterion)
             }
-            (Self::Engineering(crs), Self::Engineering(other_crs)) if strict => {
-                crs.is_strictly_equivalent_to(other_crs)
-            }
             (Self::Engineering(crs), Self::Engineering(other_crs)) => {
-                crs.is_equivalent_to(other_crs)
+                single_crs_is_equivalent_to(crs, other_crs, criterion)
+            }
+            (Self::Engineering(crs), Self::DerivedEngineering(other_crs)) => {
+                single_crs_is_equivalent_to(crs, &other_crs.as_single_crs(), criterion)
+            }
+            (Self::DerivedEngineering(crs), Self::DerivedEngineering(other_crs)) => {
+                crs.is_equivalent_to(other_crs, criterion)
+            }
+            (Self::Temporal(crs), Self::Temporal(other_crs)) => {
+                single_crs_is_equivalent_to(crs, other_crs, criterion)
+            }
+            (Self::Temporal(crs), Self::DerivedTemporal(other_crs)) => {
+                single_crs_is_equivalent_to(crs, &other_crs.as_single_crs(), criterion)
+            }
+            (Self::DerivedTemporal(crs), Self::DerivedTemporal(other_crs)) => {
+                crs.is_equivalent_to(other_crs, criterion)
+            }
+            (Self::Parametric(crs), Self::Parametric(other_crs)) => {
+                single_crs_is_equivalent_to(crs, other_crs, criterion)
+            }
+            (Self::Parametric(crs), Self::DerivedParametric(other_crs)) => {
+                single_crs_is_equivalent_to(crs, &other_crs.as_single_crs(), criterion)
+            }
+            (Self::DerivedParametric(crs), Self::DerivedParametric(other_crs)) => {
+                crs.is_equivalent_to(other_crs, criterion)
             }
             (Self::DerivedProjected(crs), Self::DerivedProjected(other_crs)) => {
                 crs.is_equivalent_to(other_crs, criterion)
@@ -875,7 +1060,12 @@ impl Crs {
             | Self::Vertical(_)
             | Self::Engineering(_)
             | Self::DerivedGeodetic(_)
-            | Self::DerivedVertical(_) => None,
+            | Self::DerivedVertical(_)
+            | Self::Temporal(_)
+            | Self::Parametric(_)
+            | Self::DerivedEngineering(_)
+            | Self::DerivedTemporal(_)
+            | Self::DerivedParametric(_) => None,
             Self::Projected(crs) => crs
                 .base_crs
                 .as_geographic()
@@ -903,7 +1093,12 @@ impl Crs {
             | Self::Engineering(_)
             | Self::DerivedProjected(_)
             | Self::DerivedGeographic(_)
-            | Self::DerivedGeodetic(_) => None,
+            | Self::DerivedGeodetic(_)
+            | Self::Temporal(_)
+            | Self::Parametric(_)
+            | Self::DerivedEngineering(_)
+            | Self::DerivedTemporal(_)
+            | Self::DerivedParametric(_) => None,
         }
     }
 }

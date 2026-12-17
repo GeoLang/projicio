@@ -164,7 +164,12 @@ pub(crate) fn axis_order_must_be_switched(crs: &Crs) -> bool {
         | Crs::Vertical(_)
         | Crs::Engineering(_)
         | Crs::DerivedGeodetic(_)
-        | Crs::DerivedVertical(_) => false,
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => false,
     }
 }
 

@@ -279,7 +279,12 @@ fn legacy_crs_texts(crs: &Crs, shift: &DatumShift) -> Result<Vec<String>, Error>
         | Crs::DerivedProjected(_)
         | Crs::DerivedGeographic(_)
         | Crs::DerivedGeodetic(_)
-        | Crs::DerivedVertical(_) => Err(Error::UnsupportedProjString(format!(
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => Err(Error::UnsupportedProjString(format!(
             "{} cannot be exported to PROJ string",
             crs.name()
         ))),

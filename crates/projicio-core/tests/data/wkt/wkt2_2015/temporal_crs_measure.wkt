@@ -1,0 +1,6 @@
+TIMECRS["Decimal Years CE",
+    TDATUM["Common Era",
+        TIMEORIGIN[0000]],
+    CS[temporal,1],
+        AXIS["decimal years (a)",future,
+            TIMEUNIT["year"]]]

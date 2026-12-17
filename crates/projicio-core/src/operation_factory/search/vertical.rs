@@ -357,7 +357,14 @@ fn geodetic_datum_name(crs: &Crs) -> Option<String> {
         Crs::DerivedGeodetic(derived) => Some(datum_name(derived.base_crs.datum())),
         Crs::Bound(bound) => geodetic_datum_name(&bound.source_crs),
         Crs::Compound(compound) => compound.components.first().and_then(geodetic_datum_name),
-        Crs::Vertical(_) | Crs::Engineering(_) | Crs::DerivedVertical(_) => None,
+        Crs::Vertical(_)
+        | Crs::Engineering(_)
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => None,
     }
 }
 

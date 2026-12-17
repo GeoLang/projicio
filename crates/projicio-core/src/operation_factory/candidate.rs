@@ -11,7 +11,9 @@ use crate::iso19111::coordinate_operation::{
 };
 use crate::iso19111::datum::Ellipsoid;
 use crate::iso19111::metadata::Identifier;
-use crate::iso19111::operation::{Conversion, operations_are_strictly_equivalent};
+use crate::iso19111::operation::{
+    Conversion, operations_are_strictly_equivalent, single_operations_are_equivalent,
+};
 use crate::iso19111::proj_pipeline::{self, parse_pipeline};
 use crate::iso19111::{
     ConcatenatedOperation, CoordinateEpochs, CoordinateOperation, Criterion, Crs,
@@ -667,7 +669,14 @@ fn source_ellipsoid(crs: &Crs) -> Option<&Ellipsoid> {
         Crs::DerivedGeodetic(derived) => Some(derived.base_crs.datum().ellipsoid()),
         Crs::Bound(bound) => source_ellipsoid(&bound.source_crs),
         Crs::Compound(compound) => compound.components.first().and_then(source_ellipsoid),
-        Crs::Vertical(_) | Crs::Engineering(_) | Crs::DerivedVertical(_) => None,
+        Crs::Vertical(_)
+        | Crs::Engineering(_)
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => None,
     }
 }
 
@@ -681,7 +690,12 @@ fn conversions_equivalent(
         (Some(ellipsoid), Some(other_ellipsoid)) => {
             conversion.is_equivalent_to(other, ellipsoid, other_ellipsoid)
         }
-        _ => false,
+        _ => single_operations_are_equivalent(
+            &conversion.method,
+            &conversion.parameter_values,
+            &other.method,
+            &other.parameter_values,
+        ),
     }
 }
 

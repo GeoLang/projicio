@@ -406,7 +406,12 @@ impl Crs {
             | Crs::DerivedProjected(_)
             | Crs::DerivedGeographic(_)
             | Crs::DerivedGeodetic(_)
-            | Crs::DerivedVertical(_) => self.clone(),
+            | Crs::DerivedVertical(_)
+            | Crs::Temporal(_)
+            | Crs::Parametric(_)
+            | Crs::DerivedEngineering(_)
+            | Crs::DerivedTemporal(_)
+            | Crs::DerivedParametric(_) => self.clone(),
         })
     }
 }

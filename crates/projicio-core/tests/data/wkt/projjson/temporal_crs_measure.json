@@ -1,0 +1,25 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "TemporalCRS",
+  "name": "Decimal Years CE",
+  "datum": {
+    "name": "Common Era",
+    "calendar": "proleptic Gregorian",
+    "time_origin": "0000"
+  },
+  "coordinate_system": {
+    "subtype": "TemporalMeasure",
+    "axis": [
+      {
+        "name": "Decimal years",
+        "abbreviation": "a",
+        "direction": "future",
+        "unit": {
+          "type": "TimeUnit",
+          "name": "year",
+          "conversion_factor": 0
+        }
+      }
+    ]
+  }
+}

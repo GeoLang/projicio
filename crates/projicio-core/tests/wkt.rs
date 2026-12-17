@@ -866,21 +866,440 @@ fn proj_wkt2_dynamic_frame_keeps_epoch_model_and_anchor() {
 }
 
 #[test]
-fn crs_kinds_outside_the_model_raise_naming_the_kind() {
-    let cases = [
-        (
-            "ENGCRS[\"x\",BASEENGCRS[\"y\",EDATUM[\"z\"]]]",
-            "DerivedEngineeringCRS",
-        ),
-        ("TIMECRS[\"x\",TDATUM[\"y\"]]", "TemporalCRS"),
-        ("PARAMETRICCRS[\"x\",PDATUM[\"y\"]]", "ParametricCRS"),
-    ];
-    for (wkt, kind) in cases {
-        let err = Crs::from_wkt(wkt).unwrap_err();
-        assert!(
-            matches!(&err, Error::UnsupportedCrs(message) if message == kind),
-            "{wkt}: {err}"
+fn affine_coordinate_system_raises() {
+    let engineering = r#"ENGCRS["x",EDATUM["y"],CS[affine,2],AXIS["(x)",east],AXIS["(y)",north],LENGTHUNIT["metre",1]]"#;
+    let error = Crs::from_wkt(engineering).unwrap_err();
+    assert!(
+        matches!(&error, Error::UnsupportedCrs(message) if message == "affine coordinate system"),
+        "{error}"
+    );
+}
+
+struct ProjinfoFixture {
+    name: &'static str,
+    wkt2_2019: &'static str,
+    wkt2_2015: &'static str,
+    projjson: &'static str,
+}
+
+macro_rules! projinfo_fixture {
+    ($name:literal) => {
+        ProjinfoFixture {
+            name: $name,
+            wkt2_2019: include_str!(concat!("data/wkt/wkt2_2019/", $name, ".wkt")),
+            wkt2_2015: include_str!(concat!("data/wkt/wkt2_2015/", $name, ".wkt")),
+            projjson: include_str!(concat!("data/wkt/projjson/", $name, ".json")),
+        }
+    };
+}
+
+const DERIVED_ENGINEERING_WKT2: &str =
+    include_str!("data/wkt/wkt2_2019/derived_engineering_crs.wkt");
+const DERIVED_ENGINEERING_PROJJSON: &str =
+    include_str!("data/wkt/projjson/derived_engineering_crs.json");
+const BOUND_CRS_WITH_OPERATION_VERSION: ProjinfoFixture =
+    projinfo_fixture!("bound_crs_with_operation_version");
+
+#[test]
+fn temporal_and_parametric_crs_read_and_write_as_projinfo() {
+    for fixture in [
+        projinfo_fixture!("temporal_crs_date_time"),
+        projinfo_fixture!("temporal_crs_count"),
+        projinfo_fixture!("temporal_crs_count_without_factor"),
+        projinfo_fixture!("temporal_crs_measure"),
+        projinfo_fixture!("temporal_crs_with_usage"),
+        projinfo_fixture!("parametric_crs"),
+        projinfo_fixture!("derived_temporal_crs"),
+        projinfo_fixture!("derived_parametric_crs"),
+        projinfo_fixture!("compound_crs_spatio_temporal"),
+        projinfo_fixture!("compound_crs_spatio_parametric"),
+        BOUND_CRS_WITH_OPERATION_VERSION,
+    ] {
+        let name = fixture.name;
+        let from_wkt = parse_wkt(name, fixture.wkt2_2019);
+        let from_projjson = Crs::from_projjson(fixture.projjson).unwrap();
+        assert_eq!(
+            written(name, &from_wkt, WktDialect::Wkt2_2019, WktLayout::MultiLine),
+            projinfo_text(fixture.wkt2_2019),
+            "{name}"
         );
+        for crs in [&from_wkt, &parse_wkt(name, fixture.wkt2_2015)] {
+            assert_eq!(
+                written(name, crs, WktDialect::Wkt2_2015, WktLayout::MultiLine),
+                projinfo_text(fixture.wkt2_2015),
+                "{name}"
+            );
+        }
+        for crs in [&from_wkt, &from_projjson] {
+            assert_eq!(crs.to_projjson(), projinfo_text(fixture.projjson), "{name}");
+        }
+        assert!(
+            from_projjson.is_equivalent_to(&from_wkt, Criterion::Strict),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn derived_engineering_crs_reads_and_writes_as_projinfo() {
+    let name = "derived engineering CRS";
+    let from_wkt = parse_wkt(name, DERIVED_ENGINEERING_WKT2);
+    let from_projjson = Crs::from_projjson(DERIVED_ENGINEERING_PROJJSON).unwrap();
+    for crs in [&from_wkt, &from_projjson] {
+        assert_eq!(
+            written(name, crs, WktDialect::Wkt2_2019, WktLayout::MultiLine),
+            projinfo_text(DERIVED_ENGINEERING_WKT2)
+        );
+        assert_eq!(
+            crs.to_projjson(),
+            projinfo_text(DERIVED_ENGINEERING_PROJJSON)
+        );
+    }
+}
+
+#[test]
+fn derived_temporal_crs_on_a_derived_base_writes_as_projinfo() {
+    let fixture = projinfo_fixture!("derived_temporal_crs_on_derived_base");
+    let crs = Crs::from_projjson(fixture.projjson).unwrap();
+    assert_eq!(crs.to_projjson(), projinfo_text(fixture.projjson));
+    for (dialect, expected) in [
+        (WktDialect::Wkt2_2019, fixture.wkt2_2019),
+        (WktDialect::Wkt2_2015, fixture.wkt2_2015),
+    ] {
+        assert_eq!(
+            written(fixture.name, &crs, dialect, WktLayout::MultiLine),
+            projinfo_text(expected)
+        );
+    }
+}
+
+#[test]
+fn wkt2_2015_temporal_cs_is_a_measure_only_with_its_unit_outside_the_axis() {
+    // projinfo -o WKT2:2019 of each, the first from PROJ's test_io.cpp temporalMeasureCRS_WKT2_2015
+    for (coordinate_system, wkt2_2019_type) in [
+        (
+            r#"CS[temporal,1],AXIS["time",future],TIMEUNIT["day",86400.0]"#,
+            "CS[TemporalMeasure,1]",
+        ),
+        (
+            r#"CS[temporal,1],AXIS["time",future,TIMEUNIT["day",86400.0]]"#,
+            "CS[TemporalDateTime,1]",
+        ),
+        (
+            r#"CS[temporal,1],AXIS["time",future]"#,
+            "CS[TemporalDateTime,1]",
+        ),
+    ] {
+        let wkt = format!(r#"TIMECRS["GPS Time",TDATUM["Time origin"],{coordinate_system}]"#);
+        let crs = parse_wkt(coordinate_system, &wkt);
+        let written = written(
+            coordinate_system,
+            &crs,
+            WktDialect::Wkt2_2019,
+            WktLayout::SingleLine,
+        );
+        assert!(written.contains(wkt2_2019_type), "{written}");
+    }
+}
+
+#[test]
+fn time_origin_is_quoted_unless_it_starts_with_a_digit_and_has_no_space() {
+    // projinfo -o WKT2:2019 -q --single-line of each
+    for (given, expected) in [
+        ("1980-01-01T00:00:00.0Z", "1980-01-01T00:00:00.0Z"),
+        ("\"2013-W02\"", "2013-W02"),
+        ("\"29 December 1979\"", "\"29 December 1979\""),
+        ("-4714-11-24T12:00:00Z", "\"-4714-11-24T12:00:00Z\""),
+    ] {
+        let wkt = |origin: &str| {
+            format!(
+                r#"TIMECRS["x",TDATUM["d",CALENDAR["proleptic Gregorian"],TIMEORIGIN[{origin}]],CS[TemporalDateTime,1],AXIS["(T)",future]]"#
+            )
+        };
+        assert_eq!(
+            written(
+                given,
+                &parse_wkt(given, &wkt(given)),
+                WktDialect::Wkt2_2019,
+                WktLayout::SingleLine
+            ),
+            wkt(expected)
+        );
+    }
+}
+
+#[test]
+fn temporal_parametric_and_derived_crs_are_refused_in_wkt1() {
+    // projinfo -o WKT1:GDAL and -o WKT1:ESRI fail with these messages
+    for (wkt, message) in [
+        (
+            projinfo_fixture!("temporal_crs_count").wkt2_2019,
+            "TemporalCRS can only be exported to WKT2",
+        ),
+        (
+            projinfo_fixture!("parametric_crs").wkt2_2019,
+            "ParametricCRS can only be exported to WKT2",
+        ),
+        (
+            projinfo_fixture!("derived_temporal_crs").wkt2_2019,
+            "DerivedTemporalCRS can only be exported to WKT2",
+        ),
+        (
+            projinfo_fixture!("derived_parametric_crs").wkt2_2019,
+            "DerivedParametricCRS can only be exported to WKT2",
+        ),
+        (
+            DERIVED_ENGINEERING_WKT2,
+            "DerivedEngineeringCRS can only be exported to WKT2:2019",
+        ),
+        (
+            projinfo_fixture!("compound_crs_spatio_temporal").wkt2_2019,
+            "TemporalCRS can only be exported to WKT2",
+        ),
+    ] {
+        let crs = parse_wkt(message, wkt);
+        for dialect in [WktDialect::Wkt1Gdal, WktDialect::Wkt1Esri] {
+            let refused = crs.to_wkt(dialect, WktLayout::MultiLine);
+            assert!(
+                matches!(&refused, Err(Error::UnsupportedWkt(refusal)) if refusal == message),
+                "{dialect:?}: {refused:?}"
+            );
+        }
+    }
+    let refused = parse_wkt("derived engineering CRS", DERIVED_ENGINEERING_WKT2)
+        .to_wkt(WktDialect::Wkt2_2015, WktLayout::MultiLine);
+    assert!(
+        matches!(&refused, Err(Error::UnsupportedWkt(refusal)) if refusal == "DerivedEngineeringCRS can only be exported to WKT2:2019"),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn malformed_temporal_and_parametric_crs_raise_as_projinfo() {
+    // the messages projinfo gives for PROJ's test_io.cpp invalid_TemporalCRS and invalid_ParametricCRS
+    for (wkt, message) in [
+        (
+            r#"TIMECRS["x",CS[temporal,1],AXIS["time (T)",future]]"#,
+            "Missing TDATUM / TIMEDATUM node",
+        ),
+        (r#"TIMECRS["x",TDATUM["y"]]"#, "missing CS node"),
+        (
+            r#"TIMECRS["x",TDATUM["y"],CS[Cartesian,2],AXIS["(X)",east],AXIS["(Y)",north],UNIT["metre",1]]"#,
+            "CS node is not of type temporal",
+        ),
+        (
+            r#"TIMECRS["x",TDATUM["y"],CS[temporal,2],AXIS["time (T)",future],AXIS["time2 (T)",future]]"#,
+            "buildCS: invalid CS axis count for temporal",
+        ),
+        (
+            r#"TIMECRS["x",TDATUM["y"],CS[TemporalCount,2],AXIS["time (T)",future],AXIS["time2 (T)",future]]"#,
+            "buildCS: invalid CS axis count for TemporalCount",
+        ),
+        (
+            r#"PARAMETRICCRS["x",CS[parametric,1],AXIS["pressure (hPa)",up,PARAMETRICUNIT["HectoPascal",100]]]"#,
+            "Missing PDATUM / PARAMETRICDATUM node",
+        ),
+        (r#"PARAMETRICCRS["x",PDATUM["y"]]"#, "missing CS node"),
+        (
+            r#"PARAMETRICCRS["x",PDATUM["y"],CS[temporal,1],AXIS["time (T)",future]]"#,
+            "CS node is not of type parametric",
+        ),
+        (
+            r#"PARAMETRICCRS["x",PDATUM["y"],CS[parametric,1],AXIS["pressure (hPa)",up]]"#,
+            "buildCS: missing UNIT",
+        ),
+    ] {
+        let error = Crs::from_wkt(wkt).unwrap_err();
+        assert!(
+            matches!(&error, Error::InvalidWkt(refusal) if refusal == message),
+            "{wkt}: {error}"
+        );
+    }
+}
+
+const GEOGRAPHIC_3D_COMPONENT: &str = r#"GEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[ellipsoidal,3],AXIS["latitude",north],AXIS["longitude",east],AXIS["ellipsoidal height (h)",up,LENGTHUNIT["metre",1]],ANGLEUNIT["degree",0.0174532925199433]]"#;
+const GEOCENTRIC_COMPONENT: &str = r#"GEODCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[Cartesian,3],AXIS["(X)",geocentricX],AXIS["(Y)",geocentricY],AXIS["(Z)",geocentricZ],LENGTHUNIT["metre",1]]"#;
+const VERTICAL_COMPONENT: &str = r#"VERTCRS["NAVD88",VDATUM["North American Vertical Datum 1988"],CS[vertical,1],AXIS["gravity-related height (H)",up],LENGTHUNIT["metre",1]]"#;
+const TEMPORAL_COMPONENT: &str = r#"TIMECRS["DateTime",TDATUM["Gregorian Calendar"],CS[TemporalDateTime,1],AXIS["time (T)",future]]"#;
+const PARAMETRIC_COMPONENT: &str = r#"PARAMETRICCRS["WMO standard atmosphere",PDATUM["Mean Sea Level"],CS[parametric,1],AXIS["pressure (P)",up],PARAMETRICUNIT["HectoPascal",100]]"#;
+
+#[test]
+fn compound_crs_takes_temporal_and_parametric_components_where_projinfo_does() {
+    let derived_temporal = projinfo_fixture!("derived_temporal_crs").wkt2_2019;
+    let derived_parametric = projinfo_fixture!("derived_parametric_crs").wkt2_2019;
+    for (components, accepted) in [
+        (vec![GEOGRAPHIC_3D_COMPONENT, TEMPORAL_COMPONENT], true),
+        (vec![GEOGRAPHIC_3D_COMPONENT, derived_parametric], true),
+        (vec![GEOCENTRIC_COMPONENT, PARAMETRIC_COMPONENT], true),
+        (vec![VERTICAL_COMPONENT, derived_temporal], true),
+        (vec![DERIVED_ENGINEERING_WKT2, VERTICAL_COMPONENT], true),
+        (vec![DERIVED_ENGINEERING_WKT2, TEMPORAL_COMPONENT], true),
+        (
+            vec![
+                GEOCENTRIC_COMPONENT,
+                PARAMETRIC_COMPONENT,
+                TEMPORAL_COMPONENT,
+            ],
+            true,
+        ),
+        (vec![GEOGRAPHIC_3D_COMPONENT, VERTICAL_COMPONENT], false),
+        (
+            vec![GEOGRAPHIC_3D_COMPONENT, DERIVED_ENGINEERING_WKT2],
+            false,
+        ),
+        (vec![TEMPORAL_COMPONENT, PARAMETRIC_COMPONENT], false),
+        (vec![TEMPORAL_COMPONENT, GEOGRAPHIC_3D_COMPONENT], false),
+        (vec![PARAMETRIC_COMPONENT, VERTICAL_COMPONENT], false),
+        (vec![derived_temporal, TEMPORAL_COMPONENT], false),
+    ] {
+        let wkt = format!(r#"COMPOUNDCRS["c",{}]"#, components.join(","));
+        match Crs::from_wkt(&wkt) {
+            Ok(Crs::Compound(compound)) => {
+                assert!(accepted, "{wkt}");
+                assert_eq!(compound.components.len(), components.len());
+            }
+            Err(Error::InvalidCompoundCrs(_)) => assert!(!accepted, "{wkt}"),
+            other => panic!("{wkt}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn operation_version_is_kept_for_a_transformation_and_dropped_for_a_conversion() {
+    let Crs::Bound(bound) = parse_wkt("bound", BOUND_CRS_WITH_OPERATION_VERSION.wkt2_2019) else {
+        panic!("a BOUNDCRS reads as a BoundCRS");
+    };
+    assert_eq!(
+        bound.transformation.operation_version.as_deref(),
+        Some("v 7")
+    );
+    // projinfo -o WKT2:2019 -q writes no VERSION in a DERIVINGCONVERSION
+    let conversion = DERIVED_ENGINEERING_WKT2.replace(
+        "DERIVINGCONVERSION[\"unknown\",",
+        "DERIVINGCONVERSION[\"unknown\",VERSION[\"v1\"],",
+    );
+    assert_ne!(conversion, DERIVED_ENGINEERING_WKT2);
+    assert_eq!(
+        written(
+            "versioned conversion",
+            &parse_wkt("versioned conversion", &conversion),
+            WktDialect::Wkt2_2019,
+            WktLayout::MultiLine
+        ),
+        projinfo_text(DERIVED_ENGINEERING_WKT2)
+    );
+    let two_versions = conversion.replace("\"v1\"", "\"v1\",\"v2\"");
+    let error = Crs::from_wkt(&two_versions).unwrap_err();
+    assert!(
+        matches!(&error, Error::InvalidWkt(message) if message == "not required number of children in VERSION node"),
+        "{error}"
+    );
+}
+
+#[test]
+fn string_parameter_value_is_written_quoted_in_wkt_and_left_out_of_projjson() {
+    // projinfo -o WKT2:2019 -q --single-line and -o PROJJSON -q of this CRS
+    let wkt = r#"ENGCRS["x",BASEENGCRS["y",EDATUM["z"]],DERIVINGCONVERSION["c",METHOD["m"],PARAMETER["foo","some ""text"""]],CS[vertical,1],AXIS["(h)",up,LENGTHUNIT["metre",1]]]"#;
+    let crs = parse_wkt("string parameter", wkt);
+    assert_eq!(
+        written(
+            "string parameter",
+            &crs,
+            WktDialect::Wkt2_2019,
+            WktLayout::SingleLine
+        ),
+        wkt
+    );
+    let projjson: serde_json::Value = serde_json::from_str(&crs.to_projjson()).unwrap();
+    assert_eq!(
+        projjson["conversion"]["parameters"],
+        serde_json::json!([{"name": "foo"}])
+    );
+}
+
+#[test]
+fn temporal_and_parametric_equivalence_follows_proj() {
+    let temporal = |name: &str, datum: &str, cs_type: &str| {
+        format!(
+            r#"TIMECRS["{name}",TDATUM[{datum}],CS[{cs_type},1],AXIS["(T)",future,TIMEUNIT["day",86400]]]"#
+        )
+    };
+    let derived_temporal = |offset: u32| {
+        format!(
+            r#"TIMECRS["a",BASETIMECRS["b",TDATUM["d",TIMEORIGIN[2000]]],DERIVINGCONVERSION["shift",METHOD["Time offset"],PARAMETER["offset",{offset},TIMEUNIT["day",86400]]],CS[TemporalCount,1],AXIS["(T)",future,TIMEUNIT["day",86400]]]"#
+        )
+    };
+    let parametric = |datum: &str| {
+        format!(
+            r#"PARAMETRICCRS["a",PDATUM[{datum}],CS[parametric,1],AXIS["p (p)",up,PARAMETRICUNIT["HectoPascal",100]]]"#
+        )
+    };
+    let days_since_2000 = temporal("a", r#""d",TIMEORIGIN[2000]"#, "TemporalCount");
+    // proj_is_equivalent_to_with_ctx under PJ_COMP_STRICT and PJ_COMP_EQUIVALENT
+    for (first, second, strict, equivalent) in [
+        (
+            days_since_2000.clone(),
+            temporal("A", r#""D",TIMEORIGIN[2000]"#, "TemporalCount"),
+            true,
+            true,
+        ),
+        (
+            days_since_2000.clone(),
+            temporal("other", r#""d",TIMEORIGIN[2000]"#, "TemporalCount"),
+            false,
+            true,
+        ),
+        (
+            days_since_2000.clone(),
+            temporal("a", r#""d",TIMEORIGIN[2001]"#, "TemporalCount"),
+            false,
+            false,
+        ),
+        (
+            days_since_2000.clone(),
+            temporal(
+                "a",
+                r#""d",CALENDAR["Julian"],TIMEORIGIN[2000]"#,
+                "TemporalCount",
+            ),
+            false,
+            false,
+        ),
+        (
+            days_since_2000.clone(),
+            temporal("a", r#""d",TIMEORIGIN[2000]"#, "TemporalMeasure"),
+            false,
+            false,
+        ),
+        (days_since_2000.clone(), derived_temporal(5), true, true),
+        (derived_temporal(5), days_since_2000, false, false),
+        (derived_temporal(5), derived_temporal(5), true, true),
+        (derived_temporal(5), derived_temporal(6), false, false),
+        (
+            parametric(r#""unknown""#),
+            parametric(r#""unnamed",ANCHOR["z"]"#),
+            false,
+            true,
+        ),
+        (
+            parametric(r#""d",ANCHOR["y"]"#),
+            parametric(r#""d",ANCHOR["z"]"#),
+            false,
+            true,
+        ),
+    ] {
+        let first_crs = parse_wkt(&first, &first);
+        let second_crs = parse_wkt(&second, &second);
+        for (criterion, expected) in [
+            (Criterion::Strict, strict),
+            (Criterion::Equivalent, equivalent),
+        ] {
+            assert_eq!(
+                first_crs.is_equivalent_to(&second_crs, criterion),
+                expected,
+                "{criterion:?}: {first} {second}"
+            );
+        }
     }
 }
 

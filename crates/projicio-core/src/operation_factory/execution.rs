@@ -276,7 +276,12 @@ fn geographic_axes(crs: &Crs) -> Result<GeographicAxes, NotExecutable> {
         | Crs::Engineering(_)
         | Crs::DerivedProjected(_)
         | Crs::DerivedGeodetic(_)
-        | Crs::DerivedVertical(_) => {
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => {
             return Err(NotExecutable::unported(format!(
                 "{} is not a geographic CRS",
                 crs.name()
@@ -375,9 +380,17 @@ fn crs_coordinates(crs: &Crs) -> Result<CrsCoordinates, NotExecutable> {
         Crs::DerivedProjected(derived) => Ok(CrsCoordinates::Planar(planar_axes(
             derived.coordinate_system.axes(),
         ))),
-        Crs::Vertical(_) | Crs::Engineering(_) | Crs::DerivedVertical(_) => Err(
-            NotExecutable::unported(format!("{} is not a geodetic or projected CRS", crs.name())),
-        ),
+        Crs::Vertical(_)
+        | Crs::Engineering(_)
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => Err(NotExecutable::unported(format!(
+            "{} is not a geodetic or projected CRS",
+            crs.name()
+        ))),
     }
 }
 
@@ -1351,7 +1364,9 @@ fn si_parameters(parameter_values: &[OperationParameterValue]) -> Vec<(u32, f64)
                 let code = u32::try_from(parameter_value.parameter.epsg_code()).ok()?;
                 Some((code, measure.si_value()))
             }
-            ParameterValue::Integer(_) | ParameterValue::Filename(_) => None,
+            ParameterValue::Integer(_) | ParameterValue::Filename(_) | ParameterValue::Text(_) => {
+                None
+            }
         })
         .collect()
 }
@@ -1365,7 +1380,9 @@ fn parameter_measure(
         .filter(|parameter_value| parameter_value.parameter.epsg_code() == code)
         .find_map(|parameter_value| match &parameter_value.value {
             ParameterValue::Measure(measure) => Some(measure),
-            ParameterValue::Integer(_) | ParameterValue::Filename(_) => None,
+            ParameterValue::Integer(_) | ParameterValue::Filename(_) | ParameterValue::Text(_) => {
+                None
+            }
         })
         .ok_or_else(|| NotExecutable::unported(format!("EPSG parameter {code} is missing")))
 }
@@ -1384,7 +1401,9 @@ fn grid_files(parameter_values: &[OperationParameterValue]) -> Vec<(i32, &str)> 
             ParameterValue::Filename(file_name) => {
                 Some((parameter_value.parameter.epsg_code(), file_name.as_str()))
             }
-            ParameterValue::Measure(_) | ParameterValue::Integer(_) => None,
+            ParameterValue::Measure(_) | ParameterValue::Integer(_) | ParameterValue::Text(_) => {
+                None
+            }
         })
         .collect()
 }
@@ -1734,7 +1753,9 @@ fn parameter_measure_named<'a>(
         .filter(|parameter_value| is_equivalent_name(&parameter_value.parameter.name, name))
         .find_map(|parameter_value| match &parameter_value.value {
             ParameterValue::Measure(measure) => Some(measure),
-            ParameterValue::Integer(_) | ParameterValue::Filename(_) => None,
+            ParameterValue::Integer(_) | ParameterValue::Filename(_) | ParameterValue::Text(_) => {
+                None
+            }
         })
         .ok_or_else(|| NotExecutable::unported(format!("parameter {name} is missing")))
 }
@@ -1792,7 +1813,12 @@ fn conversion_source_end(crs: &Crs) -> Result<ConversionEnd, NotExecutable> {
         | Crs::Engineering(_)
         | Crs::DerivedProjected(_)
         | Crs::DerivedGeodetic(_)
-        | Crs::DerivedVertical(_) => Ok(ConversionEnd::Planar(UNCHANGED_PLANAR_AXES)),
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => Ok(ConversionEnd::Planar(UNCHANGED_PLANAR_AXES)),
     }
 }
 
@@ -1818,7 +1844,12 @@ fn conversion_target_end(crs: &Crs) -> Result<ConversionEnd, NotExecutable> {
         | Crs::Vertical(_)
         | Crs::Engineering(_)
         | Crs::DerivedGeodetic(_)
-        | Crs::DerivedVertical(_) => Ok(ConversionEnd::Planar(UNCHANGED_PLANAR_AXES)),
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => Ok(ConversionEnd::Planar(UNCHANGED_PLANAR_AXES)),
     }
 }
 
@@ -1852,7 +1883,12 @@ fn conversion_target_datum(crs: &Crs) -> Option<ConversionTargetDatum<'_>> {
         | Crs::Vertical(_)
         | Crs::Engineering(_)
         | Crs::DerivedProjected(_)
-        | Crs::DerivedVertical(_) => None,
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => None,
     }
 }
 
@@ -2332,7 +2368,9 @@ fn general_shift_file(transformation: &Transformation) -> Option<GeneralShiftFil
             .filter(|parameter_value| matches(parameter_value))
             .find_map(|parameter_value| match &parameter_value.value {
                 ParameterValue::Filename(file_name) => Some(file_name.as_str()),
-                ParameterValue::Measure(_) | ParameterValue::Integer(_) => None,
+                ParameterValue::Measure(_)
+                | ParameterValue::Integer(_)
+                | ParameterValue::Text(_) => None,
             })
     };
     let height_difference_file = file_of(&|parameter_value| {
@@ -3292,7 +3330,12 @@ impl GeographicToCrs {
                     crs.name()
                 )));
             }
-            Crs::Engineering(_) => {
+            Crs::Engineering(_)
+            | Crs::Temporal(_)
+            | Crs::Parametric(_)
+            | Crs::DerivedEngineering(_)
+            | Crs::DerivedTemporal(_)
+            | Crs::DerivedParametric(_) => {
                 return Err(NotExecutable::unported(format!(
                     "{} is not a geodetic or projected CRS",
                     crs.name()

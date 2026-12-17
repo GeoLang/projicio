@@ -432,6 +432,37 @@ fn codeless_projected_crs_reads_its_base_crs_in_longitude_latitude_order() {
 }
 
 #[test]
+fn temporal_crs_has_no_geokeys_and_a_compound_crs_writes_its_geographic_crs_as_gdal_does() {
+    for wkt in [
+        include_str!("data/wkt/wkt2_2019/temporal_crs_count.wkt"),
+        include_str!("data/wkt/wkt2_2019/parametric_crs.wkt"),
+        include_str!("data/wkt/wkt2_2019/derived_temporal_crs.wkt"),
+        include_str!("data/wkt/wkt2_2019/derived_parametric_crs.wkt"),
+        include_str!("data/wkt/wkt2_2019/derived_engineering_crs.wkt"),
+    ] {
+        assert_eq!(Crs::from_wkt(wkt).unwrap().to_geokeys().unwrap(), None);
+    }
+    let compound = Crs::from_wkt(include_str!(
+        "data/wkt/wkt2_2019/compound_crs_spatio_temporal.wkt"
+    ))
+    .unwrap();
+    // the GeoKeyDirectory of a GTiff GDAL 3.13.3 writes with this CRS, without GTRasterTypeGeoKey
+    assert_eq!(
+        compound.to_geokeys().unwrap().unwrap().keys,
+        [
+            short(1024, 2),
+            ascii(1026, "2D GPS position with civil time in ISO 8601 format"),
+            short(2048, 32767),
+            short(2050, 32767),
+            short(2054, 9102),
+            short(2056, 32767),
+            double(2057, 6378137.0),
+            double(2059, 298.257223563),
+        ]
+    );
+}
+
+#[test]
 fn empty_directory_is_refused() {
     assert!(Crs::from_geokeys(&GeoKeyDirectory::default()).is_err());
 }

@@ -1,0 +1,6 @@
+PARAMETRICCRS["WMO standard atmosphere layer 0",
+    PDATUM["Mean Sea Level",
+        ANCHOR["1013.25 hPa at 15°C"]],
+    CS[parametric,1],
+        AXIS["pressure (hPa)",up,
+            PARAMETRICUNIT["HectoPascal",100]]]

@@ -626,7 +626,7 @@ pub(in crate::iso19111) fn parameter_measure(
     // SingleOperation::parameterValueMeasure(epsg_code)
     match parameter_value_by_code(values, code)? {
         ParameterValue::Measure(measure) => Some(measure),
-        ParameterValue::Integer(_) | ParameterValue::Filename(_) => None,
+        ParameterValue::Integer(_) | ParameterValue::Filename(_) | ParameterValue::Text(_) => None,
     }
 }
 

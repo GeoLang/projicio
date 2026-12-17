@@ -69,6 +69,15 @@ All notable changes to this project will be documented in this file.
 - 2026-12-17: EPSG's deprecated coordinate operations build and run from their code, such as
   EPSG:1087, where they raised. The operation search never lists them, as in PROJ. Registry format
   version 17, with the new section `SECTION_DEPRECATED_OPERATION`.
+- 2026-12-17: Temporal, parametric, derived engineering, derived temporal and derived parametric CRSs
+  read from and write to WKT2 and PROJJSON, alone and in a compound CRS, where they raised. `Crs`
+  has a variant for each, and a derived engineering CRS converts to and from its base CRS.
+- 2026-12-17: WKT reads an operation's VERSION, kept as `Transformation::operation_version` and
+  written back in an ABRIDGEDTRANSFORMATION, and a quoted parameter value, as
+  `ParameterValue::Text`. Both raised.
+- 2026-12-17: WKT writes a TIMEEXTENT date without quotes when it starts with a digit and has no
+  space, as PROJ does, where `2013-W02` was quoted. Engineering datums named `unknown` and
+  `unnamed` are equivalent.
 - 2026-12-16: The guide lists every case where projicio differs from PROJ 9.9.0, under "Differences
   from PROJ".
 

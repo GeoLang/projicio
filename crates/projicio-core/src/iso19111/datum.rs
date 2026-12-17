@@ -10,6 +10,7 @@ use super::authority_factory::{create_ellipsoid_of, object_code};
 use super::common::{
     DEFAULT_MAX_RELATIVE_ERROR, Measure, ObjectDomain, UnitOfMeasure, names_are_equivalent,
 };
+use super::crs::Criterion;
 use super::identify::{NameSearch, NameTable, objects_named};
 use super::metadata::{EPSG, Identifier, is_equivalent_name};
 use super::wkt::{
@@ -649,10 +650,74 @@ impl EngineeringDatum {
 
     pub fn is_equivalent_to(&self, other: &Self) -> bool {
         // EngineeringDatum::_isEquivalentTo
-        (self.is_unknown() && other.is_unknown()) || is_equivalent_name(&self.name, &other.name)
+        (self.is_unknown() && other.is_unknown()) || names_are_equivalent(&self.name, &other.name)
     }
 
     pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
         self.name.eq_ignore_ascii_case(&other.name) && self.anchor == other.anchor
+    }
+}
+
+pub trait SingleCrsDatum {
+    fn is_equivalent_by(&self, other: &Self, criterion: Criterion) -> bool;
+}
+
+impl SingleCrsDatum for EngineeringDatum {
+    fn is_equivalent_by(&self, other: &Self, criterion: Criterion) -> bool {
+        match criterion {
+            Criterion::Strict => self.is_strictly_equivalent_to(other),
+            Criterion::Equivalent | Criterion::EquivalentExceptAxisOrderGeogcrs => {
+                self.is_equivalent_to(other)
+            }
+        }
+    }
+}
+
+// datum.cpp TemporalDatum::CALENDAR_PROLEPTIC_GREGORIAN
+pub(crate) const PROLEPTIC_GREGORIAN_CALENDAR: &str = "proleptic Gregorian";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TemporalDatum {
+    pub name: String,
+    pub identifiers: Vec<Identifier>,
+    pub remarks: String,
+    pub domains: Vec<ObjectDomain>,
+    pub calendar: String,
+    pub temporal_origin: Option<String>,
+}
+
+fn names_are_equivalent_by(name: &str, other_name: &str, criterion: Criterion) -> bool {
+    // IdentifiedObject::_isEquivalentTo
+    match criterion {
+        Criterion::Strict => name.eq_ignore_ascii_case(other_name),
+        Criterion::Equivalent | Criterion::EquivalentExceptAxisOrderGeogcrs => {
+            names_are_equivalent(name, other_name)
+        }
+    }
+}
+
+impl SingleCrsDatum for TemporalDatum {
+    fn is_equivalent_by(&self, other: &Self, criterion: Criterion) -> bool {
+        // TemporalDatum::_isEquivalentTo
+        names_are_equivalent_by(&self.name, &other.name, criterion)
+            && self.temporal_origin == other.temporal_origin
+            && self.calendar == other.calendar
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParametricDatum {
+    pub name: String,
+    pub identifiers: Vec<Identifier>,
+    pub remarks: String,
+    pub domains: Vec<ObjectDomain>,
+    pub anchor: Option<String>,
+}
+
+impl SingleCrsDatum for ParametricDatum {
+    fn is_equivalent_by(&self, other: &Self, criterion: Criterion) -> bool {
+        // ParametricDatum::_isEquivalentTo, where Datum::_isEquivalentTo compares anchors under STRICT
+        names_are_equivalent_by(&self.name, &other.name, criterion)
+            && (criterion != Criterion::Strict || self.anchor == other.anchor)
     }
 }

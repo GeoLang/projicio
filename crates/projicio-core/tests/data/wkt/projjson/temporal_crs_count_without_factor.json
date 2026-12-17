@@ -1,0 +1,25 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "TemporalCRS",
+  "name": "Calendar hours from 1979-12-29",
+  "datum": {
+    "name": "29 December 1979",
+    "calendar": "proleptic Gregorian",
+    "time_origin": "1979-12-29T00Z"
+  },
+  "coordinate_system": {
+    "subtype": "TemporalCount",
+    "axis": [
+      {
+        "name": "Time",
+        "abbreviation": "",
+        "direction": "future",
+        "unit": {
+          "type": "TimeUnit",
+          "name": "hour",
+          "conversion_factor": 0
+        }
+      }
+    ]
+  }
+}

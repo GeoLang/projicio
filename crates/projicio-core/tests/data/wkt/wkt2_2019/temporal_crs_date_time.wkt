@@ -1,0 +1,6 @@
+TIMECRS["Temporal CRS",
+    TDATUM["Gregorian calendar",
+        CALENDAR["proleptic Gregorian"],
+        TIMEORIGIN[0000-01-01]],
+    CS[TemporalDateTime,1],
+        AXIS["time (T)",future]]

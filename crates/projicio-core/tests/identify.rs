@@ -417,6 +417,25 @@ fn compound_crs_with_an_engineering_component_is_found_through_its_vertical_crs_
 }
 
 #[test]
+fn temporal_parametric_and_derived_engineering_crs_match_no_registered_crs() {
+    // projinfo --identify -q -o WKT2_2019 "$(cat <file>)" prints "Identification match count: 0"
+    for wkt in [
+        include_str!("data/wkt/wkt2_2019/temporal_crs_count.wkt"),
+        include_str!("data/wkt/wkt2_2019/parametric_crs.wkt"),
+        include_str!("data/wkt/wkt2_2019/derived_temporal_crs.wkt"),
+        include_str!("data/wkt/wkt2_2019/derived_parametric_crs.wkt"),
+        include_str!("data/wkt/wkt2_2019/derived_engineering_crs.wkt"),
+        include_str!("data/wkt/wkt2_2019/compound_crs_spatio_temporal.wkt"),
+    ] {
+        let matches = Crs::from_wkt(wkt)
+            .unwrap()
+            .identify_in(OperationAuthority::Any)
+            .unwrap();
+        assert!(matches.is_empty(), "{wkt}: {}", matches.len());
+    }
+}
+
+#[test]
 fn compound_crs_with_a_bound_vertical_component_is_found_through_its_horizontal_crs_at_25() {
     let (matches, projinfo) = projinfo_identified("wgs84_plus_egm96_height_with_geoid_grid");
     assert_eq!(matches, projinfo);

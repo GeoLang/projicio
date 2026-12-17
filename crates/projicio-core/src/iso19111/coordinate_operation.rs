@@ -486,7 +486,9 @@ impl CoordinateOperation {
             .iter()
             .filter_map(|parameter_value| match &parameter_value.value {
                 ParameterValue::Filename(file_name) => Some(file_name.as_str()),
-                ParameterValue::Measure(_) | ParameterValue::Integer(_) => None,
+                ParameterValue::Measure(_)
+                | ParameterValue::Integer(_)
+                | ParameterValue::Text(_) => None,
             })
             .collect()
     }
@@ -517,7 +519,12 @@ fn crs_qualifier(crs: &Crs) -> &'static str {
         | Crs::Compound(_)
         | Crs::Engineering(_)
         | Crs::DerivedProjected(_)
-        | Crs::DerivedVertical(_) => "",
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => "",
     }
 }
 
@@ -772,7 +779,9 @@ fn parameter_measure(parameter_values: &[OperationParameterValue], code: i32) ->
         .find(|parameter_value| parameter_value.parameter.epsg_code() == code)
         .and_then(|parameter_value| match &parameter_value.value {
             ParameterValue::Measure(measure) => Some(measure),
-            ParameterValue::Integer(_) | ParameterValue::Filename(_) => None,
+            ParameterValue::Integer(_) | ParameterValue::Filename(_) | ParameterValue::Text(_) => {
+                None
+            }
         })
 }
 
@@ -892,6 +901,7 @@ impl Transformation {
                     self.accuracies.clone()
                 },
                 is_inverse_transformation: false,
+                operation_version: None,
             },
             None => Transformation {
                 name,
@@ -905,6 +915,7 @@ impl Transformation {
                 parameter_values: self.parameter_values.clone(),
                 accuracies: self.accuracies.clone(),
                 is_inverse_transformation: !self.is_inverse_transformation,
+                operation_version: None,
             },
         };
         Ok(inverse)

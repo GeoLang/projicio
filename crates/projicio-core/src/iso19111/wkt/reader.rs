@@ -44,18 +44,20 @@ use crate::iso19111::authority_factory::{
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, GeodeticCs,
-    Meridian, OrdinalCs, RangeMeaning, SphericalCs, VerticalCs,
+    Meridian, OrdinalCs, ParametricCs, RangeMeaning, SphericalCs, TemporalCs, TemporalCsType,
+    VerticalCs,
 };
 use crate::iso19111::crs::{
     BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticCrs, DerivedGeographicCrs,
-    DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs, GeodeticCrs,
-    GeographicCrs, GeoidModel, ProjectedCrs, VerticalCrs, Wkt1CompoundForm,
+    DerivedProjectedCrs, DerivedSingleBaseCrs, DerivedSingleCrs, DerivedVerticalCrs,
+    EngineeringCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, GeoidModel, ProjectedCrs,
+    SingleCrs, VerticalCrs, Wkt1CompoundForm,
 };
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, EARTH, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
-    GeodeticReferenceFrame, PrimeMeridian, UNKNOWN_ENGINEERING_DATUM, VerticalDatum,
-    VerticalReferenceFrame, WKT1_GEOID_MODEL_DERIVED, ensemble_name_to_non_ensemble_name,
-    guess_body_name,
+    GeodeticReferenceFrame, PROLEPTIC_GREGORIAN_CALENDAR, ParametricDatum, PrimeMeridian,
+    TemporalDatum, UNKNOWN_ENGINEERING_DATUM, VerticalDatum, VerticalReferenceFrame,
+    WKT1_GEOID_MODEL_DERIVED, ensemble_name_to_non_ensemble_name, guess_body_name,
 };
 use crate::iso19111::identify::{
     EPSG_NAME_SEARCH, NameTable, objects_named, registered_ensemble_code_named,
@@ -119,6 +121,14 @@ pub(in crate::iso19111) fn grad() -> UnitOfMeasure {
         unit_type: UnitType::Angular,
         code_space: EPSG.to_string(),
         code: "9105".to_string(),
+    }
+}
+
+fn unknown_unit(unit_type: UnitType) -> UnitOfMeasure {
+    UnitOfMeasure {
+        name: "unknown".to_string(),
+        unit_type,
+        ..UnitOfMeasure::none()
     }
 }
 
@@ -442,6 +452,7 @@ struct Properties {
     remarks: String,
     domains: Vec<ObjectDomain>,
     deprecated: bool,
+    operation_version: Option<String>,
 }
 
 impl Properties {
@@ -454,6 +465,42 @@ impl Properties {
         Ok((self.name, self.identifiers))
     }
 }
+
+struct SingleCrsGrammar<Datum, Cs> {
+    base_keyword: &'static str,
+    datum_keywords: [&'static str; 2],
+    build_datum: fn(&mut Parser, &WktNode) -> Result<Datum, Error>,
+    coordinate_system_of_type: fn(CoordinateSystem) -> Result<Cs, Error>,
+}
+
+const ENGINEERING_CRS: SingleCrsGrammar<EngineeringDatum, CoordinateSystem> = SingleCrsGrammar {
+    base_keyword: "BASEENGCRS",
+    datum_keywords: ["EDATUM", "ENGINEERINGDATUM"],
+    build_datum: Parser::build_engineering_datum,
+    coordinate_system_of_type: Ok,
+};
+
+const TEMPORAL_CRS: SingleCrsGrammar<TemporalDatum, TemporalCs> = SingleCrsGrammar {
+    base_keyword: "BASETIMECRS",
+    datum_keywords: ["TDATUM", "TIMEDATUM"],
+    build_datum: Parser::build_temporal_datum,
+    coordinate_system_of_type: |coordinate_system| {
+        coordinate_system
+            .into_temporal()
+            .ok_or_else(|| parse_error("CS node is not of type temporal"))
+    },
+};
+
+const PARAMETRIC_CRS: SingleCrsGrammar<ParametricDatum, ParametricCs> = SingleCrsGrammar {
+    base_keyword: "BASEPARAMCRS",
+    datum_keywords: ["PDATUM", "PARAMETRICDATUM"],
+    build_datum: Parser::build_parametric_datum,
+    coordinate_system_of_type: |coordinate_system| {
+        coordinate_system
+            .into_parametric()
+            .ok_or_else(|| parse_error("CS node is not of type parametric"))
+    },
+};
 
 struct Parser {
     esri_style: bool,
@@ -525,11 +572,14 @@ impl Parser {
             return Ok(Some(Crs::Bound(self.build_bound_crs(node)?)));
         }
         if is_keyword(name, &["TIMECRS"]) {
-            return Err(unsupported(
-                if node.look_for_child(&["BASETIMECRS"]).is_some() {
-                    "DerivedTemporalCRS"
-                } else {
-                    "TemporalCRS"
+            return Ok(Some(
+                match node.look_for_child(&[TEMPORAL_CRS.base_keyword]) {
+                    Some(base_node) => Crs::DerivedTemporal(self.build_derived_single_crs(
+                        node,
+                        base_node,
+                        &TEMPORAL_CRS,
+                    )?),
+                    None => Crs::Temporal(self.build_single_crs(node, &TEMPORAL_CRS)?),
                 },
             ));
         }
@@ -539,10 +589,16 @@ impl Parser {
             )));
         }
         if is_keyword(name, &["ENGCRS", "ENGINEERINGCRS"]) {
-            if node.look_for_child(&["BASEENGCRS"]).is_some() {
-                return Err(unsupported("DerivedEngineeringCRS"));
-            }
-            return Ok(Some(Crs::Engineering(self.build_engineering_crs(node)?)));
+            return Ok(Some(
+                match node.look_for_child(&[ENGINEERING_CRS.base_keyword]) {
+                    Some(base_node) => Crs::DerivedEngineering(self.build_derived_single_crs(
+                        node,
+                        base_node,
+                        &ENGINEERING_CRS,
+                    )?),
+                    None => Crs::Engineering(self.build_single_crs(node, &ENGINEERING_CRS)?),
+                },
+            ));
         }
         if is_keyword(name, &["LOCAL_CS"]) {
             return Ok(Some(Crs::Engineering(
@@ -550,11 +606,14 @@ impl Parser {
             )));
         }
         if is_keyword(name, &["PARAMETRICCRS"]) {
-            return Err(unsupported(
-                if node.look_for_child(&["BASEPARAMCRS"]).is_some() {
-                    "DerivedParametricCRS"
-                } else {
-                    "ParametricCRS"
+            return Ok(Some(
+                match node.look_for_child(&[PARAMETRIC_CRS.base_keyword]) {
+                    Some(base_node) => Crs::DerivedParametric(self.build_derived_single_crs(
+                        node,
+                        base_node,
+                        &PARAMETRIC_CRS,
+                    )?),
+                    None => Crs::Parametric(self.build_single_crs(node, &PARAMETRIC_CRS)?),
                 },
             ));
         }
@@ -916,24 +975,86 @@ impl Parser {
         })
     }
 
-    fn build_engineering_crs(&mut self, node: &WktNode) -> Result<EngineeringCrs, Error> {
-        // WKTParser::Private::buildEngineeringCRS
-        let datum_node = node
-            .look_for_child(&["EDATUM", "ENGINEERINGDATUM"])
-            .ok_or_else(|| parse_error("Missing EDATUM / ENGINEERINGDATUM node"))?;
-        let cs_node = node.look_for_child(&["CS"]);
-        if cs_node.is_none() {
-            return Err(parse_error("missing CS node"));
-        }
-        let coordinate_system = self.build_cs(cs_node, node, &UnitOfMeasure::none())?;
+    fn build_temporal_datum(&mut self, node: &WktNode) -> Result<TemporalDatum, Error> {
+        // WKTParser::Private::buildTemporalDatum
+        let single_child_text = |keyword: &str| {
+            node.look_for_child(&[keyword])
+                .filter(|child| child.children.len() == 1)
+                .map(|child| strip_quotes(&child.children[0].value).to_string())
+        };
         let properties = self.build_properties(node, true)?;
-        Ok(EngineeringCrs {
+        Ok(TemporalDatum {
             name: properties.name,
             identifiers: properties.identifiers,
             remarks: properties.remarks,
             domains: properties.domains,
-            datum: self.build_engineering_datum(datum_node)?,
-            coordinate_system,
+            calendar: single_child_text("CALENDAR")
+                .unwrap_or_else(|| PROLEPTIC_GREGORIAN_CALENDAR.to_string()),
+            temporal_origin: single_child_text("TIMEORIGIN").filter(|origin| !origin.is_empty()),
+        })
+    }
+
+    fn build_parametric_datum(&mut self, node: &WktNode) -> Result<ParametricDatum, Error> {
+        // WKTParser::Private::buildParametricDatum
+        let properties = self.build_properties(node, true)?;
+        Ok(ParametricDatum {
+            name: properties.name,
+            identifiers: properties.identifiers,
+            remarks: properties.remarks,
+            domains: properties.domains,
+            anchor: anchor_of(node),
+        })
+    }
+
+    fn build_single_crs<Datum, Cs>(
+        &mut self,
+        node: &WktNode,
+        grammar: &SingleCrsGrammar<Datum, Cs>,
+    ) -> Result<SingleCrs<Datum, Cs>, Error> {
+        // WKTParser::Private::buildEngineeringCRS, buildTemporalCRS and buildParametricCRS
+        let datum_node = node
+            .look_for_child(&grammar.datum_keywords)
+            .ok_or_else(|| {
+                parse_error(format!(
+                    "Missing {} node",
+                    grammar.datum_keywords.join(" / ")
+                ))
+            })?;
+        let cs_node = node.look_for_child(&["CS"]);
+        if cs_node.is_none() && !node.value.eq_ignore_ascii_case(grammar.base_keyword) {
+            return Err(parse_error("missing CS node"));
+        }
+        let coordinate_system = self.build_cs(cs_node, node, &UnitOfMeasure::none())?;
+        let properties = self.build_properties(node, true)?;
+        Ok(SingleCrs {
+            name: properties.name,
+            identifiers: properties.identifiers,
+            remarks: properties.remarks,
+            domains: properties.domains,
+            datum: (grammar.build_datum)(self, datum_node)?,
+            coordinate_system: (grammar.coordinate_system_of_type)(coordinate_system)?,
+        })
+    }
+
+    fn build_derived_single_crs<Datum, Cs>(
+        &mut self,
+        node: &WktNode,
+        base_node: &WktNode,
+        grammar: &SingleCrsGrammar<Datum, Cs>,
+    ) -> Result<DerivedSingleCrs<Datum, Cs>, Error> {
+        // WKTParser::Private::buildDerivedEngineeringCRS, buildDerivedTemporalCRS and buildDerivedParametricCRS
+        let base_crs = self.build_single_crs(base_node, grammar)?;
+        let (deriving_conversion, coordinate_system) =
+            self.build_deriving_conversion_and_cs(node)?;
+        let properties = self.build_properties(node, true)?;
+        Ok(DerivedSingleCrs {
+            name: properties.name,
+            identifiers: properties.identifiers,
+            remarks: properties.remarks,
+            domains: properties.domains,
+            base_crs: Box::new(DerivedSingleBaseCrs::Single(base_crs)),
+            deriving_conversion,
+            coordinate_system: (grammar.coordinate_system_of_type)(coordinate_system)?,
         })
     }
 
@@ -1125,15 +1246,25 @@ impl Parser {
             domains.extend(self.build_object_domain(node)?);
         }
 
-        if node.look_for_child(&["VERSION"]).is_some() {
-            return Err(unsupported("operation version"));
-        }
+        let operation_version = match node.look_for_child(&["VERSION"]) {
+            None => None,
+            Some(version) if version.children.len() == 1 => {
+                Some(strip_quotes(&version.children[0].value).to_string())
+            }
+            Some(version) => {
+                return Err(parse_error(format!(
+                    "not required number of children in {} node",
+                    version.value
+                )));
+            }
+        };
         Ok(Properties {
             name,
             identifiers,
             remarks,
             domains,
             deprecated,
+            operation_version,
         })
     }
 
@@ -1918,6 +2049,36 @@ impl Parser {
                 return Ok(CoordinateSystem::Vertical(coordinate_system));
             }
             "vertical".to_string()
+        } else if parent_name.eq_ignore_ascii_case(PARAMETRIC_CRS.base_keyword) {
+            if axis_count == 0 {
+                let mut unit = self.build_unit_in_sub_node(parent, UnitType::Linear)?;
+                if unit.name.is_empty() {
+                    unit = unknown_unit(UnitType::Parametric);
+                }
+                return Ok(CoordinateSystem::Parametric(ParametricCs {
+                    identifiers: Vec::new(),
+                    axes: vec![axis(
+                        "unknown parametric",
+                        "",
+                        AxisDirection::Unspecified,
+                        &unit,
+                    )],
+                }));
+            }
+            "parametric".to_string()
+        } else if parent_name.eq_ignore_ascii_case(TEMPORAL_CRS.base_keyword) {
+            if axis_count == 0 {
+                let mut unit = self.build_unit_in_sub_node(parent, UnitType::Time)?;
+                if unit.name.is_empty() {
+                    unit = unknown_unit(UnitType::Time);
+                }
+                return Ok(CoordinateSystem::Temporal(TemporalCs {
+                    identifiers: Vec::new(),
+                    axes: vec![axis("unknown temporal", "", AxisDirection::Future, &unit)],
+                    temporal_type: TemporalCsType::DateTime,
+                }));
+            }
+            "temporal".to_string()
         } else if parent_name.eq_ignore_ascii_case("LOCAL_CS") {
             match axis_count {
                 0 => {
@@ -2014,20 +2175,37 @@ impl Parser {
                 axes,
             }));
         }
-        if is_keyword(
-            &cs_type,
-            &[
-                "affine",
-                "parametric",
-                "temporal",
-                "TemporalDateTime",
-                "TemporalCount",
-                "TemporalMeasure",
-            ],
-        ) {
+        if cs_type.eq_ignore_ascii_case("parametric") && axis_count == 1 {
+            return Ok(CoordinateSystem::Parametric(ParametricCs {
+                identifiers: Vec::new(),
+                axes,
+            }));
+        }
+        let temporal_type = match cs_type.to_ascii_lowercase().as_str() {
+            "temporal" if parent.look_for_child(&["TIMEUNIT", "UNIT"]).is_none() => {
+                Some(TemporalCsType::DateTime)
+            }
+            "temporal" | "temporalmeasure" => Some(TemporalCsType::Measure),
+            "temporaldatetime" => Some(TemporalCsType::DateTime),
+            "temporalcount" => Some(TemporalCsType::Count),
+            _ => None,
+        };
+        if let Some(temporal_type) = temporal_type.filter(|_| axis_count == 1) {
+            return Ok(CoordinateSystem::Temporal(TemporalCs {
+                identifiers: Vec::new(),
+                axes,
+                temporal_type,
+            }));
+        }
+        if cs_type.eq_ignore_ascii_case("affine") {
             return Err(unsupported(&format!("{cs_type} coordinate system")));
         }
-        if is_keyword(&cs_type, &["ellipsoidal", "Cartesian", "vertical"]) {
+        if temporal_type.is_some()
+            || is_keyword(
+                &cs_type,
+                &["ellipsoidal", "Cartesian", "vertical", "parametric"],
+            )
+        {
             return Err(parse_error(format!(
                 "buildCS: invalid CS axis count for {cs_type}"
             )));
@@ -2187,9 +2365,13 @@ impl Parser {
                     other.wkt2_type()
                 )))
             }
-            other @ (CoordinateSystem::Vertical(_) | CoordinateSystem::Ordinal(_)) => Err(
-                parse_error(format!("unhandled CS type: {}", other.wkt2_type())),
-            ),
+            other @ (CoordinateSystem::Vertical(_)
+            | CoordinateSystem::Ordinal(_)
+            | CoordinateSystem::Temporal(_)
+            | CoordinateSystem::Parametric(_)) => Err(parse_error(format!(
+                "unhandled CS type: {}",
+                other.wkt2_type()
+            ))),
             CoordinateSystem::Cartesian(cartesian) if cartesian.axes.len() != 3 => Err(
                 parse_error("Cartesian CS for a GeodeticCRS should have 3 axis"),
             ),
@@ -2243,7 +2425,11 @@ impl Parser {
                 continue;
             }
             if value_text.starts_with('"') {
-                return Err(unsupported("string parameter values"));
+                parameter_values.push(OperationParameterValue {
+                    parameter: OperationParameter { name, identifiers },
+                    value: ParameterValue::Text(strip_quotes(value_text).to_string()),
+                });
+                continue;
             }
             let unhandled =
                 || parse_error(format!("unhandled parameter value type : {value_text}"));
@@ -2905,7 +3091,9 @@ impl Parser {
             CoordinateSystem::Ellipsoidal(_)
             | CoordinateSystem::Spherical(_)
             | CoordinateSystem::Vertical(_)
-            | CoordinateSystem::Ordinal(_) => None,
+            | CoordinateSystem::Ordinal(_)
+            | CoordinateSystem::Temporal(_)
+            | CoordinateSystem::Parametric(_) => None,
         };
 
         let etrf2000_pl_cs92 = if self.esri_style {
@@ -3117,15 +3305,17 @@ impl Parser {
         )?;
         let transformation_source = bound_crs_transformation_source(&source_crs, &target_crs)
             .map_err(|_| parse_error("Cannot find GeographicCRS or VerticalCRS in sourceCRS"))?;
-        let (transformation_name, transformation_identifiers) = self
-            .build_properties(abridged_node, true)?
-            .without_usage(&abridged_node.value)?;
+        let abridged_properties = self.build_properties(abridged_node, true)?;
+        let operation_version = abridged_properties.operation_version.clone();
+        let (transformation_name, transformation_identifiers) =
+            abridged_properties.without_usage(&abridged_node.value)?;
         let (method_name, method_identifiers) = self
             .build_properties(method_node, true)?
             .without_usage(&method_node.value)?;
         let properties = self.build_properties(node, false)?;
         let transformation = transformation_for_bound_crs(Transformation {
             name: transformation_name,
+            operation_version,
             identifiers: transformation_identifiers,
             source_crs: Arc::new(transformation_source),
             target_crs: Arc::new(target_crs.clone()),
@@ -3293,6 +3483,7 @@ fn properties_named_by_components(components: &[Crs]) -> Properties {
         remarks: String::new(),
         domains: Vec::new(),
         deprecated: false,
+        operation_version: None,
     }
 }
 
@@ -3908,9 +4099,17 @@ fn geodetic_source_of(crs: &Crs) -> Result<Crs, Error> {
             .ok_or_else(|| {
                 parse_error("Cannot find GeodeticCRS in sourceCRS of TOWGS84 transformation")
             }),
-        Crs::Bound(_) | Crs::Vertical(_) | Crs::Engineering(_) | Crs::DerivedVertical(_) => Err(
-            parse_error("Cannot find GeodeticCRS in sourceCRS of TOWGS84 transformation"),
-        ),
+        Crs::Bound(_)
+        | Crs::Vertical(_)
+        | Crs::Engineering(_)
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => Err(parse_error(
+            "Cannot find GeodeticCRS in sourceCRS of TOWGS84 transformation",
+        )),
     }
 }
 
@@ -4068,6 +4267,7 @@ pub(in crate::iso19111) fn bound_crs_from_towgs84(
         interpolation_crs: None,
         accuracies: Vec::new(),
         is_inverse_transformation: false,
+        operation_version: None,
     };
     Ok(BoundCrs {
         name: base.name().to_string(),
@@ -4147,6 +4347,7 @@ pub(in crate::iso19111) fn bound_crs_from_nadgrids(
         interpolation_crs: None,
         accuracies: Vec::new(),
         is_inverse_transformation: false,
+        operation_version: None,
     };
     Ok(BoundCrs {
         name: base.name().to_string(),
@@ -4197,6 +4398,7 @@ pub(in crate::iso19111) fn bound_crs_from_geoid_grids(
             interpolation_crs: None,
             accuracies: Vec::new(),
             is_inverse_transformation: false,
+            operation_version: None,
         },
     }
 }
@@ -4223,7 +4425,7 @@ pub(in crate::iso19111) fn interpolation_crs_from_epsg_code_parameter(
         }
         let code = match parameter_value.value {
             ParameterValue::Integer(code) => code,
-            ParameterValue::Measure(_) | ParameterValue::Filename(_) => 0,
+            ParameterValue::Measure(_) | ParameterValue::Filename(_) | ParameterValue::Text(_) => 0,
         };
         // createGeographicCRS raises for a code that is not a geographic CRS, inside PROJ's try/catch
         match u32::try_from(code).map(create_coordinate_reference_system) {

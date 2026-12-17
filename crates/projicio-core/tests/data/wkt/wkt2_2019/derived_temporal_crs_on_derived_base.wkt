@@ -1,0 +1,12 @@
+TIMECRS["Derived TemporalCRS",
+    BASETIMECRS["Inner",
+        TDATUM["Gregorian calendar",
+            CALENDAR["proleptic Gregorian"],
+            TIMEORIGIN[0000-01-01]]],
+    DERIVINGCONVERSION["unnamed",
+        METHOD["PROJ unimplemented"],
+        PARAMETER["foo",1,
+            LENGTHUNIT["metre",1,
+                ID["EPSG",9001]]]],
+    CS[TemporalDateTime,1],
+        AXIS["time (T)",future]]

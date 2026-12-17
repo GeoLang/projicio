@@ -242,6 +242,11 @@ pub(crate) fn crs_area_of_use(crs: &Crs) -> Option<AreaOfUse> {
         Crs::DerivedGeographic(derived) => &derived.domains,
         Crs::DerivedGeodetic(derived) => &derived.domains,
         Crs::DerivedVertical(derived) => &derived.domains,
+        Crs::Temporal(crs) => &crs.domains,
+        Crs::Parametric(crs) => &crs.domains,
+        Crs::DerivedEngineering(crs) => &crs.domains,
+        Crs::DerivedTemporal(crs) => &crs.domains,
+        Crs::DerivedParametric(crs) => &crs.domains,
         Crs::Bound(bound) => {
             return AreaOfUse::from_domains(&bound.domains)
                 .or_else(|| crs_area_of_use(&bound.source_crs));

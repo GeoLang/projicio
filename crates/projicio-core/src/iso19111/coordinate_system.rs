@@ -381,6 +381,26 @@ pub struct OrdinalCs {
     pub axes: Vec<CoordinateSystemAxis>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TemporalCsType {
+    DateTime,
+    Count,
+    Measure,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TemporalCs {
+    pub identifiers: Vec<Identifier>,
+    pub axes: Vec<CoordinateSystemAxis>,
+    pub temporal_type: TemporalCsType,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParametricCs {
+    pub identifiers: Vec<Identifier>,
+    pub axes: Vec<CoordinateSystemAxis>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum CoordinateSystem {
     Ellipsoidal(EllipsoidalCs),
@@ -388,6 +408,20 @@ pub enum CoordinateSystem {
     Spherical(SphericalCs),
     Vertical(VerticalCs),
     Ordinal(OrdinalCs),
+    Temporal(TemporalCs),
+    Parametric(ParametricCs),
+}
+
+impl From<TemporalCs> for CoordinateSystem {
+    fn from(cs: TemporalCs) -> Self {
+        Self::Temporal(cs)
+    }
+}
+
+impl From<ParametricCs> for CoordinateSystem {
+    fn from(cs: ParametricCs) -> Self {
+        Self::Parametric(cs)
+    }
 }
 
 impl CoordinateSystem {
@@ -398,6 +432,8 @@ impl CoordinateSystem {
             Self::Spherical(cs) => &cs.axes,
             Self::Vertical(cs) => &cs.axes,
             Self::Ordinal(cs) => &cs.axes,
+            Self::Temporal(cs) => &cs.axes,
+            Self::Parametric(cs) => &cs.axes,
         }
     }
 
@@ -408,6 +444,8 @@ impl CoordinateSystem {
             Self::Spherical(cs) => &cs.identifiers,
             Self::Vertical(cs) => &cs.identifiers,
             Self::Ordinal(cs) => &cs.identifiers,
+            Self::Temporal(cs) => &cs.identifiers,
+            Self::Parametric(cs) => &cs.identifiers,
         }
     }
 
@@ -418,6 +456,38 @@ impl CoordinateSystem {
             Self::Spherical(_) => "spherical",
             Self::Vertical(_) => "vertical",
             Self::Ordinal(_) => "ordinal",
+            Self::Temporal(cs) => match cs.temporal_type {
+                TemporalCsType::DateTime => "TemporalDateTime",
+                TemporalCsType::Count => "TemporalCount",
+                TemporalCsType::Measure => "TemporalMeasure",
+            },
+            Self::Parametric(_) => "parametric",
+        }
+    }
+
+    pub fn wkt2_2015_type(&self) -> &'static str {
+        match self {
+            Self::Temporal(_) => "temporal",
+            Self::Ellipsoidal(_)
+            | Self::Cartesian(_)
+            | Self::Spherical(_)
+            | Self::Vertical(_)
+            | Self::Ordinal(_)
+            | Self::Parametric(_) => self.wkt2_type(),
+        }
+    }
+
+    pub(crate) fn into_temporal(self) -> Option<TemporalCs> {
+        match self {
+            Self::Temporal(cs) => Some(cs),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn into_parametric(self) -> Option<ParametricCs> {
+        match self {
+            Self::Parametric(cs) => Some(cs),
+            _ => None,
         }
     }
 

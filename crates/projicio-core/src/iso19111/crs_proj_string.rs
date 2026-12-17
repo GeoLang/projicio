@@ -190,7 +190,12 @@ fn definition_without_type(crs: &Crs) -> Result<String, Error> {
         | Crs::DerivedProjected(_)
         | Crs::DerivedGeographic(_)
         | Crs::DerivedGeodetic(_)
-        | Crs::DerivedVertical(_) => refused(
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => refused(
             ProjErrorCode::InvalidOpWrongSyntax,
             "Object type not exportable to PROJ",
         ),

@@ -2348,7 +2348,14 @@ fn ellipsoids_of<'a>(crs: &'a Crs, ellipsoids: &mut Vec<&'a DatumEllipsoid>) {
                 ellipsoids_of(component, ellipsoids);
             }
         }
-        Crs::Vertical(_) | Crs::Engineering(_) | Crs::DerivedVertical(_) => {}
+        Crs::Vertical(_)
+        | Crs::Engineering(_)
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => {}
     }
 }
 

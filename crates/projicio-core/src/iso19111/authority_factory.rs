@@ -1216,6 +1216,7 @@ fn build_transformation(
         parameter_values,
         accuracies: common.accuracies,
         is_inverse_transformation: false,
+        operation_version: None,
     }
 }
 
@@ -2038,7 +2039,9 @@ fn file_parameter(parameter_values: &[OperationParameterValue], code: i32) -> Op
         .find(|parameter_value| parameter_value.parameter.epsg_code() == code)
         .and_then(|parameter_value| match &parameter_value.value {
             ParameterValue::Filename(file_name) => Some(file_name.as_str()),
-            ParameterValue::Measure(_) | ParameterValue::Integer(_) => None,
+            ParameterValue::Measure(_) | ParameterValue::Integer(_) | ParameterValue::Text(_) => {
+                None
+            }
         })
 }
 
@@ -2083,6 +2086,7 @@ fn derived_transformation(
         parameter_values,
         accuracies: forward.accuracies.clone(),
         is_inverse_transformation: false,
+        operation_version: None,
     }
 }
 
@@ -2105,6 +2109,7 @@ fn derived_reversed_file(
         parameter_values,
         accuracies: forward.accuracies.clone(),
         is_inverse_transformation: false,
+        operation_version: None,
     };
     Ok(KnownInverse {
         operation: reversed.inverse()?,
@@ -2647,7 +2652,12 @@ fn conversion_matches_projected(conversion: &Conversion, crs: &Crs) -> bool {
         | Crs::DerivedProjected(_)
         | Crs::DerivedGeographic(_)
         | Crs::DerivedGeodetic(_)
-        | Crs::DerivedVertical(_) => false,
+        | Crs::DerivedVertical(_)
+        | Crs::Temporal(_)
+        | Crs::Parametric(_)
+        | Crs::DerivedEngineering(_)
+        | Crs::DerivedTemporal(_)
+        | Crs::DerivedParametric(_) => false,
     }
 }
 

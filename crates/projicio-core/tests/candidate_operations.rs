@@ -2635,3 +2635,122 @@ fn projected_crs_on_a_geocentric_base_runs_its_inverse_projection_alone_as_cs2cs
         "{error}"
     );
 }
+
+const AFFINE_SITE_CRS: &str = r#"ENGCRS["Rotated site grid",BASEENGCRS["Site grid",EDATUM["Site datum"]],DERIVINGCONVERSION["rotation",METHOD["Affine parametric transformation",ID["EPSG",9624]],PARAMETER["A0",100,LENGTHUNIT["metre",1],ID["EPSG",8623]],PARAMETER["A1",1,SCALEUNIT["coefficient",1],ID["EPSG",8624]],PARAMETER["A2",0.5,SCALEUNIT["coefficient",1],ID["EPSG",8625]],PARAMETER["B0",200,LENGTHUNIT["metre",1],ID["EPSG",8639]],PARAMETER["B1",-0.5,SCALEUNIT["coefficient",1],ID["EPSG",8640]],PARAMETER["B2",1,SCALEUNIT["coefficient",1],ID["EPSG",8641]]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]"#;
+
+#[test]
+fn derived_engineering_crs_converts_to_and_from_its_base_as_proj() {
+    let derived = Crs::from_wkt(AFFINE_SITE_CRS).unwrap();
+    let base = Crs::from_wkt(
+        r#"ENGCRS["Site grid",EDATUM["Site datum"],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]"#,
+    )
+    .unwrap();
+    // projinfo 9.9.0 -s "<derived>" -t "<base>" -o PROJ --single-line
+    let to_base = only_operation(&derived, &base);
+    assert_eq!(to_base.name(), "Inverse of rotation");
+    assert_eq!(
+        proj_string_text(to_base.operation()).unwrap(),
+        "+proj=pipeline +step +inv +proj=affine +xoff=100 +s11=1 +s12=0.5 +yoff=200 +s21=-0.5 +s22=1"
+    );
+    // echo 1 2 3 | cs2cs 9.9.0 -f %.9f "<derived>" "<base>", and "<base>" "<derived>"
+    assert_within(
+        to_base.convert([1.0, 2.0, 3.0]).unwrap(),
+        [0.0, -198.0, 3.0],
+        METRE_TOLERANCE,
+    );
+    assert_within(
+        only_operation(&base, &derived)
+            .convert([1.0, 2.0, 3.0])
+            .unwrap(),
+        [102.0, 201.5, 3.0],
+        METRE_TOLERANCE,
+    );
+}
+
+#[test]
+fn derived_engineering_crs_to_another_with_its_coordinate_system_runs_both_conversions() {
+    // projinfo 9.9.0 takes the target for the base CRS, and gives "Inverse of rotation" alone
+    let derived = Crs::from_wkt(AFFINE_SITE_CRS).unwrap();
+    let to_itself = only_operation(&derived, &derived);
+    assert_eq!(to_itself.name(), "Inverse of rotation + rotation");
+    assert_within(
+        to_itself.convert([1.0, 2.0, 3.0]).unwrap(),
+        [1.0, 2.0, 3.0],
+        METRE_TOLERANCE,
+    );
+    let shifted =
+        Crs::from_wkt(&AFFINE_SITE_CRS.replace("PARAMETER[\"A0\",100,", "PARAMETER[\"A0\",107,"))
+            .unwrap();
+    assert_within(
+        only_operation(&derived, &shifted)
+            .convert([1.0, 2.0, 3.0])
+            .unwrap(),
+        [8.0, 2.0, 3.0],
+        METRE_TOLERANCE,
+    );
+}
+
+#[test]
+fn conversion_to_a_shared_derived_base_cancels_with_its_inverse_as_projinfo_does() {
+    let derived = |name: &str, value: u32| {
+        let inner: serde_json::Value = serde_json::from_str(include_str!(
+            "data/wkt/projjson/derived_parametric_crs.json"
+        ))
+        .unwrap();
+        let mut outer = inner.clone();
+        outer["base_crs"] = inner;
+        outer["conversion"]["name"] = name.into();
+        outer["conversion"]["parameters"][0]["value"] = value.into();
+        Crs::from_projjson(&outer.to_string()).unwrap()
+    };
+    // projinfo 9.9.0 -s "<first>" -t "<second>" --summary
+    assert_eq!(
+        only_operation(&derived("first", 2), &derived("second", 3)).name(),
+        "Inverse of first + second"
+    );
+}
+
+#[test]
+fn temporal_and_parametric_crs_have_no_operation_and_a_compound_crs_runs_without_them() {
+    let context = OperationContext::new(OperationAuthority::Any);
+    let wgs84 = crs(4326);
+    for file in [
+        "temporal_crs_count.wkt",
+        "parametric_crs.wkt",
+        "derived_temporal_crs.wkt",
+        "derived_parametric_crs.wkt",
+        "derived_engineering_crs.wkt",
+    ] {
+        let source = wkt2_2019_crs(file);
+        // projinfo 9.9.0 -s @<file> -t EPSG:4326 --summary prints "Candidate operations found: 0"
+        for (from, to) in [(&source, &wgs84), (&wgs84, &source)] {
+            assert!(
+                create_operations(from, to, &context).unwrap().is_empty(),
+                "{file}"
+            );
+        }
+    }
+    // projinfo 9.9.0 -s @<file> -t EPSG:4326 --summary
+    assert_eq!(
+        names(
+            &create_operations(
+                &wkt2_2019_crs("compound_crs_spatio_temporal.wkt"),
+                &wgs84,
+                &context
+            )
+            .unwrap()
+        ),
+        ["Inverse of WGS 84 to WGS 84 (G1762)"]
+    );
+    assert_eq!(
+        names(
+            &create_operations(
+                &wkt2_2019_crs("compound_crs_spatio_parametric.wkt"),
+                &wgs84,
+                &context
+            )
+            .unwrap()
+        ),
+        ["Null geographic offset from WGS 84 to WGS 84"]
+    );
+}

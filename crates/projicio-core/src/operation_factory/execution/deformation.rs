@@ -142,7 +142,9 @@ pub(super) fn file_parameter<'a>(
         .filter(|parameter_value| parameter_value.parameter.epsg_code() == code)
         .find_map(|parameter_value| match &parameter_value.value {
             ParameterValue::Filename(file_name) => Some(file_name.as_str()),
-            ParameterValue::Measure(_) | ParameterValue::Integer(_) => None,
+            ParameterValue::Measure(_) | ParameterValue::Integer(_) | ParameterValue::Text(_) => {
+                None
+            }
         })
         .ok_or_else(|| {
             NotExecutable::without_proj(format!("{method_name} has no file parameter EPSG:{code}"))
@@ -159,7 +161,9 @@ pub(super) fn parameter_years(
         .filter(|parameter_value| parameter_value.parameter.epsg_code() == code)
         .find_map(|parameter_value| match &parameter_value.value {
             ParameterValue::Measure(measure) => Some(measure.si_value() / SECONDS_PER_YEAR),
-            ParameterValue::Integer(_) | ParameterValue::Filename(_) => None,
+            ParameterValue::Integer(_) | ParameterValue::Filename(_) | ParameterValue::Text(_) => {
+                None
+            }
         })
 }
 

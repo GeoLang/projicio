@@ -1,0 +1,20 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "TemporalCRS",
+  "name": "Temporal CRS",
+  "datum": {
+    "name": "Gregorian calendar",
+    "calendar": "proleptic Gregorian",
+    "time_origin": "0000-01-01"
+  },
+  "coordinate_system": {
+    "subtype": "TemporalDateTime",
+    "axis": [
+      {
+        "name": "Time",
+        "abbreviation": "T",
+        "direction": "future"
+      }
+    ]
+  }
+}

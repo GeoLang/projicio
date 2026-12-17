@@ -35,17 +35,19 @@ use super::{WktDialect, WktLayout};
 use crate::Error;
 use crate::iso19111::common::{ObjectDomain, UnitOfMeasure, UnitType, epsg_code, leading_integer};
 use crate::iso19111::coordinate_system::{
-    AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, Meridian,
+    AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, Meridian,
 };
 use crate::iso19111::crs::{
     BoundCrs, CompoundCrs, Criterion, Crs, DerivedGeodeticBaseCrs, DerivedGeodeticCrs,
-    DerivedGeographicCrs, DerivedProjectedCrs, DerivedVerticalCrs, EngineeringCrs, GeodeticBaseCrs,
-    GeodeticCrs, GeographicCrs, ProjectedCrs, VerticalCrs, Wkt1CompoundForm,
+    DerivedGeographicCrs, DerivedProjectedCrs, DerivedSingleCrs, DerivedVerticalCrs,
+    EngineeringCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, ProjectedCrs, SingleCrs,
+    VerticalCrs, Wkt1CompoundForm,
 };
 use crate::iso19111::crs_proj_string::{crs_export_datum_parameters, projected_unit_parameter};
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EngineeringDatum, EnsembleMember, GeodeticDatum,
-    GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
+    GeodeticReferenceFrame, ParametricDatum, PrimeMeridian, TemporalDatum, VerticalDatum,
+    VerticalReferenceFrame,
 };
 use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameTable, objects_named};
 use crate::iso19111::metadata::{Identifier, authority_and_version, is_equivalent_name};
@@ -105,6 +107,11 @@ fn write_crs(f: &mut Formatter, crs: &Crs) -> Result<(), Error> {
         Crs::Vertical(crs) => write_vertical_crs(f, crs),
         Crs::Compound(crs) => write_compound_crs(f, crs),
         Crs::Engineering(crs) => write_engineering_crs(f, crs),
+        Crs::Temporal(crs) => write_wkt2_single_crs(f, crs, &TEMPORAL_CRS),
+        Crs::Parametric(crs) => write_wkt2_single_crs(f, crs, &PARAMETRIC_CRS),
+        Crs::DerivedEngineering(crs) => write_derived_single_crs(f, crs, &ENGINEERING_CRS),
+        Crs::DerivedTemporal(crs) => write_derived_single_crs(f, crs, &TEMPORAL_CRS),
+        Crs::DerivedParametric(crs) => write_derived_single_crs(f, crs, &PARAMETRIC_CRS),
         Crs::DerivedProjected(crs) => write_derived_projected_crs(f, crs),
         Crs::DerivedGeographic(crs) => write_derived_geographic_crs(f, crs),
         Crs::DerivedGeodetic(crs) => write_derived_geodetic_crs(f, crs),
@@ -167,14 +174,13 @@ fn write_ids(f: &mut Formatter, identifiers: &[Identifier]) {
     }
 }
 
-fn is_iso_8601(text: &str) -> bool {
-    // DateTime::isISO_8601: a date, optionally followed by a time
-    let bytes = text.as_bytes();
-    bytes.len() >= 4
-        && bytes[..4].iter().all(u8::is_ascii_digit)
-        && bytes.iter().all(|byte| {
-            byte.is_ascii_digit() || matches!(byte, b'-' | b':' | b'T' | b'Z' | b'.' | b'+')
-        })
+fn write_date_time(f: &mut Formatter, text: &str) {
+    // DateTime::isISO_8601 tests the first character and looks for a space
+    if text.starts_with(|ch: char| ch.is_ascii_digit()) && !text.contains(' ') {
+        f.add_raw(text);
+    } else {
+        f.add_quoted_string(text);
+    }
 }
 
 fn write_domain(f: &mut Formatter, domain: &ObjectDomain) {
@@ -214,11 +220,7 @@ fn write_domain(f: &mut Formatter, domain: &ObjectDomain) {
     if let Some(temporal) = &extent.temporal_extent {
         f.start_node("TIMEEXTENT", false);
         for value in [&temporal.start, &temporal.end] {
-            if is_iso_8601(value) {
-                f.add_raw(value);
-            } else {
-                f.add_quoted_string(value);
-            }
+            write_date_time(f, value);
         }
         f.end_node();
     }
@@ -668,6 +670,14 @@ fn write_axis(
     f.end_node();
 }
 
+fn wkt2_type_in_dialect(f: &Formatter, coordinate_system: &CoordinateSystem) -> &'static str {
+    if f.use_2019_keywords {
+        coordinate_system.wkt2_type()
+    } else {
+        coordinate_system.wkt2_2015_type()
+    }
+}
+
 fn write_coordinate_system(f: &mut Formatter, wkt2_type: &str, axes: &[CoordinateSystemAxis]) {
     // CoordinateSystem::_exportToWKT
     if f.output_axis != OutputAxisRule::Yes {
@@ -940,8 +950,8 @@ fn write_value(f: &mut Formatter, value: &ParameterValue) -> Result<(), Error> {
     let wkt2 = f.is_wkt2();
     let measure = match value {
         ParameterValue::Measure(measure) => measure,
-        ParameterValue::Filename(filename) => {
-            f.add_quoted_string(filename);
+        ParameterValue::Filename(text) | ParameterValue::Text(text) => {
+            f.add_quoted_string(text);
             return Ok(());
         }
         ParameterValue::Integer(integer) => {
@@ -1922,27 +1932,64 @@ fn write_derived_vertical_crs(f: &mut Formatter, crs: &DerivedVerticalCrs) -> Re
             },
         );
     }
-    // DerivedCRS::baseExportToWKT
-    f.start_node("VERTCRS", !crs.identifiers.is_empty());
-    f.add_quoted_string(&crs.name);
-    let base = &crs.base_crs;
-    f.start_node(
+    write_derived_crs(
+        f,
+        "VERTCRS",
         "BASEVERTCRS",
-        f.use_2019_keywords && !base.identifiers.is_empty(),
+        &DerivedCrsParts {
+            name: &crs.name,
+            identifiers: &crs.identifiers,
+            remarks: &crs.remarks,
+            domains: &crs.domains,
+            base_name: &crs.base_crs.name,
+            base_identifiers: &crs.base_crs.identifiers,
+            deriving_conversion: &crs.deriving_conversion,
+            coordinate_system_wkt2_type: "vertical",
+            axes: &crs.coordinate_system.axes,
+        },
+        |f| write_vertical_datum(f, &crs.base_crs.datum),
+    )
+}
+
+struct DerivedCrsParts<'a> {
+    name: &'a str,
+    identifiers: &'a [Identifier],
+    remarks: &'a str,
+    domains: &'a [ObjectDomain],
+    base_name: &'a str,
+    base_identifiers: &'a [Identifier],
+    deriving_conversion: &'a Conversion,
+    coordinate_system_wkt2_type: &'a str,
+    axes: &'a [CoordinateSystemAxis],
+}
+
+fn write_derived_crs(
+    f: &mut Formatter,
+    keyword: &str,
+    base_keyword: &str,
+    crs: &DerivedCrsParts,
+    write_base_datum: impl FnOnce(&mut Formatter),
+) -> Result<(), Error> {
+    // DerivedCRS::baseExportToWKT
+    f.start_node(keyword, !crs.identifiers.is_empty());
+    f.add_quoted_string(crs.name);
+    f.start_node(
+        base_keyword,
+        f.use_2019_keywords && !crs.base_identifiers.is_empty(),
     );
-    f.add_quoted_string(&base.name);
-    write_vertical_datum(f, &base.datum);
+    f.add_quoted_string(crs.base_name);
+    write_base_datum(f);
     if f.use_2019_keywords {
-        write_ids(f, &base.identifiers);
+        write_ids(f, crs.base_identifiers);
     }
     f.end_node();
     let context = ConversionContext {
         base_ellipsoid: None,
-        projected_crs_name: &crs.name,
+        projected_crs_name: crs.name,
     };
-    write_deriving_conversion(f, &crs.deriving_conversion, &context)?;
-    write_coordinate_system(f, "vertical", &crs.coordinate_system.axes);
-    write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
+    write_deriving_conversion(f, crs.deriving_conversion, &context)?;
+    write_coordinate_system(f, crs.coordinate_system_wkt2_type, crs.axes);
+    write_usage(f, crs.domains, crs.identifiers, crs.remarks);
     f.end_node();
     Ok(())
 }
@@ -1995,6 +2042,15 @@ fn write_transformation(f: &mut Formatter, transformation: &Transformation) -> R
         !transformation.identifiers.is_empty(),
     );
     f.add_quoted_string(&transformation.name);
+    if let Some(version) = transformation
+        .operation_version
+        .as_deref()
+        .filter(|_| f.use_2019_keywords)
+    {
+        f.start_node("VERSION", false);
+        f.add_quoted_string(version);
+        f.end_node();
+    }
     write_method(f, &transformation.method)?;
     for parameter_value in &transformation.parameter_values {
         write_parameter_value(f, parameter_value, None)?;
@@ -2258,9 +2314,128 @@ fn write_engineering_crs(f: &mut Formatter, crs: &EngineeringCrs) -> Result<(), 
     }
     let old_axis_rule = f.output_axis;
     f.output_axis = OutputAxisRule::Yes;
-    write_coordinate_system(f, crs.coordinate_system.wkt2_type(), axes);
+    let wkt2_type = wkt2_type_in_dialect(f, &crs.coordinate_system);
+    write_coordinate_system(f, wkt2_type, axes);
     f.output_axis = old_axis_rule;
     write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
     f.end_node();
     Ok(())
+}
+
+fn write_temporal_datum(f: &mut Formatter, datum: &TemporalDatum) {
+    // TemporalDatum::_exportToWKT, which writes no identifier
+    f.start_node("TDATUM", !datum.identifiers.is_empty());
+    f.add_quoted_string(&datum.name);
+    if f.use_2019_keywords {
+        f.start_node("CALENDAR", false);
+        f.add_quoted_string(&datum.calendar);
+        f.end_node();
+    }
+    if let Some(origin) = &datum.temporal_origin {
+        f.start_node("TIMEORIGIN", false);
+        write_date_time(f, origin);
+        f.end_node();
+    }
+    f.end_node();
+}
+
+fn write_parametric_datum(f: &mut Formatter, datum: &ParametricDatum) {
+    // ParametricDatum::_exportToWKT, which writes no identifier
+    f.start_node("PDATUM", !datum.identifiers.is_empty());
+    f.add_quoted_string(&datum.name);
+    write_anchor(f, datum.anchor.as_deref());
+    f.end_node();
+}
+
+struct SingleCrsGrammar<Datum> {
+    type_name: &'static str,
+    keyword: &'static str,
+    base_keyword: &'static str,
+    derived_in_wkt2_2019_only: bool,
+    write_datum: fn(&mut Formatter, &Datum),
+}
+
+const ENGINEERING_CRS: SingleCrsGrammar<EngineeringDatum> = SingleCrsGrammar {
+    type_name: "EngineeringCRS",
+    keyword: "ENGCRS",
+    base_keyword: "BASEENGCRS",
+    derived_in_wkt2_2019_only: true,
+    write_datum: write_engineering_datum,
+};
+
+const TEMPORAL_CRS: SingleCrsGrammar<TemporalDatum> = SingleCrsGrammar {
+    type_name: "TemporalCRS",
+    keyword: "TIMECRS",
+    base_keyword: "BASETIMECRS",
+    derived_in_wkt2_2019_only: false,
+    write_datum: write_temporal_datum,
+};
+
+const PARAMETRIC_CRS: SingleCrsGrammar<ParametricDatum> = SingleCrsGrammar {
+    type_name: "ParametricCRS",
+    keyword: "PARAMETRICCRS",
+    base_keyword: "BASEPARAMCRS",
+    derived_in_wkt2_2019_only: false,
+    write_datum: write_parametric_datum,
+};
+
+fn write_wkt2_single_crs<Datum, Cs: Clone + Into<CoordinateSystem>>(
+    f: &mut Formatter,
+    crs: &SingleCrs<Datum, Cs>,
+    grammar: &SingleCrsGrammar<Datum>,
+) -> Result<(), Error> {
+    // TemporalCRS::_exportToWKT and ParametricCRS::_exportToWKT
+    if !f.is_wkt2() {
+        return Err(formatting_error(format!(
+            "{} can only be exported to WKT2",
+            grammar.type_name
+        )));
+    }
+    let coordinate_system: CoordinateSystem = crs.coordinate_system.clone().into();
+    f.start_node(grammar.keyword, !crs.identifiers.is_empty());
+    f.add_quoted_string(&crs.name);
+    (grammar.write_datum)(f, &crs.datum);
+    let wkt2_type = wkt2_type_in_dialect(f, &coordinate_system);
+    write_coordinate_system(f, wkt2_type, coordinate_system.axes());
+    write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
+    f.end_node();
+    Ok(())
+}
+
+fn write_derived_single_crs<Datum, Cs: Clone + Into<CoordinateSystem>>(
+    f: &mut Formatter,
+    crs: &DerivedSingleCrs<Datum, Cs>,
+    grammar: &SingleCrsGrammar<Datum>,
+) -> Result<(), Error> {
+    // DerivedCRSTemplate::_exportToWKT
+    if !f.is_wkt2() || (grammar.derived_in_wkt2_2019_only && !f.use_2019_keywords) {
+        return Err(formatting_error(format!(
+            "Derived{} can only be exported to WKT2{}",
+            grammar.type_name,
+            if grammar.derived_in_wkt2_2019_only {
+                ":2019"
+            } else {
+                ""
+            }
+        )));
+    }
+    let coordinate_system: CoordinateSystem = crs.coordinate_system.clone().into();
+    let wkt2_type = wkt2_type_in_dialect(f, &coordinate_system);
+    write_derived_crs(
+        f,
+        grammar.keyword,
+        grammar.base_keyword,
+        &DerivedCrsParts {
+            name: &crs.name,
+            identifiers: &crs.identifiers,
+            remarks: &crs.remarks,
+            domains: &crs.domains,
+            base_name: crs.base_crs.name(),
+            base_identifiers: crs.base_crs.identifiers(),
+            deriving_conversion: &crs.deriving_conversion,
+            coordinate_system_wkt2_type: wkt2_type,
+            axes: coordinate_system.axes(),
+        },
+        |f| (grammar.write_datum)(f, crs.base_crs.datum()),
+    )
 }

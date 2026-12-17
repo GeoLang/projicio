@@ -420,6 +420,7 @@ the reason.
 | Compound CRS with northing before easting, such as EPSG:2393+6360, to a CRS that keeps its PROJ string | writes `+vunits` on the axisswap step, which ignores it, so a height of 100 feet stays 100 | writes `+vunits` on the projection step, so the height is 30.48 m |
 | Web mercator in a unit PROJ has no name for, to a CRS that keeps its PROJ string | raises "Cannot export Popular Visualisation Pseudo Mercator" | writes the unit as `+to_meter` and converts |
 | `+init=epsg:<code>` of a vertical CRS with another parameter, such as `+init=epsg:5773 +vunits=us-ft` | returns a vertical CRS with an unknown datum | raises |
+| Derived engineering, temporal or parametric CRS to another CRS derived from the same base, with the base's coordinate system | takes the target for the base, so the point gets the first CRS's inverse conversion alone, even to itself | runs the inverse conversion, then the target's |
 
 ### PROJ's gie tests
 
@@ -762,7 +763,14 @@ coordinate system, whose axes have no unit. A vertical CRS whose datum has a PRO
 extension reads as a BoundCRS by that geoid grid, to the geographic CRS of its COMPD_CS in 3D, or
 to EPSG:4979 when there is none or it is not in degrees from Greenwich. It writes back
 as that extension in WKT1 GDAL. WKT1 ESRI leaves the grid out, and raises for a hub not named
-WGS 84, as PROJ does. Other derived CRSs, temporal and parametric CRSs raise. EPSG identifiers give a WKT1 geographic CRS its EPSG axes, ESRI
+WGS 84, as PROJ does. Temporal and parametric CRSs, and derived engineering, temporal and
+parametric CRSs, read from WKT2 and PROJJSON and write to both. WKT1 refuses them, and WKT2:2015
+refuses a derived engineering CRS, as PROJ does. A temporal or parametric CRS is the second
+component of a compound CRS, or a later one, never the first. A compound CRS converts as its other
+components do, and the rest of these CRSs convert only to and from the CRSs they share a base
+with, by a deriving conversion that runs. The VERSION of an ABRIDGEDTRANSFORMATION writes back to
+WKT2:2019, that of a conversion is dropped, and a quoted parameter value writes back to WKT2 and
+has no value in PROJJSON. An affine coordinate system raises. EPSG identifiers give a WKT1 geographic CRS its EPSG axes, ESRI
 names map to and from EPSG names, and a WKT1 datum name takes the name of the first datum
 of any authority in proj.db that PROJ's name search finds.
 

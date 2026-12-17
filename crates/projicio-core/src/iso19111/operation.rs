@@ -103,6 +103,7 @@ pub enum ParameterValue {
     Measure(Measure),
     Integer(i32),
     Filename(String),
+    Text(String),
 }
 
 impl ParameterValue {
@@ -113,6 +114,7 @@ impl ParameterValue {
             }
             (Self::Integer(value), Self::Integer(other_value)) => value == other_value,
             (Self::Filename(name), Self::Filename(other_name)) => name == other_name,
+            (Self::Text(text), Self::Text(other_text)) => text == other_text,
             _ => false,
         }
     }
@@ -124,6 +126,7 @@ impl ParameterValue {
             }
             (Self::Integer(value), Self::Integer(other_value)) => value == other_value,
             (Self::Filename(name), Self::Filename(other_name)) => name == other_name,
+            (Self::Text(text), Self::Text(other_text)) => text == other_text,
             _ => false,
         }
     }
@@ -247,6 +250,7 @@ pub struct Transformation {
     // proj keeps an accuracy as the text proj.db or the input gave
     pub accuracies: Vec<String>,
     pub is_inverse_transformation: bool,
+    pub operation_version: Option<String>,
 }
 
 pub(crate) fn single_operations_are_equivalent(

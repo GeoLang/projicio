@@ -1,0 +1,11 @@
+PARAMETRICCRS["Derived ParametricCRS",
+    BASEPARAMCRS["Parametric CRS",
+        PDATUM["Parametric datum"]],
+    DERIVINGCONVERSION["unknown",
+        METHOD["PROJ unimplemented"],
+        PARAMETER["foo",1,
+            LENGTHUNIT["metre",1,
+                ID["EPSG",9001]]]],
+    CS[parametric,1],
+        AXIS["pressure (hPa)",up,
+            PARAMETRICUNIT["HectoPascal",100]]]

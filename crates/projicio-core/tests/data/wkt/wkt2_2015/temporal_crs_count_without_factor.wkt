@@ -1,0 +1,6 @@
+TIMECRS["Calendar hours from 1979-12-29",
+    TDATUM["29 December 1979",
+        TIMEORIGIN[1979-12-29T00Z]],
+    CS[temporal,1],
+        AXIS["time",future,
+            TIMEUNIT["hour"]]]

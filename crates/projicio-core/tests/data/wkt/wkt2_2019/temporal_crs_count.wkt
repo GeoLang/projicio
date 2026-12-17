@@ -1,0 +1,7 @@
+TIMECRS["GPS milliseconds",
+    TDATUM["GPS time origin",
+        CALENDAR["proleptic Gregorian"],
+        TIMEORIGIN[1980-01-01T00:00:00.0Z]],
+    CS[TemporalCount,1],
+        AXIS["(T)",future,
+            TIMEUNIT["milliseconds (ms)",0.001]]]

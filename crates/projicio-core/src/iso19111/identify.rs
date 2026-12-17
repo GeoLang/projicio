@@ -89,7 +89,12 @@ impl Crs {
             | Self::DerivedProjected(_)
             | Self::DerivedGeographic(_)
             | Self::DerivedGeodetic(_)
-            | Self::DerivedVertical(_) => Ok(Vec::new()),
+            | Self::DerivedVertical(_)
+            | Self::Temporal(_)
+            | Self::Parametric(_)
+            | Self::DerivedEngineering(_)
+            | Self::DerivedTemporal(_)
+            | Self::DerivedParametric(_) => Ok(Vec::new()),
         }
     }
 }
@@ -149,7 +154,12 @@ fn identify_bound(
             | Crs::DerivedProjected(_)
             | Crs::DerivedGeographic(_)
             | Crs::DerivedGeodetic(_)
-            | Crs::DerivedVertical(_) => continue,
+            | Crs::DerivedVertical(_)
+            | Crs::Temporal(_)
+            | Crs::Parametric(_)
+            | Crs::DerivedEngineering(_)
+            | Crs::DerivedTemporal(_)
+            | Crs::DerivedParametric(_) => continue,
         };
         let operations = create_operations(&geodetic, &wgs84, &context)?;
         match operation_matching(&candidate.crs, &operations, &reference)? {

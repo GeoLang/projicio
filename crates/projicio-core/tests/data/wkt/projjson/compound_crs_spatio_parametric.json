@@ -1,0 +1,61 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "CompoundCRS",
+  "name": "ICAO layer 0",
+  "components": [
+    {
+      "type": "GeographicCRS",
+      "name": "WGS 84",
+      "datum": {
+        "type": "DynamicGeodeticReferenceFrame",
+        "name": "World Geodetic System 1984",
+        "frame_reference_epoch": 2005,
+        "ellipsoid": {
+          "name": "WGS 84",
+          "semi_major_axis": 6378137,
+          "inverse_flattening": 298.257223563
+        }
+      },
+      "coordinate_system": {
+        "subtype": "ellipsoidal",
+        "axis": [
+          {
+            "name": "Latitude",
+            "abbreviation": "lat",
+            "direction": "north",
+            "unit": "degree"
+          },
+          {
+            "name": "Longitude",
+            "abbreviation": "lon",
+            "direction": "east",
+            "unit": "degree"
+          }
+        ]
+      }
+    },
+    {
+      "type": "ParametricCRS",
+      "name": "WMO standard atmosphere",
+      "datum": {
+        "name": "Mean Sea Level",
+        "anchor": "Mean Sea Level = 1013.25 hPa"
+      },
+      "coordinate_system": {
+        "subtype": "parametric",
+        "axis": [
+          {
+            "name": "Pressure",
+            "abbreviation": "P",
+            "direction": "unspecified",
+            "unit": {
+              "type": "ParametricUnit",
+              "name": "HectoPascal",
+              "conversion_factor": 100
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

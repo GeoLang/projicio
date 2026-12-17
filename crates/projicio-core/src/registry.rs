@@ -26,10 +26,11 @@ use projicio_epsg_format::{
     SECTION_AUTHORITY_VERTICAL_DATUM, SECTION_CELESTIAL_BODY, SECTION_CONVERSION,
     SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM, SECTION_CRS, SECTION_CRS_DEFINITION,
     SECTION_CRS_DEPRECATION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID,
-    SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE,
-    SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS, SECTION_NON_GEODETIC_OPERATION,
-    SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS, SECTION_STRING, SECTION_SUPERSESSION,
-    SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION, read,
+    SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GEOID_MODEL,
+    SECTION_GRID_RESOURCE, SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS,
+    SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS,
+    SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION,
+    read,
 };
 use std::sync::OnceLock;
 use thiserror::Error;
@@ -42,11 +43,12 @@ pub use projicio_epsg_format::records::{
     AuthorityVerticalDatumRecord, Axis, CelestialBodyRecord, ConversionRecord,
     CoordinateSystemKind, CoordinateSystemRecord, CrsCode, CrsDefinitionKind, CrsDefinitionRecord,
     CrsDeprecationRecord, DatumEnsemble, DatumRecord, EllipsoidRecord, EllipsoidShape,
-    EngineeringDatumRecord, ExtentCode, GeodeticCrsType, GridAlternativeRecord, GridFileReference,
-    HelmertParameters, Measure, MeasuredVector, NkgDatum, NkgExtentRecord, NkgGeodeticCrsRecord,
-    ObjectCode, OperationCode, OperationKind, OperationMethod, OperationRecord, OperationStep,
-    ParameterValue, PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection, StepReference,
-    SupersessionRecord, TransformationParameters, UnitKind, UnitRecord, Usage, VerticalDatumRecord,
+    EngineeringDatumRecord, ExtentCode, GeodeticCrsType, GeoidModelRecord, GridAlternativeRecord,
+    GridFileReference, HelmertParameters, Measure, MeasuredVector, NkgDatum, NkgExtentRecord,
+    NkgGeodeticCrsRecord, ObjectCode, OperationCode, OperationKind, OperationMethod,
+    OperationRecord, OperationStep, ParameterValue, PrimeMeridianRecord, ProjCompoundCrsRecord,
+    StepDirection, StepReference, SupersessionRecord, TransformationParameters, UnitKind,
+    UnitRecord, Usage, VerticalDatumRecord,
 };
 
 static REGISTRY_BYTES: &[u8] = include_bytes!("../data/epsg.bin");
@@ -336,6 +338,16 @@ pub fn non_deprecated_crs(code: CrsCode<'_>) -> Vec<CrsCode<'static>> {
     rows.iter()
         .map(|deprecation| deprecation.replacement)
         .collect()
+}
+
+pub fn geoid_model_operation_codes(
+    name: &str,
+) -> impl Iterator<Item = OperationCode<'static>> + use<> {
+    equal_range(&registry().geoid_models, name, |geoid_model| {
+        geoid_model.name
+    })
+    .iter()
+    .map(|geoid_model| geoid_model.operation)
 }
 
 pub fn allowed_authorities(source_authority: &str, target_authority: &str) -> Vec<&'static str> {
@@ -644,6 +656,7 @@ struct Registry {
     authority_preferences: Vec<AuthorityPreferenceRecord<'static>>,
     celestial_bodies: Vec<CelestialBodyRecord<'static>>,
     crs_deprecations: Vec<CrsDeprecationRecord<'static>>,
+    geoid_models: Vec<GeoidModelRecord<'static>>,
 }
 
 impl Registry {
@@ -910,6 +923,9 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
     let crs_deprecations = decode_section(&table, SECTION_CRS_DEPRECATION, |reader| {
         CrsDeprecationRecord::decode(reader, &strings)
     })?;
+    let geoid_models = decode_section(&table, SECTION_GEOID_MODEL, |reader| {
+        GeoidModelRecord::decode(reader, &strings)
+    })?;
     require_sorted(
         authority_units.iter().map(|unit| unit.code),
         SECTION_AUTHORITY_UNIT_OF_MEASURE,
@@ -957,6 +973,12 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
             .iter()
             .map(|deprecation| (deprecation.deprecated, deprecation.replacement)),
         SECTION_CRS_DEPRECATION,
+    )?;
+    require_sorted(
+        geoid_models
+            .iter()
+            .map(|geoid_model| (geoid_model.name, geoid_model.operation)),
+        SECTION_GEOID_MODEL,
     )?;
     let authority_extents = authority_extents
         .into_iter()
@@ -1006,6 +1028,7 @@ fn parse(bytes: &'static [u8]) -> Result<Registry, RegistryError> {
         authority_preferences,
         celestial_bodies,
         crs_deprecations,
+        geoid_models,
     })
 }
 
@@ -1345,6 +1368,10 @@ mod tests {
         assert_eq!(
             registry.crs_deprecations.len(),
             provenance_count("crs_deprecations")
+        );
+        assert_eq!(
+            registry.geoid_models.len(),
+            provenance_count("geoid_models")
         );
     }
 
@@ -2048,6 +2075,29 @@ mod tests {
         };
         assert_eq!(non_deprecated_crs(esri("2181")), [esri("102550")]);
         assert!(non_deprecated_crs(CrsCode::Epsg(4326)).is_empty());
+    }
+
+    #[test]
+    fn geoid_model_operations_are_found_by_name_and_in_the_registry() {
+        // sqlite3 proj.db "SELECT * FROM geoid_model WHERE name IN ('GEOID09', 'GGM10')"
+        let codes = |name| geoid_model_operation_codes(name).collect::<Vec<_>>();
+        assert_eq!(
+            codes("GEOID09"),
+            [OperationCode::Epsg(9173), OperationCode::Epsg(9174)]
+        );
+        assert_eq!(
+            codes("GGM10"),
+            [OperationCode::Epsg(11386), OperationCode::Epsg(11387)]
+        );
+        assert!(codes("GEOID").is_empty());
+        for geoid_model in &registry().geoid_models {
+            assert!(
+                operation_in_either_section(geoid_model.operation).is_some(),
+                "{} of {} is missing",
+                geoid_model.operation,
+                geoid_model.name
+            );
+        }
     }
 
     #[test]

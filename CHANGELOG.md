@@ -44,6 +44,9 @@ All notable changes to this project will be documented in this file.
   PROJ string or point motion operation among its candidate's. `proj_string_text` of an operation
   PROJ writes no string for raises `Error::UnsupportedProjString` with the reason, such as the
   missing grid file, where it raised `Error::UnsupportedCrs` saying it was not ported.
+- 2026-12-17: `registry::geoid_model_operation_codes` gives the operations of a geoid model by name,
+  from proj.db's geoid_model table. Registry format version 15, with the new section
+  `SECTION_GEOID_MODEL`.
 - 2026-12-16: The guide lists every case where projicio differs from PROJ 9.9.0, under "Differences
   from PROJ".
 

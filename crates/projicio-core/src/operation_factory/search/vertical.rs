@@ -1107,38 +1107,6 @@ fn name_in_metres(vertical_name: &str) -> String {
     }
 }
 
-// proj.db's geoid_model table, whose operations are all EPSG's
-const GEOID_MODEL_OPERATIONS: [(&str, &[u32]); 9] = [
-    ("GEOID03", &[9168]),
-    ("GEOID06", &[9169]),
-    ("GEOID09", &[9173, 9174]),
-    (
-        "GEOID12A",
-        &[
-            6326, 6327, 7646, 7647, 7648, 7649, 7650, 9596, 9624, 9625, 9626,
-        ],
-    ),
-    (
-        "GEOID12B",
-        &[
-            6326, 6327, 7646, 7647, 7648, 7649, 7650, 9596, 9624, 9625, 9626,
-        ],
-    ),
-    (
-        "GEOID18",
-        &[9229, 9230, 9231, 9595, 9622, 9623, 10927, 10928],
-    ),
-    ("GEOID99", &[9160, 9161, 9162, 9163, 9164, 9165, 9166, 9167]),
-    ("GGM10", &[11386, 11387]),
-    (
-        "OSGM15",
-        &[
-            7713, 9588, 9914, 9915, 9916, 9917, 9918, 9919, 11506, 11507, 11877, 11878, 11879,
-            11880, 11881, 11882, 11891, 11892, 11893, 11894, 12239, 12240, 12243, 12244,
-        ],
-    ),
-];
-
 impl Search<'_> {
     pub(super) fn bound_to_vertical(
         &mut self,
@@ -1452,12 +1420,8 @@ impl Search<'_> {
                     )?);
                     continue;
                 }
-                let codes = GEOID_MODEL_OPERATIONS
-                    .iter()
-                    .filter(|(name, _)| *name == model.name)
-                    .flat_map(|(_, codes)| *codes);
-                for code in codes {
-                    operations.push(self.registry_operation(OperationCode::Epsg(*code))?);
+                for code in registry::geoid_model_operation_codes(&model.name) {
+                    operations.push(self.registry_operation(code)?);
                 }
                 continue;
             };

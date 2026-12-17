@@ -20,12 +20,12 @@ use projicio_epsg_format::records::{
     AuthorityVerticalDatumRecord, Axis, CelestialBodyRecord, ConversionRecord,
     CoordinateSystemKind, CoordinateSystemRecord, CrsCode, CrsDefinitionKind, CrsDefinitionRecord,
     CrsDeprecationRecord, DatumEnsemble, DatumRecord, EllipsoidRecord, EllipsoidShape,
-    EngineeringDatumRecord, ExtentCode, GeodeticCrsType, GridAlternativeRecord, GridFileReference,
-    HelmertParameters, Measure, MeasuredVector, NkgDatum, NkgExtentRecord, NkgGeodeticCrsRecord,
-    ObjectCode, OperationCode, OperationKind, OperationMethod, OperationRecord, OperationStep,
-    ParameterValue, PrimeMeridianRecord, ProjCompoundCrsRecord, StepDirection, StepReference,
-    StringIndex, SupersessionRecord, TransformationParameters, UnitKind, UnitRecord, Usage,
-    VerticalDatumRecord,
+    EngineeringDatumRecord, ExtentCode, GeodeticCrsType, GeoidModelRecord, GridAlternativeRecord,
+    GridFileReference, HelmertParameters, Measure, MeasuredVector, NkgDatum, NkgExtentRecord,
+    NkgGeodeticCrsRecord, ObjectCode, OperationCode, OperationKind, OperationMethod,
+    OperationRecord, OperationStep, ParameterValue, PrimeMeridianRecord, ProjCompoundCrsRecord,
+    StepDirection, StepReference, StringIndex, SupersessionRecord, TransformationParameters,
+    UnitKind, UnitRecord, Usage, VerticalDatumRecord,
 };
 use projicio_epsg_format::{
     CRS_KIND_GEOGRAPHIC, CRS_KIND_OTHER, CRS_KIND_PROJECTED, FLAG_DEPRECATED, HEADER_SIZE, MAGIC,
@@ -36,10 +36,11 @@ use projicio_epsg_format::{
     SECTION_AUTHORITY_VERTICAL_DATUM, SECTION_CELESTIAL_BODY, SECTION_CONVERSION,
     SECTION_COORDINATE_OPERATION, SECTION_COORDINATE_SYSTEM, SECTION_CRS, SECTION_CRS_DEFINITION,
     SECTION_CRS_DEPRECATION, SECTION_DATUM, SECTION_DATUM_ALIAS, SECTION_ELLIPSOID,
-    SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GRID_RESOURCE,
-    SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS, SECTION_NON_GEODETIC_OPERATION,
-    SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS, SECTION_STRING, SECTION_SUPERSESSION,
-    SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION, write,
+    SECTION_ENGINEERING_DATUM, SECTION_ENTRY_SIZE, SECTION_EXTENT, SECTION_GEOID_MODEL,
+    SECTION_GRID_RESOURCE, SECTION_NKG_EXTENT, SECTION_NKG_GEODETIC_CRS,
+    SECTION_NON_GEODETIC_OPERATION, SECTION_PRIME_MERIDIAN, SECTION_PROJ_COMPOUND_CRS,
+    SECTION_STRING, SECTION_SUPERSESSION, SECTION_UNIT_OF_MEASURE, SECTION_VERTICAL_DATUM, VERSION,
+    write,
 };
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, Row};
@@ -188,6 +189,7 @@ fn main() {
         authority_preferences: selection.authority_preferences.len(),
         celestial_bodies: selection.celestial_bodies.len(),
         crs_deprecations: selection.crs_deprecations.len(),
+        geoid_models: selection.geoid_models.len(),
     };
 
     let provenance = Provenance {
@@ -723,6 +725,7 @@ struct EpsgTables {
     authority_preferences: Vec<AuthorityPreferenceRecord<'static>>,
     celestial_bodies: Vec<CelestialBodyRecord<'static>>,
     crs_deprecations: Vec<CrsDeprecationRecord<'static>>,
+    geoid_models: Vec<GeoidModelRecord<'static>>,
 }
 
 fn load_epsg_tables(connection: &Connection) -> EpsgTables {
@@ -822,6 +825,7 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
         authority_preferences: load_authority_preferences(connection),
         celestial_bodies: load_celestial_bodies(connection),
         crs_deprecations: load_crs_deprecations(connection),
+        geoid_models: load_geoid_models(connection),
     }
 }
 
@@ -2359,6 +2363,22 @@ fn load_crs_deprecations(connection: &Connection) -> Vec<CrsDeprecationRecord<'s
     deprecations
 }
 
+fn load_geoid_models(connection: &Connection) -> Vec<GeoidModelRecord<'static>> {
+    let mut geoid_models = Vec::new();
+    for_each_row(
+        connection,
+        "SELECT operation_code, operation_auth_name, name FROM geoid_model",
+        |row| {
+            geoid_models.push(GeoidModelRecord {
+                name: column_text(row, 2),
+                operation: operation_code(row, column_text(row, 1)),
+            });
+        },
+    );
+    geoid_models.sort_by_key(|geoid_model| (geoid_model.name, geoid_model.operation));
+    geoid_models
+}
+
 fn load_celestial_bodies(connection: &Connection) -> Vec<CelestialBodyRecord<'static>> {
     let mut bodies = Vec::new();
     for_each_row(
@@ -2397,6 +2417,7 @@ struct Selection<'t> {
     authority_preferences: &'t [AuthorityPreferenceRecord<'static>],
     celestial_bodies: &'t [CelestialBodyRecord<'static>],
     crs_deprecations: Vec<&'t CrsDeprecationRecord<'static>>,
+    geoid_models: &'t [GeoidModelRecord<'static>],
 }
 
 struct AuthorityObjects<'t> {
@@ -2874,6 +2895,7 @@ fn select_reachable(tables: &EpsgTables) -> Selection<'_> {
         authority_preferences: &tables.authority_preferences,
         celestial_bodies: &tables.celestial_bodies,
         crs_deprecations,
+        geoid_models: &tables.geoid_models,
     }
 }
 
@@ -3167,6 +3189,17 @@ fn encode_string_referencing_sections(
             payload: encode_each(&selection.crs_deprecations, |record, out| {
                 record.encode(out, strings)
             }),
+        },
+        Section {
+            tag: SECTION_GEOID_MODEL,
+            record_count: selection.geoid_models.len(),
+            payload: selection
+                .geoid_models
+                .iter()
+                .fold(Vec::new(), |mut out, record| {
+                    record.encode(&mut out, strings);
+                    out
+                }),
         },
     ]
 }
@@ -3506,6 +3539,7 @@ struct Counts {
     authority_preferences: usize,
     celestial_bodies: usize,
     crs_deprecations: usize,
+    geoid_models: usize,
 }
 
 fn write_file(path: &Path, contents: &[u8]) {

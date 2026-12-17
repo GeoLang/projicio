@@ -1674,6 +1674,26 @@ impl<'a> CrsDeprecationRecord<'a> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GeoidModelRecord<'a> {
+    pub name: &'a str,
+    pub operation: OperationCode<'a>,
+}
+
+impl<'a> GeoidModelRecord<'a> {
+    pub fn encode(&self, out: &mut Vec<u8>, strings: &mut impl FnMut(&'a str) -> u32) {
+        write_string(out, self.name, strings);
+        self.operation.encode(out, strings);
+    }
+
+    pub fn decode(reader: &mut Reader<'a>, strings: &StringTable<'a>) -> Option<Self> {
+        Some(Self {
+            name: strings.string(reader)?,
+            operation: OperationCode::decode(reader, strings)?,
+        })
+    }
+}
+
 fn read_flag(reader: &mut Reader<'_>) -> Option<bool> {
     match reader.u8()? {
         0 => Some(false),

@@ -78,8 +78,9 @@
 //! - [`SECTION_CELESTIAL_BODY`] — proj.db's celestial_body rows
 //! - [`SECTION_CRS_DEPRECATION`] — proj.db's deprecation rows for geodetic,
 //!   projected, vertical and compound CRSs
+//! - [`SECTION_GEOID_MODEL`] — proj.db's geoid_model rows
 //!
-//! Tag 15 is reserved and unassigned. Tags 34 and above are free for future
+//! Tag 15 is reserved and unassigned. Tags 35 and above are free for future
 //! use.
 //!
 //! # Records
@@ -120,7 +121,7 @@
 //!
 //! # Compact records
 //!
-//! Tags 4 to 14 and 16 to 33 are encoded and decoded by [`records`]. Their fields follow
+//! Tags 4 to 14 and 16 to 34 are encoded and decoded by [`records`]. Their fields follow
 //! each other with no fixed offsets:
 //!
 //! - `varint` is unsigned LEB128. Codes, counts and string references are
@@ -140,8 +141,8 @@
 //! (EPSG, then PROJ code string, then authority code), authority CRSs and
 //! areas of use by authority code, grid alternatives by original name and
 //! supersessions by superseded code then replacement code, CRS deprecations by
-//! deprecated CRS code then replacement CRS code. An authority code
-//! sorts by authority (ESRI, IGNF, IAU_2015, OGC) then by code string.
+//! deprecated CRS code then replacement CRS code, geoid models by name then
+//! operation code. An authority code sorts by authority (ESRI, IGNF, IAU_2015, OGC) then by code string.
 //!
 //! ```text
 //! unit of measure  code, name string, kind u8 (1 length 2 angle 3 scale
@@ -194,6 +195,7 @@
 //!                  marks the pair as having the same source and target CRS
 //! CRS deprecation  deprecated CRS code, replacement CRS code, u8 1 when
 //!                  proj.db names PROJ as the row's source
+//! geoid model      name string, operation code
 //! authority unit   object code, name string, kind u8, to-SI factor
 //!                  optional decimal
 //! authority ellipsoid  object code, name string, semi-major axis decimal,
@@ -280,7 +282,7 @@ pub mod records;
 /// File magic, the first eight bytes of the container.
 pub const MAGIC: [u8; 8] = *b"EPSGMETA";
 /// Container format version. Bump on any layout or semantic change.
-pub const VERSION: u16 = 14;
+pub const VERSION: u16 = 15;
 /// Magic (8) + format version (2) + section count (2).
 pub const HEADER_SIZE: usize = 12;
 /// Tag (4) + record count (4) + byte offset (4) + byte length (4).
@@ -322,8 +324,9 @@ pub const SECTION_AUTHORITY_EXTENT: u32 = 30;
 pub const SECTION_AUTHORITY_PREFERENCE: u32 = 31;
 pub const SECTION_CELESTIAL_BODY: u32 = 32;
 pub const SECTION_CRS_DEPRECATION: u32 = 33;
+pub const SECTION_GEOID_MODEL: u32 = 34;
 /// Tags below this value are assigned or reserved by this crate.
-pub const FIRST_UNRESERVED_SECTION_TAG: u32 = 34;
+pub const FIRST_UNRESERVED_SECTION_TAG: u32 = 35;
 
 /// A CRS expressed in longitude and latitude.
 pub const CRS_KIND_GEOGRAPHIC: u8 = 1;

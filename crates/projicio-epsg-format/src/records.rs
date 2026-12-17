@@ -285,6 +285,8 @@ pub struct DatumRecord<'a> {
     pub name: &'a str,
     pub ellipsoid_code: u32,
     pub prime_meridian_code: u32,
+    // proj.db has "March 2011" for EPSG:1401
+    pub publication_date: Option<&'a str>,
     // set only for dynamic datums
     pub frame_reference_epoch: Option<f64>,
     pub anchor_epoch: Option<f64>,
@@ -298,6 +300,7 @@ impl<'a> DatumRecord<'a> {
         write_string(out, self.name, strings);
         write_code(out, self.ellipsoid_code);
         write_code(out, self.prime_meridian_code);
+        write_optional_string(out, self.publication_date, strings);
         write::optional_decimal(out, self.frame_reference_epoch);
         write::optional_decimal(out, self.anchor_epoch);
         write_ensemble(out, self.ensemble.as_ref());
@@ -310,6 +313,7 @@ impl<'a> DatumRecord<'a> {
             name: strings.string(reader)?,
             ellipsoid_code: reader.code()?,
             prime_meridian_code: reader.code()?,
+            publication_date: strings.optional_string(reader)?,
             frame_reference_epoch: reader.optional_decimal()?,
             anchor_epoch: reader.optional_decimal()?,
             ensemble: read_ensemble(reader)?,
@@ -1274,6 +1278,7 @@ pub struct NkgDatum<'a> {
     pub name: &'a str,
     pub ellipsoid_code: u32,
     pub prime_meridian_code: u32,
+    pub publication_date: Option<&'a str>,
     // set only for dynamic datums
     pub frame_reference_epoch: Option<f64>,
     pub anchor_epoch: Option<f64>,
@@ -1304,6 +1309,7 @@ impl<'a> NkgGeodeticCrsRecord<'a> {
         write_string(out, self.datum.name, strings);
         write_code(out, self.datum.ellipsoid_code);
         write_code(out, self.datum.prime_meridian_code);
+        write_optional_string(out, self.datum.publication_date, strings);
         write::optional_decimal(out, self.datum.frame_reference_epoch);
         write::optional_decimal(out, self.datum.anchor_epoch);
         write_usages(out, &self.datum.usages, strings);
@@ -1322,6 +1328,7 @@ impl<'a> NkgGeodeticCrsRecord<'a> {
                 name: strings.string(reader)?,
                 ellipsoid_code: reader.code()?,
                 prime_meridian_code: reader.code()?,
+                publication_date: strings.optional_string(reader)?,
                 frame_reference_epoch: reader.optional_decimal()?,
                 anchor_epoch: reader.optional_decimal()?,
                 usages: read_usages(reader, strings)?,
@@ -2430,6 +2437,7 @@ mod tests {
                 name: "NKG_ETRF14",
                 ellipsoid_code: 7019,
                 prime_meridian_code: 8901,
+                publication_date: Some("2021-03-01"),
                 frame_reference_epoch: Some(2000.0),
                 anchor_epoch: None,
                 usages: vec![Usage {
@@ -2524,6 +2532,7 @@ mod tests {
             name: "World Geodetic System 1984 ensemble",
             ellipsoid_code: 7030,
             prime_meridian_code: 8901,
+            publication_date: None,
             frame_reference_epoch: None,
             anchor_epoch: None,
             ensemble: Some(DatumEnsemble {

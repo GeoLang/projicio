@@ -1139,8 +1139,7 @@ An error building the registry CRS an identifier or a name finds, in `getResolve
 `buildCRSIds` and the projected CRS check of `createFromCoordinateReferenceSystemCodes`,
 leaves that CRS out and the search goes on, as PROJ's `catch` does.
 
-Left out: a compound CRS as a target of a BoundCRS finds no operation, and the pivot searches do
-not use datum publication dates.
+Left out: a compound CRS as a target of a BoundCRS finds no operation.
 The sort counts the steps of an operation's PROJ string as PROJ does, velocity grid, point
 motion and deformation model steps included whether or not their grids are registered, and
 an affine step beside its inverse counts as none. An operation with an xyzgridshift step

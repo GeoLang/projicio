@@ -819,6 +819,25 @@ pub(crate) fn geodetic_crs_datum(code: CrsCode<'_>) -> Option<GeodeticCrsDatum> 
     }
 }
 
+fn datum_publication_date(code_space: &str, code: &str) -> Option<&'static str> {
+    match code_space {
+        "EPSG" => registry::geodetic_datum(code.parse().ok()?)?.publication_date,
+        "NKG" => {
+            let crs_codes = registry::nkg_geodetic_crs_with_datum(code);
+            registry::nkg_geodetic_crs(crs_codes.first()?)?
+                .datum
+                .publication_date
+        }
+        // proj.db has no publication date for a geodetic datum of another authority
+        _ => None,
+    }
+}
+
+fn crs_datum_publication_date(crs: &Crs) -> Option<&'static str> {
+    let identifier = datum_identifiers(geodetic_datum(crs)?).first()?;
+    datum_publication_date(&identifier.code_space, &identifier.code)
+}
+
 fn registry_authority_name(code_space: &str) -> Option<&'static str> {
     match code_space {
         "EPSG" => Some("EPSG"),
@@ -2345,7 +2364,7 @@ impl<'a> Search<'a> {
         geographic_intermediate: bool,
         allowed: &[RegistryAuthority],
     ) -> Result<Vec<CandidateOperation>, Error> {
-        // proj's createFromCRSCodesWithIntermediates, without its datum publication date criterion
+        // proj's createFromCRSCodesWithIntermediates
         if source_code == target_code
             || operations_from_any(source_code).is_empty()
             || operations_from_any(target_code).is_empty()
@@ -2355,6 +2374,22 @@ impl<'a> Search<'a> {
         let source = create_coordinate_reference_system_of(source_code)?;
         let target = create_coordinate_reference_system_of(target_code)?;
         let pivot_check = PivotCheck::new(&source, &target);
+        let earlier_publication_date = crs_datum_publication_date(&source)
+            .zip(crs_datum_publication_date(&target))
+            .map(|(source_date, target_date)| source_date.min(target_date));
+        let is_accepted_geographic_crs = |code: CrsCode<'static>| {
+            let is_geographic = matches!(
+                geodetic_crs_type(code),
+                Some(GeodeticCrsType::Geographic2D | GeodeticCrsType::Geographic3D)
+            );
+            let publication_date = geodetic_crs_datum(code).and_then(|datum| {
+                datum_publication_date(datum.datum_code_space, &datum.datum_code)
+            });
+            let is_older = earlier_publication_date
+                .zip(publication_date)
+                .is_some_and(|(earlier, date)| date < earlier);
+            is_geographic && !is_older
+        };
         let mut found = Vec::new();
         for mut pairs in self.pivot_pairs(source_code, target_code) {
             let mut kept = Vec::new();
@@ -2362,10 +2397,7 @@ impl<'a> Search<'a> {
             for pair in pairs.drain(..) {
                 let codes = (pair.first.operation.code, pair.second.operation.code);
                 let acceptable = (!geographic_intermediate
-                    || matches!(
-                        geodetic_crs_type(pair.intermediate_code),
-                        Some(GeodeticCrsType::Geographic2D | GeodeticCrsType::Geographic3D)
-                    ))
+                    || is_accepted_geographic_crs(pair.intermediate_code))
                     && issued_by_any(allowed, codes.0)
                     && issued_by_any(allowed, codes.1)
                     && seen.insert(codes)
@@ -2542,7 +2574,7 @@ impl<'a> Search<'a> {
         target_code: CrsCode<'static>,
         allowed: &[RegistryAuthority],
     ) -> Result<Vec<CandidateOperation>, Error> {
-        // proj's createBetweenGeodeticCRSWithDatumBasedIntermediates, without its 1900 cut-off on datum publication dates
+        // proj's createBetweenGeodeticCRSWithDatumBasedIntermediates
         if source_code == target_code
             || geodetic_datum(source).is_none()
             || geodetic_datum(target).is_none()
@@ -2622,6 +2654,16 @@ impl<'a> Search<'a> {
             .copied()
             .collect();
 
+        const ANCIENT_DATUM_CUT_OFF_DATE: &str = "1900-01-01";
+        let skips_ancient_datums = [source, target]
+            .into_iter()
+            .filter_map(crs_datum_publication_date)
+            .min()
+            .is_some_and(|date| date > ANCIENT_DATUM_CUT_OFF_DATE);
+        let has_ancient_datum = |crs: &Crs| {
+            crs_datum_publication_date(crs).is_some_and(|date| date < ANCIENT_DATUM_CUT_OFF_DATE)
+        };
+
         let mut found = Vec::new();
         for (source_step, target_step) in candidates {
             if superseded.contains(&source_step.code) || superseded.contains(&target_step.code) {
@@ -2643,6 +2685,15 @@ impl<'a> Search<'a> {
             } else {
                 second
             };
+            let end_crss = [
+                first.source_crs(),
+                first.target_crs(),
+                second.source_crs(),
+                second.target_crs(),
+            ];
+            if skips_ancient_datums && end_crss.into_iter().any(has_ancient_datum) {
+                continue;
+            }
             let mut steps = Vec::new();
             if !crs_equivalent(source, first.source_crs()) {
                 steps.push(create_operation_without_database(

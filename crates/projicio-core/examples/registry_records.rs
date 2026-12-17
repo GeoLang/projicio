@@ -160,6 +160,7 @@ fn record(kind: &str, key: &str) -> Value {
                 "name": datum.name,
                 "ellipsoid_code": datum.ellipsoid_code,
                 "prime_meridian_code": datum.prime_meridian_code,
+                "publication_date": datum.publication_date,
                 "frame_reference_epoch": datum.frame_reference_epoch,
                 "ensemble": datum.ensemble.as_ref().map(|ensemble| json!({
                     "accuracy": ensemble.accuracy,

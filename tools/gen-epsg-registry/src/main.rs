@@ -1090,7 +1090,8 @@ fn load_datums(connection: &Connection, usages: &Usages) -> BTreeMap<u32, DatumR
     for_each_row(
         connection,
         "SELECT code, name, ellipsoid_auth_name, ellipsoid_code, prime_meridian_auth_name,
-                prime_meridian_code, frame_reference_epoch, ensemble_accuracy, anchor_epoch
+                prime_meridian_code, frame_reference_epoch, ensemble_accuracy, anchor_epoch,
+                publication_date
          FROM geodetic_datum
          WHERE auth_name = 'EPSG'",
         |row| {
@@ -1101,6 +1102,7 @@ fn load_datums(connection: &Connection, usages: &Usages) -> BTreeMap<u32, DatumR
                 name: column_text(row, 1),
                 ellipsoid_code: required_epsg_reference(row, 2),
                 prime_meridian_code: required_epsg_reference(row, 4),
+                publication_date: column_optional_text(row, 9),
                 frame_reference_epoch: column_optional_number(row, 6),
                 anchor_epoch: column_optional_number(row, 8),
                 ensemble,
@@ -1385,7 +1387,8 @@ fn load_nkg_geodetic_crs(
                 crs.datum_auth_name, crs.datum_code, datum.name,
                 datum.ellipsoid_auth_name, datum.ellipsoid_code,
                 datum.prime_meridian_auth_name, datum.prime_meridian_code,
-                datum.frame_reference_epoch, datum.anchor_epoch, datum.ensemble_accuracy
+                datum.frame_reference_epoch, datum.anchor_epoch, datum.ensemble_accuracy,
+                datum.publication_date
          FROM geodetic_crs crs
          LEFT JOIN geodetic_datum datum
            ON datum.auth_name = crs.datum_auth_name
@@ -1421,6 +1424,7 @@ fn load_nkg_geodetic_crs(
                     name: column_text(row, 8),
                     ellipsoid_code: required_epsg_reference(row, 9),
                     prime_meridian_code: required_epsg_reference(row, 11),
+                    publication_date: column_optional_text(row, 16),
                     frame_reference_epoch: column_optional_number(row, 13),
                     anchor_epoch: column_optional_number(row, 14),
                     usages: usages_of(datum_usages, datum_code),

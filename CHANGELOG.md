@@ -95,6 +95,10 @@ All notable changes to this project will be documented in this file.
 - 2026-12-17: A datum ensemble named as its datum, such as World Geodetic System 1984, counts as that
   datum. A superseded operation stays listed when one of its replacements is not found, and the pivot
   search from an OGC or IAU_2015 CRS leaves out ESRI operations, all as in PROJ.
+- 2026-12-17: The operation search compares datum publication dates as PROJ does, so ETRS89-SVN [D96] to
+  ETRS89-HRV [HTRS96] no longer lists operations through MGI 1901, nor RGF93 v2 in longitude, latitude
+  order to ETRS89 those through NTF (1895). `DatumRecord` and `NkgDatum` have proj.db's
+  `publication_date`, in registry format version 18.
 - 2026-12-16: The guide lists every case where projicio differs from PROJ 9.9.0, under "Differences
   from PROJ".
 

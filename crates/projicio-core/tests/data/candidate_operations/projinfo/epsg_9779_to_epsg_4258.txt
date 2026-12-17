@@ -1,0 +1,2 @@
+Candidate operations found: 1
+unknown id, axis order change (2D) + Inverse of ETRS89 to ETRS89-FRA [RGF93 v2], 0.1 m, France - onshore and offshore, mainland and Corsica (France métropolitaine including Corsica).

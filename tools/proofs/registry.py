@@ -76,6 +76,7 @@ for row in rows("SELECT * FROM geodetic_datum WHERE auth_name = 'EPSG'"):
         "name": row["name"],
         "ellipsoid_code": int(row["ellipsoid_code"]),
         "prime_meridian_code": int(row["prime_meridian_code"]),
+        "publication_date": row["publication_date"],
         "frame_reference_epoch": number(row["frame_reference_epoch"]),
         "ensemble": ensemble,
     }

@@ -102,6 +102,16 @@ fn lambert_93_to_utm_31n_candidates_match_projinfo() {
 }
 
 #[test]
+fn etrs89_svn_to_etrs89_hrv_candidates_skip_the_older_datum_mgi_1901_as_projinfo() {
+    assert_candidates_match_projinfo(4765, 4761, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
+fn rgf93_v2_lon_lat_to_etrs89_candidates_skip_the_datum_ntf_of_1895_as_projinfo() {
+    assert_candidates_match_projinfo(9779, 4258, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
 fn s_jtsk_to_s_jtsk05_candidates_rank_the_proj_string_operation_first_as_projinfo() {
     assert_candidates_match_projinfo(4156, 5228, GridAvailabilityUse::KnownAvailable);
 }

@@ -81,6 +81,12 @@ const PROJINFO_4326_5773_TO_INTL_GGM10: [&str; 2] = [
 const CS2CS_INTL_GGM10_TO_4326_5773: [f64; 3] = [19.428120533, -99.130669809, 98.734271239];
 // PROJ_NETWORK=OFF cs2cs -d 9 EPSG:4326+5773 "$(cat tests/data/vertical_operations/intl_towgs84_ggm10_geoidgrids.json)" at 19.43 -99.13 100
 const CS2CS_4326_5773_TO_INTL_GGM10: [f64; 3] = [-99.129330140, 19.431879615, 101.265766072];
+const WGS84_GGM10_HEIGHT_FTUS_COMPD_CS: &str = r#"COMPD_CS["WGS 84 + height (ftUS)",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433],AXIS["Latitude",NORTH],AXIS["Longitude",EAST]],VERT_CS["height (ftUS)",VERT_DATUM["unknown",2005,EXTENSION["PROJ4_GRIDS","mx_inegi_ggm10.tif"]],UNIT["US survey foot",0.304800609601219],AXIS["Up",UP]]]"#;
+// PROJ_NETWORK=OFF cs2cs -d 9 "$WGS84_GGM10_HEIGHT_FTUS_COMPD_CS" EPSG:4979 at 19.43 -99.13 328.083333333
+const CS2CS_WGS84_GGM10_HEIGHT_FTUS_TO_4979: [f64; 3] = [19.430000000, -99.130000000, 94.512029595];
+// PROJ_NETWORK=OFF cs2cs -d 9 EPSG:4979 "$WGS84_GGM10_HEIGHT_FTUS_COMPD_CS" at 19.43 -99.13 100
+const CS2CS_4979_TO_WGS84_GGM10_HEIGHT_FTUS: [f64; 3] =
+    [19.430000000, -99.130000000, 346.088449570];
 // PROJ_NETWORK=OFF projinfo -s "$(cat tests/data/vertical_operations/intl_towgs84_auckland_1946_height_compd_cs.json)" -t "$(cat tests/data/vertical_operations/grs80_towgs84_nzvd2009_height_compd_cs.json)" --spatial-test intersects --grid-check known_available --summary
 const PROJINFO_AUCKLAND_1946_TO_NZVD2009_COMPD_CS: [&str; 2] = [
     "Transformation from unknown to WGS84 + Inverse of NZVD2009 height to Auckland 1946 height (1) + Inverse of Transformation from unknown to WGS84",
@@ -527,6 +533,27 @@ fn compound_crs_with_bound_crs_components_to_their_own_datum_runs_as_cs2cs() {
             .convert([428333.552, 5539109.82, 100.0])
             .unwrap(),
         CS2CS_NAD83_CSRS_UTM_14N_CGVD28_COMPD_CS_4955,
+    );
+}
+
+#[test]
+fn compd_cs_with_a_proj4_grids_extension_runs_as_cs2cs() {
+    let Some(directory) = proj_data_directory(&["mx_inegi_ggm10.tif"]) else {
+        return;
+    };
+    let compound = Crs::from_wkt(WGS84_GGM10_HEIGHT_FTUS_COMPD_CS).unwrap();
+    let wgs84_3d = create_coordinate_reference_system(4979).unwrap();
+    assert_close(
+        candidates_with_listed_grids(&directory, &compound, &wgs84_3d)
+            .convert([19.43, -99.13, 328.083333333])
+            .unwrap(),
+        CS2CS_WGS84_GGM10_HEIGHT_FTUS_TO_4979,
+    );
+    assert_close(
+        candidates_with_listed_grids(&directory, &wgs84_3d, &compound)
+            .convert([19.43, -99.13, 100.0])
+            .unwrap(),
+        CS2CS_4979_TO_WGS84_GGM10_HEIGHT_FTUS,
     );
 }
 

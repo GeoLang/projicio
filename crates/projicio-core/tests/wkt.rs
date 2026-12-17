@@ -2015,6 +2015,229 @@ fn bound_crs_of_a_vertical_crs_with_a_geoid_grid_reads_as_projinfo() {
 }
 
 #[test]
+fn vertical_crs_with_a_proj4_grids_extension_reads_as_projinfo() {
+    // projinfo -q -o PROJJSON --single-line "$(cat <name>.wkt)"
+    let cases = [
+        (
+            "geographic_in_grads_navd88_height_compd_cs",
+            include_str!("data/wkt/proj4_grids/geographic_in_grads_navd88_height_compd_cs.wkt"),
+            include_str!("data/wkt/proj4_grids/geographic_in_grads_navd88_height_compd_cs.json"),
+        ),
+        (
+            "msl_depth_vert_cs",
+            include_str!("data/wkt/proj4_grids/msl_depth_vert_cs.wkt"),
+            include_str!("data/wkt/proj4_grids/msl_depth_vert_cs.json"),
+        ),
+        (
+            "nad83_navd88_height_compd_cs",
+            include_str!("data/wkt/proj4_grids/nad83_navd88_height_compd_cs.wkt"),
+            include_str!("data/wkt/proj4_grids/nad83_navd88_height_compd_cs.json"),
+        ),
+        (
+            "nad83_navd88_height_geogcs_and_vertcs",
+            include_str!("data/wkt/proj4_grids/nad83_navd88_height_geogcs_and_vertcs.wkt"),
+            include_str!("data/wkt/proj4_grids/nad83_navd88_height_geogcs_and_vertcs.json"),
+        ),
+        (
+            "navd88_height_ftus_vert_cs",
+            include_str!("data/wkt/proj4_grids/navd88_height_ftus_vert_cs.wkt"),
+            include_str!("data/wkt/proj4_grids/navd88_height_ftus_vert_cs.json"),
+        ),
+        (
+            "navd88_height_vertcrs",
+            include_str!("data/wkt/proj4_grids/navd88_height_vertcrs.wkt"),
+            include_str!("data/wkt/proj4_grids/navd88_height_vertcrs.json"),
+        ),
+        (
+            "ntf_paris_navd88_height_compd_cs",
+            include_str!("data/wkt/proj4_grids/ntf_paris_navd88_height_compd_cs.wkt"),
+            include_str!("data/wkt/proj4_grids/ntf_paris_navd88_height_compd_cs.json"),
+        ),
+        (
+            "rotated_pole_navd88_height_ftus_compd_cs",
+            include_str!("data/wkt/proj4_grids/rotated_pole_navd88_height_ftus_compd_cs.wkt"),
+            include_str!("data/wkt/proj4_grids/rotated_pole_navd88_height_ftus_compd_cs.json"),
+        ),
+        (
+            "nad83_csrs_cgvd28_compd_cs",
+            include_str!("data/vertical_operations/nad83_csrs_cgvd28_compd_cs.wkt"),
+            include_str!("data/vertical_operations/nad83_csrs_cgvd28_compd_cs.json"),
+        ),
+        (
+            "nad83_csrs_utm_14n_cgvd28_compd_cs",
+            include_str!("data/vertical_operations/nad83_csrs_utm_14n_cgvd28_compd_cs.wkt"),
+            include_str!("data/vertical_operations/nad83_csrs_utm_14n_cgvd28_compd_cs.json"),
+        ),
+    ];
+    for (name, wkt, projjson) in cases {
+        assert_reads_as_projinfo(name, wkt, projjson);
+    }
+}
+
+#[test]
+fn bound_crs_of_a_vertical_crs_by_a_geoid_grid_writes_wkt1_gdal_as_projinfo() {
+    // projinfo -q -o WKT1_GDAL "$(cat <name>.wkt)"
+    let cases = [
+        (
+            "geographic_in_grads_navd88_height_compd_cs",
+            include_str!("data/wkt/proj4_grids/geographic_in_grads_navd88_height_compd_cs.wkt"),
+            include_str!(
+                "data/wkt/proj4_grids/geographic_in_grads_navd88_height_compd_cs.wkt1_gdal.wkt"
+            ),
+        ),
+        (
+            "msl_depth_vert_cs",
+            include_str!("data/wkt/proj4_grids/msl_depth_vert_cs.wkt"),
+            include_str!("data/wkt/proj4_grids/msl_depth_vert_cs.wkt1_gdal.wkt"),
+        ),
+        (
+            "nad83_navd88_height_compd_cs",
+            include_str!("data/wkt/proj4_grids/nad83_navd88_height_compd_cs.wkt"),
+            include_str!("data/wkt/proj4_grids/nad83_navd88_height_compd_cs.wkt1_gdal.wkt"),
+        ),
+        (
+            "nad83_navd88_height_geogcs_and_vertcs",
+            include_str!("data/wkt/proj4_grids/nad83_navd88_height_geogcs_and_vertcs.wkt"),
+            include_str!(
+                "data/wkt/proj4_grids/nad83_navd88_height_geogcs_and_vertcs.wkt1_gdal.wkt"
+            ),
+        ),
+        (
+            "navd88_height_ftus_vert_cs",
+            include_str!("data/wkt/proj4_grids/navd88_height_ftus_vert_cs.wkt"),
+            include_str!("data/wkt/proj4_grids/navd88_height_ftus_vert_cs.wkt1_gdal.wkt"),
+        ),
+        (
+            "navd88_height_vertcrs",
+            include_str!("data/wkt/proj4_grids/navd88_height_vertcrs.wkt"),
+            include_str!("data/wkt/proj4_grids/navd88_height_vertcrs.wkt1_gdal.wkt"),
+        ),
+        (
+            "ntf_paris_navd88_height_compd_cs",
+            include_str!("data/wkt/proj4_grids/ntf_paris_navd88_height_compd_cs.wkt"),
+            include_str!("data/wkt/proj4_grids/ntf_paris_navd88_height_compd_cs.wkt1_gdal.wkt"),
+        ),
+    ];
+    for (name, wkt, expected) in cases {
+        let crs = parse_wkt(name, wkt);
+        assert_eq!(
+            written(name, &crs, WktDialect::Wkt1Gdal, WktLayout::MultiLine),
+            projinfo_text(expected)
+        );
+    }
+}
+
+#[test]
+fn bound_crs_by_a_geoid_grid_from_projjson_and_geoidgrids_writes_wkt1_gdal_as_projinfo() {
+    // projinfo -q -o WKT1_GDAL of each, the last with EPSG's Geographic3D to GravityRelatedHeight method in its transformation
+    let cases = [
+        (
+            Crs::from_projjson(include_str!(
+                "data/wkt/proj4_grids/nad83_navd88_height_compd_cs.json"
+            )),
+            include_str!(
+                "data/wkt/proj4_grids/nad83_navd88_height_compd_cs_from_projjson.wkt1_gdal.wkt"
+            ),
+        ),
+        (
+            Crs::from_proj_string(
+                "+proj=longlat +ellps=GRS80 +geoidgrids=g.tif +geoid_crs=horizontal_crs +type=crs",
+            ),
+            include_str!("data/wkt/proj4_grids/grs80_geoidgrids.wkt1_gdal.wkt"),
+        ),
+        (
+            Crs::from_projjson(include_str!(
+                "data/identify/egm2008_height_bound_crs_explicit_source.json"
+            )),
+            include_str!(
+                "data/wkt/proj4_grids/egm2008_height_bound_crs_explicit_source.wkt1_gdal.wkt"
+            ),
+        ),
+    ];
+    for (crs, expected) in cases {
+        let written = crs
+            .unwrap()
+            .to_wkt(WktDialect::Wkt1Gdal, WktLayout::MultiLine)
+            .unwrap();
+        assert_eq!(written, projinfo_text(expected));
+    }
+}
+
+#[test]
+fn bound_crs_of_a_vertical_crs_by_a_geoid_grid_writes_wkt1_esri_without_the_grid_as_projinfo() {
+    // projinfo -q -o WKT1_ESRI "$(cat <name>.wkt)"
+    let cases = [
+        (
+            "navd88_height_ftus_vert_cs",
+            include_str!("data/wkt/proj4_grids/navd88_height_ftus_vert_cs.wkt"),
+            include_str!("data/wkt/proj4_grids/navd88_height_ftus_vert_cs.wkt1_esri.wkt"),
+        ),
+        (
+            "ntf_paris_navd88_height_compd_cs",
+            include_str!("data/wkt/proj4_grids/ntf_paris_navd88_height_compd_cs.wkt"),
+            include_str!("data/wkt/proj4_grids/ntf_paris_navd88_height_compd_cs.wkt1_esri.wkt"),
+        ),
+    ];
+    for (name, wkt, expected) in cases {
+        let crs = parse_wkt(name, wkt);
+        assert_eq!(
+            written(name, &crs, WktDialect::Wkt1Esri, WktLayout::SingleLine),
+            projinfo_text(expected)
+        );
+    }
+}
+
+#[test]
+fn bound_crs_of_a_vertical_crs_by_a_geoid_grid_is_refused_in_wkt1_where_projinfo_refuses_it() {
+    // projinfo -q -o <dialect> "$(cat <name>.wkt)" prints each message
+    let cases = [
+        (
+            include_str!("data/wkt/proj4_grids/nad83_navd88_height_compd_cs.wkt"),
+            WktDialect::Wkt1Esri,
+            "Cannot export BoundCRS with non-WGS 84 hub CRS in WKT1",
+        ),
+        (
+            include_str!("data/wkt/proj4_grids/rotated_pole_navd88_height_ftus_compd_cs.wkt"),
+            WktDialect::Wkt1Gdal,
+            "DerivedGeographicCRS can only be exported to WKT2",
+        ),
+    ];
+    for (wkt, dialect, expected) in cases {
+        let refused = parse_wkt(expected, wkt).to_wkt(dialect, WktLayout::SingleLine);
+        assert!(
+            matches!(&refused, Err(Error::UnsupportedWkt(message)) if message == expected),
+            "{refused:?}"
+        );
+    }
+}
+
+#[test]
+fn proj4_grids_extension_of_old_gdal_or_of_a_base_vertical_crs_is_ignored_as_projinfo_does() {
+    // projinfo -q -o PROJJSON gives each WKT the CRS it gives the same WKT without its EXTENSION
+    let cases = [
+        (
+            r#"VERT_CS["NAVD88 height",VERT_DATUM["North American Vertical Datum 1988",2005{extension}],UNIT["metre",1],AXIS["Up",UP]]"#,
+            "g2003conus.gtx,g2003alaska.gtx,g2003h01.gtx,g2003p01.gtx",
+        ),
+        (
+            r#"VERT_CS["NAVD88 height",VERT_DATUM["North American Vertical Datum 1988",2005{extension}],UNIT["metre",1],AXIS["Up",UP]]"#,
+            "g2012a_conus.gtx,g2012a_alaska.gtx,g2012a_guam.gtx,g2012a_hawaii.gtx,g2012a_puertorico.gtx,g2012a_samoa.gtx",
+        ),
+        (
+            r#"VERTCRS["x",BASEVERTCRS["NAVD88 height",VDATUM["North American Vertical Datum 1988"{extension}]],DERIVINGCONVERSION["x",METHOD["PROJ unimplemented"],PARAMETER["foo",1.0,UNIT["metre",1]]],CS[vertical,1],AXIS["up",up,LENGTHUNIT["metre",1]]]"#,
+            "g.gtx",
+        ),
+    ];
+    for (wkt, grids) in cases {
+        let extension = format!(r#",EXTENSION["PROJ4_GRIDS","{grids}"]"#);
+        assert_eq!(
+            parse_wkt(grids, &wkt.replace("{extension}", &extension)),
+            parse_wkt(grids, &wkt.replace("{extension}", ""))
+        );
+    }
+}
+
+#[test]
 fn ensemble_members_keep_their_usage_in_both_kinds_of_ensemble() {
     // projinfo reads both, the geodetic one included
     let member = "MEMBER[\"a\",USAGE[SCOPE[\"s\"],AREA[\"r\"],BBOX[0,0,1,1]]],MEMBER[\"b\"]";

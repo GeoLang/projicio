@@ -9,8 +9,8 @@ use super::coordinate_system::{
     VerticalCs,
 };
 use super::crs::{
-    BoundCrs, CompoundCrs, Crs, DerivedGeodeticBaseCrs, DerivedGeographicCrs, GeodeticBaseCrs,
-    GeodeticCrs, GeographicCrs, ProjectedCrs, VerticalCrs,
+    CompoundCrs, Crs, DerivedGeodeticBaseCrs, DerivedGeographicCrs, GeodeticBaseCrs, GeodeticCrs,
+    GeographicCrs, ProjectedCrs, VerticalCrs,
 };
 use super::crs_proj_string::crs_proj4_definition;
 use super::datum::{
@@ -18,22 +18,20 @@ use super::datum::{
     VerticalDatum, VerticalReferenceFrame, WKT1_GEOID_MODEL_DERIVED, guess_body_name,
 };
 use super::metadata::{EPSG, Identifier};
-use super::method_and_parameter_codes::{HEIGHT_TO_GEOGRAPHIC_3D, PARAMETER_GEOID_CORRECTION_FILE};
 use super::method_epsg_code;
 use super::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
-    Transformation,
 };
 use super::proj_init::{Proj4InitRules, init_file_section, registry_crs, registry_crs_init};
 use super::proj_pipeline::{PipelineStep, StepParameter, quoted_if_needed, step_text};
 use super::proj_to_string;
 use super::wkt::{
     METHOD_TRANSVERSE_MERCATOR_SOUTH_ORIENTATED, MethodMapping, PROJECTION_METHOD_MAPPINGS,
-    ParamMapping, axis, bound_crs_from_nadgrids, bound_crs_from_towgs84, conversion_from_mapping,
-    conversion_from_method_code, correct_towgs84_rotation_signs,
-    datum_with_greenwich_prime_meridian, easting_northing, epsg_identifier, epsg_parameter,
-    geocentric, grad, identified, mapping_by_code, mapping_by_wkt2_name, wgs84_datum,
-    wgs84_geographic_3d_crs, wgs84_geographic_crs, with_meridian,
+    ParamMapping, axis, bound_crs_from_geoid_grids, bound_crs_from_nadgrids,
+    bound_crs_from_towgs84, conversion_from_mapping, conversion_from_method_code,
+    correct_towgs84_rotation_signs, datum_with_greenwich_prime_meridian, easting_northing,
+    epsg_identifier, geocentric, grad, identified, mapping_by_code, mapping_by_wkt2_name,
+    wgs84_datum, wgs84_geographic_3d_crs, wgs84_geographic_crs, with_meridian,
 };
 use crate::datum_transformation::{GeocentricConversion, GeodeticCoord};
 use crate::operation_factory::{ProjPipeline, promote_to_3d};
@@ -2219,7 +2217,7 @@ fn compound_crs_with_geoid_grid(
 ) -> Result<Crs, Error> {
     // PROJStringParser::Private::buildBoundOrCompoundCRSIfNeeded for +geoidgrids
     let vertical_crs = |unit: &UnitOfMeasure| {
-        Arc::new(Crs::Vertical(VerticalCrs {
+        Crs::Vertical(VerticalCrs {
             name: UNKNOWN.to_string(),
             identifiers: Vec::new(),
             remarks: String::new(),
@@ -2236,37 +2234,15 @@ fn compound_crs_with_geoid_grid(
             }),
             coordinate_system: VerticalCs::gravity_related_height(unit),
             geoid_models: Vec::new(),
-        }))
+        })
     };
-    let hub = Arc::new(geoid_grid_hub_crs(step, &horizontal)?);
-    let vertical = Crs::Bound(BoundCrs {
-        name: UNKNOWN.to_string(),
-        identifiers: Vec::new(),
-        remarks: String::new(),
-        domains: Vec::new(),
-        source_crs: vertical_crs(&build_unit(step, "vunits", "vto_meter")?),
-        target_crs: hub.clone(),
-        transformation: Transformation {
-            name: format!("{UNKNOWN} to {} ellipsoidal height", hub.name()),
-            identifiers: Vec::new(),
-            source_crs: vertical_crs(&UnitOfMeasure::metre()),
-            target_crs: hub,
-            method: OperationMethod {
-                name: HEIGHT_TO_GEOGRAPHIC_3D.to_string(),
-                approximate_transverse_mercator: false,
-                identifiers: Vec::new(),
-            },
-            parameter_values: vec![epsg_parameter(
-                PARAMETER_GEOID_CORRECTION_FILE,
-                ParameterValue::Filename(geoid_grids.to_string()),
-            )],
-            remarks: String::new(),
-            domains: Vec::new(),
-            interpolation_crs: None,
-            accuracies: Vec::new(),
-            is_inverse_transformation: false,
-        },
-    });
+    let hub = geoid_grid_hub_crs(step, &horizontal)?;
+    let vertical = Crs::Bound(bound_crs_from_geoid_grids(
+        vertical_crs(&build_unit(step, "vunits", "vto_meter")?),
+        vertical_crs(&UnitOfMeasure::metre()),
+        hub,
+        geoid_grids.to_string(),
+    ));
     let components = vec![horizontal, vertical];
     CompoundCrs::check_components(&components)?;
     Ok(Crs::Compound(CompoundCrs {

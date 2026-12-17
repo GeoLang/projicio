@@ -78,6 +78,7 @@ use crate::iso19111::operation::{
 };
 use crate::iso19111::projjson::bound_crs_transformation_source;
 use crate::iso19111::remarks_with_proj_string_extension;
+use crate::operation_factory::promote_to_3d;
 use crate::registry::{self, OperationKind};
 
 // io.cpp MAX_PROPERTY_SIZE, the number of property maps one WKT may build
@@ -413,7 +414,7 @@ fn read_wkt(text: &str, unset_identifiers_if_incompatible_definition: bool) -> R
         towgs84_parameters: Vec::new(),
         datum_proj4_grids: None,
         property_count: 0,
-        compound_geographic_crs_name: None,
+        compound_geographic_crs: None,
     };
     if maybe_esri_style && text.contains("PARAMETER[\"X_Scale\",") {
         parser.esri_style = true;
@@ -427,11 +428,8 @@ fn read_wkt(text: &str, unset_identifiers_if_incompatible_definition: bool) -> R
             if starts_with_ignoring_case(vertical_text, "VERTCS") {
                 let horizontal = parser.build_crs(&root)?;
                 let (vertical_node, _) = WktNode::parse_prefix(vertical_text)?;
-                let vertical = parser.build_vertical_crs(&vertical_node)?;
-                return create_compound_crs_lax_named_by_components(vec![
-                    horizontal,
-                    Crs::Vertical(vertical),
-                ]);
+                let vertical = parser.build_vertical_or_bound_crs(&vertical_node)?;
+                return create_compound_crs_lax_named_by_components(vec![horizontal, vertical]);
             }
         }
     }
@@ -464,7 +462,7 @@ struct Parser {
     towgs84_parameters: Vec<f64>,
     datum_proj4_grids: Option<String>,
     property_count: usize,
-    compound_geographic_crs_name: Option<String>,
+    compound_geographic_crs: Option<Crs>,
 }
 
 impl Parser {
@@ -518,7 +516,7 @@ impl Parser {
                     self.build_derived_vertical_crs(node, base_node)?,
                 )));
             }
-            return Ok(Some(Crs::Vertical(self.build_vertical_crs(node)?)));
+            return self.build_vertical_or_bound_crs(node).map(Some);
         }
         if is_keyword(name, &["COMPD_CS", "COMPOUNDCRS"]) {
             return self.build_compound_crs(node).map(Some);
@@ -777,7 +775,7 @@ impl Parser {
             // USGS Lidar WKT1 names the geoid model in the vertical CRS name, tm11-B4 page 9
             let geoid_name = navd88_geoid_name(
                 &properties.name,
-                self.compound_geographic_crs_name.as_deref(),
+                self.compound_geographic_crs.as_ref().map(Crs::name),
             );
             if let Some(geoid_name) = geoid_name {
                 let height = &coordinate_system.axes[0];
@@ -834,24 +832,6 @@ impl Parser {
             }
         };
 
-        if let Some(extension) =
-            vertical_datum_node.and_then(|datum| datum.look_for_child(&["EXTENSION"]))
-        {
-            let grids = (extension.children.len() == 2
-                && strip_quotes(&extension.children[0].value).eq_ignore_ascii_case("PROJ4_GRIDS"))
-            .then(|| strip_quotes(&extension.children[1].value));
-            // old GDAL expanded EPSG:5703 to these grids, which PROJ ignores
-            let ignored = [
-                "g2003conus.gtx,g2003alaska.gtx,g2003h01.gtx,g2003p01.gtx",
-                "g2012a_conus.gtx,g2012a_alaska.gtx,g2012a_guam.gtx,g2012a_hawaii.gtx,g2012a_puertorico.gtx,g2012a_samoa.gtx",
-            ];
-            if grids.is_some_and(|grids| !ignored.contains(&grids)) {
-                return Err(unsupported(
-                    "BoundCRS of a vertical CRS from a PROJ4_GRIDS extension",
-                ));
-            }
-        }
-
         Ok(VerticalCrs {
             name: properties.name,
             identifiers: properties.identifiers,
@@ -863,6 +843,46 @@ impl Parser {
         })
     }
 
+    fn build_vertical_or_bound_crs(&mut self, node: &WktNode) -> Result<Crs, Error> {
+        // the end of WKTParser::Private::buildVerticalCRS, which binds a vertical CRS with a PROJ4_GRIDS extension
+        let vertical = Crs::Vertical(self.build_vertical_crs(node)?);
+        let Some(geoid_grids) = node
+            .look_for_child(&["VDATUM", "VERT_DATUM", "VERTICALDATUM", "VRF"])
+            .and_then(|datum| extension_value(datum, "PROJ4_GRIDS"))
+        else {
+            return Ok(vertical);
+        };
+        // old GDAL expanded EPSG:5703 to these grids, which PROJ ignores
+        let ignored = [
+            "g2003conus.gtx,g2003alaska.gtx,g2003h01.gtx,g2003p01.gtx",
+            "g2012a_conus.gtx,g2012a_alaska.gtx,g2012a_guam.gtx,g2012a_hawaii.gtx,g2012a_puertorico.gtx,g2012a_samoa.gtx",
+        ];
+        if ignored.contains(&geoid_grids) {
+            return Ok(vertical);
+        }
+        let hub = self
+            .compound_geographic_crs
+            .as_ref()
+            .and_then(Crs::extract_geographic_crs)
+            .filter(|geographic| {
+                geographic.datum().prime_meridian().longitude.si_value() == 0.0
+                    && geographic.coordinate_system().axes[0]
+                        .unit
+                        .has_same_name(&UnitOfMeasure::degree())
+            })
+            .map_or_else(
+                || Crs::Geographic(wgs84_geographic_3d_crs()),
+                |geographic| promote_to_3d(&geographic.to_crs()),
+            );
+        let transformation_source = bound_crs_transformation_source(&vertical, &hub)?;
+        Ok(Crs::Bound(bound_crs_from_geoid_grids(
+            vertical,
+            transformation_source,
+            hub,
+            geoid_grids.to_string(),
+        )))
+    }
+
     fn build_compound_crs(&mut self, node: &WktNode) -> Result<Crs, Error> {
         // WKTParser::Private::buildCompoundCRS
         let mut components = Vec::new();
@@ -871,9 +891,9 @@ impl Parser {
                 continue;
             };
             if components.is_empty() {
-                self.compound_geographic_crs_name = crs
+                self.compound_geographic_crs = crs
                     .extract_geographic_crs()
-                    .map(|geographic| geographic.name().to_string());
+                    .map(|geographic| geographic.to_crs());
             }
             components.push(crs);
         }
@@ -1562,13 +1582,8 @@ impl Parser {
             self.towgs84_parameters = parameters;
         }
 
-        if let Some(extension) = node.look_for_child(&["EXTENSION"]) {
-            if extension.children.len() == 2
-                && strip_quotes(&extension.children[0].value).eq_ignore_ascii_case("PROJ4_GRIDS")
-            {
-                self.datum_proj4_grids =
-                    Some(strip_quotes(&extension.children[1].value).to_string());
-            }
+        if let Some(grids) = extension_value(node, "PROJ4_GRIDS") {
+            self.datum_proj4_grids = Some(grids.to_string());
         }
 
         let dynamic = match dynamic_node {
@@ -3423,15 +3438,19 @@ pub(in crate::iso19111) fn south_pole_easting_north_northing_north(
     }
 }
 
-fn extension_proj4(node: &WktNode) -> Option<String> {
-    // WKTParser::Private::getExtensionProj4
+fn extension_value<'a>(node: &'a WktNode, extension_name: &str) -> Option<&'a str> {
     let extension = node.look_for_child(&["EXTENSION"])?;
-    let [kind, value] = extension.children.as_slice() else {
+    let [name, value] = extension.children.as_slice() else {
         return None;
     };
-    strip_quotes(&kind.value)
-        .eq_ignore_ascii_case("PROJ4")
-        .then(|| strip_quotes(&value.value).to_string())
+    strip_quotes(&name.value)
+        .eq_ignore_ascii_case(extension_name)
+        .then(|| strip_quotes(&value.value))
+}
+
+fn extension_proj4(node: &WktNode) -> Option<String> {
+    // WKTParser::Private::getExtensionProj4
+    extension_value(node, "PROJ4").map(str::to_string)
 }
 
 fn crs_of_extension_proj4(proj_string: &str) -> Result<Option<Crs>, Error> {
@@ -4138,6 +4157,48 @@ pub(in crate::iso19111) fn bound_crs_from_nadgrids(
         target_crs: Arc::new(target),
         transformation,
     })
+}
+
+pub(in crate::iso19111) fn bound_crs_from_geoid_grids(
+    source: Crs,
+    transformation_source: Crs,
+    hub: Crs,
+    geoid_grids: String,
+) -> BoundCrs {
+    // Transformation::createGravityRelatedHeightToGeographic3D in a BoundCRS
+    let hub = Arc::new(hub);
+    BoundCrs {
+        name: source.name().to_string(),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        source_crs: Arc::new(source),
+        target_crs: hub.clone(),
+        transformation: Transformation {
+            name: format!(
+                "{} to {} ellipsoidal height",
+                transformation_source.name(),
+                hub.name()
+            ),
+            identifiers: Vec::new(),
+            source_crs: Arc::new(transformation_source),
+            target_crs: hub,
+            method: OperationMethod {
+                name: HEIGHT_TO_GEOGRAPHIC_3D.to_string(),
+                approximate_transverse_mercator: false,
+                identifiers: Vec::new(),
+            },
+            parameter_values: vec![epsg_parameter(
+                PARAMETER_GEOID_CORRECTION_FILENAME,
+                ParameterValue::Filename(geoid_grids),
+            )],
+            remarks: String::new(),
+            domains: Vec::new(),
+            interpolation_crs: None,
+            accuracies: Vec::new(),
+            is_inverse_transformation: false,
+        },
+    }
 }
 
 pub(in crate::iso19111) fn is_epsg_code_for_interpolation_parameter(

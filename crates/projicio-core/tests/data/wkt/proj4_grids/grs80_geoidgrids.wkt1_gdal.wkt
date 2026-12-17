@@ -1,0 +1,16 @@
+COMPD_CS["unknown",
+    GEOGCS["unknown",
+        DATUM["Unknown based on GRS 1980 ellipsoid",
+            SPHEROID["GRS 1980",6378137,298.257222101,
+                AUTHORITY["EPSG","7019"]]],
+        PRIMEM["Greenwich",0,
+            AUTHORITY["EPSG","8901"]],
+        UNIT["degree",0.0174532925199433,
+            AUTHORITY["EPSG","9122"]]],
+    VERT_CS["unknown",
+        VERT_DATUM["unknown using geoidgrids=g.tif",2005,
+            EXTENSION["PROJ4_GRIDS","g.tif"]],
+        UNIT["metre",1,
+            AUTHORITY["EPSG","9001"]],
+        AXIS["Gravity-related height",UP]]]
+

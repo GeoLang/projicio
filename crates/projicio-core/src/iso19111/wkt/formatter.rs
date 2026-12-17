@@ -40,6 +40,8 @@ pub(super) struct Formatter {
     pub(super) use_deriving_conversion: bool,
     pub(super) towgs84_parameters: Option<[f64; 7]>,
     pub(super) hdatum_extension: Option<String>,
+    pub(super) vdatum_extension: Option<String>,
+    pub(super) compound_geographic_crs_name: Option<String>,
     result: String,
 }
 
@@ -75,6 +77,8 @@ impl Formatter {
             use_deriving_conversion: false,
             towgs84_parameters: None,
             hdatum_extension: None,
+            vdatum_extension: None,
+            compound_geographic_crs_name: None,
             result: String::new(),
         }
     }

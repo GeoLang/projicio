@@ -47,6 +47,10 @@ All notable changes to this project will be documented in this file.
 - 2026-12-17: `registry::geoid_model_operation_codes` gives the operations of a geoid model by name,
   from proj.db's geoid_model table. Registry format version 15, with the new section
   `SECTION_GEOID_MODEL`.
+- 2026-12-17: WKT reads a vertical CRS whose datum has an `EXTENSION["PROJ4_GRIDS",...]`, alone or in
+  a compound CRS, as a BoundCRS by that geoid grid to the horizontal CRS in 3D or EPSG:4979, and
+  WKT1 GDAL writes such a BoundCRS, also one from PROJJSON or `+geoidgrids`, with that extension.
+  WKT1 ESRI writes it without the grid when its hub is WGS 84. All of these raised.
 - 2026-12-16: The guide lists every case where projicio differs from PROJ 9.9.0, under "Differences
   from PROJ".
 

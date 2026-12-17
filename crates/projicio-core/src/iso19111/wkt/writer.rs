@@ -26,8 +26,8 @@ use super::methods::{
     PARAMETER_LATITUDE_DIFFERENCE_FILE, PARAMETER_LATITUDE_OF_NATURAL_ORIGIN,
     PARAMETER_LATITUDE_STD_PARALLEL, PARAMETER_LONGITUDE_OF_NATURAL_ORIGIN, ProjectionStepCrs,
     esri_mapping, mapping_by_code, mapping_for_method, method_epsg_code, parameter_mapping,
-    parameter_si_value, parameter_value_by_code, parameter_value_by_name_or_code,
-    parameter_value_in_unit, projection_step_text,
+    parameter_name_of_code, parameter_si_value, parameter_value_by_code,
+    parameter_value_by_name_or_code, parameter_value_in_unit, projection_step_text,
 };
 use super::node::WktNode;
 use super::reader::epsg_parameter;
@@ -50,9 +50,10 @@ use crate::iso19111::datum::{
 use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameTable, objects_named};
 use crate::iso19111::metadata::{Identifier, authority_and_version, is_equivalent_name};
 use crate::iso19111::method_and_parameter_codes::{
-    METHOD_CHANGE_VERTICAL_UNIT, METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR,
-    METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_NADCON, METHOD_NTV2, METHOD_VERTICAL_OFFSET_AND_SLOPE,
-    PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
+    HEIGHT_TO_GEOGRAPHIC_3D, METHOD_CHANGE_VERTICAL_UNIT,
+    METHOD_CHANGE_VERTICAL_UNIT_WITHOUT_FACTOR, METHOD_HEIGHT_DEPTH_REVERSAL, METHOD_NADCON,
+    METHOD_NTV2, METHOD_VERTICAL_OFFSET_AND_SLOPE, PARAMETER_GEOID_CORRECTION_FILE,
+    PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE, is_geographic_3d_to_gravity_related_height,
 };
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS,
@@ -2010,6 +2011,24 @@ fn write_transformation(f: &mut Formatter, transformation: &Transformation) -> R
     Ok(())
 }
 
+fn geoid_grids_filename(transformation: &Transformation) -> Option<&str> {
+    // Transformation::getHeightToGeographic3DFilename
+    let method = &transformation.method;
+    let is_geoid_method = method.name.eq_ignore_ascii_case(HEIGHT_TO_GEOGRAPHIC_3D)
+        || is_geographic_3d_to_gravity_related_height(epsg_code(&method.identifiers), &method.name);
+    if !is_geoid_method {
+        return None;
+    }
+    match parameter_value_by_name_or_code(
+        &transformation.parameter_values,
+        parameter_name_of_code(PARAMETER_GEOID_CORRECTION_FILE),
+        PARAMETER_GEOID_CORRECTION_FILE,
+    )? {
+        ParameterValue::Filename(filename) if !filename.is_empty() => Some(filename),
+        _ => None,
+    }
+}
+
 fn write_bound_crs(f: &mut Formatter, crs: &BoundCrs) -> Result<(), Error> {
     // BoundCRS::_exportToWKT
     if f.is_wkt2() {
@@ -2030,6 +2049,20 @@ fn write_bound_crs(f: &mut Formatter, crs: &BoundCrs) -> Result<(), Error> {
     }
 
     let hub_is_wgs84 = crs.target_crs.name().eq_ignore_ascii_case("WGS 84");
+    let hub_is_compound_geographic_crs = f
+        .compound_geographic_crs_name
+        .as_deref()
+        .is_some_and(|name| crs.target_crs.name().eq_ignore_ascii_case(name));
+    let source_is_vertical = matches!(&*crs.source_crs, Crs::Vertical(_) | Crs::DerivedVertical(_));
+    if source_is_vertical
+        && (hub_is_wgs84 || hub_is_compound_geographic_crs)
+        && let Some(filename) = geoid_grids_filename(&crs.transformation)
+    {
+        f.vdatum_extension = Some(filename.to_string());
+        let result = write_crs(f, &crs.source_crs);
+        f.vdatum_extension = None;
+        return result;
+    }
     if let Some(filename) = nadgrids_filename(&crs.transformation).filter(|_| hub_is_wgs84) {
         f.hdatum_extension = Some(filename);
         let result = write_crs(f, &crs.source_crs);
@@ -2083,6 +2116,12 @@ fn write_vertical_reference_frame(f: &mut Formatter, frame: &VerticalReferenceFr
         }
     } else if !f.use_esri_dialect {
         f.add_raw(&frame.wkt1_datum_type);
+        if let Some(extension) = f.vdatum_extension.clone() {
+            f.start_node("EXTENSION", false);
+            f.add_quoted_string("PROJ4_GRIDS");
+            f.add_quoted_string(&extension);
+            f.end_node();
+        }
     }
     if f.output_id() {
         write_ids(f, &frame.identifiers);
@@ -2171,9 +2210,15 @@ fn write_compound_crs(f: &mut Formatter, crs: &CompoundCrs) -> Result<(), Error>
         !crs.identifiers.is_empty(),
     );
     f.add_quoted_string(&crs.name);
+    f.compound_geographic_crs_name = crs
+        .components
+        .first()
+        .and_then(Crs::extract_geographic_crs)
+        .map(|geographic| geographic.name().to_string());
     for component in &crs.components {
         write_crs(f, component)?;
     }
+    f.compound_geographic_crs_name = None;
     write_usage(f, &crs.domains, &crs.identifiers, &crs.remarks);
     f.end_node();
     Ok(())

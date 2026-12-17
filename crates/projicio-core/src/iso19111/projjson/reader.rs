@@ -1141,7 +1141,7 @@ pub(crate) fn bound_crs_transformation_source(
     target_crs: &Crs,
 ) -> Result<Crs, Error> {
     // createBoundCRSSourceTransformationCRS
-    if !matches!(target_crs, Crs::Geographic(_)) {
+    if !matches!(target_crs, Crs::Geographic(_) | Crs::DerivedGeographic(_)) {
         return Ok(source_crs.clone());
     }
     let Some(source_geographic) = source_crs.extract_geographic_crs() else {

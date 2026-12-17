@@ -1,0 +1,1 @@
+COMPD_CS["c",GEOGCS["grads",DATUM["some datum",SPHEROID["GRS 1980",6378137,298.257222101]],PRIMEM["Greenwich",0],UNIT["grad",0.01570796326794897]],VERT_CS["NAVD88 height",VERT_DATUM["North American Vertical Datum 1988",2005,EXTENSION["PROJ4_GRIDS","g.gtx"]],UNIT["metre",1],AXIS["Gravity-related height",UP]]]

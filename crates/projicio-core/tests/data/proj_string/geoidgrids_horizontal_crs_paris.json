@@ -1,0 +1,126 @@
+{
+  "$schema": "https://proj.org/schemas/v0.7/projjson.schema.json",
+  "type": "CompoundCRS",
+  "name": "unknown",
+  "components": [
+    {
+      "type": "GeographicCRS",
+      "name": "unknown",
+      "datum": {
+        "type": "GeodeticReferenceFrame",
+        "name": "Unknown based on Bessel 1841 ellipsoid",
+        "ellipsoid": {
+          "name": "Bessel 1841",
+          "semi_major_axis": 6377397.155,
+          "inverse_flattening": 299.1528128
+        },
+        "prime_meridian": {
+          "name": "Paris",
+          "longitude": {
+            "value": 2.5969213,
+            "unit": {
+              "type": "AngularUnit",
+              "name": "grad",
+              "conversion_factor": 0.015707963267949
+            }
+          },
+          "id": {
+            "authority": "EPSG",
+            "code": 8903
+          }
+        }
+      },
+      "coordinate_system": {
+        "subtype": "ellipsoidal",
+        "axis": [
+          {
+            "name": "Longitude",
+            "abbreviation": "lon",
+            "direction": "east",
+            "unit": "degree"
+          },
+          {
+            "name": "Latitude",
+            "abbreviation": "lat",
+            "direction": "north",
+            "unit": "degree"
+          }
+        ]
+      }
+    },
+    {
+      "type": "BoundCRS",
+      "source_crs": {
+        "type": "VerticalCRS",
+        "name": "unknown",
+        "datum": {
+          "type": "VerticalReferenceFrame",
+          "name": "unknown using geoidgrids=g.tif"
+        },
+        "coordinate_system": {
+          "subtype": "vertical",
+          "axis": [
+            {
+              "name": "Gravity-related height",
+              "abbreviation": "H",
+              "direction": "up",
+              "unit": "metre"
+            }
+          ]
+        }
+      },
+      "target_crs": {
+        "type": "GeographicCRS",
+        "name": "unknown",
+        "datum": {
+          "type": "GeodeticReferenceFrame",
+          "name": "Unknown based on Bessel 1841 ellipsoid (with Greenwich prime meridian)",
+          "ellipsoid": {
+            "name": "Bessel 1841",
+            "semi_major_axis": 6377397.155,
+            "inverse_flattening": 299.1528128
+          }
+        },
+        "coordinate_system": {
+          "subtype": "ellipsoidal",
+          "axis": [
+            {
+              "name": "Longitude",
+              "abbreviation": "lon",
+              "direction": "east",
+              "unit": "degree"
+            },
+            {
+              "name": "Latitude",
+              "abbreviation": "lat",
+              "direction": "north",
+              "unit": "degree"
+            },
+            {
+              "name": "Ellipsoidal height",
+              "abbreviation": "h",
+              "direction": "up",
+              "unit": "metre"
+            }
+          ]
+        }
+      },
+      "transformation": {
+        "name": "unknown to unknown ellipsoidal height",
+        "method": {
+          "name": "GravityRelatedHeight to Geographic3D"
+        },
+        "parameters": [
+          {
+            "name": "Geoid (height correction) model file",
+            "value": "g.tif",
+            "id": {
+              "authority": "EPSG",
+              "code": 8666
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

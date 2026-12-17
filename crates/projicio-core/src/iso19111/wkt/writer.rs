@@ -1342,14 +1342,9 @@ fn write_conversion(
 }
 
 pub(crate) fn web_mercator_extension(crs: &ProjectedCrs) -> Option<String> {
-    // createPROJ4WebMercator
+    // createPROJ4WebMercator, which writes no string on a base CRS that is not geographic
+    let ellipsoid = crs.base_crs.as_geographic()?.datum.ellipsoid();
     let values = &crs.conversion.parameter_values;
-    let unit = &crs.coordinate_system.axes[0].unit;
-    if !unit.is_equivalent_to(&UnitOfMeasure::metre()) {
-        // TODO: PROJ also writes the PROJ unit name of a non-metre unit
-        return None;
-    }
-    let a = crs.base_crs.datum().ellipsoid().semi_major_axis.si_value();
     let central_meridian = parameter_value_in_unit(
         values,
         PARAMETER_LONGITUDE_OF_NATURAL_ORIGIN,
@@ -1358,11 +1353,12 @@ pub(crate) fn web_mercator_extension(crs: &ProjectedCrs) -> Option<String> {
     let false_easting = parameter_si_value(values, PARAMETER_FALSE_EASTING);
     let false_northing = parameter_si_value(values, PARAMETER_FALSE_NORTHING);
     Some(format!(
-        "+proj=merc +a={a} +b={a} +lat_ts=0 +lon_0={lon_0} +x_0={x_0} +y_0={y_0} +k=1 +units=m +nadgrids=@null +wktext +no_defs",
-        a = proj_to_string(a, 15),
+        "+proj=merc +a={a} +b={a} +lat_ts=0 +lon_0={lon_0} +x_0={x_0} +y_0={y_0} +k=1 {units} +nadgrids=@null +wktext +no_defs",
+        a = proj_to_string(ellipsoid.semi_major_axis.si_value(), 15),
         lon_0 = proj_to_string(central_meridian, 15),
         x_0 = proj_to_string(false_easting, 15),
         y_0 = proj_to_string(false_northing, 15),
+        units = projected_unit_parameter(crs),
     ))
 }
 

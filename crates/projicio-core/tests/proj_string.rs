@@ -1,9 +1,15 @@
 use std::path::Path;
 
-use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
+use projicio_core::horizontal_shift_grid;
+use projicio_core::iso19111::authority_factory::{
+    create_coordinate_operation, create_coordinate_reference_system,
+};
 use projicio_core::iso19111::{Criterion, Crs, WktDialect, WktLayout};
-use projicio_core::operation_factory::{CandidateOperation, CandidateOperations, proj_string_text};
-use projicio_core::{Coord3d, CrsToCrsOptions, Transform};
+use projicio_core::operation_factory::{
+    CandidateOperation, CandidateOperations, ProjPipeline, proj_string_text,
+};
+use projicio_core::registry::OperationCode;
+use projicio_core::{Coord3d, CrsToCrsOptions, Error, ProjErrorCode, Transform};
 
 #[test]
 fn proj_strings_read_as_projinfo_reads_them() {
@@ -345,4 +351,282 @@ fn projected_geoc_runs_its_projection_on_the_spherical_planetocentric_base_as_cs
         );
         assert_close(operation.convert(point).unwrap(), expected, 1e-9);
     }
+}
+
+const TOPOCENTRIC: &str =
+    "+proj=topocentric +datum=WGS84 +X_0=-3982059.42 +Y_0=3331314.88 +Z_0=3692463.58";
+
+#[test]
+fn topocentric_reads_as_projinfo_reads_it() {
+    // proj990.sh projinfo "<string> +units=us-ft +type=crs" -o WKT2_2019 -q --single-line
+    let crs = Crs::from_proj_string(&format!("{TOPOCENTRIC} +units=us-ft +type=crs")).unwrap();
+    assert_eq!(
+        crs.to_wkt(WktDialect::Wkt2_2019, WktLayout::SingleLine)
+            .unwrap(),
+        r#"PROJCRS["unknown",BASEGEODCRS["unknown",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]],ID["EPSG",6326]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8901]]],CONVERSION["unknown",METHOD["Geocentric/topocentric conversions",ID["EPSG",9836]],PARAMETER["Geocentric X of topocentric origin",-13064473.28045,LENGTHUNIT["US survey foot",0.304800609601219],ID["EPSG",8837]],PARAMETER["Geocentric Y of topocentric origin",10929488.9021333,LENGTHUNIT["US survey foot",0.304800609601219],ID["EPSG",8838]],PARAMETER["Geocentric Z of topocentric origin",12114357.5953833,LENGTHUNIT["US survey foot",0.304800609601219],ID["EPSG",8839]]],CS[Cartesian,3],AXIS["topocentric East (U)",east,ORDER[1],LENGTHUNIT["US survey foot",0.304800609601219,ID["EPSG",9003]]],AXIS["topocentric North (V)",north,ORDER[2],LENGTHUNIT["US survey foot",0.304800609601219,ID["EPSG",9003]]],AXIS["topocentric Up (W)",up,ORDER[3],LENGTHUNIT["US survey foot",0.304800609601219,ID["EPSG",9003]]]]"#
+    );
+}
+
+#[test]
+fn topocentric_runs_from_and_to_geographic_and_geocentric_crs_as_cct() {
+    // proj990.sh cct -d 9 +proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=cart +ellps=WGS84 +step +proj=topocentric with the string's origin
+    let topocentric = format!("{TOPOCENTRIC} +type=crs");
+    let local = [-53057.643348325, -11267.908873238, -130.421227086];
+    let geographic = [139.5, 35.5, 100.0];
+    assert_close(
+        converted("EPSG:4979", &topocentric, geographic),
+        local,
+        1e-6,
+    );
+    assert_close(
+        converted(&topocentric, "EPSG:4979", local),
+        geographic,
+        1e-6,
+    );
+    assert_close(
+        converted(
+            "EPSG:4978",
+            &topocentric,
+            [-3982000.0, 3331400.0, 3692500.0],
+        ),
+        [-103.413638121, 24.347688279, 28.554802153],
+        1e-6,
+    );
+}
+
+#[test]
+fn topocentric_in_feet_is_the_metre_result_in_feet() {
+    // proj990.sh cs2cs prints -571105.435495 -272694.554490 47672238.351242, as it converts the geocentric coordinates to feet before the topocentric step
+    let feet = converted(
+        "EPSG:4979",
+        &format!("{TOPOCENTRIC} +units=us-ft +type=crs"),
+        [139.5, 35.5, 100.0],
+    );
+    let metres = [-53057.643348325, -11267.908873238, -130.421227086];
+    assert_close(feet, metres.map(|value| value * 3937.0 / 1200.0), 1e-5);
+}
+
+#[test]
+fn topocentric_origin_in_longitude_and_latitude_runs_from_a_geographic_crs() {
+    // proj990.sh cct -d 9 with a cart step before +proj=topocentric, where cs2cs fails with "Mismatched units between step 2 and 3"
+    let local = converted(
+        "EPSG:4979",
+        "+proj=topocentric +ellps=WGS84 +lon_0=5 +lat_0=55 +h_0=200 +type=crs",
+        [5.01, 55.01, 250.0],
+    );
+    assert_close(local, [639.807142487, 1113.325586419, 49.870823079], 1e-6);
+}
+
+#[test]
+fn topocentric_without_one_whole_origin_is_refused_as_projinfo_refuses_it() {
+    // proj990.sh projinfo fails with errors 1026, 1026 and 1028
+    for (origin, expected) in [
+        ("", ProjErrorCode::InvalidOpMissingArg),
+        ("+X_0=1", ProjErrorCode::InvalidOpMissingArg),
+        (
+            "+X_0=1 +lon_0=2",
+            ProjErrorCode::InvalidOpMutuallyExclusiveArgs,
+        ),
+    ] {
+        let text = format!("+proj=topocentric +datum=WGS84 {origin} +type=crs");
+        let error = Crs::from_proj_string(&text).unwrap_err();
+        assert!(
+            matches!(&error, Error::Proj { code, .. } if *code == expected),
+            "{text}: {error}"
+        );
+    }
+}
+
+#[test]
+fn spherical_mercator_reads_as_method_1026_and_runs_as_cs2cs() {
+    // proj990.sh projinfo on this string -o WKT2_2019 writes METHOD["Mercator (Spherical)",ID["EPSG",1026]], and cs2cs -f %.9f prints 729632.777065830 21078270.502920259 at 12 50
+    let text =
+        "+proj=merc +R_C +lat_0=0 +lon_0=10 +x_0=500 +y_0=7 +ellps=WGS84 +units=us-ft +type=crs";
+    let Crs::Projected(crs) = Crs::from_proj_string(text).unwrap() else {
+        panic!("not projected");
+    };
+    assert_eq!(crs.conversion.method.name, "Mercator (Spherical)");
+    assert_close(
+        converted("EPSG:4326", text, [12.0, 50.0, 0.0]),
+        [729_632.777_065_83, 21_078_270.502_920_26, 0.0],
+        1e-6,
+    );
+}
+
+const LONGITUDE_FROM_10_EAST: &str = "+proj=longlat +ellps=GRS80 +lon_0=10 +type=crs";
+
+#[test]
+fn web_mercator_in_feet_keeps_its_unit_in_its_proj_string() {
+    // proj990.sh projinfo on this string -o WKT1_GDAL ends with the extension, and cs2cs -f %.12f to the longlat CRS prints 0.952281848549 47.934784759590
+    let extension = "+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=us-ft +nadgrids=@null +wktext +no_defs";
+    let wkt = Crs::from_proj_string(extension)
+        .unwrap()
+        .to_wkt(WktDialect::Wkt1Gdal, WktLayout::SingleLine)
+        .unwrap();
+    assert!(
+        wkt.ends_with(&format!(r#"EXTENSION["PROJ4","{extension}"]]"#)),
+        "{wkt}"
+    );
+    assert_close(
+        converted(
+            extension,
+            LONGITUDE_FROM_10_EAST,
+            [4_000_000.0, 20_000_000.0, 0.0],
+        ),
+        [0.952281848549, 47.934784759590, 0.0],
+        1e-11,
+    );
+}
+
+#[test]
+fn compound_crs_run_to_a_crs_that_keeps_its_proj_string() {
+    // proj990.sh cs2cs -f %.12f EPSG:7415 at 155100 463200 50
+    assert_close(
+        converted(
+            "EPSG:7415",
+            LONGITUDE_FROM_10_EAST,
+            [155_100.0, 463_200.0, 50.0],
+        ),
+        [-4.610899579205, 52.157958342432, 50.0],
+        1e-11,
+    );
+    // proj990.sh cct -d 12 with a unitconvert from degrees before projinfo's pipeline, which reads the degrees of NAD83 as radians
+    assert_close(
+        converted(
+            "EPSG:4269+6360",
+            LONGITUDE_FROM_10_EAST,
+            [-100.0, 49.0, 100.0],
+        ),
+        [-110.0, 49.0, 30.480060960122],
+        1e-11,
+    );
+}
+
+#[test]
+fn rotated_pole_runs_to_a_crs_that_keeps_its_proj_string() {
+    // proj990.sh cs2cs -f %.12f at 2 3 100
+    assert_close(
+        converted(
+            "+proj=ob_tran +o_proj=longlat +o_lon_p=-162 +o_lat_p=39.25 +lon_0=180 +ellps=GRS80 +type=crs",
+            LONGITUDE_FROM_10_EAST,
+            [2.0, 3.0, 100.0],
+        ),
+        [-33.018462310214, -45.256120943242, 100.0],
+        1e-11,
+    );
+}
+
+#[test]
+fn init_steps_of_compound_and_vertical_crs_run_as_cct() {
+    // PROJ_USE_PROJ4_INIT_RULES=YES proj990.sh cct -d 9 at 5.4 52.2 100, with +init=epsg:7415 and +init=epsg:6871
+    let to_radians = "+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step";
+    for (init, expected) in [
+        (
+            "+init=epsg:7415",
+            [155844.967081147, 467877.110878928, 100.0],
+        ),
+        (
+            "+init=epsg:6871",
+            [601125.250283677, 6836369.119003472, 100.0],
+        ),
+    ] {
+        let pipeline =
+            ProjPipeline::new_with_proj4_init_rules(&format!("{to_radians} {init}")).unwrap();
+        let [x, y, z, _] = pipeline.forward([5.4, 52.2, 100.0, 0.0]).unwrap();
+        assert_close([x, y, z], expected, 1e-6);
+    }
+    // cct fails with error 1026 for a vertical CRS
+    let vertical =
+        ProjPipeline::new_with_proj4_init_rules(&format!("{to_radians} +init=epsg:5773"));
+    assert!(matches!(
+        vertical.err(),
+        Some(Error::Proj {
+            code: ProjErrorCode::InvalidOpMissingArg,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn operation_proj_cannot_write_raises_the_reason() {
+    // proj990.sh projinfo -k operation EPSG:11440 -o PROJ fails with "Unimplemented", as no PROJ grid replaces this file
+    let operation = create_coordinate_operation(OperationCode::Epsg(11440)).unwrap();
+    let error = proj_string_text(&operation).unwrap_err();
+    assert!(
+        error.to_string().contains("hyokorevBM_jgd2024_h.par"),
+        "{error}"
+    );
+}
+
+#[test]
+fn geoid_grids_of_a_string_kept_in_the_remarks_read_as_projinfo_reads_them() {
+    // proj990.sh projinfo "<string>" -o WKT2_2019 -q --single-line
+    let crs = Crs::from_proj_string("+proj=longlat +datum=WGS84 +lon_0=3 +geoidgrids=g.tif +geoid_crs=horizontal_crs +vunits=us-ft +type=crs").unwrap();
+    assert_eq!(
+        crs.to_wkt(WktDialect::Wkt2_2019, WktLayout::SingleLine)
+            .unwrap(),
+        r#"COMPOUNDCRS["unknown",GEOGCRS["unknown",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]],ID["EPSG",6326]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8901]],CS[ellipsoidal,2],AXIS["longitude",east,ORDER[1],ANGLEUNIT["degree",0.0174532925199433,ID["EPSG",9122]]],AXIS["latitude",north,ORDER[2],ANGLEUNIT["degree",0.0174532925199433,ID["EPSG",9122]]],REMARK["PROJ CRS string: +proj=longlat +datum=WGS84 +lon_0=3 +geoidgrids=g.tif +geoid_crs=horizontal_crs +vunits=us-ft"]],BOUNDCRS[SOURCECRS[VERTCRS["unknown",VDATUM["unknown using geoidgrids=g.tif"],CS[vertical,1],AXIS["gravity-related height (H)",up,LENGTHUNIT["US survey foot",0.304800609601219,ID["EPSG",9003]]]]],TARGETCRS[GEOGCRS["unknown",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]],ID["EPSG",6326]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8901]],CS[ellipsoidal,3],AXIS["longitude",east,ORDER[1],ANGLEUNIT["degree",0.0174532925199433,ID["EPSG",9122]]],AXIS["latitude",north,ORDER[2],ANGLEUNIT["degree",0.0174532925199433,ID["EPSG",9122]]],AXIS["ellipsoidal height (h)",up,ORDER[3],LENGTHUNIT["metre",1,ID["EPSG",9001]]],REMARK["PROJ CRS string: +proj=longlat +datum=WGS84 +lon_0=3 +geoidgrids=g.tif +geoid_crs=horizontal_crs +vunits=us-ft"]]],ABRIDGEDTRANSFORMATION["unknown to unknown ellipsoidal height",METHOD["GravityRelatedHeight to Geographic3D"],PARAMETERFILE["Geoid (height correction) model file","g.tif",ID["EPSG",8666]]]]]"#
+    );
+}
+
+#[test]
+fn geoid_grids_run_to_wgs84_as_cs2cs() {
+    let grids = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/proj-gie/tests");
+    horizontal_shift_grid::register_from_directory(&grids, "egm96_15_downsampled.gtx").unwrap();
+    // proj990.sh cs2cs -f %.9f <string> +to EPSG:4979, which prints latitude first, and cs2cs back from its answer
+    let bessel = "+proj=longlat +ellps=bessel +towgs84=598.1,73.7,418.2,0.202,0.045,-2.455,6.7 +geoidgrids=egm96_15_downsampled.gtx";
+    let utm = "+proj=utm +zone=33 +datum=WGS84 +geoidgrids=egm96_15_downsampled.gtx +vunits=us-ft";
+    let degrees = [13.0, 47.0, 100.0];
+    for (text, point, [latitude, longitude, height], returned) in [
+        (
+            bessel.to_string(),
+            degrees,
+            [46.999218584, 12.998432141, 147.389_314_439],
+            [13.000000007, 47.000000002, 100.0],
+        ),
+        (
+            format!("{bessel} +geoid_crs=horizontal_crs"),
+            degrees,
+            [46.999218589, 12.998432147, 200.316_398_838],
+            [13.0, 46.999999996, 100.000_500_238],
+        ),
+        (
+            format!("{bessel} +vunits=us-ft"),
+            degrees,
+            [46.999218584, 12.998432141, 77.869_375_399],
+            [13.000000007, 47.000000002, 100.0],
+        ),
+        (
+            utm.to_string(),
+            [500_000.0, 5_200_000.0, 100.0],
+            [46.953529202, 15.0, 77.725_847_422],
+            [500_000.0, 5_200_000.0, 100.0],
+        ),
+    ] {
+        let wgs84 = converted(&text, "EPSG:4979", point);
+        assert_close(wgs84, [longitude, latitude, height], 2e-9);
+        assert_close(converted("EPSG:4979", &text, wgs84), returned, 5e-8);
+    }
+}
+
+#[test]
+fn geoid_grids_projinfo_refuses_are_refused() {
+    for text in [
+        "+proj=longlat +ellps=bessel +geoidgrids=g.tif +geoid_crs=other +type=crs",
+        "+proj=geocent +ellps=bessel +geoidgrids=g.tif +type=crs",
+        "+proj=geocent +ellps=bessel +geoidgrids=g.tif +geoid_crs=horizontal_crs +type=crs",
+    ] {
+        assert!(Crs::from_proj_string(text).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn towgs84_rotations_copied_from_a_coordinate_frame_operation_change_sign() {
+    // EPSG:1024's values, and proj990.sh cct on the pipeline projinfo writes for this string to EPSG:4326, where cs2cs uses the signs given
+    let text = "+proj=longlat +ellps=bessel +towgs84=601.705,84.263,485.227,-4.7354,-1.3145,-5.393,-2.3887";
+    assert_close(
+        converted(text, "EPSG:4326", [13.0, 47.0, 0.0]),
+        [12.999345158, 46.999532475, 0.0],
+        1e-9,
+    );
 }

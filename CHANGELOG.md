@@ -4,6 +4,49 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 2026-12-16: `Crs::from_proj_string` reads `+proj=topocentric` as a projected CRS with
+  topocentric East, North and Up axes on a geocentric CRS, and `+proj=merc +R_C` as Mercator
+  (Spherical), where it refused both. A topocentric CRS in feet, or with its origin as `+lon_0`,
+  `+lat_0` and `+h_0`, converts correctly where PROJ does not.
+- 2026-12-16: `Crs::from_proj_string` reads `+geoidgrids`, with `+geoid_crs` and `+vunits`, as a
+  compound CRS whose vertical CRS is bound to EPSG:4979 or the horizontal CRS by the geoid grid,
+  where it refused it.
+- 2026-12-16: `+proj=horner` runs in both directions, real and complex polynomials alike, so every
+  operation of PROJ's `pj_list.h` now runs. `+proj=molobadekas +exact` rotates by the exact matrix,
+  where it raised, and `+exact=F` on it and on `+proj=helmert` counts as no `+exact`.
+- 2026-12-16: A pipeline takes a quoted value with spaces, such as `+grids="a b.gsb"`, where it
+  raised. A value with a tab or `;` is written with quotes, so it reads back as one value.
+- 2026-12-16: Operations between a CRS that keeps its PROJ string, such as `+proj=longlat
+  +lon_0=10`, and a compound CRS, a rotated pole CRS or web mercator in a unit other than the metre
+  run, where they raised. Web mercator in such a unit writes its `EXTENSION["PROJ4",...]` in WKT1
+  GDAL, which it left out.
+- 2026-12-16: `+init=epsg:<code>` of a compound CRS reads with other parameters and runs as a
+  pipeline step, where it raised. That of a vertical CRS raises `InvalidOpMissingArg`, as `cct` does.
+- 2026-12-16: A seven-value TOWGS84 in WKT1 or `+towgs84` whose values are those of an EPSG Coordinate
+  Frame transformation has its rotation signs reversed, as PROJ does with its database. The values
+  were used as given, which is 15 m off for EPSG:1024's at 13E 47N.
+- 2026-12-16: A geographic 3D CRS converts to one with another height unit on the same ellipsoid,
+  where it raised. PROJ changes the height alone when the angular unit differs too, and projicio
+  converts both.
+- 2026-12-16: A compound CRS whose horizontal and vertical components are both BoundCRSs, as
+  `+towgs84` with `+geoidgrids` makes, converts to a geographic CRS of another datum, and to
+  another such compound CRS through their hub, where it raised.
+- 2026-12-16: A WKT geoid model without an identifier is found by name, such as `GEOID18`, or by grid,
+  such as `PROJ us_noaa_g2018u0.tif`, and a vertical datum without an identifier may have the name of
+  a datum ensemble, such as DVR90's. Both raised.
+- 2026-12-16: Between two coordinate epochs, a geocentric and a geographic CRS of one datum with point
+  motion operations list PROJ's ballpark operation after the velocity grid one, as EPSG:8253 to
+  EPSG:8254 does, where the search raised.
+- 2026-12-16: WKT reads a datum ensemble without members, taking them from the registry by name, and
+  WKT and PROJJSON read a conversion whose name and method both start with "Inverse of " as the
+  inverse conversion. WKT raised for both, and PROJJSON kept the inverse's name and method as given.
+- 2026-12-16: `Crs::identify_in` compares every kind of operation, where it raised for a BoundCRS with a
+  PROJ string or point motion operation among its candidate's. `proj_string_text` of an operation
+  PROJ writes no string for raises `Error::UnsupportedProjString` with the reason, such as the
+  missing grid file, where it raised `Error::UnsupportedCrs` saying it was not ported.
+- 2026-12-16: The guide lists every case where projicio differs from PROJ 9.9.0, under "Differences
+  from PROJ".
+
 ## [0.6.2] - 2026-12-14
 
 - 2026-12-14: `horizontal_shift_grid::search_proj_directories` makes grids in PROJ's search

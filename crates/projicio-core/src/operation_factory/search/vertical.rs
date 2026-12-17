@@ -11,7 +11,7 @@ use crate::Error;
 use crate::iso19111::authority_factory::create_vertical_datum_of;
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure};
 use crate::iso19111::coordinate_operation::{
-    PARAMETER_X_AXIS_TRANSLATION, PARAMETER_Z_AXIS_TRANSLATION,
+    PARAMETER_X_AXIS_TRANSLATION, PARAMETER_Z_AXIS_TRANSLATION, build_operation_name,
 };
 use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, VerticalCs,
@@ -19,16 +19,20 @@ use crate::iso19111::coordinate_system::{
 use crate::iso19111::datum::VerticalReferenceFrame;
 use crate::iso19111::metadata::Identifier;
 use crate::iso19111::method_and_parameter_codes::{
-    HORIZONTAL_SHIFT_GTIFF, METHOD_CARTESIAN_GRID_OFFSETS, METHOD_CHANGE_VERTICAL_UNIT,
-    METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D,
-    METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D, METHOD_HEIGHT_DEPTH_REVERSAL,
-    PARAMETER_EASTING_OFFSET, PARAMETER_NORTHING_OFFSET, PARAMETER_UNIT_CONVERSION_SCALAR,
+    HEIGHT_TO_GEOGRAPHIC_3D, HORIZONTAL_SHIFT_GTIFF, METHOD_CARTESIAN_GRID_OFFSETS,
+    METHOD_CHANGE_VERTICAL_UNIT, METHOD_GEOCENTRIC_TRANSLATION_GEOCENTRIC,
+    METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_2D, METHOD_GEOCENTRIC_TRANSLATION_GEOGRAPHIC_3D,
+    METHOD_HEIGHT_DEPTH_REVERSAL, PARAMETER_EASTING_OFFSET, PARAMETER_GEOID_CORRECTION_FILE,
+    PARAMETER_NORTHING_OFFSET, PARAMETER_UNIT_CONVERSION_SCALAR,
 };
-use crate::iso19111::operation::{Conversion, OperationParameterValue, ParameterValue};
+use crate::iso19111::operation::{
+    Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
+    Transformation, towgs84_parameters,
+};
 use crate::iso19111::{
     BoundCrs, CompoundCrs, CoordinateOperation, Crs, DerivedGeodeticBaseCrs, DerivedGeographicCrs,
-    ExtractedGeographicCrs, ExtractedVerticalCrs, GeodeticBaseCrs, GeographicCrs, NameTable,
-    ProjBasedOperation, ProjectedCrs, VerticalCrs, VerticalHorizontalCrs,
+    ExtractedGeographicCrs, ExtractedVerticalCrs, GeodeticBaseCrs, GeographicCrs, GeoidModel,
+    NameTable, ProjBasedOperation, ProjectedCrs, VerticalCrs, VerticalHorizontalCrs,
     first_epsg_geographic_crs_named, objects_named, proj_to_string,
 };
 use crate::operation_factory::candidate::{
@@ -44,7 +48,7 @@ use crate::operation_factory::synthesized::{
 };
 use crate::registry::{
     self, Authority, AuthorityCode, AuthorityCrsKind, CrsCode, DirectedOperation, GeodeticCrsType,
-    ObjectCode, ObjectNameRecord, ObjectNameTable, OperationCode,
+    ObjectCode, ObjectNameRecord, ObjectNameTable, OperationCode, OperationKind,
 };
 
 const BALLPARK_VERTICAL_TRANSFORMATION_WITHOUT_ELLIPSOIDAL_HEIGHT: &str =
@@ -104,7 +108,7 @@ fn promoted_remarks(identifiers: &[Identifier], remarks: &str) -> String {
     promoted
 }
 
-pub(super) fn promote_to_3d(crs: &Crs) -> Crs {
+pub(crate) fn promote_to_3d(crs: &Crs) -> Crs {
     // proj 9.9.0's CRS::promoteTo3D gives a projected CRS an ellipsoidal height in the unit of its first axis
     let height_unit = match crs {
         Crs::Projected(projected) => projected.coordinate_system.axes[0].unit.clone(),
@@ -187,8 +191,32 @@ fn promote_derived_geographic_to_3d(
 }
 
 fn promote_to_3d_with_axis(crs: &Crs, vertical_axis: &CoordinateSystemAxis) -> Crs {
-    // proj's CRS::promoteTo3D, without derived projected CRSs and bound CRSs
+    // proj's CRS::promoteTo3D, without derived projected CRSs
     match crs {
+        Crs::Bound(bound) => {
+            let source_crs = Arc::new(promote_to_3d_with_axis(&bound.source_crs, vertical_axis));
+            let transformation = &bound.transformation;
+            let has_towgs84 =
+                towgs84_parameters(&transformation.method, &transformation.parameter_values)
+                    .is_some();
+            // proj keeps the 2D hub of a transformation by grid
+            if !has_towgs84 {
+                return Crs::Bound(BoundCrs {
+                    source_crs,
+                    ..bound.clone()
+                });
+            }
+            Crs::Bound(BoundCrs {
+                source_crs,
+                target_crs: Arc::new(promote_to_3d(&bound.target_crs)),
+                transformation: Transformation {
+                    source_crs: Arc::new(promote_to_3d(&transformation.source_crs)),
+                    target_crs: Arc::new(promote_to_3d(&transformation.target_crs)),
+                    ..transformation.clone()
+                },
+                ..bound.clone()
+            })
+        }
         Crs::Geographic(geographic) => {
             Crs::Geographic(promote_geographic_to_3d(geographic, vertical_axis))
         }
@@ -350,7 +378,7 @@ fn shared_area(source: &Crs, target: &Crs) -> AreaOfUse {
     }
 }
 
-fn unit_conversion_scalar(factor: f64) -> OperationParameterValue {
+pub(super) fn unit_conversion_scalar(factor: f64) -> OperationParameterValue {
     measure_value(
         PARAMETER_UNIT_CONVERSION_SCALAR,
         Measure::new(factor, UnitOfMeasure::scale_unity()),
@@ -377,11 +405,11 @@ fn change_vertical_unit_transformation(
     .with_ballpark(true)
 }
 
-fn vertical_conversion(
+pub(super) fn vertical_conversion(
     name: String,
     source: &Crs,
     target: &Crs,
-    method: crate::iso19111::operation::OperationMethod,
+    method: OperationMethod,
     parameter_values: Vec<OperationParameterValue>,
 ) -> CandidateOperation {
     // proj's conversions keep their domain in the conversion, which projicio's Conversion does not hold
@@ -955,35 +983,6 @@ fn concatenated_or_error(
     })
 }
 
-fn refuse_geoid_grids_with_another_datum(
-    source: &Crs,
-    components: &[Crs],
-    target_geographic: &GeographicCrs,
-) -> Result<(), Error> {
-    // proj's createOperationsCompoundToGeog branch for "+proj=something +geoidgrids +nadgrids/+towgs84" to another datum
-    let (Crs::Bound(_), Crs::Bound(vertical_bound)) = (&components[0], &components[1]) else {
-        return Ok(());
-    };
-    let Some(horizontal_geographic) = components[0].extract_geographic_crs() else {
-        return Ok(());
-    };
-    let hub_is_horizontal = crs_equivalent(
-        &demote_to_2d(&vertical_bound.target_crs),
-        &horizontal_geographic.to_crs(),
-    );
-    if !hub_is_horizontal
-        || horizontal_geographic
-            .datum()
-            .is_equivalent_to(&target_geographic.datum)
-    {
-        return Ok(());
-    }
-    Err(Error::UnsupportedCrs(format!(
-        "{} has BoundCRS horizontal and vertical components to a geographic CRS of another datum, and createOperationsCompoundToGeog's branch for them, which needs BoundCRS::promoteTo3D, is not ported",
-        source.name()
-    )))
-}
-
 pub(crate) fn records_named_ignoring_ascii_case(
     table: ObjectNameTable,
     name: &str,
@@ -1066,6 +1065,79 @@ fn vertical_with_datum(crs: &Crs) -> Option<&VerticalCrs> {
         _ => None,
     }
 }
+
+fn geoid_grid_operation_codes(grid_name: &str) -> Vec<OperationCode<'static>> {
+    // proj's DatabaseContext::getTransformationsForGridName
+    let is_grid = |file_name: &str| {
+        file_name == grid_name
+            || registry::grid_alternative(file_name)
+                .is_some_and(|alternative| alternative.proj_grid_name == Some(grid_name))
+    };
+    registry::non_geodetic_operations()
+        .iter()
+        .filter(|operation| match &operation.kind {
+            OperationKind::GridTransformation(parameters) => {
+                parameters.grids.iter().any(|grid| is_grid(grid.file_name))
+            }
+            _ => false,
+        })
+        .map(|operation| operation.code)
+        .collect()
+}
+
+fn name_in_metres(vertical_name: &str) -> String {
+    // the getNameVertCRSMetre lambda in proj's createOperationsGeogToVertFromGeoid
+    if vertical_name.is_empty() {
+        return "unnamed".to_string();
+    }
+    let without_unit = vertical_name
+        .ends_with(')')
+        .then(|| vertical_name.rsplit_once(" ("))
+        .flatten()
+        .map(|(without_unit, _)| without_unit);
+    let name = without_unit.unwrap_or(vertical_name);
+    let height_name = match name.rsplit_once(" depth") {
+        Some((before_depth, _)) => format!("{before_depth} height"),
+        None => name.to_string(),
+    };
+    if without_unit.is_some() {
+        height_name
+    } else {
+        format!("{height_name} (metre)")
+    }
+}
+
+// proj.db's geoid_model table, whose operations are all EPSG's
+const GEOID_MODEL_OPERATIONS: [(&str, &[u32]); 9] = [
+    ("GEOID03", &[9168]),
+    ("GEOID06", &[9169]),
+    ("GEOID09", &[9173, 9174]),
+    (
+        "GEOID12A",
+        &[
+            6326, 6327, 7646, 7647, 7648, 7649, 7650, 9596, 9624, 9625, 9626,
+        ],
+    ),
+    (
+        "GEOID12B",
+        &[
+            6326, 6327, 7646, 7647, 7648, 7649, 7650, 9596, 9624, 9625, 9626,
+        ],
+    ),
+    (
+        "GEOID18",
+        &[9229, 9230, 9231, 9595, 9622, 9623, 10927, 10928],
+    ),
+    ("GEOID99", &[9160, 9161, 9162, 9163, 9164, 9165, 9166, 9167]),
+    ("GGM10", &[11386, 11387]),
+    (
+        "OSGM15",
+        &[
+            7713, 9588, 9914, 9915, 9916, 9917, 9918, 9919, 11506, 11507, 11877, 11878, 11879,
+            11880, 11881, 11882, 11891, 11892, 11893, 11894, 12239, 12240, 12243, 12244,
+        ],
+    ),
+];
 
 impl Search<'_> {
     pub(super) fn bound_to_vertical(
@@ -1273,17 +1345,121 @@ impl Search<'_> {
         ))
     }
 
+    fn geoid_grid_operation(
+        &mut self,
+        source: &Crs,
+        target: &Crs,
+        target_vertical: &VerticalCrs,
+        model: &GeoidModel,
+        grid_name: &str,
+    ) -> Result<CandidateOperation, Error> {
+        // the getProjGeoidTransformation lambda in proj's createOperationsGeogToVertFromGeoid
+        let geographic = match model.interpolation_crs.as_deref() {
+            Some(interpolation @ Crs::Geographic(_)) => interpolation.clone(),
+            _ => promote_to_3d(&demote_to_2d(source)),
+        };
+        let metre = UnitOfMeasure::metre();
+        let axis = vertical_axis(target_vertical);
+        let vertical = if axis.unit.has_same_name(&metre) && axis.direction == AxisDirection::Up {
+            target.clone()
+        } else {
+            Crs::Vertical(VerticalCrs {
+                name: name_in_metres(&target_vertical.name),
+                identifiers: Vec::new(),
+                remarks: String::new(),
+                domains: Vec::new(),
+                datum: target_vertical.datum.clone(),
+                coordinate_system: VerticalCs::gravity_related_height(&metre),
+                geoid_models: Vec::new(),
+            })
+        };
+
+        let registered = geoid_grid_operation_codes(grid_name)
+            .into_iter()
+            .map(|code| self.registry_operation(code))
+            .collect::<Result<Vec<_>, Error>>()?;
+        // the g2018p0 grid has one operation to the Puerto Rico datum and one to the Virgin Islands datum
+        let on_target_datum: Vec<CandidateOperation> = registered
+            .iter()
+            .filter(|operation| {
+                matches!(operation.target_crs(), Crs::Vertical(vertical) if vertical.datum.is_equivalent_to(&target_vertical.datum))
+            })
+            .cloned()
+            .collect();
+        let representatives = if on_target_datum.is_empty() {
+            registered
+        } else {
+            on_target_datum
+        };
+        let least_accurate = representatives
+            .iter()
+            .filter_map(|operation| Some((operation, operation.accuracy()?)))
+            .reduce(|least, other| {
+                if other.1 - least.1 > 1e-10 {
+                    other
+                } else {
+                    least
+                }
+            });
+        let accuracies = least_accurate
+            .iter()
+            .map(|(_, accuracy)| proj_to_string(*accuracy, 15))
+            .collect();
+        let area = least_accurate
+            .map(|(operation, _)| operation)
+            .or(representatives.first())
+            .and_then(CandidateOperation::area_of_use);
+        Ok(transformation(
+            build_operation_name("Transformation", &vertical, &geographic),
+            &vertical,
+            &geographic,
+            OperationMethod {
+                name: HEIGHT_TO_GEOGRAPHIC_3D.to_string(),
+                approximate_transverse_mercator: false,
+                identifiers: Vec::new(),
+            },
+            vec![OperationParameterValue {
+                parameter: OperationParameter {
+                    name: "Geoid (height correction) model file".to_string(),
+                    identifiers: vec![Identifier::new(
+                        "EPSG",
+                        &PARAMETER_GEOID_CORRECTION_FILE.to_string(),
+                    )],
+                },
+                value: ParameterValue::Filename(grid_name.to_string()),
+            }],
+            accuracies,
+            area,
+        ))
+    }
+
     fn geoid_model_operations(
         &mut self,
+        source: &Crs,
+        target: &Crs,
         target_vertical: &VerticalCrs,
     ) -> Result<Vec<CandidateOperation>, Error> {
         let mut operations = Vec::new();
         for model in &target_vertical.geoid_models {
             let Some(identifier) = model.identifiers.first() else {
-                return Err(Error::UnsupportedCrs(format!(
-                    "geoid model {} of {} has no identifier, and finding its transformations by name is not ported",
-                    model.name, target_vertical.name
-                )));
+                if let Some(grid_name) = model.name.strip_prefix("PROJ ") {
+                    operations.push(self.geoid_grid_operation(
+                        source,
+                        target,
+                        target_vertical,
+                        model,
+                        grid_name,
+                    )?);
+                    continue;
+                }
+                let codes = GEOID_MODEL_OPERATIONS
+                    .iter()
+                    .filter(|(name, _)| *name == model.name)
+                    .flat_map(|(_, codes)| *codes);
+                for code in codes {
+                    operations.push(self.registry_operation(OperationCode::Epsg(*code))?);
+                }
+                continue;
             };
             let code = identifier
                 .code
@@ -1307,9 +1483,9 @@ impl Search<'_> {
         target: &Crs,
         target_vertical: &VerticalCrs,
     ) -> Result<Vec<CandidateOperation>, Error> {
-        // proj's createOperationsGeogToVertFromGeoid, for geoid models with an EPSG identifier
+        // proj's createOperationsGeogToVertFromGeoid, where a geoid model with an identifier has an EPSG one
         let mut found = Vec::new();
-        for model_operation in self.geoid_model_operations(target_vertical)? {
+        for model_operation in self.geoid_model_operations(source, target, target_vertical)? {
             let geographic_to_vertical =
                 match (model_operation.source_crs(), model_operation.target_crs()) {
                     (Crs::Geographic(_), Crs::Vertical(_)) => true,
@@ -1505,18 +1681,6 @@ impl Search<'_> {
                     datum.name, found.code_space, found.code
                 ))
             })?;
-        let is_ensemble = match code {
-            ObjectCode::Epsg(code) => {
-                registry::vertical_datum(code).is_some_and(|record| record.ensemble.is_some())
-            }
-            ObjectCode::Proj(_) | ObjectCode::Authority(_) => false,
-        };
-        if is_ensemble {
-            return Err(Error::UnsupportedCrs(format!(
-                "the vertical datum {} of {vertical_name} has no identifier and names the datum ensemble {code}, and how findCandidateVertCRSForDatum compares a reference frame with an ensemble is not ported",
-                datum.name
-            )));
-        }
         if !datum.is_equivalent_to(&create_vertical_datum_of(code)?) {
             return Ok(Vec::new());
         }
@@ -1777,6 +1941,65 @@ impl Search<'_> {
         Ok(Some((intermediate, self.registry_crs(geographic_3d_code)?)))
     }
 
+    fn bound_components_to_another_datum(
+        &mut self,
+        source: &Crs,
+        components: &[Crs],
+        target: &Crs,
+        target_geographic: &GeographicCrs,
+    ) -> Result<Vec<CandidateOperation>, Error> {
+        // proj's createOperationsCompoundToGeog branch for "+proj=something +geoidgrids +nadgrids/+towgs84" to another datum
+        let (Crs::Bound(horizontal_bound), Crs::Bound(vertical_bound)) =
+            (&components[0], &components[1])
+        else {
+            return Ok(Vec::new());
+        };
+        let Some(horizontal_geographic) = components[0].extract_geographic_crs() else {
+            return Ok(Vec::new());
+        };
+        let horizontal_geographic_crs = horizontal_geographic.to_crs();
+        let vertical_hub = &*vertical_bound.target_crs;
+        let vertical_hub_is_horizontal =
+            crs_equivalent(&demote_to_2d(vertical_hub), &horizontal_geographic_crs);
+        let same_datum = horizontal_geographic
+            .datum()
+            .is_equivalent_to(&target_geographic.datum);
+        if !vertical_hub_is_horizontal || same_datum {
+            return Ok(Vec::new());
+        }
+
+        let without_horizontal_bound = compound_of(
+            (*horizontal_bound.source_crs).clone(),
+            components[1].clone(),
+        );
+        let to_ellipsoidal_height = self.operations(&without_horizontal_bound, vertical_hub)?;
+        let horizontal_hub = promote_to_3d(&horizontal_bound.target_crs);
+        let geographic_bound = promote_to_3d(&Crs::Bound(BoundCrs {
+            name: horizontal_geographic_crs.name().to_string(),
+            identifiers: Vec::new(),
+            remarks: String::new(),
+            domains: Vec::new(),
+            source_crs: Arc::new(horizontal_geographic_crs),
+            target_crs: horizontal_bound.target_crs.clone(),
+            transformation: horizontal_bound.transformation.clone(),
+        }));
+        let to_horizontal_hub = self.operations(&geographic_bound, &horizontal_hub)?;
+        let to_target = self.operations(&horizontal_hub, target)?;
+
+        let mut found = Vec::new();
+        for first in to_ellipsoidal_height {
+            let first = first.with_crs(source, vertical_hub);
+            for second in &to_horizontal_hub {
+                let second = second.clone().with_crs(vertical_hub, &horizontal_hub);
+                for third in &to_target {
+                    let steps = vec![first.clone(), second.clone(), third.clone()];
+                    found.extend(concatenate(steps, true)?);
+                }
+            }
+        }
+        Ok(found)
+    }
+
     pub(super) fn compound_to_geographic(
         &mut self,
         source: &Crs,
@@ -1825,7 +2048,16 @@ impl Search<'_> {
                 }
                 return Ok(());
             }
-            refuse_geoid_grids_with_another_datum(source, components, target_geographic)?;
+            let through_hubs = self.bound_components_to_another_datum(
+                source,
+                components,
+                target,
+                target_geographic,
+            )?;
+            if !through_hubs.is_empty() {
+                found.extend(through_hubs);
+                return Ok(());
+            }
         }
 
         let target_axes = &target_geographic.coordinate_system.axes;

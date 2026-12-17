@@ -13,7 +13,7 @@ use projicio_core::operation_factory::{
     crs_to_crs_operations, proj_string_text,
 };
 use projicio_core::registry::OperationCode;
-use projicio_core::{Coord3d, Error, GeodeticCoord, Transform};
+use projicio_core::{Coord3d, GeodeticCoord, Transform};
 
 // cct and cs2cs -d 9 print nine decimals
 const DEGREE_TOLERANCE: f64 = 1e-8;
@@ -98,6 +98,29 @@ const CS2CS_INTL_TOWGS84_EGM96_COMPD_CS_TO_4326_7651: [f64; 3] =
 // cs2cs refuses EPSG:4979 to EPSG:7651 with "Mismatched units between step 4 and 5", so this is cct -d 9 at -6.5 143.5 100 on projinfo's pipeline with its geogoffset step moved before the steps back to degrees:
 // +proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +inv +proj=vgridshift +grids=us_nga_egm96_15.tif +multiplier=1 +step +proj=geogoffset +dh=-0.87 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1
 const CCT_4979_7651: [f64; 3] = [-6.500000000, 143.500000000, 19.570025330];
+// PROJ_NETWORK=OFF projinfo -s "$(cat tests/data/vertical_operations/nad83_csrs_cgvd28_compd_cs.json)" -t EPSG:4979 --spatial-test intersects --grid-check known_available --summary
+const PROJINFO_NAD83_CSRS_CGVD28_COMPD_CS_TO_4979: &str = "CGVD28 height to NAD83(CSRS) ellipsoidal height + Transformation from NAD83(CSRS) to WGS84 + Null geographic offset from WGS 84 to WGS 84";
+// PROJ_NETWORK=OFF cs2cs -d 9 between the same two CRSs at -100 50 100, and back at 50 -100 100
+const CS2CS_NAD83_CSRS_CGVD28_COMPD_CS_4979: [f64; 3] =
+    [50.000000000, -100.000000000, 76.565000057];
+const CS2CS_4979_NAD83_CSRS_CGVD28_COMPD_CS: [f64; 3] =
+    [-100.000000000, 50.000000000, 123.434999943];
+// the same projinfo and cs2cs commands with -t "$(cat tests/data/vertical_operations/nad83_csrs_cgvd28_ht2_2002_compd_cs.json)", at -100 50 100
+const PROJINFO_NAD83_CSRS_CGVD28_COMPD_CS_TO_HT2_2002: &str = "CGVD28 height to NAD83(CSRS) ellipsoidal height + Inverse of CGVD28 height to NAD83(CSRS) ellipsoidal height";
+const CS2CS_NAD83_CSRS_CGVD28_COMPD_CS_TO_HT2_2002: [f64; 3] =
+    [-100.000000000, 50.000000000, 100.009000301];
+// cct -d 9 on the first pipeline projinfo lists to EPSG:5703, at 40 -100 328.083333333
+const CCT_NAD83_2011_FEET_TO_5703: [f64; 3] = [40.000000000, -100.000000000, 124.555400848];
+// cs2cs -d 9 from NAD83(2011) + NAVD88 height with GEOIDMODEL["GEOID18"] to EPSG:6319 at 40 -100 100, in metres and in US survey feet
+const CS2CS_NAVD88_HEIGHT_GEOID18_6319: [f64; 3] = [40.000000000, -100.000000000, 75.444599152];
+const CS2CS_NAVD88_HEIGHT_FEET_GEOID18_6319: [f64; 3] = [40.000000000, -100.000000000, 5.924660112];
+// PROJ_NETWORK=OFF projinfo -s EPSG:4937 -t <the VERTCRS of the test> --spatial-test intersects --grid-check known_available --summary, and cct -d 9 on the first pipeline at 56 10 100
+const PROJINFO_4937_TO_DVR90_WITHOUT_ID: [&str; 3] = [
+    "ETRS89 to DVR90(2023) height (1) + Inverse of DVR90 height to DVR90(2023) height",
+    "ETRS89 to DVR90(2013) height (1) + Inverse of DVR90 height to DVR90(2013) height",
+    "ETRS89 to DVR90(2002) height (1) + Inverse of DVR90 height to DVR90(2002) height",
+];
+const CCT_4937_DVR90: [f64; 3] = [56.000000000, 10.000000000, 60.571990317];
 
 fn installed_proj_data(grid_names: &[&str]) -> Option<&'static Path> {
     let directory = Path::new(PROJ_DATA);
@@ -130,8 +153,8 @@ fn assert_close(actual: [f64; 3], expected: [f64; 3]) {
     );
 }
 
-fn register_grids_between(directory: &Path, source: &Crs, target: &Crs) {
-    let listed = crs_to_crs_operations(
+fn operations_with_known_grids(source: &Crs, target: &Crs) -> Vec<CandidateOperation> {
+    crs_to_crs_operations(
         source,
         target,
         None,
@@ -139,8 +162,25 @@ fn register_grids_between(directory: &Path, source: &Crs, target: &Crs) {
         CrsToCrsOptions::default(),
         GridAvailabilityUse::KnownAvailable,
     )
-    .unwrap();
+    .unwrap()
+}
+
+fn register_grids_between(directory: &Path, source: &Crs, target: &Crs) {
+    let listed = operations_with_known_grids(source, target);
     register_grids_of(directory, &listed.iter().collect::<Vec<_>>());
+}
+
+fn first_listed_operation_with_grids(
+    directory: &Path,
+    source: &Crs,
+    target: &Crs,
+) -> CandidateOperation {
+    let first = operations_with_known_grids(source, target)
+        .into_iter()
+        .next()
+        .unwrap();
+    register_grids_of(directory, &[&first]);
+    first
 }
 
 fn candidates_with_grids(
@@ -491,21 +531,39 @@ fn compound_crs_with_bound_crs_components_to_their_own_datum_runs_as_cs2cs() {
 }
 
 #[test]
-fn compound_crs_with_bound_crs_components_to_another_datum_raises() {
-    let source = Crs::from_projjson(include_str!(
+fn compound_crs_with_bound_crs_components_to_another_datum_goes_through_its_hubs_as_cs2cs() {
+    let Some(directory) = installed_proj_data(&["ca_nrc_HT2_1997.tif"]) else {
+        return;
+    };
+    let compound = Crs::from_projjson(include_str!(
         "data/vertical_operations/nad83_csrs_cgvd28_compd_cs.json"
     ))
     .unwrap();
-    let target = create_coordinate_reference_system(4979).unwrap();
-    let error = CandidateOperations::new(&source, &target).err().unwrap();
-    assert!(
-        matches!(&error, Error::UnsupportedCrs(message) if message.contains("has BoundCRS horizontal and vertical components to a geographic CRS of another datum")),
-        "{error}"
+    let wgs84_3d = create_coordinate_reference_system(4979).unwrap();
+    assert_eq!(
+        candidate_names(&compound, &wgs84_3d),
+        [PROJINFO_NAD83_CSRS_CGVD28_COMPD_CS_TO_4979]
+    );
+    assert_close(
+        candidates_with_listed_grids(directory, &compound, &wgs84_3d)
+            .convert([-100.0, 50.0, 100.0])
+            .unwrap(),
+        CS2CS_NAD83_CSRS_CGVD28_COMPD_CS_4979,
+    );
+    assert_close(
+        candidates_with_listed_grids(directory, &wgs84_3d, &compound)
+            .convert([50.0, -100.0, 100.0])
+            .unwrap(),
+        CS2CS_4979_NAD83_CSRS_CGVD28_COMPD_CS,
     );
 }
 
 #[test]
 fn compound_crs_pair_with_bound_crs_components_on_other_geoid_grids_goes_through_the_wgs84_hub() {
+    let Some(directory) = installed_proj_data(&["ca_nrc_HT2_1997.tif", "ca_nrc_HT2_2002v70.tif"])
+    else {
+        return;
+    };
     let source = Crs::from_projjson(include_str!(
         "data/vertical_operations/nad83_csrs_cgvd28_compd_cs.json"
     ))
@@ -514,27 +572,223 @@ fn compound_crs_pair_with_bound_crs_components_on_other_geoid_grids_goes_through
         "data/vertical_operations/nad83_csrs_cgvd28_ht2_2002_compd_cs.json"
     ))
     .unwrap();
-    // the source to the WGS 84 hub in 3D is the pair the test above refuses
-    let error = CandidateOperations::new(&source, &target).err().unwrap();
-    assert!(
-        matches!(&error, Error::UnsupportedCrs(message) if message.contains("has BoundCRS horizontal and vertical components to a geographic CRS of another datum")),
-        "{error}"
+    assert_eq!(
+        candidate_names(&source, &target),
+        [PROJINFO_NAD83_CSRS_CGVD28_COMPD_CS_TO_HT2_2002]
+    );
+    assert_close(
+        candidates_with_listed_grids(directory, &source, &target)
+            .convert([-100.0, 50.0, 100.0])
+            .unwrap(),
+        CS2CS_NAD83_CSRS_CGVD28_COMPD_CS_TO_HT2_2002,
+    );
+}
+
+const WGS84_3D_IN_US_SURVEY_FEET: &str = r#"GEOGCRS["WGS 84 (ftUS)",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]],CS[ellipsoidal,3],AXIS["geodetic latitude (Lat)",north,ORDER[1],ANGLEUNIT["degree",0.0174532925199433]],AXIS["geodetic longitude (Lon)",east,ORDER[2],ANGLEUNIT["degree",0.0174532925199433]],AXIS["ellipsoidal height (h)",up,ORDER[3],LENGTHUNIT["US survey foot",0.304800609601219]]]"#;
+
+fn assert_wgs84_3d_to_feet_runs_as_proj(
+    target: &Crs,
+    proj_string: &str,
+    has_ballpark_transformation: bool,
+    expected: [f64; 3],
+) {
+    let operations =
+        CandidateOperations::new(&create_coordinate_reference_system(4979).unwrap(), target)
+            .unwrap();
+    let listed: Vec<&CandidateOperation> = operations.operations().collect();
+    let [operation] = listed.as_slice() else {
+        panic!("{} operations to {}", listed.len(), target.name());
+    };
+    assert_eq!(
+        proj_string_text(operation.operation()).unwrap(),
+        proj_string
+    );
+    assert_eq!(
+        operation.has_ballpark_transformation(),
+        has_ballpark_transformation
+    );
+    let given = [50.0, 2.0, 100.0];
+    assert_close(operation.convert(given).unwrap(), expected);
+    assert_close(
+        operation.inverse().unwrap().convert(expected).unwrap(),
+        given,
+    );
+}
+
+#[test]
+fn geographic_3d_to_the_same_crs_in_feet_changes_the_height_unit_as_cs2cs() {
+    // projinfo 9.9.0 -s EPSG:4979 -t <crs> -o PROJ --single-line, and cs2cs -d 9 at 50 2 100
+    let change_of_height_unit = "+proj=unitconvert +z_in=m +z_out=us-ft";
+    let expected = [50.0, 2.0, 328.083_333_333];
+    assert_wgs84_3d_to_feet_runs_as_proj(
+        &Crs::from_wkt(WGS84_3D_IN_US_SURVEY_FEET).unwrap(),
+        change_of_height_unit,
+        false,
+        expected,
+    );
+    let other_datum =
+        WGS84_3D_IN_US_SURVEY_FEET.replace("World Geodetic System 1984", "Other datum");
+    assert_wgs84_3d_to_feet_runs_as_proj(
+        &Crs::from_wkt(&other_datum).unwrap(),
+        change_of_height_unit,
+        true,
+        expected,
+    );
+}
+
+#[test]
+fn geographic_3d_to_feet_and_another_axis_order_or_prime_meridian_runs_as_proj() {
+    // projinfo 9.9.0 -s EPSG:4979 -t <crs> -o PROJ --single-line, and cct -d 9 on it at 50 2 100
+    assert_wgs84_3d_to_feet_runs_as_proj(
+        &Crs::from_proj_string("+proj=longlat +datum=WGS84 +vunits=us-ft +type=crs").unwrap(),
+        "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=deg +z_out=us-ft",
+        false,
+        [2.0, 50.0, 328.083_333_333],
+    );
+    let paris = WGS84_3D_IN_US_SURVEY_FEET
+        .replace("World Geodetic System 1984", "Other Paris")
+        .replace(r#""Greenwich",0"#, r#""Paris",2.33722917"#);
+    assert_wgs84_3d_to_feet_runs_as_proj(
+        &Crs::from_wkt(&paris).unwrap(),
+        "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=m +step +proj=longlat +ellps=WGS84 +pm=paris +step +proj=unitconvert +xy_in=rad +z_in=m +xy_out=deg +z_out=us-ft +step +proj=axisswap +order=2,1",
+        true,
+        [50.0, -0.337_229_167, 328.083_333_333],
+    );
+}
+
+#[test]
+fn geographic_3d_in_degrees_to_grads_and_feet_converts_the_angles_where_proj_leaves_them() {
+    // projinfo 9.9.0 writes +proj=unitconvert +z_in=m +z_out=us-ft alone, so 50 degrees comes out as 50 grads
+    let grad = r#"ANGLEUNIT["grad",0.015707963267949]"#;
+    let degree = r#"ANGLEUNIT["degree",0.0174532925199433]"#;
+    let grads_and_feet = WGS84_3D_IN_US_SURVEY_FEET
+        .replace(&format!("ORDER[1],{degree}"), &format!("ORDER[1],{grad}"))
+        .replace(&format!("ORDER[2],{degree}"), &format!("ORDER[2],{grad}"));
+    let operations = CandidateOperations::new(
+        &create_coordinate_reference_system(4979).unwrap(),
+        &Crs::from_wkt(&grads_and_feet).unwrap(),
+    )
+    .unwrap();
+    let [latitude_in_degrees, longitude_in_degrees] = [45.0, 1.8];
+    assert_close(
+        operations
+            .convert([latitude_in_degrees, longitude_in_degrees, 100.0])
+            .unwrap(),
+        [50.0, 2.0, 328.083_333_333],
+    );
+}
+
+#[test]
+fn geographic_3d_in_feet_to_navd88_height_converts_the_height_unit_before_the_geoid_as_cct() {
+    let Some(directory) = installed_proj_data(&["us_noaa_g2018u0.tif"]) else {
+        return;
+    };
+    let source = WGS84_3D_IN_US_SURVEY_FEET
+        .replace("WGS 84 (ftUS)", "NAD83(2011) ft")
+        .replace(
+            "World Geodetic System 1984",
+            "NAD83 (National Spatial Reference System 2011)",
+        )
+        .replace(
+            r#""WGS 84",6378137,298.257223563"#,
+            r#""GRS 1980",6378137,298.257222101"#,
+        );
+    // cs2cs refuses a vertical target with more than one candidate
+    let operation = first_listed_operation_with_grids(
+        directory,
+        &Crs::from_wkt(&source).unwrap(),
+        &create_coordinate_reference_system(5703).unwrap(),
+    );
+    assert_close(
+        operation.convert([40.0, -100.0, 328.083_333_333]).unwrap(),
+        CCT_NAD83_2011_FEET_TO_5703,
+    );
+}
+
+fn nad83_2011_and_navd88_height_with_geoid_model(geoid_model: &str, feet: bool) -> Crs {
+    let (vertical_name, unit) = if feet {
+        (
+            "NAVD88 height (ftUS)",
+            r#"LENGTHUNIT["US survey foot",0.304800609601219]"#,
+        )
+    } else {
+        ("NAVD88 height", r#"LENGTHUNIT["metre",1]"#)
+    };
+    Crs::from_wkt(&format!(
+        r#"COMPOUNDCRS["NAD83(2011) + {vertical_name}",GEOGCRS["NAD83(2011)",DATUM["NAD83 (National Spatial Reference System 2011)",ELLIPSOID["GRS 1980",6378137,298.257222101]],CS[ellipsoidal,2],AXIS["geodetic latitude (Lat)",north,ORDER[1],ANGLEUNIT["degree",0.0174532925199433]],AXIS["geodetic longitude (Lon)",east,ORDER[2],ANGLEUNIT["degree",0.0174532925199433]],ID["EPSG",6318]],VERTCRS["{vertical_name}",VDATUM["North American Vertical Datum 1988"],CS[vertical,1],AXIS["gravity-related height (H)",up,{unit}],GEOIDMODEL["{geoid_model}"]]]"#
+    ))
+    .unwrap()
+}
+
+#[test]
+fn geoid_model_without_identifier_is_looked_up_by_name_as_cs2cs() {
+    let Some(directory) = installed_proj_data(&["us_noaa_g2018u0.tif"]) else {
+        return;
+    };
+    let target = create_coordinate_reference_system(6319).unwrap();
+    // projinfo 9.9.0 -s <crs> -t EPSG:6319 --spatial-test intersects --grid-check known_available --summary lists these first
+    for (geoid_model, feet, first_name, expected) in [
+        (
+            "GEOID18",
+            false,
+            "Inverse of NAD83(2011) to NAVD88 height (3)",
+            CS2CS_NAVD88_HEIGHT_GEOID18_6319,
+        ),
+        (
+            "GEOID18",
+            true,
+            "Conversion from NAVD88 height (ftUS) to NAVD88 height + Inverse of NAD83(2011) to NAVD88 height (3)",
+            CS2CS_NAVD88_HEIGHT_FEET_GEOID18_6319,
+        ),
+        (
+            "PROJ us_noaa_g2018u0.tif",
+            false,
+            "Transformation from NAVD88 height to NAD83(2011)",
+            CS2CS_NAVD88_HEIGHT_GEOID18_6319,
+        ),
+        (
+            "PROJ us_noaa_g2018u0.tif",
+            true,
+            "Conversion from NAVD88 height (ftUS) to NAVD88 height + Transformation from NAVD88 height to NAD83(2011)",
+            CS2CS_NAVD88_HEIGHT_FEET_GEOID18_6319,
+        ),
+    ] {
+        let source = nad83_2011_and_navd88_height_with_geoid_model(geoid_model, feet);
+        let operations = candidates_with_listed_grids(directory, &source, &target);
+        let first = operations.operations().next().unwrap();
+        assert_eq!(first.name(), first_name);
+        assert_eq!(first.accuracy(), Some(0.015), "{first_name}");
+        assert_close(operations.convert([40.0, -100.0, 100.0]).unwrap(), expected);
+    }
+}
+
+#[test]
+fn vertical_datum_named_as_a_datum_ensemble_finds_its_crs_as_projinfo_does() {
+    let Some(directory) = installed_proj_data(&["dk_sdfi_dvr90_2023.tif"]) else {
+        return;
+    };
+    let source = create_coordinate_reference_system(4937).unwrap();
+    let target = Crs::from_wkt(
+        r#"VERTCRS["DVR90 without id",VDATUM["Dansk Vertikal Reference 1990 ensemble"],CS[vertical,1],AXIS["gravity-related height (H)",up,LENGTHUNIT["metre",1]]]"#,
+    )
+    .unwrap();
+    assert_eq!(
+        candidate_names(&source, &target),
+        PROJINFO_4937_TO_DVR90_WITHOUT_ID
+    );
+    assert_close(
+        first_listed_operation_with_grids(directory, &source, &target)
+            .convert([56.0, 10.0, 100.0])
+            .unwrap(),
+        CCT_4937_DVR90,
     );
 }
 
 fn candidate_names(source: &Crs, target: &Crs) -> Vec<String> {
-    crs_to_crs_operations(
-        source,
-        target,
-        None,
-        None,
-        CrsToCrsOptions::default(),
-        GridAvailabilityUse::KnownAvailable,
-    )
-    .unwrap()
-    .iter()
-    .map(|operation| operation.name().to_string())
-    .collect()
+    operations_with_known_grids(source, target)
+        .iter()
+        .map(|operation| operation.name().to_string())
+        .collect()
 }
 
 #[test]

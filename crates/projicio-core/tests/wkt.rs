@@ -403,6 +403,81 @@ fn wkt1_towgs84_becomes_a_bound_crs_to_wgs84() {
     assert!(reread.is_equivalent_to(&crs, Criterion::Equivalent));
 }
 
+fn mgi_with_towgs84(parameters: &str) -> String {
+    format!(
+        r#"GEOGCS["MGI",
+    DATUM["Militar_Geographische_Institute",
+        SPHEROID["Bessel 1841",6377397.155,299.1528128],
+        TOWGS84[{parameters}]],
+    PRIMEM["Greenwich",0],
+    UNIT["degree",0.0174532925199433]]"#
+    )
+}
+
+#[test]
+fn towgs84_copied_from_a_coordinate_frame_operation_gets_position_vector_signs() {
+    // EPSG:1024 has the first values as a coordinate frame rotation, and EPSG:1777 the last ones as a position vector
+    for (given, expected) in [
+        (
+            "601.705,84.263,485.227,-4.7354,-1.3145,-5.393,-2.3887",
+            "601.705,84.263,485.227,4.7354,1.3145,5.393,-2.3887",
+        ),
+        (
+            "601.705,84.263,485.227,4.7354,1.3145,5.393,-2.3887",
+            "601.705,84.263,485.227,4.7354,1.3145,5.393,-2.3887",
+        ),
+        (
+            "598.1,73.7,418.2,0.202,0.045,-2.455,6.7",
+            "598.1,73.7,418.2,0.202,0.045,-2.455,6.7",
+        ),
+    ] {
+        let crs = parse_wkt(given, &mgi_with_towgs84(given));
+        assert_eq!(
+            written(given, &crs, WktDialect::Wkt1Gdal, WktLayout::MultiLine),
+            mgi_with_towgs84(expected)
+        );
+    }
+}
+
+#[test]
+fn ensemble_without_members_takes_them_from_the_registry() {
+    let with_members = projinfo_text(include_str!("data/wkt/wkt2_2019/epsg_4326.wkt"));
+    let without_members: String = with_members
+        .lines()
+        .filter(|line| !line.contains("MEMBER["))
+        .collect();
+    assert_eq!(
+        written(
+            "EPSG:4326 without members",
+            &parse_wkt("EPSG:4326 without members", &without_members),
+            WktDialect::Wkt2_2019,
+            WktLayout::MultiLine
+        ),
+        with_members
+    );
+
+    let unknown =
+        without_members.replace("World Geodetic System 1984 ensemble", "no such ensemble");
+    assert!(Crs::from_wkt(&unknown).is_err());
+}
+
+#[test]
+fn conversion_named_inverse_reads_back_as_projinfo_writes_it() {
+    // projinfo rewrites the WKT of a derived CRS whose DERIVINGCONVERSION is "Inverse of pole rotation"
+    let wkt = projinfo_text(include_str!(
+        "data/wkt/wkt2_2019/derived_geographic_crs_inverse_offsets.wkt"
+    ));
+    assert_eq!(
+        written(
+            "inverse deriving conversion",
+            &parse_wkt("inverse deriving conversion", wkt),
+            WktDialect::Wkt2_2019,
+            WktLayout::MultiLine
+        ),
+        wkt
+    );
+}
+
 // projinfo "+proj=lcc +lat_1=46.5194302239869 +lat_0=46.5194302239869 +lon_0=3 +k_0=0.999051028637469
 // +x_0=700000 +y_0=6602157.83881034 +ellps=GRS80 +units=m +no_defs +type=crs" -o WKT2:2019 -q
 const LCC_1SP_LAMBERT_93: &str = include_str!("data/wkt/wkt2_2019/lcc_1sp_lambert_93.wkt");

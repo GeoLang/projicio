@@ -1,4 +1,4 @@
-// adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp (createOperationsFromProj4Ext) and src/iso19111/crs.cpp (GeodeticCRS::_exportToPROJString, GeodeticCRS::addDatumInfoToPROJString, GeographicCRS::_exportToPROJString, ProjectedCRS::_exportToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap, BoundCRS::_exportToPROJString) (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp (createOperationsFromProj4Ext) and src/iso19111/crs.cpp (GeodeticCRS::_exportToPROJString, GeodeticCRS::addDatumInfoToPROJString, GeographicCRS::_exportToPROJString, ProjectedCRS::_exportToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap, VerticalCRS::_exportToPROJString, CompoundCRS::_exportToPROJString, BoundCRS::_exportToPROJString, BoundCRS::getVDatumPROJ4GRIDS, DerivedGeographicCRS::_exportToPROJString) (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::sync::Arc;
 
@@ -10,16 +10,18 @@ use crate::iso19111::coordinate_operation::build_operation_name;
 use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystemAxis};
 use crate::iso19111::crs_proj_string::{
     ProjNamedDatum, ellipsoid_and_prime_meridian_parameters, equivalent_proj_named_datum,
-    is_web_mercator, proj_named_datum, projected_unit_parameter,
+    is_web_mercator, proj_named_datum, projected_unit_parameter, vertical_unit_parameter,
+    web_mercator_text,
 };
 use crate::iso19111::datum::GeodeticDatum;
-use crate::iso19111::operation::towgs84_parameters;
+use crate::iso19111::method_and_parameter_codes::PARAMETER_GEOID_CORRECTION_FILE;
+use crate::iso19111::operation::{ParameterValue, towgs84_parameters};
 use crate::iso19111::proj_pipeline::{PipelineStep, parse_pipeline, written};
 use crate::iso19111::{
     BoundCrs, CoordinateOperation, Crs, ProjStringOperation, ProjectedCrs, ProjectionStepCrs,
     nadgrids_filename, proj_string_extension, proj_string_number, projection_step_text,
-    web_mercator_extension,
 };
+use crate::operation_factory::execution::exports_its_deriving_conversion;
 use crate::registry;
 use crate::{Ellipsoid, Error};
 
@@ -146,14 +148,7 @@ fn projected_axis_swap(axes: &[CoordinateSystemAxis]) -> Option<String> {
 
 fn projected_texts(projected: &ProjectedCrs, shift: &DatumShift) -> Result<Vec<String>, Error> {
     if is_web_mercator(projected) {
-        // conversion.cpp writes createPROJ4WebMercator's string in place of the datum and units
-        let text = web_mercator_extension(projected).ok_or_else(|| {
-            Error::UnsupportedProjString(
-                "the PROJ.4 web mercator string in a unit other than the metre is not ported"
-                    .to_string(),
-            )
-        })?;
-        return Ok(vec![text]);
+        return Ok(vec![web_mercator_text(projected)?]);
     }
     let datum = datum_info(projected.base_crs.datum(), shift);
     let source_ellipsoid = Ellipsoid::from(projected.base_crs.datum().ellipsoid());
@@ -180,6 +175,55 @@ fn projected_texts(projected: &ProjectedCrs, shift: &DatumShift) -> Result<Vec<S
     Ok(texts)
 }
 
+fn vertical_parameters(vertical: &Crs, horizontal: &Crs) -> Result<String, Error> {
+    let bound = match vertical {
+        Crs::Vertical(vertical) => return Ok(vertical_unit_parameter(vertical)),
+        Crs::Bound(bound) => bound,
+        other => {
+            return Err(Error::UnsupportedProjString(format!(
+                "{} cannot be exported to PROJ string",
+                other.name()
+            )));
+        }
+    };
+    // crs.cpp BoundCRS::getVDatumPROJ4GRIDS takes the grid of a hub CRS named WGS 84 or as the horizontal CRS
+    let hub = bound.target_crs.name();
+    let hub_is_horizontal = || {
+        horizontal
+            .extract_geographic_crs()
+            .is_some_and(|geographic| geographic.name().eq_ignore_ascii_case(hub))
+    };
+    let geoid_crs = if hub.eq_ignore_ascii_case("WGS 84") {
+        Some("WGS84")
+    } else if hub_is_horizontal() {
+        Some("horizontal_crs")
+    } else {
+        None
+    };
+    let grid = bound
+        .transformation
+        .parameter_values
+        .iter()
+        .find_map(|value| match &value.value {
+            ParameterValue::Filename(file_name)
+                if value.parameter.epsg_code() == PARAMETER_GEOID_CORRECTION_FILE =>
+            {
+                Some(file_name)
+            }
+            _ => None,
+        });
+    match (&*bound.source_crs, geoid_crs, grid) {
+        (Crs::Vertical(vertical), Some(geoid_crs), Some(grid)) => Ok(format!(
+            "+geoidgrids={grid} +geoid_crs={geoid_crs} {}",
+            vertical_unit_parameter(vertical)
+        )),
+        _ => Err(Error::UnsupportedProjString(format!(
+            "{} cannot be formatted as +geoidgrids",
+            bound.transformation.name
+        ))),
+    }
+}
+
 fn legacy_crs_texts(crs: &Crs, shift: &DatumShift) -> Result<Vec<String>, Error> {
     // crs.cpp ingests the PROJ string a CRS keeps in place of its own export
     if let Some(extension) = own_proj_string_extension(crs) {
@@ -204,9 +248,40 @@ fn legacy_crs_texts(crs: &Crs, shift: &DatumShift) -> Result<Vec<String>, Error>
         }
         Crs::Projected(projected) => projected_texts(projected, shift),
         Crs::Bound(bound) => legacy_crs_texts(&bound.source_crs, &bound_datum_shift(bound)?),
-        other => Err(Error::UnsupportedProjString(format!(
-            "the PROJ string of {} in a legacy CRS to CRS context is not ported",
-            other.name()
+        Crs::Compound(compound) => {
+            let [horizontal, vertical] = compound.components.as_slice() else {
+                return Err(Error::UnsupportedProjString(format!(
+                    "{} has more than a horizontal and a vertical component",
+                    compound.name
+                )));
+            };
+            let mut texts = legacy_crs_texts(horizontal, &DatumShift::None)?;
+            // crs.cpp writes these after an axisswap step too, which reads no +vunits
+            texts[0].push(' ');
+            texts[0].push_str(&vertical_parameters(vertical, horizontal)?);
+            Ok(texts)
+        }
+        Crs::DerivedGeographic(derived) if exports_its_deriving_conversion(derived) => {
+            let datum = derived.base_crs.datum();
+            let source_ellipsoid = Ellipsoid::from(datum.ellipsoid());
+            Ok(vec![projection_step_text(
+                &derived.deriving_conversion,
+                Some(ProjectionStepCrs {
+                    projected: None,
+                    source_ellipsoid: Some(&source_ellipsoid),
+                    target_datum_parameters: &datum_info(datum, shift),
+                }),
+            )?])
+        }
+        // init.cpp refuses the step crs.cpp writes for a vertical CRS alone, which has no +proj=
+        Crs::Vertical(_)
+        | Crs::Engineering(_)
+        | Crs::DerivedProjected(_)
+        | Crs::DerivedGeographic(_)
+        | Crs::DerivedGeodetic(_)
+        | Crs::DerivedVertical(_) => Err(Error::UnsupportedProjString(format!(
+            "{} cannot be exported to PROJ string",
+            crs.name()
         ))),
     }
 }
@@ -223,11 +298,15 @@ fn geographic_unit_steps(
     crs: &Crs,
     unit_steps: fn(&GeographicAxes) -> Vec<ProjStringStep<'static>>,
 ) -> Result<Vec<PipelineStep>, Error> {
-    // createOperationsFromProj4Ext adds addAngularUnitConvertAndAxisSwap for a geographic CRS or the geographic base of a BoundCRS
-    if !matches!(bound_base(crs), Crs::Geographic(_)) {
+    // createOperationsFromProj4Ext adds addAngularUnitConvertAndAxisSwap for a geographic CRS or the geographic base of a BoundCRS, and reads the degrees of a compound CRS as radians
+    let horizontal = match bound_base(crs) {
+        Crs::Compound(compound) => bound_base(&compound.components[0]),
+        other => other,
+    };
+    if !matches!(horizontal, Crs::Geographic(_) | Crs::DerivedGeographic(_)) {
         return Ok(Vec::new());
     }
-    let axes = geographic_axes(crs).map_err(|error| error.into_error(crs.name()))?;
+    let axes = geographic_axes(horizontal).map_err(|error| error.into_error(crs.name()))?;
     pipeline_steps(&unit_steps(&axes), &[])
 }
 

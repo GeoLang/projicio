@@ -974,8 +974,8 @@ pub(crate) fn step_text(step: &PipelineStep) -> String {
 }
 
 pub(crate) fn quoted_if_needed(value: &str) -> String {
-    // io.cpp pj_double_quote_string_param_if_needed
-    if !value.contains(' ') {
+    // io.cpp pj_double_quote_string_param_if_needed quotes only for a space, but a tab or ';' in a bare value also ends the word when the string is read again
+    if !value.contains(|character: char| character.is_whitespace() || character == ';') {
         return value.to_string();
     }
     format!("\"{}\"", value.replace('"', "\"\""))

@@ -226,7 +226,7 @@ fn operation_matching<'a>(
         let proj_string = comparable_proj_string(&normalized)?;
         let same_proj_string =
             reference.proj_string.is_some() && proj_string == reference.proj_string;
-        if !same_proj_string && !normalized.is_equivalent_to(&reference.normalized)? {
+        if !same_proj_string && !normalized.is_equivalent_to(&reference.normalized) {
             continue;
         }
         if let Some(transformation) = matched_transformation(operation.operation(), candidate) {
@@ -1498,6 +1498,18 @@ pub(crate) fn objects_named(
             .then_with(|| row.code.cmp(other.code))
     });
     found
+}
+
+pub(in crate::iso19111) fn registered_ensemble_code_named(name: &str) -> Option<u32> {
+    // buildDatumEnsemble looks an ensemble without members up by name
+    let search = NameSearch {
+        authority: OperationAuthority::Any,
+        approximate: true,
+        limit: Some(1),
+    };
+    objects_named(NameTable::DatumEnsemble, name, search)
+        .first()
+        .map(|found| found.epsg_code())
 }
 
 pub(crate) fn first_epsg_geographic_crs_named(

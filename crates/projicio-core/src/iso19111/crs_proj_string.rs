@@ -1,8 +1,8 @@
-// adapted from PROJ src/iso19111/crs.cpp (GeodeticCRS::_exportToPROJString, GeodeticCRS::addDatumInfoToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap), src/iso19111/io.cpp (IPROJStringExportable::exportToPROJString) and src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString, createPROJ4WebMercator) (MIT), see LICENSES/PROJ-MIT.txt
+// adapted from PROJ src/iso19111/crs.cpp (GeodeticCRS::_exportToPROJString, GeodeticCRS::addDatumInfoToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap, VerticalCRS::_exportToPROJString, CompoundCRS::_exportToPROJString), src/iso19111/io.cpp (IPROJStringExportable::exportToPROJString) and src/iso19111/operation/conversion.cpp (Conversion::_exportToPROJString, createPROJ4WebMercator) (MIT), see LICENSES/PROJ-MIT.txt
 
 use super::common::UnitOfMeasure;
 use super::coordinate_system::GeodeticCs;
-use super::crs::{Crs, ProjectedCrs};
+use super::crs::{Crs, ProjectedCrs, VerticalCrs};
 use super::datum::{GeodeticDatum, GeodeticReferenceFrame};
 use super::{
     ProjectionStepCrs, method_epsg_code, proj_datum_ellipsoid_parameters, proj_linear_unit_name,
@@ -69,13 +69,24 @@ pub(crate) fn ellipsoid_and_prime_meridian_parameters(datum: &GeodeticDatum) -> 
     parameters
 }
 
-pub(crate) fn projected_unit_parameter(projected: &ProjectedCrs) -> String {
-    // crs.cpp ProjectedCRS::addUnitConvertAndAxisSwap in a CRS export names a units.cpp unit and writes any other by its factor
-    let metres = projected.coordinate_system.axes[0].unit.conversion_to_si;
+fn linear_unit_parameter(units_key: &str, to_metre_key: &str, metres: f64) -> String {
+    // crs.cpp names a units.cpp unit and writes any other by its factor
     match proj_linear_unit_name(metres) {
-        Some(name) => format!("+units={name}"),
-        None => format!("+to_meter={}", proj_string_number(metres)),
+        Some(name) => format!("+{units_key}={name}"),
+        None => format!("+{to_metre_key}={}", proj_string_number(metres)),
     }
+}
+
+pub(crate) fn projected_unit_parameter(projected: &ProjectedCrs) -> String {
+    // crs.cpp ProjectedCRS::addUnitConvertAndAxisSwap in a CRS export
+    let unit = &projected.coordinate_system.axes[0].unit;
+    linear_unit_parameter("units", "to_meter", unit.conversion_to_si)
+}
+
+pub(crate) fn vertical_unit_parameter(vertical: &VerticalCrs) -> String {
+    // crs.cpp VerticalCRS::_exportToPROJString
+    let unit = &vertical.coordinate_system.axes[0].unit;
+    linear_unit_parameter("vunits", "vto_meter", unit.conversion_to_si)
 }
 
 pub(crate) fn is_web_mercator(projected: &ProjectedCrs) -> bool {
@@ -94,14 +105,28 @@ pub(crate) fn crs_export_datum_parameters(datum: &GeodeticDatum) -> String {
     }
 }
 
-pub(crate) fn crs_proj4_definition(crs: &Crs) -> Result<String, Error> {
-    let definition = match crs {
-        Crs::Geographic(geographic) => {
-            format!(
-                "+proj=longlat {}",
-                crs_export_datum_parameters(&geographic.datum)
-            )
-        }
+pub(crate) fn web_mercator_text(projected: &ProjectedCrs) -> Result<String, Error> {
+    // conversion.cpp writes createPROJ4WebMercator's string, which ends with +no_defs, in place of the datum and units
+    web_mercator_extension(projected).ok_or_else(|| {
+        Error::UnsupportedProjString(
+            "Cannot export Popular Visualisation Pseudo Mercator as PROJ.4 string outside of a ProjectedCRS context"
+                .to_string(),
+        )
+    })
+}
+
+fn definition_without_type(crs: &Crs) -> Result<String, Error> {
+    let refused = |code: ProjErrorCode, reason: &str| {
+        Err(Error::Proj {
+            code,
+            reason: reason.to_string(),
+        })
+    };
+    match crs {
+        Crs::Geographic(geographic) => Ok(format!(
+            "+proj=longlat {}",
+            crs_export_datum_parameters(&geographic.datum)
+        )),
         Crs::Geodetic(geodetic) => {
             // GeodeticCRS::_exportToPROJString in a CRS export
             if let GeodeticCs::Spherical(_) = geodetic.coordinate_system {
@@ -110,34 +135,21 @@ pub(crate) fn crs_proj4_definition(crs: &Crs) -> Result<String, Error> {
                 } else {
                     "GeodeticCRS::exportToPROJString() only supports geocentric or spherical planetocentric coordinate systems"
                 };
-                return Err(Error::Proj {
-                    code: ProjErrorCode::InvalidOpIllegalArgValue,
-                    reason: reason.to_string(),
-                });
+                return refused(ProjErrorCode::InvalidOpIllegalArgValue, reason);
             }
             let unit = &geodetic.coordinate_system.axes()[0].unit;
             if !unit.is_equivalent_to(&UnitOfMeasure::metre()) {
-                return Err(Error::Proj {
-                    code: ProjErrorCode::InvalidOpIllegalArgValue,
-                    reason: "GeodeticCRS::exportToPROJString() only supports metre unit"
-                        .to_string(),
-                });
+                return refused(
+                    ProjErrorCode::InvalidOpIllegalArgValue,
+                    "GeodeticCRS::exportToPROJString() only supports metre unit",
+                );
             }
-            format!(
+            Ok(format!(
                 "+proj=geocent {} +units=m",
                 crs_export_datum_parameters(&geodetic.datum)
-            )
+            ))
         }
-        Crs::Projected(projected) if is_web_mercator(projected) => {
-            // conversion.cpp writes createPROJ4WebMercator's string, which ends with +no_defs, in place of the datum and units
-            let text = web_mercator_extension(projected).ok_or_else(|| {
-                Error::UnsupportedProjString(
-                    "the PROJ.4 web mercator string in a unit other than the metre is not ported"
-                        .to_string(),
-                )
-            })?;
-            return Ok(format!("{text} +type=crs"));
-        }
+        Crs::Projected(projected) if is_web_mercator(projected) => web_mercator_text(projected),
         Crs::Projected(projected) => {
             let datum = crs_export_datum_parameters(projected.base_crs.datum());
             let source_ellipsoid = crate::Ellipsoid::from(projected.base_crs.datum().ellipsoid());
@@ -149,15 +161,47 @@ pub(crate) fn crs_proj4_definition(crs: &Crs) -> Result<String, Error> {
                     target_datum_parameters: &datum,
                 }),
             )?;
-            format!("{projection} {}", projected_unit_parameter(projected))
+            Ok(format!(
+                "{projection} {}",
+                projected_unit_parameter(projected)
+            ))
         }
-        other => {
-            return Err(Error::UnsupportedProjString(format!(
-                "{} is neither geographic, geocentric nor projected, and its PROJ string is not ported",
-                other.name()
-            )));
+        Crs::Compound(compound) => {
+            let [horizontal, Crs::Vertical(vertical)] = compound.components.as_slice() else {
+                return refused(
+                    ProjErrorCode::InvalidOpWrongSyntax,
+                    "only a compound CRS of a horizontal and a vertical CRS has a PROJ string",
+                );
+            };
+            Ok(format!(
+                "{} {}",
+                definition_without_type(horizontal)?,
+                vertical_unit_parameter(vertical)
+            ))
         }
-    };
-    // io.cpp IPROJStringExportable::exportToPROJString ends a CRS with these
+        // init.cpp refuses a step whose expansion has no +proj= with this error code, as that of a vertical CRS
+        Crs::Vertical(_) => refused(
+            ProjErrorCode::InvalidOpMissingArg,
+            "the PROJ string of a vertical CRS has no +proj=",
+        ),
+        // init.cpp refuses a step naming a CRS that has no PROJ string with this error code
+        Crs::Bound(_)
+        | Crs::Engineering(_)
+        | Crs::DerivedProjected(_)
+        | Crs::DerivedGeographic(_)
+        | Crs::DerivedGeodetic(_)
+        | Crs::DerivedVertical(_) => refused(
+            ProjErrorCode::InvalidOpWrongSyntax,
+            "Object type not exportable to PROJ",
+        ),
+    }
+}
+
+pub(crate) fn crs_proj4_definition(crs: &Crs) -> Result<String, Error> {
+    let definition = definition_without_type(crs)?;
+    // io.cpp IPROJStringExportable::exportToPROJString ends a CRS with these, and writes +no_defs once
+    if definition.contains(" +no_defs") {
+        return Ok(format!("{definition} +type=crs"));
+    }
     Ok(format!("{definition} +no_defs +type=crs"))
 }

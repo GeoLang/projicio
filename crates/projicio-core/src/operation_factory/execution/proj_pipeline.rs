@@ -1,6 +1,7 @@
 // adapted from PROJ src/iso19111/c_api.cpp (proj_create, pj_obj_create), src/iso19111/io.cpp (PROJStringParser::createFromPROJString), src/create.cpp (pj_create_internal, cs2cs_emulation_setup), src/init.cpp (pj_init_ctx_with_allow_init_epsg, append_default_ellipsoid_to_paralist), src/pipeline.cpp, src/internal.cpp (pj_left, pj_right), src/fwd.cpp (pj_fwd4d, fwd_prepare, fwd_finalize), src/inv.cpp (pj_inv4d, inv_prepare, inv_finalize), src/conversions/axisswap.cpp, src/conversions/unitconvert.cpp, src/conversions/set.cpp, src/conversions/noop.cpp, src/conversions/cart.cpp, src/conversions/geocent.cpp, src/conversions/geoc.cpp, src/projections/latlong.cpp, src/projections/krovak.cpp, src/transformations/helmert.cpp, src/transformations/affine.cpp (geogoffset), src/transformations/gridshift.cpp, src/transformations/hgridshift.cpp, src/transformations/vgridshift.cpp, src/transformations/deformation.cpp, src/transformations/xyzgridshift.cpp, src/transformations/defmodel.cpp and src/transformations/tinshift.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 mod cs2cs_datum_shift;
+mod horner;
 mod molodensky;
 mod ob_tran_link;
 mod planar_helmert;
@@ -10,6 +11,7 @@ mod vertical_offset;
 use cs2cs_datum_shift::{
     Cs2csDatumShift, towgs84_values, with_datum_parameters, without_datum_parameters,
 };
+use horner::Horner;
 use molodensky::Molodensky;
 pub(crate) use ob_tran_link::{RotatedProjection, rotated_projection};
 use planar_helmert::PlanarHelmert;
@@ -39,7 +41,9 @@ use crate::iso19111::authority_factory::{
 use crate::iso19111::proj_init::{
     Proj4InitRules, init_file_section, registry_crs, registry_crs_init,
 };
-use crate::iso19111::proj_pipeline::{PipelineStep, StepParameter, parse_pipeline, written};
+use crate::iso19111::proj_pipeline::{
+    PipelineStep, StepParameter, parse_pipeline, quoted_if_needed, written,
+};
 use crate::iso19111::{Crs, dmstor, proj_named_ellipsoid, proj_prime_meridian_definition, words};
 use crate::iso19111::{proj_name_has_epsg_method, proj_string_extension};
 use crate::projection::by_proj_name::{
@@ -171,6 +175,7 @@ enum StepOperation {
     Molodensky(Molodensky),
     VerticalOffset(VerticalOffset),
     Topocentric(Topocentric),
+    Horner(Horner),
 }
 
 impl StepOperation {
@@ -495,7 +500,7 @@ fn append_parameter(definition: &mut String, parameter: &StepParameter) {
     definition.push_str(&parameter.key);
     if !parameter.value.is_empty() {
         definition.push('=');
-        definition.push_str(&parameter.value);
+        definition.push_str(&quoted_if_needed(&parameter.value));
     }
 }
 
@@ -1214,7 +1219,7 @@ fn geocentric_helmert(step: &PipelineStep) -> Result<Helmert, NotExecutable> {
     let helmert = geocentric_transformation_from_epsg_method(method_code, &parameters)
         .map_err(|error| refused(step, &error.to_string()))?;
     // helmert.cpp builds the exact rotation matrix for +exact in either convention, at the time of the point
-    if step.has("exact") && rotates {
+    if rotates && step_flag(step, "exact")? {
         return Ok(helmert.with_exact_rotation());
     }
     Ok(helmert)
@@ -1244,9 +1249,6 @@ fn helmert(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
 
 fn molodensky_badekas(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
     // helmert.cpp's molobadekas reads +convention whatever its rotations, and its reference point as px, py and pz
-    if step.has("exact") {
-        return Err(unported(step, "+exact is not ported"));
-    }
     let method_code = match helmert_convention(step, true)? {
         HelmertConvention::PositionVector => METHOD_MOLODENSKY_BADEKAS_POSITION_VECTOR_GEOCENTRIC,
         HelmertConvention::CoordinateFrame => METHOD_MOLODENSKY_BADEKAS_COORDINATE_FRAME_GEOCENTRIC,
@@ -1260,6 +1262,11 @@ fn molodensky_badekas(step: &PipelineStep) -> Result<StepOperator, NotExecutable
     ]);
     let helmert = geocentric_transformation_from_epsg_method(method_code, &parameters)
         .map_err(|error| refused(step, &error.to_string()))?;
+    let helmert = if step_flag(step, "exact")? {
+        helmert.with_exact_rotation()
+    } else {
+        helmert
+    };
     Ok(StepOperator {
         operation: StepOperation::Helmert {
             helmert: Box::new(helmert),
@@ -1598,6 +1605,7 @@ fn step_operator(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
         "defmodel" => deformation_model(step)?,
         "tinshift" => tin_shift(step)?,
         "geogoffset" => geographic_offsets(step)?,
+        "horner" => unitless(StepOperation::Horner(horner::horner(step)?)),
         _ => projection(step)?,
     })
 }
@@ -1731,6 +1739,17 @@ fn check_forward_path(
     Ok(())
 }
 
+fn append_word(text: &mut String, word: &str) {
+    text.push_str(" +");
+    let Some((key, value)) = word.split_once('=') else {
+        text.push_str(word);
+        return;
+    };
+    text.push_str(key);
+    text.push('=');
+    text.push_str(&quoted_if_needed(value));
+}
+
 struct GlobalParameters {
     text_without_them: String,
     parameters: Vec<StepParameter>,
@@ -1751,18 +1770,12 @@ fn global_parameters(text: &str, words: &[String]) -> Result<GlobalParameters, N
     let mut text_without_them = String::new();
     let mut parameters = Vec::new();
     for (index, word) in words.iter().enumerate() {
-        if word.contains(char::is_whitespace) {
-            return Err(NotExecutable::unported(format!(
-                "quoted value {word} is not ported"
-            )));
-        }
         let global = index < first_step
             && word != "proj=pipeline"
             && word != "inv"
             && !word.starts_with("title=");
         if !global {
-            text_without_them.push_str(" +");
-            text_without_them.push_str(word);
+            append_word(&mut text_without_them, word);
             continue;
         }
         if word.starts_with("proj=") || word.starts_with("o_proj=") {
@@ -2041,8 +2054,7 @@ impl ProjPipeline {
             if expansion_names_the_step && word.starts_with("proj=") {
                 continue;
             }
-            expanded.push_str(" +");
-            expanded.push_str(word);
+            append_word(&mut expanded, word);
         }
         Self::created(&expanded, rules)
     }
@@ -2391,6 +2403,14 @@ impl StepOperation {
             StepOperation::VerticalOffset(offset) => Ok(offset.inverse(point)),
             StepOperation::Topocentric(topocentric) if forward => Ok(topocentric.forward(point)),
             StepOperation::Topocentric(topocentric) => Ok(topocentric.inverse(point)),
+            StepOperation::Horner(horner) => {
+                let [x, y] = if forward {
+                    horner.forward([x, y])?
+                } else {
+                    horner.inverse([x, y])?
+                };
+                Ok([x, y, z, t])
+            }
         }
     }
 }

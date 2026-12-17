@@ -3641,9 +3641,9 @@ mod tests {
 
         assert_eq!(
             usages["IGNF_RGF93G_TO_EPSG_4326"],
-            [UsageExtent {
-                authority: "IGNF",
-                code: "4",
+            [Usage {
+                extent_code: ExtentCode::Authority(authority_code("IGNF", "4")),
+                scope: "Not known.",
             }]
         );
     }

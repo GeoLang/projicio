@@ -13,7 +13,7 @@ use projicio_core::iso19111::datum::{
 use projicio_core::iso19111::operation::ParameterValue;
 use projicio_core::iso19111::{CoordinateOperation, Crs, WktDialect, WktLayout};
 use projicio_core::operation_factory::{ProjPipeline, proj_string_text};
-use projicio_core::registry::{self, CrsCode, OperationCode};
+use projicio_core::registry::{self, Authority, AuthorityCode, CrsCode, OperationCode};
 use projicio_core::{Error, ProjErrorCode};
 
 // projinfo -q -o PROJJSON EPSG:<code>, with the code in the file name
@@ -881,6 +881,29 @@ fn crs_urn_names_the_crs_its_authority_code_names() {
             "{urn}"
         );
     }
+}
+
+#[test]
+fn urn_authority_matches_in_any_case_only_where_projinfo_matches_it() {
+    // projinfo -o PROJJSON -q "urn:ogc:def:crs:<authority>::<code>" reads the first two, and prints "crs not found" for the last
+    let authority_code = |authority, code| CrsCode::Authority(AuthorityCode { authority, code });
+    for (urn, code) in [
+        ("urn:ogc:def:crs:epsg::4326", CrsCode::Epsg(4326)),
+        (
+            "urn:ogc:def:crs:esri::102100",
+            authority_code(Authority::Esri, "102100"),
+        ),
+    ] {
+        assert_eq!(
+            create_coordinate_reference_system_from_urn(urn).unwrap(),
+            create_coordinate_reference_system_of(code).unwrap(),
+            "{urn}"
+        );
+    }
+    assert!(matches!(
+        create_coordinate_reference_system_from_urn("urn:ogc:def:crs:ignf::LAMB93"),
+        Err(Error::NoSuchAuthorityCode { .. })
+    ));
 }
 
 fn wrong_syntax(result: Result<Crs, Error>) -> bool {

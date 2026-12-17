@@ -51,6 +51,10 @@ All notable changes to this project will be documented in this file.
   a compound CRS, as a BoundCRS by that geoid grid to the horizontal CRS in 3D or EPSG:4979, and
   WKT1 GDAL writes such a BoundCRS, also one from PROJJSON or `+geoidgrids`, with that extension.
   WKT1 ESRI writes it without the grid when its hub is WGS 84. All of these raised.
+- 2026-12-17: A geoid model with an identifier of any authority, such as IGNF, is looked up as an
+  operation of that authority, where all but EPSG raised, and one with a conversion's code gives no
+  operation, where it raised. EPSG, ESRI and PROJ are read in any case in a URN, as
+  `urn:ogc:def:crs:epsg::4326`, where it raised.
 - 2026-12-16: The guide lists every case where projicio differs from PROJ 9.9.0, under "Differences
   from PROJ".
 

@@ -8,7 +8,9 @@ use super::{
     operations_from_any, registered_crs_code,
 };
 use crate::Error;
-use crate::iso19111::authority_factory::create_vertical_datum_of;
+use crate::iso19111::authority_factory::{
+    GridNames, OperationOrConversion, create_vertical_datum_of, operation_or_conversion,
+};
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure};
 use crate::iso19111::coordinate_operation::{
     PARAMETER_X_AXIS_TRANSLATION, PARAMETER_Z_AXIS_TRANSLATION, build_operation_name,
@@ -1425,18 +1427,14 @@ impl Search<'_> {
                 }
                 continue;
             };
-            let code = identifier
-                .code
-                .parse::<u32>()
-                .ok()
-                .filter(|_| identifier.code_space.eq_ignore_ascii_case("EPSG"))
-                .ok_or_else(|| {
-                    Error::UnsupportedCrs(format!(
-                        "geoid model {} is {}:{}, and only EPSG geoid model operations are in the registry",
-                        model.name, identifier.code_space, identifier.code
-                    ))
-                })?;
-            operations.push(self.registry_operation(OperationCode::Epsg(code))?);
+            let registered = operation_or_conversion(
+                &identifier.code_space,
+                &identifier.code,
+                GridNames::ProjAlternatives,
+            )?;
+            if let OperationOrConversion::Operation(operation) = registered {
+                operations.push(CandidateOperation::new(operation));
+            }
         }
         Ok(operations)
     }
@@ -1447,7 +1445,7 @@ impl Search<'_> {
         target: &Crs,
         target_vertical: &VerticalCrs,
     ) -> Result<Vec<CandidateOperation>, Error> {
-        // proj's createOperationsGeogToVertFromGeoid, where a geoid model with an identifier has an EPSG one
+        // proj's createOperationsGeogToVertFromGeoid
         let mut found = Vec::new();
         for model_operation in self.geoid_model_operations(source, target, target_vertical)? {
             let geographic_to_vertical =

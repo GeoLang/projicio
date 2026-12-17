@@ -1476,7 +1476,7 @@ impl<T> KnownInverse<T> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum GridNames {
+pub(crate) enum GridNames {
     // factory.cpp createCoordinateOperation with usePROJAlternativeGridNames names proj-data's copy of each grid
     ProjAlternatives,
     Official,
@@ -1603,12 +1603,20 @@ fn combined_urn_objects<'a, T>(
         .collect()
 }
 
+fn canonical_authority_name(authority: &str) -> &str {
+    // factory.cpp AuthorityFactory::create takes these three in any case, and every other authority as it is
+    ["EPSG", "ESRI", "PROJ"]
+        .into_iter()
+        .find(|known| known.eq_ignore_ascii_case(authority))
+        .unwrap_or(authority)
+}
+
 fn operation_code<'a>(authority: &str, code: &'a str) -> Result<OperationCode<'a>, Error> {
     let not_found = || Error::NoSuchAuthorityCode {
         kind: "coordinate operation",
         code: format!("{authority}:{code}"),
     };
-    match authority {
+    match canonical_authority_name(authority) {
         "EPSG" => code
             .parse()
             .map(OperationCode::Epsg)
@@ -1627,7 +1635,7 @@ pub(crate) fn crs_code<'a>(authority: &str, code: &'a str) -> Result<CrsCode<'a>
         kind: "CRS",
         code: format!("{authority}:{code}"),
     };
-    match authority {
+    match canonical_authority_name(authority) {
         "EPSG" => code.parse().map(CrsCode::Epsg).map_err(|_| not_found()),
         "PROJ" => Ok(CrsCode::Proj(code)),
         "NKG" => Ok(CrsCode::Nkg(code)),
@@ -1645,7 +1653,7 @@ pub enum OperationOrConversion {
     Conversion(Conversion),
 }
 
-fn operation_or_conversion(
+pub(crate) fn operation_or_conversion(
     authority: &str,
     code: &str,
     grid_names: GridNames,
@@ -1739,7 +1747,7 @@ pub(crate) fn object_code<'a>(
         kind,
         code: format!("{authority}:{code}"),
     };
-    match authority {
+    match canonical_authority_name(authority) {
         "EPSG" => code.parse().map(ObjectCode::Epsg).map_err(|_| not_found()),
         "PROJ" => Ok(ObjectCode::Proj(code)),
         other => Ok(ObjectCode::Authority(AuthorityCode {

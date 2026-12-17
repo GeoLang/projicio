@@ -789,6 +789,32 @@ fn geoid_model_without_identifier_is_looked_up_by_name_as_cs2cs() {
     }
 }
 
+fn nad83_2011_and_navd88_height_with_geoid_model_identifier(identifier: &str) -> Crs {
+    Crs::from_wkt(&format!(
+        r#"COMPOUNDCRS["NAD83(2011) + NAVD88 height",GEOGCRS["NAD83(2011)",DATUM["NAD83 (National Spatial Reference System 2011)",ELLIPSOID["GRS 1980",6378137,298.257222101]],CS[ellipsoidal,2],AXIS["geodetic latitude (Lat)",north,ORDER[1],ANGLEUNIT["degree",0.0174532925199433]],AXIS["geodetic longitude (Lon)",east,ORDER[2],ANGLEUNIT["degree",0.0174532925199433]],ID["EPSG",6318]],VERTCRS["NAVD88 height",VDATUM["North American Vertical Datum 1988"],CS[vertical,1],AXIS["gravity-related height (H)",up,LENGTHUNIT["metre",1]],GEOIDMODEL["GEOID18",ID[{identifier}]]]]"#
+    ))
+    .unwrap()
+}
+
+#[test]
+fn geoid_model_identifier_of_any_authority_is_looked_up_as_projinfo_does() {
+    // projinfo 9.9.0 -s <crs> -t EPSG:6319 --spatial-test intersects --grid-check known_available --summary
+    let target = create_coordinate_reference_system(6319).unwrap();
+    let conus = "Inverse of NAD83(2011) to NAVD88 height (3)";
+    let alaska = "Inverse of NAD83(2011) to NAVD88 height (2)";
+    let ballpark = "Transformation from NAVD88 height to NAD83(2011) (ballpark vertical transformation, without ellipsoid height to vertical height correction)";
+    for (identifier, expected) in [
+        (r#""EPSG",9229"#, vec![conus, ballpark]),
+        (r#""epsg",9229"#, vec![conus, ballpark]),
+        // EPSG:16031 is the conversion UTM zone 31N
+        (r#""EPSG",16031"#, vec![conus, alaska, ballpark]),
+        (r#""IGNF","TSG1164""#, vec![ballpark]),
+    ] {
+        let source = nad83_2011_and_navd88_height_with_geoid_model_identifier(identifier);
+        assert_eq!(candidate_names(&source, &target), expected, "{identifier}");
+    }
+}
+
 #[test]
 fn vertical_datum_named_as_a_datum_ensemble_finds_its_crs_as_projinfo_does() {
     let Some(directory) = installed_proj_data(&["dk_sdfi_dvr90_2023.tif"]) else {

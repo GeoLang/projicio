@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 2026-12-17: Security. After `search_proj_directories()`, a grid name with a directory in it,
+  such as `+nadgrids=/etc/passwd` or `+nadgrids=../a.gsb`, is not opened. A server that takes a
+  PROJ string from its callers could be made to read any file. `register_file` and
+  `register_from_directory` take any path as before.
 - 2026-12-16: `Crs::from_proj_string` reads `+proj=topocentric` as a projected CRS with
   topocentric East, North and Up axes on a geocentric CRS, and `+proj=merc +R_C` as Mercator
   (Spherical), where it refused both. A topocentric CRS in feet, or with its origin as `+lon_0`,

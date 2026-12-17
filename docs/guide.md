@@ -288,7 +288,8 @@ PROJ 9.8.1 looks for them: the user writable directory (`PROJ_USER_WRITABLE_DIRE
 `PROJ_LIB` without it. Without either, `/usr/share/proj` and then `/usr/local/share/proj`
 stand in for the data directory libproj was built with. A grid found there counts as
 available when `Transform::new` picks candidates, and is read when an operation first uses
-it. Not on wasm.
+it. A grid name with a directory in it, such as `+nadgrids=/data/a.gsb`, is never searched
+for, where PROJ opens it: register that file with `register_file`. Not on wasm.
 
 `missing_grids(spec)` lists, for the operations PROJ finds from that CRS to WGS 84 when the
 grids proj.db knows on the CDN count as available, every name that satisfies a grid they need

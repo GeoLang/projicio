@@ -16,9 +16,7 @@ mod xyzgridshift;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::env;
-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
@@ -259,8 +257,17 @@ fn proj_directories() -> Vec<PathBuf> {
     directories
 }
 
+fn has_no_directory(file_name: &str) -> bool {
+    let mut components = Path::new(file_name).components();
+    matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(_)), None)
+    )
+}
+
 fn proj_directory_holding(file_name: &str) -> Option<PathBuf> {
-    if !SEARCHES_PROJ_DIRECTORIES.load(Ordering::Relaxed) {
+    // Path::join returns an absolute file name unchanged, so +nadgrids=/any/file would be opened
+    if !SEARCHES_PROJ_DIRECTORIES.load(Ordering::Relaxed) || !has_no_directory(file_name) {
         return None;
     }
     let names = accepted_names(file_name);

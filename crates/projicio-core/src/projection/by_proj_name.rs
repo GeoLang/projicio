@@ -166,7 +166,7 @@ impl<'a> ProjectionParameters<'a> {
             .ok_or_else(|| SetupError::Refused(format!("Invalid value for {key}")))
     }
 
-    fn integer(&self, key: &str) -> Result<i32, SetupError> {
+    pub(crate) fn integer(&self, key: &str) -> Result<i32, SetupError> {
         // pj_param reads an integer with atoi, and any character but a digit, a minus sign included, sets PROJ_ERR_INVALID_OP_ILLEGAL_ARG_VALUE, which init.cpp refuses
         let Some(text) = self.value(key) else {
             return Ok(0);
@@ -640,9 +640,6 @@ pub(crate) fn latitude_of_origin_and_scale(
     Ok(LatitudeOfOriginAndScale { phi0, k0 })
 }
 
-// pj_list.h names that neither PROJ_NAMED_PROJECTIONS nor a step of ProjPipeline runs
-const PROJ_OPERATIONS_NOT_PORTED: [&str; 1] = ["horner"];
-
 pub(crate) fn proj_named_projection(
     name: &str,
     parameters: &[StepParameter],
@@ -670,11 +667,6 @@ fn proj_named_setup(
         .iter()
         .find(|(proj_name, _)| *proj_name == name)
     else {
-        if PROJ_OPERATIONS_NOT_PORTED.contains(&name) {
-            return Err(SetupError::Unported(format!(
-                "projection {name} is not ported"
-            )));
-        }
         // init.cpp refuses a +proj= that names no operation of pj_list.h
         return Err(SetupError::Refused("Unknown projection".to_string()));
     };

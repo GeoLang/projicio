@@ -38,7 +38,8 @@ use super::other_method::conversion_from_method_code;
 use super::writer::demoted_geographic_crs;
 use crate::Error;
 use crate::iso19111::authority_factory::{
-    create_coordinate_reference_system, create_coordinate_reference_system_of, crs_code,
+    create_coordinate_reference_system, create_coordinate_reference_system_of,
+    create_datum_ensemble, create_vertical_datum_ensemble, crs_code,
 };
 use crate::iso19111::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use crate::iso19111::coordinate_system::{
@@ -56,7 +57,9 @@ use crate::iso19111::datum::{
     VerticalReferenceFrame, WKT1_GEOID_MODEL_DERIVED, ensemble_name_to_non_ensemble_name,
     guess_body_name,
 };
-use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameTable, objects_named};
+use crate::iso19111::identify::{
+    EPSG_NAME_SEARCH, NameTable, objects_named, registered_ensemble_code_named,
+};
 use crate::iso19111::metadata::{
     EPSG, Extent, GeographicBoundingBox, Identifier, TemporalExtent, VerticalExtent,
     is_equivalent_name, versioned_authority_name,
@@ -69,12 +72,13 @@ use crate::iso19111::method_and_parameter_codes::{
     METHOD_TIME_DEPENDENT_POSITION_VECTOR_GEOCENTRIC, PARAMETER_LATITUDE_LONGITUDE_DIFFERENCE_FILE,
 };
 use crate::iso19111::operation::{
-    Conversion, OperationMethod, OperationParameter, OperationParameterValue,
-    PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS, PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS,
-    ParameterValue, Transformation,
+    Conversion, METHOD_COORDINATE_FRAME_GEOGRAPHIC_2D, OperationMethod, OperationParameter,
+    OperationParameterValue, PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS,
+    PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS, ParameterValue, Transformation,
 };
 use crate::iso19111::projjson::bound_crs_transformation_source;
 use crate::iso19111::remarks_with_proj_string_extension;
+use crate::registry::{self, OperationKind};
 
 // io.cpp MAX_PROPERTY_SIZE, the number of property maps one WKT may build
 const MAX_PROPERTY_COUNT: usize = 1024;
@@ -205,6 +209,18 @@ pub(in crate::iso19111) fn wgs84_geographic_crs() -> GeographicCrs {
     }
 }
 
+pub(in crate::iso19111) fn wgs84_geographic_3d_crs() -> GeographicCrs {
+    // GeographicCRS::EPSG_4979
+    GeographicCrs {
+        identifiers: vec![epsg_identifier(4979)],
+        coordinate_system: EllipsoidalCs::latitude_longitude_ellipsoidal_height(
+            &UnitOfMeasure::degree(),
+            &UnitOfMeasure::metre(),
+        ),
+        ..wgs84_geographic_crs()
+    }
+}
+
 fn wgs84_geocentric_crs() -> GeodeticCrs {
     // GeodeticCRS::EPSG_4978
     GeodeticCrs {
@@ -218,7 +234,10 @@ fn wgs84_geocentric_crs() -> GeodeticCrs {
     }
 }
 
-pub(super) fn epsg_parameter(code: i32, value: ParameterValue) -> OperationParameterValue {
+pub(in crate::iso19111) fn epsg_parameter(
+    code: i32,
+    value: ParameterValue,
+) -> OperationParameterValue {
     OperationParameterValue {
         parameter: OperationParameter {
             name: parameter_name_of_code(code).to_string(),
@@ -605,6 +624,7 @@ impl Parser {
         &mut self,
         node: &WktNode,
         mut build_member: impl FnMut(&mut Self, Properties) -> Result<Member, Error>,
+        registered_members: impl Fn(u32) -> Result<Vec<Member>, Error>,
     ) -> Result<DatumEnsemble<Member>, Error> {
         // WKTParser::Private::buildDatumEnsemble, with the REMARK and USAGE of each member read into it
         let (name, identifiers) = self
@@ -622,10 +642,13 @@ impl Parser {
             members.push(build_member(self, properties)?);
         }
         if members.is_empty() {
-            // TODO: PROJ finds the members of a known ensemble in its database
-            return Err(parse_error(format!(
-                "Datum ensemble '{name}' has no explicit member specified and no connection to database"
-            )));
+            let searched_name = strip_quotes(&node.children[0].value);
+            let code = registered_ensemble_code_named(searched_name).ok_or_else(|| {
+                parse_error(format!(
+                    "No entry for datum ensemble '{searched_name}' in database, and no explicit member specified"
+                ))
+            })?;
+            members = registered_members(code)?;
         }
         let accuracy = node
             .look_for_child(&["ENSEMBLEACCURACY"])
@@ -690,18 +713,29 @@ impl Parser {
             (None, None) => None,
         };
         let ensemble = match ensemble_node {
-            Some(ensemble_node) => Some(self.build_ensemble(ensemble_node, |_, properties| {
-                Ok(VerticalReferenceFrame {
-                    name: properties.name,
-                    identifiers: properties.identifiers,
-                    remarks: properties.remarks,
-                    domains: properties.domains,
-                    anchor: None,
-                    anchor_epoch: None,
-                    dynamic: None,
-                    wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
-                })
-            })?),
+            Some(ensemble_node) => Some(self.build_ensemble(
+                ensemble_node,
+                |_, properties| {
+                    Ok(VerticalReferenceFrame {
+                        name: properties.name,
+                        identifiers: properties.identifiers,
+                        remarks: properties.remarks,
+                        domains: properties.domains,
+                        anchor: None,
+                        anchor_epoch: None,
+                        dynamic: None,
+                        wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
+                    })
+                },
+                |code| {
+                    if registry::vertical_datum(code).is_none() {
+                        return Err(parse_error(
+                            "Ensemble should contain VerticalReferenceFrame",
+                        ));
+                    }
+                    Ok(create_vertical_datum_ensemble(code)?.members)
+                },
+            )?),
             None => None,
         };
 
@@ -1523,7 +1557,7 @@ impl Parser {
                 .map(|child| as_double(&child.value))
                 .collect::<Result<Vec<_>, Error>>()
                 .map_err(|_| parse_error("Invalid TOWGS84 node"))?;
-            // TODO: PROJ also corrects TOWGS84 values its database knows to be wrongly signed
+            correct_towgs84_rotation_signs(&mut parameters);
             parameters.resize(7, 0.0);
             self.towgs84_parameters = parameters;
         }
@@ -1567,19 +1601,30 @@ impl Parser {
         let ellipsoid_node = node
             .look_for_child(&["ELLIPSOID", "SPHEROID"])
             .ok_or_else(|| parse_error("missing ELLIPSOID node"))?;
-        self.build_ensemble(node, |parser, properties| {
-            Ok(GeodeticReferenceFrame {
-                name: properties.name,
-                identifiers: properties.identifiers,
-                remarks: properties.remarks,
-                domains: properties.domains,
-                anchor: None,
-                anchor_epoch: None,
-                ellipsoid: parser.build_ellipsoid(ellipsoid_node)?,
-                prime_meridian: prime_meridian.clone(),
-                dynamic: None,
-            })
-        })
+        self.build_ensemble(
+            node,
+            |parser, properties| {
+                Ok(GeodeticReferenceFrame {
+                    name: properties.name,
+                    identifiers: properties.identifiers,
+                    remarks: properties.remarks,
+                    domains: properties.domains,
+                    anchor: None,
+                    anchor_epoch: None,
+                    ellipsoid: parser.build_ellipsoid(ellipsoid_node)?,
+                    prime_meridian: prime_meridian.clone(),
+                    dynamic: None,
+                })
+            },
+            |code| {
+                if registry::geodetic_datum(code).is_none() {
+                    return Err(parse_error(
+                        "Ensemble should contain GeodeticReferenceFrame",
+                    ));
+                }
+                Ok(create_datum_ensemble(code)?.members)
+            },
+        )
     }
 
     fn build_meridian(&mut self, node: &WktNode) -> Result<Meridian, Error> {
@@ -2246,10 +2291,7 @@ impl Parser {
         let (method_name, method_identifiers) = self
             .build_properties(method_node, true)?
             .without_usage(&method_node.value)?;
-        if name.starts_with("Inverse of ") && method_name.starts_with("Inverse of ") {
-            return Err(unsupported("inverse conversion"));
-        }
-        Ok(Conversion {
+        Conversion {
             name,
             identifiers,
             method: OperationMethod {
@@ -2259,7 +2301,8 @@ impl Parser {
             },
             parameter_values,
             interpolation_crs,
-        })
+        }
+        .read_as_inverse_when_named_so()
     }
 
     fn build_projection(
@@ -3628,14 +3671,14 @@ fn polar_stereographic(projected_node: &WktNode, units: &DefaultUnits) -> Option
     None
 }
 
-pub(in crate::iso19111) struct UtmZone {
-    pub(in crate::iso19111) zone: i32,
-    pub(in crate::iso19111) north: bool,
+pub(crate) struct UtmZone {
+    pub(crate) zone: i32,
+    pub(crate) north: bool,
 }
 
 const PARAMETER_LONGITUDE_OF_ORIGIN: i32 = 8833;
 
-pub(in crate::iso19111) fn utm_zone(conversion: &Conversion) -> Option<UtmZone> {
+pub(crate) fn utm_zone(conversion: &Conversion) -> Option<UtmZone> {
     // Conversion::isUTM
     if method_epsg_code(&conversion.method) != METHOD_TRANSVERSE_MERCATOR {
         return None;
@@ -3852,6 +3895,82 @@ fn geodetic_source_of(crs: &Crs) -> Result<Crs, Error> {
     }
 }
 
+pub(in crate::iso19111) fn correct_towgs84_rotation_signs(parameters: &mut [f64]) {
+    // DatabaseContext::toWGS84AutocorrectWrongValues negates rotations copied from a coordinate frame operation, since TOWGS84 is position vector
+    let &mut [
+        x,
+        y,
+        z,
+        rotation_x,
+        rotation_y,
+        rotation_z,
+        scale_difference,
+    ] = parameters
+    else {
+        return;
+    };
+    if [rotation_x, rotation_y, rotation_z] == [0.0; 3] {
+        return;
+    }
+    let given = Towgs84Values {
+        translation: [x, y, z],
+        rotation: [rotation_x, rotation_y, rotation_z],
+        scale_difference,
+    };
+    let negated = Towgs84Values {
+        rotation: given.rotation.map(|angle| -angle),
+        ..given
+    };
+    let copied_from_coordinate_frame = given
+        .are_registered_with(METHOD_COORDINATE_FRAME_GEOGRAPHIC_2D)
+        && !given.are_registered_with(METHOD_POSITION_VECTOR_GEOGRAPHIC_2D)
+        && !negated.are_registered_with(METHOD_COORDINATE_FRAME_GEOGRAPHIC_2D)
+        && !negated.are_registered_with(METHOD_POSITION_VECTOR_GEOGRAPHIC_2D);
+    if copied_from_coordinate_frame {
+        parameters[3..6].copy_from_slice(&negated.rotation);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Towgs84Values {
+    translation: [f64; 3],
+    rotation: [f64; 3],
+    scale_difference: f64,
+}
+
+impl Towgs84Values {
+    fn are_registered_with(&self, method_code: i32) -> bool {
+        const EPSG_METRE: u32 = 9001;
+        const EPSG_ARC_SECOND: u32 = 9104;
+        const EPSG_PARTS_PER_MILLION: u32 = 9202;
+        let close =
+            |registered: f64, value: f64| (registered - value).abs() <= 1e-8 * registered.abs();
+        let all_close = |registered: [f64; 3], values: [f64; 3]| {
+            registered
+                .into_iter()
+                .zip(values)
+                .all(|(registered, value)| close(registered, value))
+        };
+        registry::coordinate_operations().iter().any(|operation| {
+            let OperationKind::HelmertTransformation(helmert) = &operation.kind else {
+                return false;
+            };
+            let (Some(rotation), Some(scale_difference)) =
+                (helmert.rotation, helmert.scale_difference)
+            else {
+                return false;
+            };
+            u32::try_from(method_code) == Ok(helmert.method.code)
+                && helmert.translation.unit_code == EPSG_METRE
+                && rotation.unit_code == EPSG_ARC_SECOND
+                && scale_difference.unit_code == EPSG_PARTS_PER_MILLION
+                && all_close(helmert.translation.values, self.translation)
+                && all_close(rotation.values, self.rotation)
+                && close(scale_difference.value, self.scale_difference)
+        })
+    }
+}
+
 pub(in crate::iso19111) fn bound_crs_from_towgs84(
     base: Crs,
     parameters: &[f64],
@@ -3942,6 +4061,28 @@ pub(in crate::iso19111) fn bound_crs_from_towgs84(
     })
 }
 
+const GREENWICH_PRIME_MERIDIAN_SUFFIX: &str = " (with Greenwich prime meridian)";
+
+pub(in crate::iso19111) fn datum_with_greenwich_prime_meridian(
+    datum: &GeodeticDatum,
+) -> GeodeticDatum {
+    let frame = match datum {
+        GeodeticDatum::ReferenceFrame(frame) => (**frame).clone(),
+        GeodeticDatum::Ensemble(ensemble) => ensemble.as_datum(),
+    };
+    GeodeticDatum::ReferenceFrame(Arc::new(GeodeticReferenceFrame {
+        name: format!("{}{GREENWICH_PRIME_MERIDIAN_SUFFIX}", frame.name),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        anchor: None,
+        anchor_epoch: None,
+        ellipsoid: frame.ellipsoid,
+        prime_meridian: PrimeMeridian::greenwich(),
+        dynamic: None,
+    }))
+}
+
 pub(in crate::iso19111) fn bound_crs_from_nadgrids(
     base: Crs,
     filename: String,
@@ -3957,28 +4098,13 @@ pub(in crate::iso19111) fn bound_crs_from_nadgrids(
             if prime_meridian.longitude.si_value() == 0.0 {
                 geographic.to_crs()
             } else {
-                let suffix = " (with Greenwich prime meridian)";
-                let datum = match geographic.datum() {
-                    GeodeticDatum::ReferenceFrame(frame) => (**frame).clone(),
-                    GeodeticDatum::Ensemble(ensemble) => ensemble.as_datum(),
-                };
                 Crs::Geographic(GeographicCrs {
-                    name: format!("{}{suffix}", geographic.name()),
+                    name: format!("{}{GREENWICH_PRIME_MERIDIAN_SUFFIX}", geographic.name()),
                     identifiers: Vec::new(),
                     remarks: String::new(),
                     domains: Vec::new(),
                     deprecated: false,
-                    datum: GeodeticDatum::ReferenceFrame(Arc::new(GeodeticReferenceFrame {
-                        name: format!("{}{suffix}", datum.name),
-                        identifiers: Vec::new(),
-                        remarks: String::new(),
-                        domains: Vec::new(),
-                        anchor: None,
-                        anchor_epoch: None,
-                        ellipsoid: datum.ellipsoid,
-                        prime_meridian: PrimeMeridian::greenwich(),
-                        dynamic: None,
-                    })),
+                    datum: datum_with_greenwich_prime_meridian(geographic.datum()),
                     coordinate_system: EllipsoidalCs::latitude_longitude(&UnitOfMeasure::degree()),
                     coordinate_system_is_implicit: false,
                     wkt1_compound_form: None,

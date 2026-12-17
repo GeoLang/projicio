@@ -57,39 +57,44 @@ let point = t.convert(Coord3d::new(0.5, 50.5, 0.0)).unwrap();
 ### PROJ strings
 
 A PROJ string reads into the same model and is never produced. `+proj=longlat` makes a
-geographic CRS, `+proj=geocent` a geocentric one, and any projection whose PROJ name maps to
-an EPSG method `from_epsg_method` implements makes a projected CRS, with `+proj=utm`,
-`etmerc` and `somerc` as PROJ reads them. `+proj=stere` with `+lat_0` off a pole reads as the
-method "Stereographic", `+proj=omerc` with `+lat_1`, `+lon_1`, `+lat_2` and `+lon_2` as
-"Hotine Oblique Mercator Two Point Natural Origin" and `+proj=ortho +f=0` as "Orthographic
-(Spherical)", none of which has an EPSG code, and `+proj=omerc +no_rot` as a method named
-"PROJ omerc no_rot" with its parameters by PROJ name. These read and write as `projinfo` does,
-and operations through them raise `OperationNotExecutable`. `+datum=WGS84`, `NAD83` and `NAD27` are the EPSG
+geographic CRS, `+proj=geocent` a geocentric one, `+proj=ob_tran +o_proj=longlat` a
+DerivedGeographicCRS, `+proj=topocentric` a projected CRS on a geocentric one, and any projection
+of PROJ a projected CRS, with `+proj=utm`, `etmerc` and `somerc` as PROJ reads them. With `+geoc`,
+`+proj=longlat` makes a spherical planetocentric CRS and a projection a projected CRS on one. A
+projection with no EPSG method takes the method name `projinfo` writes, such as "Robinson" for
+`robin`, "PROJ airy" for `airy`, "Stereographic" for `+proj=stere` with `+lat_0` off a pole,
+"Hotine Oblique Mercator Two Point Natural Origin" for `+proj=omerc` with `+lat_1`, `+lon_1`,
+`+lat_2` and `+lon_2`, "Orthographic (Spherical)" for `+proj=ortho +f=0` and "PROJ omerc no_rot"
+for `+proj=omerc +no_rot`, and operations through it run PROJ's projection. `+datum=WGS84`, `NAD83` and `NAD27` are the EPSG
 datums, the other `+datum` names those of PROJ's table, `+ellps` PROJ's ellipsoids, and
 `+a`, `+b`, `+rf`, `+f`, `+e`, `+es` and `+R` an ellipsoid of those values. `+towgs84` makes a
 BoundCRS to WGS 84 with three geocentric translations or a seven parameter position vector
 Helmert, and `+nadgrids` a BoundCRS with an NTv2 transformation over the listed grids, a
-leading `@` marking a grid that may be missing and `null` a zero shift. `+pm`, `+units`,
+leading `@` marking a grid that may be missing and `null` a zero shift. `+geoidgrids` makes a
+compound CRS with a vertical CRS bound by the grid to EPSG:4979, or to the horizontal CRS in 3D with
+`+geoid_crs=horizontal_crs`, and `+vunits` is the unit of its heights. `+pm`, `+units`,
 `+to_meter`, `+axis` and `+vunits` read as PROJ reads them.
 
-A projected CRS keeps a parameter PROJ reads but the CRS does not consume, such as `+algo`
-on `tmerc`, `+over` or `+k` on `utm`, as PROJ's PROJ string extension: the remarks hold
-"PROJ CRS string: " and the string, which WKT2 and PROJJSON write as remarks and WKT1 as
-`EXTENSION["PROJ4",...]`. Operations through such a CRS raise `OperationNotExecutable`, since
-PROJ runs the extension in place of the conversion. A parameter PROJ never reads, such as
-`+lat_ts` on `utm`, is dropped as PROJ drops it.
+A geographic, geocentric or projected CRS keeps a parameter PROJ reads but the CRS does not
+consume, such as `+lon_0` on `longlat`, `+algo` on `tmerc`, `+over` or `+k` on `utm`, as PROJ's PROJ
+string extension: the remarks hold "PROJ CRS string: " and the string, which WKT2 and PROJJSON
+write as remarks and WKT1 as `EXTENSION["PROJ4",...]`. Operations through
+such a CRS run the string in place of the conversion, as PROJ does. A parameter PROJ never reads,
+such as `+lat_ts` on `utm`, is dropped as PROJ drops it.
 
-Refused, naming what is refused: a projection with a method projicio does not read (`robin`,
-`sinu` and the rest), pipelines, `+init`, `+inv`, `+geoc`, `+geoidgrids`, `+approx` on
-`tmerc` and `utm`, whose `tmerc approx` mark `OperationMethod` does not hold, `+lon_0` on a
-geographic CRS, and any parameter a geographic or geocentric CRS does not consume, such as
-`+lon_wrap`. `|lat_0|` over 90 degrees and a `+k` that is not positive are refused with
+Refused, naming what is refused: pipelines, `+inv`, `+geoidgrids` with a
+geocentric, topocentric or spherical planetocentric CRS, a `+proj=` name PROJ has no
+projection for, `+proj=topocentric` without one whole origin, and `+proj=merc +R_C` on an ellipsoid
+with a `+lat_ts` other than 0 or a `+k` other than 1. `+init=<file>:<section>` reads the section of
+PROJ's init file of that name, such as `nad27:3101`. `+init=epsg:<code>` and `+init=IGNF:<code>` are
+refused as `proj_create` refuses them, unless `CrsToCrsOptions::proj4_init_rules` is true, which the
+CLI sets unless `PROJ_USE_PROJ4_INIT_RULES` is off, as `cs2cs` does.
+`|lat_0|` over 90 degrees and a `+k` that is not positive are refused with
 `PROJ_ERR_INVALID_OP_ILLEGAL_ARG_VALUE`, as `init.cpp` refuses them when `projinfo` builds the
 PJ. `+type=crs` is not required. A radius or semi-major axis more than 0.7 % from the Earth's
 mean radius takes the celestial body proj.db gives that radius, and the prime meridian
-`Reference meridian` where `+pm` is absent, as `projinfo` reads it. A seven-value `+towgs84` is read with the signs given: `projinfo` flips the
-rotation signs of one that equals an EPSG Coordinate Frame transformation, and `cs2cs`, like
-projicio, does not.
+`Reference meridian` where `+pm` is absent, as `projinfo` reads it. A seven-value `+towgs84` that equals an
+EPSG Coordinate Frame transformation has its rotation signs reversed, as in `projinfo`.
 
 ## EPSG metadata
 
@@ -276,6 +281,15 @@ operation whose grid was not registered then is left out of the candidates, as `
 PROJ's shipped proj.ini leaves out an operation whose grid is missing, and the next one PROJ
 would try runs.
 
+`horizontal_shift_grid::search_proj_directories()` makes projicio also find grids where
+PROJ 9.8.1 looks for them: the user writable directory (`PROJ_USER_WRITABLE_DIRECTORY`, else
+`$XDG_DATA_HOME/proj`, else `~/.local/share/proj`, unless
+`PROJ_SKIP_READ_USER_WRITABLE_DIRECTORY` is set), then each directory of `PROJ_DATA`, or of
+`PROJ_LIB` without it. Without either, `/usr/share/proj` and then `/usr/local/share/proj`
+stand in for the data directory libproj was built with. A grid found there counts as
+available when `Transform::new` picks candidates, and is read when an operation first uses
+it. Not on wasm.
+
 `missing_grids(spec)` lists, for the operations PROJ finds from that CRS to WGS 84 when the
 grids proj.db knows on the CDN count as available, every name that satisfies a grid they need
 and that is not registered, in the order of the operations. Any one name of a grid satisfies
@@ -377,6 +391,34 @@ operations. So `+towgs84=0,0,0` on GRS80 and the zero ETRS89 to WGS 84 (1) leave
 coordinates unchanged unless a Helmert step comes right before them, where the round trip through
 geocentric coordinates moves latitude by up to 1e-9 degrees between WGS84 and GRS80.
 
+### Differences from PROJ
+
+projicio follows PROJ 9.9.0 except in the cases below. Cases that the proofs and the agreement run compare are also in
+[`deliberate_differences.tsv`](../tools/proj-agreement/deliberate_differences.tsv) and
+[`known_divergences.tsv`](../tools/proj-agreement/known_divergences.tsv), one row each with
+the reason.
+
+| Case | PROJ 9.9.0 | projicio |
+|---|---|---|
+| Vertical offset or vertical grid after the steps back to degrees, EPSG:4979 to EPSG:7651 | raises "Mismatched units" | converts |
+| Geographic3D to Depth (gtx), EPSG:12217 and EPSG:12219 | raises, or runs the ballpark operation | runs the depth grid |
+| Time-specific Helmert, EPSG methods 1065 and 1066 | raises "Unimplemented" | runs with no coordinate epoch or at the reference epoch |
+| A transformation read back from its "Inverse of" form, EPSG:6989 | runs it forward | runs it as the inverse |
+| Geographic 3D CRSs whose height unit and angular unit both differ, such as degrees and metres to grads and feet | converts the height only, so 50 degrees becomes 50 grads | converts both |
+| `+proj=horner` inverse with no inverse coefficients | compares `+range` with the whole coordinate, which refuses UTM northings at the default range | compares `+range` with the offset from `+fwd_origin` |
+| `+proj=horner` inverse of a degree 0 complex polynomial | returns a point | raises, a constant has no inverse |
+| `+proj=horner` number with text after it, in the last coefficient, `+range` or `+inv_tolerance` | reads the number before the text | raises |
+| Unnamed ellipsoid in the PROJ string of an identified CRS | writes `+b` in some cases | always writes `+rf` |
+| Parameter value with a tab or `;` in a PROJ string that is written out | writes it without quotes, so it splits when read again | quotes it |
+| Seven-value `+towgs84` whose rotations are copied from an EPSG Coordinate Frame transformation, such as EPSG:1024 | `projinfo` reverses the rotation signs, `cs2cs` uses the signs given | always reverses them |
+| `+proj=topocentric` in a unit other than the metre | converts the geocentric coordinates to that unit before the topocentric step, so the result is wrong | converts the topocentric result |
+| `+proj=topocentric` with its origin as `+lon_0`, `+lat_0` and `+h_0` | writes a geocentric origin of 0, 0, 0, and operations fail with "Mismatched units" | computes the geocentric origin |
+| `+proj=topocentric` with a parameter the CRS does not use, such as `+over` | keeps the string in the remarks, and operations from EPSG:4979 fail with "Mismatched units" | drops the parameter and converts |
+| Compound CRS on a geographic CRS, such as EPSG:4269+6360, to a CRS that keeps its PROJ string | takes the degrees as radians, so the point fails with "Invalid latitude" | converts the degrees to radians first |
+| Compound CRS with northing before easting, such as EPSG:2393+6360, to a CRS that keeps its PROJ string | writes `+vunits` on the axisswap step, which ignores it, so a height of 100 feet stays 100 | writes `+vunits` on the projection step, so the height is 30.48 m |
+| Web mercator in a unit PROJ has no name for, to a CRS that keeps its PROJ string | raises "Cannot export Popular Visualisation Pseudo Mercator" | writes the unit as `+to_meter` and converts |
+| `+init=epsg:<code>` of a vertical CRS with another parameter, such as `+init=epsg:5773 +vunits=us-ft` | returns a vertical CRS with an unknown datum | raises |
+
 ### PROJ's gie tests
 
 `crates/projicio-core/tests/data` has PROJ's declarative tests: `test/gie` and the IOGP
@@ -399,8 +441,9 @@ Otherwise it runs through `ProjPipeline::new`, which refuses `+init=epsg:` and `
 with `InvalidOpWrongSyntax`, as `proj_create` does by default, so the nine GIGS `.failing`
 files without that command fail every case, as in PROJ. A step `+init=<file>:<section>`
 takes the section of PROJ 9.9.0's init file of that name, such as `nad27`, bundled in
-`crates/projicio-core/data/proj-init`, inside a pipeline or outside one. An operator projicio has not
-ported raises `OperationNotExecutable` naming it, and the case fails. An `operation` given by
+`crates/projicio-core/data/proj-init`, inside a pipeline or outside one. Every
+operation of PROJ 9.9.0's `pj_list.h` runs, and any other `+proj=` name is refused as `init.cpp`
+refuses it. An `operation` given by
 an OGC URN, such as `urn:ogc:def:coordinateOperation:NKG::ITRF2014_TO_NO`, builds that registry
 operation and runs the PROJ string `proj_string_text` writes for it, as `ProjPipeline::new` does
 for any URN, following PROJ's `proj_create`. A URN naming a conversion,
@@ -568,9 +611,9 @@ The math is ported from PROJ 9.8's `helmert.cpp`, `cart.cpp`, `affine.cpp` and
 translations (1031, 9603, 1035), position vector (1033, 9606, 1037), coordinate frame
 (1032, 9607, 1038), coordinate frame full matrix (1132, 1133, 1140), their time-dependent
 forms (1053 to 1058), Molodensky-Badekas (1061, 1062, 1063, 1034, 1039, 9636), longitude
-rotation (9601) and geographic 2D offsets (9619). These are all the non-grid methods of
-current EPSG operations between geodetic CRSs except the time-specific Helmert methods
-1065 and 1066, which PROJ 9.9.0 cannot run either and which return an error. A longitude
+rotation (9601), geographic 2D offsets (9619) and the time-specific Helmert methods
+(1065, 1066), which PROJ 9.9.0 cannot run. These are all the non-grid methods of
+current EPSG operations between geodetic CRSs. A longitude
 rotation uses PROJ's value of a named prime meridian when the offset is within 1e-10
 radians of it, as `cs2cs` does. A method with no EPSG code is a Helmert when its name holds
 "Coordinate Frame" or "CF", "Position Vector" or "PV", with 7 parameters, or 15 and "Time
@@ -832,10 +875,8 @@ its other component. A BoundCRS to WGS 84 of a geodetic or projected CRS is iden
 `BoundCRS::_identify` does it. Each base CRS candidate's operations to WGS 84 are compared
 with the BoundCRS's transformation by PROJ string and by definition. A matching
 transformation binds the candidate at its confidence, and without one the candidate keeps
-the BoundCRS's transformation at 70 at most. The PROJ strings are written only for
-axisswap, unitconvert, longlat, push, pop, cart, helmert, molobadekas, hgridshift and
-tinshift steps, and an operation with another step raises `Error::UnsupportedCrs`. A
-BoundCRS whose transformation has no TOWGS84 form, such as one from `+nadgrids`, raises as
+the BoundCRS's transformation at 70 at most. An operation PROJ writes
+no PROJ string for is compared by definition alone. A BoundCRS whose transformation has no TOWGS84 form, such as one from `+nadgrids`, raises as
 projinfo does. An ellipsoid PROJ has no name for is written with `+rf` even where PROJ
 writes `+b`.
 A projected CRS that matches no registry CRS by name is searched for through
@@ -931,7 +972,8 @@ since an epoch in its fourth input column changes the coordinate and not the sea
 reaches every step of the operation `convert` runs, as `proj_trans` passes the coordinate's
 time to each pipeline step: the time-dependent Helmert methods (1053 to 1058) evaluate their
 rates at it, and the other steps ignore it. The time-specific Helmert methods (1065, 1066)
-raise at any epoch, as PROJ 9.9.0 writes no pipeline for them. PROJ sorts an operation it
+run with no coordinate epoch or at their reference epoch and raise at any other, where PROJ 9.9.0
+writes no pipeline for them. PROJ sorts an operation it
 cannot write as a PROJ string after every one it can, so another candidate, often the ballpark
 one, converts the point.
 
@@ -1080,11 +1122,8 @@ An error building the registry CRS an identifier or a name finds, in `getResolve
 leaves that CRS out and the search goes on, as PROJ's `catch` does.
 
 Left out, and raising:
-geoid models without an EPSG identifier, vertical CRSs and vertical datums without an
-identifier whose name finds a deprecated object, a vertical datum
-without an identifier named after a vertical datum ensemble, and a compound CRS with BoundCRS
-horizontal and vertical components to a geographic CRS of another datum, also when it is a
-step to a hub between two compound CRSs. A compound CRS as a target of a BoundCRS finds no
+geoid models with an identifier of another authority than EPSG, and vertical CRSs and vertical
+datums without an identifier whose name finds a deprecated object. A compound CRS as a target of a BoundCRS finds no
 operation. Also left out: datum publication dates in the pivot searches.
 The sort counts the steps of an operation's PROJ string as PROJ does, velocity grid, point
 motion and deformation model steps included whether or not their grids are registered, and

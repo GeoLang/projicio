@@ -390,7 +390,7 @@ fn datum_search() -> &'static DatumSearch {
 
 pub(in crate::iso19111) struct NamedGeodeticDatum {
     pub(in crate::iso19111) name: &'static str,
-    pub(super) identifier: Identifier,
+    pub(in crate::iso19111) identifier: Identifier,
     names_and_aliases: &'static [&'static str],
 }
 

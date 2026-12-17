@@ -19,7 +19,7 @@ pub use extent::{AreaOfUse, BoundingBox};
 pub use search::create_operations;
 pub(crate) use search::{
     RegistryAuthority, geodetic_crs_codes_with_datum, geodetic_crs_datum, geodetic_crs_type,
-    records_named_ignoring_ascii_case, sqlite_code_order,
+    promote_to_3d, records_named_ignoring_ascii_case, sqlite_code_order,
 };
 pub use selection::{
     CandidateOperations, CrsToCrsOptions, crs_to_crs_operations,

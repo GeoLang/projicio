@@ -58,11 +58,13 @@ use crate::iso19111::proj_pipeline::{PipelineStep, is_inverse_step, parse_pipeli
 use crate::iso19111::{
     CoordinateOperation, Crs, DerivedGeodeticCrs, DerivedGeographicCrs, GeodeticBaseCrs,
     METHOD_POLE_ROTATION_GRIB, METHOD_POLE_ROTATION_NETCDF, ProjBasedOperation, ProjectedCrs,
-    ProjectionByName, ROTATED_GEOGRAPHIC_METHOD_PREFIXES, VerticalHorizontalCrs,
-    mapping_for_method, method_epsg_code, proj_string_extension, projection_by_name,
+    ProjectionByName, ROTATED_GEOGRAPHIC_METHOD_PREFIXES, UtmZone, VerticalHorizontalCrs,
+    mapping_for_method, method_epsg_code, proj_string_extension, projection_by_name, utm_zone,
 };
 use crate::projection::epsg_method::math::adjlon;
-use crate::projection::epsg_method::{EpsgMethodProjection, epsg_method_projection};
+use crate::projection::epsg_method::{
+    EpsgMethodProjection, LONGITUDE_OF_NATURAL_ORIGIN, LONGITUDE_OF_ORIGIN, epsg_method_projection,
+};
 use crate::{Coord, Ellipsoid, Error, GeocentricCoord, Geographic, ProjErrorCode, Projection};
 use vertical::{GridPosition, VerticalStep};
 
@@ -1876,6 +1878,11 @@ fn affine_3d_conversion(
 const METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR: u32 = 1024;
 const METHOD_ORTHOGRAPHIC: u32 = 9840;
 
+fn utm_central_meridian(zone_index: i64) -> f64 {
+    // tmerc.cpp's utm setup, which differs from the zone's longitude in degrees by a few ulps
+    (zone_index as f64 + 0.5) * std::f64::consts::PI / 30.0 - std::f64::consts::PI
+}
+
 fn conversion_projection(
     conversion: &Conversion,
     method: &MethodCode,
@@ -1917,11 +1924,18 @@ fn conversion_projection(
             &si_parameters(&conversion.parameter_values),
             &Ellipsoid::WGS84,
         ),
-        None => epsg_method_projection(
-            method.unsigned_code()?,
-            &si_parameters(&conversion.parameter_values),
-            ellipsoid,
-        ),
+        None => {
+            let mut parameters = si_parameters(&conversion.parameter_values);
+            // conversion.cpp writes a UTM conversion as +proj=utm +zone, which takes its central meridian from the zone
+            if let Some(UtmZone { zone, .. }) = utm_zone(conversion) {
+                for (code, value) in &mut parameters {
+                    if matches!(*code, LONGITUDE_OF_NATURAL_ORIGIN | LONGITUDE_OF_ORIGIN) {
+                        *value = utm_central_meridian(i64::from(zone) - 1);
+                    }
+                }
+            }
+            epsg_method_projection(method.unsigned_code()?, &parameters, ellipsoid)
+        }
     };
     projection.map_err(NotExecutable::from_projection_error)
 }

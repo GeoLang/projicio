@@ -3,7 +3,7 @@
 mod vertical;
 
 pub(super) use vertical::demote_to_2d;
-pub(crate) use vertical::records_named_ignoring_ascii_case;
+pub(crate) use vertical::{promote_to_3d, records_named_ignoring_ascii_case};
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -23,7 +23,7 @@ use super::filter::{
 };
 use super::synthesized::{
     axis_count, axis_order_reversal, ballpark_geocentric_translation, ballpark_geographic_offset,
-    datum_name, geodetic_datum, geographic_geocentric_conversion,
+    datum_name, epsg_method, geodetic_datum, geographic_geocentric_conversion,
     geographic_geocentric_latitude_conversion, intermediate_geographic_crs, is_same_geodetic_datum,
     longitude_rotation, null_geocentric_translation, transformation_name, unnamed_datum,
 };
@@ -40,11 +40,12 @@ use crate::iso19111::datum::{
     DatumEnsemble, GeodeticDatum, NON_EARTH_BODY, SAME_CELESTIAL_BODY_RELATIVE_ERROR, VerticalDatum,
 };
 use crate::iso19111::metadata::Extent;
+use crate::iso19111::method_and_parameter_codes::METHOD_CHANGE_VERTICAL_UNIT;
 use crate::iso19111::operation::{Conversion, Transformation};
 use crate::iso19111::{
     BoundCrs, CoordinateEpochs, CoordinateOperation, Criterion, Crs, DerivedGeodeticBaseCrs,
     ExtractedGeographicCrs, GeographicCrs, NameSearch, NameTable, PointMotionOperation,
-    objects_named,
+    ProjBasedOperation, VerticalHorizontalCrs, objects_named,
 };
 use crate::registry::{
     self, Authority, AuthorityCode, AuthorityCrsKind, CrsCode, CrsDefinitionKind,
@@ -2953,15 +2954,12 @@ impl<'a> Search<'a> {
         match (source, target) {
             (Crs::Geodetic(_), Crs::Geographic(_)) | (Crs::Geographic(_), Crs::Geodetic(_)) => {
                 if same_datum {
-                    if force_ballpark {
-                        return Err(Error::Factory {
-                            kind: "coordinate operation",
-                            code: format!("{} to {}", source.name(), target.name()),
-                            reason: "proj builds a PROJ-based operation here, which is not ported"
-                                .to_string(),
-                        });
-                    }
-                    found.push(geographic_geocentric_conversion(source, target));
+                    let conversion = geographic_geocentric_conversion(source, target);
+                    found.push(if force_ballpark {
+                        geodetic_proj_based(source, target, conversion).with_ballpark(true)
+                    } else {
+                        conversion
+                    });
                 } else if let Crs::Geodetic(geodetic) = source {
                     let intermediate = intermediate_geographic_crs(
                         format!("{} (geographic)", geodetic.name),
@@ -3268,6 +3266,27 @@ struct DirectOperations {
     non_empty_before_filtering: bool,
 }
 
+fn geodetic_proj_based(
+    source: &Crs,
+    target: &Crs,
+    exported: CandidateOperation,
+) -> CandidateOperation {
+    // proj's createGeodToGeodPROJBased, whose pipeline goes from the source CRS to longitude and latitude in radians and on to the target CRS
+    CandidateOperation::new(CoordinateOperation::ProjBased(ProjBasedOperation {
+        name: transformation_name(source, target),
+        remarks: String::new(),
+        domains: vec![AreaOfUse::world().to_domain()],
+        source_crs: Arc::new(source.clone()),
+        target_crs: Arc::new(target.clone()),
+        interpolation_crs: None,
+        steps: vec![exported.operation],
+        inverse: false,
+        horizontal_crs: VerticalHorizontalCrs::Target,
+        restores_horizontal: false,
+        accuracies: Vec::new(),
+    }))
+}
+
 fn geographic_to_geographic(
     source: &Crs,
     source_geographic: &GeographicCrs,
@@ -3335,12 +3354,34 @@ fn geographic_to_geographic(
     let source_ellipsoid = source_geographic.datum.ellipsoid();
     let target_ellipsoid = target_geographic.datum.ellipsoid();
     let same_ellipsoid = source_ellipsoid.is_equivalent_to(target_ellipsoid);
-    if height_unit(source_axes) != height_unit(target_axes) && same_ellipsoid {
-        return Err(Error::Factory {
-            kind: "coordinate operation",
-            code: format!("{} to {}", source.name(), target.name()),
-            reason: "a change of vertical unit is not ported".to_string(),
-        });
+    let (source_height_unit, target_height_unit) =
+        (height_unit(source_axes), height_unit(target_axes));
+    if source_height_unit != target_height_unit && same_ellipsoid {
+        // proj compares the axis order alone, so it reads degrees as grads when the angular unit changes with the height unit
+        let same_horizontal_axes = source_axes
+            .axes
+            .iter()
+            .zip(&target_axes.axes)
+            .take(2)
+            .all(|(axis, other_axis)| axis.is_equivalent_to(other_axis));
+        let operation = if meridian_offset.value != 0.0 {
+            let rotation = longitude_rotation(name, source, target, meridian_offset);
+            geodetic_proj_based(source, target, rotation)
+        } else if same_horizontal_axes {
+            vertical::vertical_conversion(
+                name,
+                source,
+                target,
+                epsg_method(METHOD_CHANGE_VERTICAL_UNIT, "Change of Vertical Unit"),
+                vec![vertical::unit_conversion_scalar(
+                    source_height_unit / target_height_unit,
+                )],
+            )
+        } else {
+            let offset = ballpark_geographic_offset(source, target, force_ballpark);
+            geodetic_proj_based(source, target, offset)
+        };
+        return Ok(operation.with_ballpark(!same_datum));
     }
     if same_datum && (axis_reversal_2d || axis_reversal_3d) {
         return Ok(axis_order_reversal(axis_reversal_3d, source, target));

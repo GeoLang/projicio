@@ -2591,11 +2591,16 @@ fn pipeline_steps(
     parse_pipeline(&text)
 }
 
-fn not_ported(operation: &CoordinateOperation) -> Error {
-    Error::UnsupportedCrs(format!(
-        "writing the PROJ string of {} is not ported",
-        operation.name()
-    ))
+fn no_proj_string<'a>(
+    operation: &CoordinateOperation,
+    mut compiled: impl Iterator<Item = &'a Result<Vec<ExecutableStep>, NotExecutable>>,
+) -> Error {
+    let reason = compiled
+        .find_map(|compiled| compiled.as_ref().err())
+        .map_or("no step of its PROJ string is known", |error| {
+            error.reason.as_str()
+        });
+    Error::UnsupportedProjString(format!("{}: {reason}", operation.name()))
 }
 
 fn written_operation_steps(
@@ -2610,8 +2615,9 @@ fn written_operation_steps(
         CoordinateOperation::ProjBased(proj_based) => {
             let run_order = proj_based_with_run_order_steps(proj_based)?;
             let parts = proj_based_parts(&run_order);
-            let steps =
-                proj_based_steps(&run_order, &parts).ok_or_else(|| not_ported(operation))?;
+            let steps = proj_based_steps(&run_order, &parts).ok_or_else(|| {
+                no_proj_string(operation, parts.iter().flat_map(|part| &part.compiled))
+            })?;
             pipeline_steps(&steps, definitions)
         }
         _ => {
@@ -2620,7 +2626,7 @@ fn written_operation_steps(
                 GridPosition::StepCrs | GridPosition::ProjBased(_) => None,
             };
             let steps = operation_steps(operation, compiled, carried_geographic_crs)
-                .ok_or_else(|| not_ported(operation))?;
+                .ok_or_else(|| no_proj_string(operation, std::iter::once(compiled)))?;
             pipeline_steps(&steps, definitions)
         }
     }

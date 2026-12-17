@@ -84,7 +84,8 @@ The agreement reports track intentional differences and known divergences separa
 reasons are recorded in
 [`deliberate_differences.tsv`](tools/proj-agreement/deliberate_differences.tsv) and
 [`known_divergences.tsv`](tools/proj-agreement/known_divergences.tsv). The proofs count them
-as passing and the agreement counts leave them out.
+as passing and the agreement counts leave them out. The guide
+lists the [differences from PROJ](docs/guide.md#differences-from-proj).
 
 The tests also run PROJ's `gie` files, the IOGP GIGS 5100 and 5200 series and the IOGP
 Guidance Note 7-2 examples, and CI compares with `cs2cs` every week.

@@ -6,20 +6,23 @@ use std::sync::Arc;
 use super::common::{Measure, ObjectDomain, UnitOfMeasure, UnitType, leading_integer};
 use super::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, GeodeticCs, SphericalCs,
+    VerticalCs,
 };
 use super::crs::{
-    Crs, DerivedGeodeticBaseCrs, DerivedGeographicCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs,
-    ProjectedCrs,
+    BoundCrs, CompoundCrs, Crs, DerivedGeodeticBaseCrs, DerivedGeographicCrs, GeodeticBaseCrs,
+    GeodeticCrs, GeographicCrs, ProjectedCrs, VerticalCrs,
 };
 use super::crs_proj_string::crs_proj4_definition;
 use super::datum::{
     EARTH, Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
-    guess_body_name,
+    VerticalDatum, VerticalReferenceFrame, WKT1_GEOID_MODEL_DERIVED, guess_body_name,
 };
 use super::metadata::{EPSG, Identifier};
+use super::method_and_parameter_codes::{HEIGHT_TO_GEOGRAPHIC_3D, PARAMETER_GEOID_CORRECTION_FILE};
 use super::method_epsg_code;
 use super::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
+    Transformation,
 };
 use super::proj_init::{Proj4InitRules, init_file_section, registry_crs, registry_crs_init};
 use super::proj_pipeline::{PipelineStep, StepParameter, quoted_if_needed, step_text};
@@ -27,9 +30,13 @@ use super::proj_to_string;
 use super::wkt::{
     METHOD_TRANSVERSE_MERCATOR_SOUTH_ORIENTATED, MethodMapping, PROJECTION_METHOD_MAPPINGS,
     ParamMapping, axis, bound_crs_from_nadgrids, bound_crs_from_towgs84, conversion_from_mapping,
-    conversion_from_method_code, easting_northing, epsg_identifier, geocentric, grad, identified,
-    mapping_by_code, mapping_by_wkt2_name, wgs84_datum, wgs84_geographic_crs, with_meridian,
+    conversion_from_method_code, correct_towgs84_rotation_signs,
+    datum_with_greenwich_prime_meridian, easting_northing, epsg_identifier, epsg_parameter,
+    geocentric, grad, identified, mapping_by_code, mapping_by_wkt2_name, wgs84_datum,
+    wgs84_geographic_3d_crs, wgs84_geographic_crs, with_meridian,
 };
+use crate::datum_transformation::{GeocentricConversion, GeodeticCoord};
+use crate::operation_factory::{ProjPipeline, promote_to_3d};
 use crate::projection::by_proj_name::{
     ProjectionParameters, SetupError, latitude_of_origin_and_scale, parameters_read_by_setup,
 };
@@ -1976,9 +1983,6 @@ pub(in crate::iso19111) fn utm_zone_conversion(zone: i32, north: bool) -> Conver
     ))
 }
 
-// from_epsg_method has no projection for Mercator (Spherical)
-const METHODS_WITHOUT_PROJECTION: [i32; 1] = [1026];
-
 pub(crate) const ROTATED_GEOGRAPHIC_METHOD_PREFIXES: [&str; 4] = [
     "PROJ ob_tran o_proj=longlat",
     "PROJ ob_tran o_proj=lonlat",
@@ -1988,12 +1992,6 @@ pub(crate) const ROTATED_GEOGRAPHIC_METHOD_PREFIXES: [&str; 4] = [
 
 fn projected_crs(step: &Step, title: &str) -> Result<(Crs, bool), Error> {
     // PROJStringParser::Private::buildProjectedCRS over buildGeodeticCRS of the same step
-    if step.name == "topocentric" {
-        // TODO: io.cpp builds topocentric East, North and Up axes on a geocentric base CRS
-        return Err(unsupported(
-            "a topocentric CRS from a PROJ string is not ported",
-        ));
-    }
     let base = geodetic_crs(step, "", true)?;
     let ellipsoid = base.datum().ellipsoid().clone();
     if !proj_name_has_epsg_method(&step.name) {
@@ -2022,12 +2020,6 @@ fn projected_crs(step: &Step, title: &str) -> Result<(Crs, bool), Error> {
                 return Ok((Crs::DerivedGeographic(derived), choice.ignore_nadgrids));
             }
             conversion
-        }
-        Some(mapping) if METHODS_WITHOUT_PROJECTION.contains(&mapping.epsg_code) => {
-            return Err(unsupported(format!(
-                "projection {} has no method projicio reads",
-                step.name
-            )));
         }
         Some(mapping) => {
             let conversion = conversion_of_mapping(step, &ellipsoid, mapping, &unit)?;
@@ -2098,6 +2090,69 @@ fn projected_crs(step: &Step, title: &str) -> Result<(Crs, bool), Error> {
     Ok((Crs::Projected(crs), choice.ignore_nadgrids))
 }
 
+const METHOD_GEOCENTRIC_TOPOCENTRIC: i32 = 9836;
+const TOPOCENTRIC_ORIGIN_PARAMETERS: [&str; 6] = ["X_0", "Y_0", "Z_0", "lon_0", "lat_0", "h_0"];
+
+fn topocentric_origin(step: &Step, ellipsoid: &Ellipsoid) -> Result<[f64; 3], Error> {
+    let parameters: Vec<StepParameter> = step_parameters(step)
+        .into_iter()
+        .filter(|parameter| TOPOCENTRIC_ORIGIN_PARAMETERS.contains(&parameter.key.as_str()))
+        .collect();
+    let origin = PipelineStep {
+        name: step.name.clone(),
+        inverted: false,
+        parameters,
+    };
+    // io.cpp createFromPROJString builds the PJ first, whose topocentric.cpp setup refuses a missing or doubly given origin
+    ProjPipeline::new(&step_text(&origin))?;
+    let value = |key: &str| origin.value(key).unwrap_or("");
+    if origin.has("X_0") {
+        return Ok(["X_0", "Y_0", "Z_0"].map(|key| numeric_or_zero(value(key))));
+    }
+    // io.cpp reads an origin given as lon_0, lat_0 and h_0 as X_0, Y_0 and Z_0 of zero
+    let geocentric =
+        GeocentricConversion::new(&crate::Ellipsoid::from(ellipsoid))?.forward(GeodeticCoord {
+            longitude: angular_degrees_or_zero(value("lon_0")).to_radians(),
+            latitude: angular_degrees_or_zero(value("lat_0")).to_radians(),
+            height: numeric_or_zero(value("h_0")),
+        })?;
+    Ok([geocentric.x, geocentric.y, geocentric.z])
+}
+
+fn topocentric_crs(step: &Step, title: &str) -> Result<ProjectedCrs, Error> {
+    // PROJStringParser::Private::buildProjectedCRS over buildGeocentricCRS of the same step
+    let geocentric_crs = GeodeticCrs {
+        // conversion.cpp reads geocentric coordinates in another unit as metres
+        coordinate_system: GeodeticCs::Cartesian(geocentric(&UnitOfMeasure::metre())),
+        ..geocentric_crs(step, title)?
+    };
+    let unit = build_unit(step, "units", "to_meter")?;
+    let origin = topocentric_origin(step, geocentric_crs.datum.ellipsoid())?
+        .map(|metres| Measure::new(metres / unit.conversion_to_si, unit.clone()));
+    Ok(ProjectedCrs {
+        name: geocentric_crs.name.clone(),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        deprecated: false,
+        base_crs: Box::new(GeodeticBaseCrs::Geodetic(geocentric_crs)),
+        conversion: Conversion {
+            name: UNKNOWN.to_string(),
+            ..conversion_from_method_code(METHOD_GEOCENTRIC_TOPOCENTRIC, origin.to_vec())
+        },
+        coordinate_system: CartesianCs {
+            identifiers: Vec::new(),
+            axes: vec![
+                axis("topocentric East", "U", AxisDirection::East, &unit),
+                axis("topocentric North", "V", AxisDirection::North, &unit),
+                axis("topocentric Up", "W", AxisDirection::Up, &unit),
+            ],
+        },
+        coordinate_system_is_implicit: true,
+        wkt1_compound_form: None,
+    })
+}
+
 fn bound_if_needed(step: &Step, crs: Crs, ignore_nadgrids: bool) -> Result<Crs, Error> {
     // PROJStringParser::Private::buildBoundOrCompoundCRSIfNeeded, nadgrids taking priority over towgs84
     let nadgrids = step.value("nadgrids");
@@ -2108,7 +2163,7 @@ fn bound_if_needed(step: &Step, crs: Crs, ignore_nadgrids: bool) -> Result<Crs, 
     if towgs84.is_empty() {
         return Ok(crs);
     }
-    let values = towgs84
+    let mut values = towgs84
         .split(',')
         .map(|value| {
             value
@@ -2121,7 +2176,106 @@ fn bound_if_needed(step: &Step, crs: Crs, ignore_nadgrids: bool) -> Result<Crs, 
             "Invalid number of elements in TOWGS84Parameters",
         ));
     }
+    correct_towgs84_rotation_signs(&mut values);
     bound_crs_from_towgs84(crs, &values).map(Crs::Bound)
+}
+
+fn geoid_grid_hub_crs(step: &Step, horizontal: &Crs) -> Result<Crs, Error> {
+    match step.value("geoid_crs") {
+        "" | "WGS84" => return Ok(Crs::Geographic(wgs84_geographic_3d_crs())),
+        "horizontal_crs" => {}
+        _ => {
+            return Err(unsupported(
+                "Unsupported value for geoid_crs: should be 'WGS84' or 'horizontal_crs'",
+            ));
+        }
+    }
+    let geographic = horizontal
+        .extract_geographic_crs()
+        .ok_or_else(|| unsupported("+geoid_crs=horizontal_crs without a geographic CRS"))?;
+    if geographic.datum().prime_meridian().longitude.si_value() == 0.0 {
+        return Ok(promote_to_3d(&geographic.to_crs()));
+    }
+    Ok(Crs::Geographic(GeographicCrs {
+        name: UNKNOWN.to_string(),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        deprecated: false,
+        datum: datum_with_greenwich_prime_meridian(geographic.datum()),
+        coordinate_system: EllipsoidalCs::longitude_latitude_ellipsoidal_height(
+            &UnitOfMeasure::degree(),
+            &UnitOfMeasure::metre(),
+        ),
+        coordinate_system_is_implicit: false,
+        wkt1_compound_form: None,
+    }))
+}
+
+fn compound_crs_with_geoid_grid(
+    step: &Step,
+    horizontal: Crs,
+    geoid_grids: &str,
+) -> Result<Crs, Error> {
+    // PROJStringParser::Private::buildBoundOrCompoundCRSIfNeeded for +geoidgrids
+    let vertical_crs = |unit: &UnitOfMeasure| {
+        Arc::new(Crs::Vertical(VerticalCrs {
+            name: UNKNOWN.to_string(),
+            identifiers: Vec::new(),
+            remarks: String::new(),
+            domains: Vec::new(),
+            datum: VerticalDatum::ReferenceFrame(VerticalReferenceFrame {
+                name: format!("unknown using geoidgrids={geoid_grids}"),
+                identifiers: Vec::new(),
+                remarks: String::new(),
+                domains: Vec::new(),
+                anchor: None,
+                anchor_epoch: None,
+                dynamic: None,
+                wkt1_datum_type: WKT1_GEOID_MODEL_DERIVED.to_string(),
+            }),
+            coordinate_system: VerticalCs::gravity_related_height(unit),
+            geoid_models: Vec::new(),
+        }))
+    };
+    let hub = Arc::new(geoid_grid_hub_crs(step, &horizontal)?);
+    let vertical = Crs::Bound(BoundCrs {
+        name: UNKNOWN.to_string(),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        source_crs: vertical_crs(&build_unit(step, "vunits", "vto_meter")?),
+        target_crs: hub.clone(),
+        transformation: Transformation {
+            name: format!("{UNKNOWN} to {} ellipsoidal height", hub.name()),
+            identifiers: Vec::new(),
+            source_crs: vertical_crs(&UnitOfMeasure::metre()),
+            target_crs: hub,
+            method: OperationMethod {
+                name: HEIGHT_TO_GEOGRAPHIC_3D.to_string(),
+                approximate_transverse_mercator: false,
+                identifiers: Vec::new(),
+            },
+            parameter_values: vec![epsg_parameter(
+                PARAMETER_GEOID_CORRECTION_FILE,
+                ParameterValue::Filename(geoid_grids.to_string()),
+            )],
+            remarks: String::new(),
+            domains: Vec::new(),
+            interpolation_crs: None,
+            accuracies: Vec::new(),
+            is_inverse_transformation: false,
+        },
+    });
+    let components = vec![horizontal, vertical];
+    CompoundCrs::check_components(&components)?;
+    Ok(Crs::Compound(CompoundCrs {
+        name: UNKNOWN.to_string(),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        components,
+    }))
 }
 
 // init.cpp pj_init_ctx, ell_set.cpp and datum_set.cpp look these up whatever the projection
@@ -2198,6 +2352,7 @@ fn kept_by_proj(step: &Step, index: usize) -> bool {
     first_occurrence
         && (PARAMETERS_PROJ_READS.contains(&key)
             || parameters_projection_reads(&step.name).contains(&key)
+            || (key == "geoid_crs" && step.has("geoidgrids"))
             || step.parameters[index].read_by_projection.get())
 }
 
@@ -2284,10 +2439,12 @@ fn read_proj_string(text: &str, rules: Proj4InitRules) -> Result<Crs, Error> {
             });
         }
     }
-    if step.has("geoidgrids") {
-        return Err(unsupported(
-            "+geoidgrids makes a compound CRS with a vertical CRS, which the PROJ string reader does not build",
-        ));
+    let geoid_grids = step.value("geoidgrids");
+    if !geoid_grids.is_empty() {
+        // io.cpp builds the CRS twice, so the parameters of the vertical CRS are used before the remarks are written
+        for key in ["geoid_crs", "vunits", "vto_meter"] {
+            step.mark_used(key);
+        }
     }
     let (crs, ignore_nadgrids) = match step.name.as_str() {
         "longlat" | "lonlat" | "latlong" | "latlon" => {
@@ -2326,6 +2483,7 @@ fn read_proj_string(text: &str, rules: Proj4InitRules) -> Result<Crs, Error> {
                 false,
             )
         }
+        "topocentric" => (Crs::Projected(topocentric_crs(&step, &title)?), false),
         _ => match projected_crs(&step, &title)? {
             (Crs::Projected(projected), ignore_nadgrids) if has_unused_parameters(&step) => (
                 Crs::Projected(ProjectedCrs {
@@ -2337,7 +2495,11 @@ fn read_proj_string(text: &str, rules: Proj4InitRules) -> Result<Crs, Error> {
             built => built,
         },
     };
-    bound_if_needed(&step, crs, ignore_nadgrids)
+    let crs = bound_if_needed(&step, crs, ignore_nadgrids)?;
+    if geoid_grids.is_empty() {
+        return Ok(crs);
+    }
+    compound_crs_with_geoid_grid(&step, crs, geoid_grids)
 }
 
 fn parameters_text(parameters: &[Parameter]) -> String {
@@ -2868,12 +3030,6 @@ mod tests {
         };
         assert_eq!(frame.name, UNKNOWN);
         assert_eq!(frame.ellipsoid.name, UNKNOWN);
-    }
-
-    #[test]
-    fn method_from_epsg_method_lacks_raises_naming_the_projection() {
-        let error = Crs::from_proj_string("+proj=merc +R_C +datum=WGS84").unwrap_err();
-        assert!(error.to_string().contains("merc"), "{error}");
     }
 
     #[test]

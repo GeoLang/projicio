@@ -38,14 +38,16 @@ pub(super) use other_method::{
     PARAMETER_EASTING_FALSE_ORIGIN, conversion_from_mapping, conversion_from_method_code,
     conversion_from_method_name,
 };
+pub(crate) use reader::{UtmZone, utm_zone};
 pub(super) use reader::{
-    UtmZone, axis, bound_crs_from_nadgrids, bound_crs_from_towgs84,
+    axis, bound_crs_from_nadgrids, bound_crs_from_towgs84, correct_towgs84_rotation_signs,
     create_compound_crs_lax_named_by_components, create_compound_crs_named_by_components,
-    easting_northing, epsg_identifier, geocentric, grad, identified,
-    interpolation_crs_from_epsg_code_parameter, is_epsg_code_for_interpolation_parameter,
-    north_pole_easting_south_northing_south, south_pole_easting_north_northing_north,
-    starts_with_ignoring_case, transformation_for_bound_crs, utm_zone, wgs84_datum,
-    wgs84_geographic_crs, with_meridian,
+    datum_with_greenwich_prime_meridian, easting_northing, epsg_identifier, epsg_parameter,
+    geocentric, grad, identified, interpolation_crs_from_epsg_code_parameter,
+    is_epsg_code_for_interpolation_parameter, north_pole_easting_south_northing_south,
+    south_pole_easting_north_northing_north, starts_with_ignoring_case,
+    transformation_for_bound_crs, wgs84_datum, wgs84_geographic_3d_crs, wgs84_geographic_crs,
+    with_meridian,
 };
 pub(super) use writer::{demoted_projected_crs, esri_method_name_and_params};
 pub(crate) use writer::{interpolation_crs_parameter, nadgrids_filename, web_mercator_extension};

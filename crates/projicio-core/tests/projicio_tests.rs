@@ -80,6 +80,18 @@ fn test_transform_utm_zone() {
     assert!(northing > 5_000_000.0);
 }
 
+// macos's libm gives an easting 1 ulp below the bits glibc's libm gives here and in PROJ
+#[cfg(target_os = "linux")]
+#[test]
+fn utm_zones_from_epsg_codes_match_proj_bit_for_bit() {
+    // cs2cs from PROJ 9.8.1 and gdal's osr, where cct over projinfo's pipeline gives a northing 1 ulp higher
+    let t = Transform::new("EPSG:4326", "EPSG:32633").unwrap();
+    let Coord3d { x, y, .. } = t
+        .convert(Coord3d::new(12.57265, 41.881099999999996, 0.0))
+        .unwrap();
+    assert_eq!((x, y), (298592.19661508605, 4639424.093046518));
+}
+
 fn codeless_projected_crs(conversion: &str) -> String {
     // gdalwarp writes a crs with no EPSG code as PROJJSON without ids, named unknown
     r#"{"type":"ProjectedCRS","name":"unknown","base_crs":{"type":"GeographicCRS","name":"unknown","datum":{"type":"GeodeticReferenceFrame","name":"Unknown based on GRS 1980 ellipsoid","ellipsoid":{"name":"GRS 1980","semi_major_axis":6378137,"inverse_flattening":298.257222101}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Longitude","abbreviation":"lon","direction":"east","unit":"degree"},{"name":"Latitude","abbreviation":"lat","direction":"north","unit":"degree"}]}},"conversion":CONVERSION,"coordinate_system":{"subtype":"Cartesian","axis":[{"name":"Easting","abbreviation":"E","direction":"east","unit":"metre"},{"name":"Northing","abbreviation":"N","direction":"north","unit":"metre"}]}}"#

@@ -43,10 +43,10 @@ use crate::iso19111::crs::{
 use crate::iso19111::datum::{
     EARTH, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum, GeodeticReferenceFrame,
     PrimeMeridian, UNKNOWN_ENGINEERING_DATUM, VerticalDatum, VerticalReferenceFrame,
-    guess_body_name,
+    datum_name_from_wkt1, guess_body_name,
 };
-use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameSearch, NameTable, objects_named};
-use crate::iso19111::metadata::{EPSG, Identifier, is_equivalent_name};
+use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameTable, objects_named};
+use crate::iso19111::metadata::{EPSG, Identifier};
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
 };
@@ -1616,39 +1616,6 @@ fn angular_unit(name: &str, to_radians: f64) -> UnitOfMeasure {
     unit_without_code(name, to_radians, UnitType::Angular)
 }
 
-fn datum_name_from_wkt1(name: &str) -> Result<String, Error> {
-    // c_api.cpp createGeodeticReferenceFrame, which looks up a WKT1 style datum name among all reference frames
-    if name == "WGS_1984" {
-        return Ok("World Geodetic System 1984".to_string());
-    }
-    if !name.contains('_') {
-        return Ok(name.to_string());
-    }
-    let search = NameSearch {
-        approximate: true,
-        ..EPSG_NAME_SEARCH
-    };
-    let Some(row) = objects_named(NameTable::GeodeticReferenceFrame, name, search)
-        .into_iter()
-        .next()
-    else {
-        return Ok(name.to_string());
-    };
-    let Some(reference) = found(create_geodetic_datum(row.epsg_code()))? else {
-        return Ok(name.to_string());
-    };
-    if is_equivalent_name(name, &reference.name)
-        || crate::iso19111::wkt::geodetic_datum_aliases_of_code(&epsg_identifier(
-            row.epsg_code() as i32
-        ))
-        .iter()
-        .any(|alias| is_equivalent_name(name, alias))
-    {
-        return Ok(reference.name);
-    }
-    Ok(name.to_string())
-}
-
 fn geographic_crs(parameters: &GeographicParameters) -> Result<GeographicCrs, Error> {
     // proj_create_geographic_crs with a latitude, longitude coordinate system, as OGRSpatialReference::SetGeogCS calls it
     let ellipsoid_name = parameters
@@ -1668,7 +1635,7 @@ fn geographic_crs(parameters: &GeographicParameters) -> Result<GeographicCrs, Er
         None if celestial_body == EARTH => "Greenwich".to_string(),
         None => "Reference meridian".to_string(),
     };
-    let datum_name = datum_name_from_wkt1(parameters.datum_name.as_deref().unwrap_or("unnamed"))?;
+    let datum_name = datum_name_from_wkt1(parameters.datum_name.as_deref().unwrap_or("unnamed"));
     let datum = GeodeticReferenceFrame {
         name: datum_name,
         identifiers: Vec::new(),

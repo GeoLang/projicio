@@ -28,7 +28,7 @@ use crate::iso19111::datum::{
     GeodeticReferenceFrame, PrimeMeridian, VerticalDatum, VerticalReferenceFrame,
     WKT1_GEOID_MODEL_DERIVED, guess_body_name,
 };
-use crate::iso19111::identify::NameRow;
+use crate::iso19111::identify::registered_ensemble_code_named;
 use crate::iso19111::metadata::{
     EPSG, Extent, GeographicBoundingBox, Identifier, TemporalExtent, VerticalExtent,
     versioned_authority_name,
@@ -504,21 +504,6 @@ fn registered_member<Member>(
         .map(|datum| Some(EnsembleMember::Datum(datum)))
 }
 
-fn registered_ensemble_named(name: &str) -> Result<&'static NameRow, Error> {
-    // buildDatumEnsemble looks an ensemble without members up by name
-    let search = NameSearch {
-        authority: OperationAuthority::Any,
-        approximate: true,
-        limit: Some(1),
-    };
-    match objects_named(NameTable::DatumEnsemble, name, search).as_slice() {
-        [found] => Ok(found),
-        _ => Err(parse_error(format!(
-            "No entry for datum ensemble '{name}' in database, and no explicit member specified"
-        ))),
-    }
-}
-
 fn should_contain(kind: DatumKind) -> Error {
     // GeodeticCRS and VerticalCRS creation checks the datums of an ensemble
     parse_error(match kind {
@@ -533,7 +518,7 @@ fn build_ensemble<Member>(
     j: &Object,
     kind: DatumKind,
     build_member: impl Fn(&Object) -> Result<EnsembleMember<Member>, Error>,
-    registered_members: impl Fn(&NameRow) -> Result<Vec<Member>, Error>,
+    registered_members: impl Fn(u32) -> Result<Vec<Member>, Error>,
 ) -> Result<DatumEnsemble<Member>, Error> {
     let name = get_string(j, "name")?;
     let members = if j.contains_key("members") {
@@ -547,7 +532,12 @@ fn build_ensemble<Member>(
             })
             .collect::<Result<Vec<_>, Error>>()?
     } else {
-        registered_members(registered_ensemble_named(&name)?)?
+        let code = registered_ensemble_code_named(&name).ok_or_else(|| {
+            parse_error(format!(
+                "No entry for datum ensemble '{name}' in database, and no explicit member specified"
+            ))
+        })?;
+        registered_members(code)?
             .into_iter()
             .map(EnsembleMember::Datum)
             .collect()
@@ -587,8 +577,7 @@ fn build_datum_ensemble(j: &Object) -> Result<DatumEnsemble, Error> {
         return Err(should_contain(DatumKind::Geodetic));
     }
     let ellipsoid = build_ellipsoid(get_object(j, "ellipsoid")?)?;
-    let registered_members = |found: &NameRow| {
-        let code = found.epsg_code();
+    let registered_members = |code| {
         if registry::vertical_datum(code).is_some() {
             return Err(should_contain(DatumKind::Geodetic));
         }
@@ -626,8 +615,7 @@ fn build_vertical_datum_ensemble(
     if j.contains_key("ellipsoid") {
         return Err(should_contain(DatumKind::Vertical));
     }
-    let registered_members = |found: &NameRow| {
-        let code = found.epsg_code();
+    let registered_members = |code| {
         if registry::geodetic_datum(code).is_some() {
             return Err(should_contain(DatumKind::Vertical));
         }
@@ -1138,14 +1126,14 @@ fn build_conversion(j: &Object) -> Result<Conversion, Error> {
         Vec::new()
     };
     let interpolation_crs = interpolation_crs_from_epsg_code_parameter(&mut parameter_values)?;
-    // TODO: PROJ builds the inverse conversion when both names start with "Inverse of "
-    Ok(Conversion {
+    Conversion {
         name: get_string(j, "name")?,
         interpolation_crs,
         identifiers: build_identifiers(j)?,
         method,
         parameter_values,
-    })
+    }
+    .read_as_inverse_when_named_so()
 }
 
 pub(crate) fn bound_crs_transformation_source(

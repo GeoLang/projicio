@@ -506,6 +506,48 @@ fn geodetic_datum_without_identifier_is_looked_up_by_name_for_its_point_motion_a
 }
 
 #[test]
+fn geocentric_to_geographic_between_two_epochs_lists_a_ballpark_proj_based_operation_as_projinfo() {
+    // projinfo 9.9.0 -s EPSG:8253 --s_epoch 2010 -t EPSG:8254 --t_epoch 2020 --spatial-test intersects --grid-check known_available -o PROJ --single-line, and the two codes swapped
+    for (source, target, expected_names, ballpark_proj_string) in [
+        (
+            8253,
+            8254,
+            [
+                "Conversion from NAD83(CSRS)v7 (geocentric) to NAD83(CSRS)v7 (geog3D) + Canada velocity grid v7 from epoch 2010 to epoch 2020",
+                "Transformation from NAD83(CSRS)v7 to NAD83(CSRS)v7",
+            ],
+            "+proj=pipeline +step +inv +proj=cart +ellps=GRS80 +step +proj=unitconvert +xy_in=rad +z_in=m +xy_out=deg +z_out=m +step +proj=axisswap +order=2,1",
+        ),
+        (
+            8254,
+            8253,
+            [
+                "Canada velocity grid v7 from epoch 2010 to epoch 2020 + Conversion from NAD83(CSRS)v7 (geog3D) to NAD83(CSRS)v7 (geocentric)",
+                "Transformation from NAD83(CSRS)v7 to NAD83(CSRS)v7",
+            ],
+            "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +z_in=m +xy_out=rad +z_out=m +step +proj=cart +ellps=GRS80",
+        ),
+    ] {
+        let context = OperationContext {
+            coordinate_epochs: Some(CoordinateEpochs {
+                source: 2010.0,
+                target: 2020.0,
+            }),
+            ..OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable)
+        };
+        let operations = create_operations(&crs(source), &crs(target), &context).unwrap();
+        assert_eq!(names(&operations), expected_names);
+        let ballpark = &operations[1];
+        assert!(ballpark.has_ballpark_transformation());
+        assert_eq!(ballpark.accuracy(), None);
+        assert_eq!(
+            proj_string_text(ballpark.operation()).unwrap(),
+            ballpark_proj_string
+        );
+    }
+}
+
+#[test]
 fn first_step_to_a_candidate_crs_of_the_source_datum_is_searched_without_epochs_as_projinfo_does() {
     // projinfo -o PROJJSON -q EPSG:8254 without its id, with the name NAD83(CSRS)v7 renamed and the datum id EPSG:1198 added
     // findsOpsInRegistryWithIntermediate goes through EPSG:8254, and the step to it is searched without the 2010 and 2020 epochs, so no EPSG:9483 point motion joins the chain projinfo lists through NAD83(2011)

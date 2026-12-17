@@ -351,14 +351,13 @@ impl CoordinateOperation {
     }
 }
 
-fn geodetic_source_ellipsoid(crs: &Crs) -> Result<&Ellipsoid, Error> {
+fn geodetic_source_ellipsoid(crs: &Crs) -> Option<&Ellipsoid> {
     match crs {
-        Crs::Geographic(geographic) => Ok(geographic.datum.ellipsoid()),
-        Crs::Geodetic(geodetic) => Ok(geodetic.datum.ellipsoid()),
-        other => Err(Error::UnsupportedCrs(format!(
-            "comparing conversions from {}, which is not a geodetic CRS, is not ported",
-            other.name()
-        ))),
+        Crs::Geographic(geographic) => Some(geographic.datum.ellipsoid()),
+        Crs::Geodetic(geodetic) => Some(geodetic.datum.ellipsoid()),
+        Crs::DerivedGeographic(derived) => Some(derived.base_crs.datum().ellipsoid()),
+        Crs::DerivedGeodetic(derived) => Some(derived.base_crs.datum().ellipsoid()),
+        _ => None,
     }
 }
 
@@ -373,29 +372,45 @@ fn single_operation_method_and_values(
             &transformation.method,
             transformation.parameter_values.as_slice(),
         )),
-        CoordinateOperation::PointMotion(_)
-        | CoordinateOperation::Concatenated(_)
+        CoordinateOperation::PointMotion(operation) => {
+            Some((&operation.method, operation.parameter_values.as_slice()))
+        }
+        CoordinateOperation::Concatenated(_)
         | CoordinateOperation::ProjBased(_)
         | CoordinateOperation::ProjString(_) => None,
     }
 }
 
+fn steps_are_equivalent(steps: &[CoordinateOperation], others: &[CoordinateOperation]) -> bool {
+    steps.len() == others.len()
+        && steps
+            .iter()
+            .zip(others)
+            .all(|(step, other)| step.is_equivalent_to(other))
+}
+
 impl CoordinateOperation {
-    pub(crate) fn is_equivalent_to(&self, other: &Self) -> Result<bool, Error> {
+    pub(crate) fn is_equivalent_to(&self, other: &Self) -> bool {
         // _isEquivalentTo under EQUIVALENT, where a concatenated operation equals only one of the same steps
         match (self, other) {
             (Self::Concatenated(concatenated), Self::Concatenated(other_concatenated)) => {
-                if concatenated.steps.len() != other_concatenated.steps.len() {
-                    return Ok(false);
-                }
-                for (step, other_step) in concatenated.steps.iter().zip(&other_concatenated.steps) {
-                    if !step.is_equivalent_to(other_step)? {
-                        return Ok(false);
-                    }
-                }
-                Ok(true)
+                steps_are_equivalent(&concatenated.steps, &other_concatenated.steps)
             }
-            (Self::Concatenated(_), _) | (_, Self::Concatenated(_)) => Ok(false),
+            // PROJ names the method of a PROJ-based operation after its PROJ string, so it equals only another of the same string
+            (Self::ProjString(operation), Self::ProjString(other_operation)) => {
+                operation.proj_string == other_operation.proj_string
+            }
+            (Self::ProjBased(operation), Self::ProjBased(other_operation)) => {
+                operation.inverse == other_operation.inverse
+                    && operation.horizontal_crs == other_operation.horizontal_crs
+                    && operation.restores_horizontal == other_operation.restores_horizontal
+                    && steps_are_equivalent(&operation.steps, &other_operation.steps)
+            }
+            (Self::PointMotion(operation), Self::PointMotion(other_operation))
+                if operation.coordinate_epochs != other_operation.coordinate_epochs =>
+            {
+                false
+            }
             (
                 Self::Conversion {
                     conversion,
@@ -407,32 +422,37 @@ impl CoordinateOperation {
                     source_crs: other_source_crs,
                     ..
                 },
-            ) => Ok(conversion.is_equivalent_to(
-                other_conversion,
-                geodetic_source_ellipsoid(source_crs)?,
-                geodetic_source_ellipsoid(other_source_crs)?,
-            )),
+            ) => match (
+                geodetic_source_ellipsoid(source_crs),
+                geodetic_source_ellipsoid(other_source_crs),
+            ) {
+                (Some(ellipsoid), Some(other_ellipsoid)) => {
+                    conversion.is_equivalent_to(other_conversion, ellipsoid, other_ellipsoid)
+                }
+                _ => single_operations_are_equivalent(
+                    &conversion.method,
+                    &conversion.parameter_values,
+                    &other_conversion.method,
+                    &other_conversion.parameter_values,
+                ),
+            },
             (Self::Transformation(transformation), Self::Transformation(other_transformation)) => {
-                Ok(transformation.is_equivalent_to(other_transformation))
+                transformation.is_equivalent_to(other_transformation)
             }
             (Self::Transformation(transformation), _)
             | (_, Self::Transformation(transformation))
                 if transformation.is_inverse_transformation =>
             {
-                Ok(false)
+                false
             }
             _ => match (
                 single_operation_method_and_values(self),
                 single_operation_method_and_values(other),
             ) {
-                (Some((method, values)), Some((other_method, other_values))) => Ok(
-                    single_operations_are_equivalent(method, values, other_method, other_values),
-                ),
-                _ => Err(Error::UnsupportedCrs(format!(
-                    "comparing {} with {} is not ported",
-                    self.name(),
-                    other.name()
-                ))),
+                (Some((method, values)), Some((other_method, other_values))) => {
+                    single_operations_are_equivalent(method, values, other_method, other_values)
+                }
+                _ => false,
             },
         }
     }
@@ -635,6 +655,21 @@ pub(crate) fn inverse_transformation_name(
     unsplit_inverse_name(forward_name)
 }
 
+fn forward_identifiers(identifiers: &[Identifier]) -> Vec<Identifier> {
+    // io.cpp buildId removes INVERSE() where an authority has it, and keeps any other authority
+    identifiers
+        .iter()
+        .map(|identifier| {
+            let authority = &identifier.code_space;
+            let forward_authority = authority
+                .strip_prefix("INVERSE(")
+                .and_then(|rest| rest.strip_suffix(')'))
+                .unwrap_or(authority);
+            Identifier::new(forward_authority, &identifier.code)
+        })
+        .collect()
+}
+
 fn inverted_scale(parameter_values: &[OperationParameterValue]) -> Vec<OperationParameterValue> {
     // proj's inverse of a change of vertical unit divides one by the factor
     parameter_values
@@ -658,6 +693,28 @@ fn inverted_scale(parameter_values: &[OperationParameterValue]) -> Vec<Operation
 }
 
 impl Conversion {
+    pub(in crate::iso19111) fn read_as_inverse_when_named_so(self) -> Result<Conversion, Error> {
+        // io.cpp buildConversion reads a conversion and method both named "Inverse of " as the inverse of the conversion without those prefixes
+        let (Some(name), Some(method_name)) = (
+            self.name.strip_prefix(INVERSE_OF),
+            self.method.name.strip_prefix(INVERSE_OF),
+        ) else {
+            return Ok(self);
+        };
+        Conversion {
+            name: name.to_string(),
+            identifiers: forward_identifiers(&self.identifiers),
+            method: OperationMethod {
+                name: method_name.to_string(),
+                approximate_transverse_mercator: self.method.approximate_transverse_mercator,
+                identifiers: forward_identifiers(&self.method.identifiers),
+            },
+            parameter_values: self.parameter_values,
+            interpolation_crs: self.interpolation_crs,
+        }
+        .inverse()
+    }
+
     pub fn inverse(&self) -> Result<Conversion, Error> {
         // proj's Conversion::inverse builds the vertical unit, height depth, geographic geocentric and geocentric latitude conversions again with the same method
         let method_code = epsg_code(&self.method.identifiers);
@@ -970,9 +1027,9 @@ mod tests {
         let read_back =
             CoordinateOperation::from_projjson(&inverse.to_projjson().unwrap()).unwrap();
         // InverseCoordinateOperation::_isEquivalentTo is false against a plain Transformation, which compares only methods and values
-        assert!(!inverse.is_equivalent_to(&read_back).unwrap());
-        assert!(read_back.is_equivalent_to(&inverse).unwrap());
+        assert!(!inverse.is_equivalent_to(&read_back));
+        assert!(read_back.is_equivalent_to(&inverse));
         let other_inverse = CoordinateOperation::Transformation(forward.inverse().unwrap());
-        assert!(inverse.is_equivalent_to(&other_inverse).unwrap());
+        assert!(inverse.is_equivalent_to(&other_inverse));
     }
 }

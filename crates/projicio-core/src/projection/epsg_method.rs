@@ -34,7 +34,7 @@ use math::{adjlon, illegal_argument_value, outside_domain, prepare_angular_input
 use tmerc::TransverseMercatorAlgorithm;
 
 const LATITUDE_OF_NATURAL_ORIGIN: u32 = 8801;
-const LONGITUDE_OF_NATURAL_ORIGIN: u32 = 8802;
+pub(crate) const LONGITUDE_OF_NATURAL_ORIGIN: u32 = 8802;
 const SCALE_FACTOR_AT_NATURAL_ORIGIN: u32 = 8805;
 const FALSE_EASTING: u32 = 8806;
 const FALSE_NORTHING: u32 = 8807;
@@ -56,7 +56,7 @@ const NORTHING_AT_FALSE_ORIGIN: u32 = 8827;
 const INITIAL_LONGITUDE: u32 = 8830;
 const ZONE_WIDTH: u32 = 8831;
 const LATITUDE_OF_STANDARD_PARALLEL: u32 = 8832;
-const LONGITUDE_OF_ORIGIN: u32 = 8833;
+pub(crate) const LONGITUDE_OF_ORIGIN: u32 = 8833;
 const COLATITUDE_OF_CONE_AXIS: u32 = 1036;
 const ELLIPSOID_SCALING_FACTOR: u32 = 1038;
 const PROJECTION_PLANE_ORIGIN_HEIGHT: u32 = 1039;

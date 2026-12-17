@@ -14,7 +14,29 @@ use super::identify::{NameSearch, NameTable, objects_named};
 use super::metadata::{EPSG, Identifier, is_equivalent_name};
 use super::wkt::{
     geodetic_datum_aliases_of_code, geodetic_datum_aliases_of_name, geodetic_datum_official_name,
+    geodetic_datums_named,
 };
+
+pub fn datum_name_from_wkt1(name: &str) -> String {
+    // c_api.cpp createGeodeticReferenceFrame, which proj_create_geographic_crs and gdal's OGRSpatialReference::SetGeogCS reach
+    if name == "WGS_1984" {
+        return "World Geodetic System 1984".to_string();
+    }
+    if !name.contains('_') {
+        return name.to_string();
+    }
+    let Some(datum) = geodetic_datums_named(name, 1).into_iter().next() else {
+        return name.to_string();
+    };
+    if is_equivalent_name(name, datum.name)
+        || geodetic_datum_aliases_of_code(&datum.identifier)
+            .iter()
+            .any(|alias| is_equivalent_name(name, alias))
+    {
+        return datum.name.to_string();
+    }
+    name.to_string()
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EllipsoidShape {

@@ -1051,6 +1051,66 @@ impl Crs {
         }
     }
 
+    fn geodetic_datums_are_equivalent_without_aliases(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Compound(crs), Self::Compound(other_crs)) => {
+                crs.components.iter().zip(&other_crs.components).all(
+                    |(component, other_component)| {
+                        component.geodetic_datums_are_equivalent_without_aliases(other_component)
+                    },
+                )
+            }
+            (Self::Bound(crs), Self::Bound(other_crs)) => {
+                crs.source_crs
+                    .geodetic_datums_are_equivalent_without_aliases(&other_crs.source_crs)
+                    && crs
+                        .target_crs
+                        .geodetic_datums_are_equivalent_without_aliases(&other_crs.target_crs)
+            }
+            _ => match (
+                self.extract_geodetic_datum(),
+                other.extract_geodetic_datum(),
+            ) {
+                (Some(datum), Some(other_datum)) => {
+                    datum.reference_frame_is_equivalent_without_aliases_to(other_datum)
+                }
+                _ => true,
+            },
+        }
+    }
+
+    pub(crate) fn is_equivalent_without_aliases_to(
+        &self,
+        other: &Self,
+        criterion: Criterion,
+    ) -> bool {
+        // CRS::_isEquivalentTo with no DatabaseContext, where datum names match without the aliases of proj.db
+        self.is_equivalent_to(other, criterion)
+            && self.geodetic_datums_are_equivalent_without_aliases(other)
+    }
+
+    pub(crate) fn extract_geodetic_datum(&self) -> Option<&GeodeticDatum> {
+        // proj's CRS::extractGeodeticCRS
+        match self {
+            Self::Geographic(crs) => Some(&crs.datum),
+            Self::Geodetic(crs) => Some(&crs.datum),
+            Self::Projected(crs) => Some(crs.base_crs.datum()),
+            Self::DerivedProjected(crs) => Some(crs.base_crs.base_crs.datum()),
+            Self::DerivedGeographic(crs) => Some(crs.base_crs.datum()),
+            Self::DerivedGeodetic(crs) => Some(crs.base_crs.datum()),
+            Self::Bound(crs) => crs.source_crs.extract_geodetic_datum(),
+            Self::Compound(crs) => crs.components.iter().find_map(Crs::extract_geodetic_datum),
+            Self::Vertical(_)
+            | Self::Engineering(_)
+            | Self::DerivedVertical(_)
+            | Self::Temporal(_)
+            | Self::Parametric(_)
+            | Self::DerivedEngineering(_)
+            | Self::DerivedTemporal(_)
+            | Self::DerivedParametric(_) => None,
+        }
+    }
+
     pub fn extract_geographic_crs(&self) -> Option<ExtractedGeographicCrs<'_>> {
         // proj's CRS::extractGeographicCRS through extractGeodeticCRSRaw, where a DerivedGeographicCRS is a GeographicCRS
         match self {

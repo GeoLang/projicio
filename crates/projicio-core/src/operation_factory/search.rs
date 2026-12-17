@@ -49,7 +49,7 @@ use crate::iso19111::{
 };
 use crate::registry::{
     self, Authority, AuthorityCode, AuthorityCrsKind, CrsCode, CrsDefinitionKind,
-    DirectedOperation, GeodeticCrsType, ObjectCode, OperationCode, OperationKind,
+    DirectedOperation, GeodeticCrsType, ObjectCode, OperationCode, OperationKind, OperationRecord,
 };
 
 // proj's createOperations stops at this recursion depth
@@ -162,9 +162,7 @@ fn matched_against(
     } else {
         extent
     };
-    let equivalent = registered
-        .is_equivalent_to(crs, Criterion::Equivalent)
-        .then_some(registered);
+    let equivalent = crs_equivalent(&registered, crs).then_some(registered);
     RegisteredMatch { extent, equivalent }
 }
 
@@ -271,34 +269,9 @@ pub fn create_operations(
     ))
 }
 
-fn extracted_geodetic_datum(crs: &Crs) -> Option<&GeodeticDatum> {
-    // proj's CRS::extractGeodeticCRS
-    match crs {
-        Crs::Projected(projected) => Some(projected.base_crs.datum()),
-        Crs::DerivedProjected(derived) => Some(derived.base_crs.base_crs.datum()),
-        Crs::DerivedGeographic(derived) => Some(derived.base_crs.datum()),
-        Crs::DerivedGeodetic(derived) => Some(derived.base_crs.datum()),
-        Crs::Bound(bound) => extracted_geodetic_datum(&bound.source_crs),
-        Crs::Compound(compound) => compound
-            .components
-            .iter()
-            .find_map(extracted_geodetic_datum),
-        Crs::Geographic(_)
-        | Crs::Geodetic(_)
-        | Crs::Vertical(_)
-        | Crs::Engineering(_)
-        | Crs::DerivedVertical(_)
-        | Crs::Temporal(_)
-        | Crs::Parametric(_)
-        | Crs::DerivedEngineering(_)
-        | Crs::DerivedTemporal(_)
-        | Crs::DerivedParametric(_) => geodetic_datum(crs),
-    }
-}
-
 pub(super) fn accepts_coordinate_epoch(crs: &Crs) -> Result<bool, Error> {
     // proj's CoordinateMetadata::create takes a CRS that isDynamic(considerWGS84AsDynamic = true) calls dynamic, or whose datum has point motion operations
-    let geodetic = extracted_geodetic_datum(crs);
+    let geodetic = crs.extract_geodetic_datum();
     let dynamic_geodetic = geodetic.is_some_and(|datum| match datum {
         GeodeticDatum::ReferenceFrame(frame) => {
             frame.dynamic.is_some() || frame.name == "World Geodetic System 1984"
@@ -375,7 +348,13 @@ impl RegistryAuthority {
 }
 
 fn issued_by_any(authorities: &[RegistryAuthority], code: OperationCode<'_>) -> bool {
-    authorities.iter().any(|authority| authority.issued(code))
+    // findsOpsInRegistryWithIntermediate searches several authorities with "auth_name IN (...)", where the empty authority matches none
+    match authorities {
+        [authority] => authority.issued(code),
+        several => several
+            .iter()
+            .any(|authority| *authority != RegistryAuthority::Any && authority.issued(code)),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -627,7 +606,7 @@ fn is_datum_in_ensemble(datum: &GeodeticDatum, ensemble: &GeodeticDatum) -> bool
     ensemble
         .members
         .iter()
-        .any(|member| frame.is_equivalent_to(member))
+        .any(|member| frame.is_equivalent_without_aliases_to(member))
 }
 
 fn uses_only_ensemble_null_operations(operations: &[CandidateOperation]) -> bool {
@@ -768,6 +747,18 @@ fn superseded_by(code: OperationCode<'_>, kept: &HashSet<OperationCode<'static>>
     replacement_codes(code).any(|replacement| kept.contains(&OperationCode::Epsg(replacement)))
 }
 
+fn superseded_by_every_replacement(
+    code: OperationCode<'_>,
+    is_found: impl Fn(u32) -> bool,
+) -> bool {
+    // proj's supersession joins give a superseded operation one row per replacement, and drop each row for its replacement alone
+    let OperationCode::Epsg(code) = code else {
+        return false;
+    };
+    let mut replacements = replacement_codes(code).peekable();
+    replacements.peek().is_some() && replacements.all(is_found)
+}
+
 fn accuracy_key(accuracy: Option<f64>) -> (usize, f64) {
     accuracy.map_or((1, f64::NEG_INFINITY), |accuracy| (0, accuracy))
 }
@@ -858,6 +849,20 @@ pub(crate) fn sqlite_code_order(
     // sqlite's ORDER BY auth_name, code puts integer codes, which EPSG, ESRI and IAU_2015 have, before text codes and orders them by value
     let number = code.parse::<u64>().ok();
     (authority, number.is_none(), number.unwrap_or(0), code)
+}
+
+fn coordinate_operation_view_order(
+    operation: &OperationRecord<'static>,
+) -> (usize, (&'static str, bool, u64, String)) {
+    // sqlite keeps rows with equal ORDER BY keys in the order of coordinate_operation_view, a UNION ALL of these tables
+    let table = match operation.kind {
+        OperationKind::GridTransformation(_) => 0,
+        OperationKind::HelmertTransformation(_) => 1,
+        OperationKind::OtherTransformation(_) | OperationKind::ProjStringTransformation(_) => 2,
+        OperationKind::ConcatenatedOperation(_) => 3,
+    };
+    let code = operation.code;
+    (table, sqlite_code_order(code.authority(), code.code_text()))
 }
 
 pub(crate) fn geodetic_crs_codes_with_datum(
@@ -1125,7 +1130,10 @@ impl<'a> Search<'a> {
             };
             // proj's buildCRSIds skips an identifier its factory cannot build
             let consistent = self.registered_crs(code).is_ok_and(|registered| {
-                registered.is_equivalent_to(crs, Criterion::EquivalentExceptAxisOrderGeogcrs)
+                registered.is_equivalent_without_aliases_to(
+                    crs,
+                    Criterion::EquivalentExceptAxisOrderGeogcrs,
+                )
             });
             if consistent {
                 codes.push(code);
@@ -1177,12 +1185,9 @@ impl<'a> Search<'a> {
             return Ok(*cached);
         }
         let code = match registered_code_by_name(crs, table, self.context.authority) {
-            Some(code) => crs
-                .is_equivalent_to(
-                    &create_coordinate_reference_system_of(code)?,
-                    Criterion::Equivalent,
-                )
-                .then_some(code),
+            Some(code) => {
+                crs_equivalent(crs, &create_coordinate_reference_system_of(code)?).then_some(code)
+            }
             None => None,
         };
         self.crs_code_by_name.insert(key, code);
@@ -1984,14 +1989,15 @@ impl<'a> Search<'a> {
                         .cmp(&b_nulls)
                         .then(a_accuracy.total_cmp(&b_accuracy))
                 })
+                .then_with(|| {
+                    coordinate_operation_view_order(a.directed.operation)
+                        .cmp(&coordinate_operation_view_order(b.directed.operation))
+                })
         });
         let codes: HashSet<OperationCode<'static>> =
             rows.iter().map(|row| row.directed.operation.code).collect();
         rows.retain(|row| {
-            let OperationCode::Epsg(code) = row.directed.operation.code else {
-                return true;
-            };
-            !replacement_codes(code).any(|replacement| {
+            !superseded_by_every_replacement(row.directed.operation.code, |replacement| {
                 codes.contains(&OperationCode::Epsg(replacement))
                     && !replacement_uses_unknown_grid(replacement)
             })
@@ -2378,8 +2384,11 @@ impl<'a> Search<'a> {
             let second_codes: HashSet<OperationCode<'static>> =
                 kept.iter().map(|pair| pair.second.operation.code).collect();
             kept.retain(|pair| {
-                !superseded_by(pair.first.operation.code, &first_codes)
-                    && !superseded_by(pair.second.operation.code, &second_codes)
+                !superseded_by_every_replacement(pair.first.operation.code, |replacement| {
+                    first_codes.contains(&OperationCode::Epsg(replacement))
+                }) && !superseded_by_every_replacement(pair.second.operation.code, |replacement| {
+                    second_codes.contains(&OperationCode::Epsg(replacement))
+                })
             });
             for pair in kept {
                 let first = self.registry_operation(pair.first.operation.code)?;
@@ -2994,7 +3003,8 @@ impl<'a> Search<'a> {
         else {
             return Ok(());
         };
-        let same_datum = source_datum.is_equivalent_to(target_datum);
+        let same_datum =
+            source_datum.reference_frame_is_equivalent_without_aliases_to(target_datum);
         match (source, target) {
             (Crs::Geodetic(_), Crs::Geographic(_)) | (Crs::Geographic(_), Crs::Geodetic(_)) => {
                 if same_datum {
@@ -3045,7 +3055,9 @@ impl<'a> Search<'a> {
     ) -> Result<(), Error> {
         // proj's createOperationsFromSphericalPlanetocentric
         if let Crs::Geographic(geographic) = target
-            && spherical.datum.is_equivalent_to(&geographic.datum)
+            && spherical
+                .datum
+                .reference_frame_is_equivalent_without_aliases_to(&geographic.datum)
         {
             found.push(geographic_geocentric_latitude_conversion(source, target));
             return Ok(());
@@ -3162,7 +3174,7 @@ impl<'a> Search<'a> {
                 .extract_geographic_crs()
                 .expect("the base geographic CRS is geographic")
                 .datum();
-            if base_datum.is_equivalent_to(target_datum) {
+            if base_datum.reference_frame_is_equivalent_to(target_datum) {
                 *found = self.operations(base, target)?;
                 return Ok(());
             }
@@ -3197,9 +3209,9 @@ impl<'a> Search<'a> {
                 if !found.is_empty() {
                     return Ok(());
                 }
-            } else if geodetic_datum(hub)
-                .is_some_and(|hub_datum| hub_datum.is_equivalent_to(target_datum))
-            {
+            } else if geodetic_datum(hub).is_some_and(|hub_datum| {
+                hub_datum.reference_frame_is_equivalent_without_aliases_to(target_datum)
+            }) {
                 let firsts = self.operations(base, base_geographic)?;
                 let lasts = self.operations(hub, target)?;
                 if !firsts.is_empty() && !lasts.is_empty() {

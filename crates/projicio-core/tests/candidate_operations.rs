@@ -496,6 +496,74 @@ fn geodetic_datum_without_identifier_is_looked_up_by_name_for_the_datum_pivot_as
     );
 }
 
+fn assert_json_lists_to_wgs84_as_projinfo(stem: &str) {
+    let source = Crs::from_projjson(&read(&format!("{stem}.json"))).unwrap();
+    assert!(source.identifiers().is_empty());
+    assert_lists_to_wgs84_as_projinfo(&source, &format!("projinfo/{stem}_to_epsg_4326.txt"));
+}
+
+#[test]
+fn crs_whose_name_finds_a_crs_on_a_datum_alias_is_not_resolved_to_it_as_projinfo() {
+    // projinfo -o PROJJSON EPSG:10785 without its id and usage: proj.db gives its name to EPSG:10178 as an alias, and the datum name IGb20 to EPSG:10178's datum IGS20
+    assert_json_lists_to_wgs84_as_projinfo("igb20_without_identifier");
+}
+
+#[test]
+fn datum_ensemble_named_as_its_datum_is_the_same_datum_as_projinfo() {
+    // projinfo -o PROJJSON EPSG:4326 without its id and usage, renamed, with the datum ensemble named World Geodetic System 1984
+    assert_json_lists_to_wgs84_as_projinfo("wgs84_renamed_on_renamed_ensemble");
+}
+
+#[test]
+fn inverse_axis_order_change_keeps_its_name_as_projinfo_does() {
+    // the first operation inverts Georgia Geodetic Datum (3D) to EPSG:4326, whose axis order change proj names the same in both directions
+    assert_json_lists_to_wgs84_as_projinfo("georgia_renamed_on_datum_alias");
+}
+
+#[test]
+fn operations_with_different_proj_strings_are_not_duplicates_as_projinfo() {
+    // projinfo -o PROJJSON IGNF:FATU55FG without its id and usage: two of its operations differ only by +z_in=m +z_out=m
+    assert_json_lists_to_wgs84_as_projinfo("fatu_huku_without_identifier");
+}
+
+#[test]
+fn operations_with_one_proj_string_and_superseded_ones_list_as_projinfo() {
+    // PSAD56 to SIRGAS-Chile 2002 (3) + PSAD56 to WGS 84 (17) writes the PROJ string of another candidate, and SAD69 to WGS 84 (5) has three replacements, not all of them found
+    assert_candidates_match_projinfo(5362, 4326, GridAvailabilityUse::KnownAvailable);
+}
+
+#[test]
+fn pivot_search_from_an_ogc_crs_leaves_out_esri_operations_as_projinfo() {
+    // projinfo -s OGC:CRS83 -t EPSG:4326 --spatial-test intersects --grid-check known_available --summary
+    let source = create_coordinate_reference_system_of(CrsCode::Authority(AuthorityCode {
+        authority: Authority::Ogc,
+        code: "CRS83",
+    }))
+    .unwrap();
+    assert_lists_projinfo_rows_between(
+        &source,
+        &crs(4326),
+        "projinfo/ogc_crs83_to_epsg_4326.txt",
+        OperationAuthority::Any,
+    );
+}
+
+#[test]
+fn operations_of_equal_area_and_accuracy_keep_the_order_of_proj_db_as_projinfo() {
+    // projinfo -s @navd88_depth_without_identifier.json -t EPSG:4979 --spatial-test intersects --grid-check known_available -o PROJJSON gives source_crs an id in its third, fifth and last operation
+    let source = Crs::from_projjson(&read("navd88_depth_without_identifier.json")).unwrap();
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&source, &crs(4979), &context).unwrap();
+    let with_identified_source: Vec<usize> = operations
+        .iter()
+        .enumerate()
+        .filter(|(_, operation)| !operation.operation().source_crs().identifiers().is_empty())
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(operations.len(), 16);
+    assert_eq!(with_identified_source, [2, 4, 15]);
+}
+
 fn assert_lists_from_2010_to_2020_as_projinfo(source_file: &str, target: u32) {
     // PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF projinfo -s @<source_file> --s_epoch 2010 -t EPSG:<target> --t_epoch 2020 --spatial-test intersects --grid-check known_available --summary
     let source = Crs::from_projjson(&read(source_file)).unwrap();

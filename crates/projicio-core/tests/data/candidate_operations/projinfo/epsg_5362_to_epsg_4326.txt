@@ -1,0 +1,21 @@
+Candidate operations found: 20
+unknown id, Inverse of UTM zone 18S + Inverse of SAD69 to SIRGAS-Chile 2002 (3) + SAD69 to WGS 84 (19), 12 m, Chile - onshore between 36°S and 43°30'S.
+unknown id, Inverse of UTM zone 18S + Inverse of SAD69 to SIRGAS-Chile 2002 (3) + SAD69 to WGS 84 (1), 24 m, Chile - onshore between 36°S and 43°30'S.
+unknown id, Inverse of UTM zone 18S + Inverse of SAD69 to SIRGAS-Chile 2002 (3) + SAD69 to WGS 84 (5), 26 m, Chile - onshore between 36°S and 43°30'S.
+unknown id, Inverse of UTM zone 18S + Inverse of PSAD56 to SIRGAS-Chile 2002 (3) + PSAD56 to WGS 84 (1), 47 m, Chile - onshore between 36°S and 43°30'S.
+unknown id, Inverse of UTM zone 18S + Inverse of SAD69 to SIRGAS-Chile 2002 (3) + SAD69 to WGS 84 (2), 14 m, unknown domain of validity
+unknown id, Inverse of UTM zone 18S + Inverse of PSAD56 to SIRGAS-Chile 2002 (2) + PSAD56 to WGS 84 (16), 22 m, Chile - onshore between 26°S and 36°S.
+unknown id, Inverse of UTM zone 18S + Inverse of PSAD56 to SIRGAS-Chile 2002 (2) + PSAD56 to WGS 84 (1), 47 m, Chile - onshore between 26°S and 36°S.
+unknown id, Inverse of UTM zone 18S + Inverse of SAD69 to SIRGAS-Chile 2002 (4) + SAD69 to WGS 84 (20), 11 m, Chile - Tierra del Fuego onshore.
+unknown id, Inverse of UTM zone 18S + Inverse of SAD69 to SIRGAS-Chile 2002 (2) + SAD69 to WGS 84 (18), 9 m, Chile - onshore between 32°S and 36°S.
+unknown id, Inverse of UTM zone 18S + Inverse of SAD69 to SIRGAS-Chile 2002 (2) + SAD69 to WGS 84 (2), 14 m, Chile - onshore between 32°S and 36°S.
+unknown id, Inverse of UTM zone 18S + Inverse of SAD69 to SIRGAS-Chile 2002 (2) + SAD69 to WGS 84 (1), 24 m, Chile - onshore between 32°S and 36°S.
+unknown id, Inverse of UTM zone 18S + Inverse of SAD69 to SIRGAS-Chile 2002 (2) + SAD69 to WGS 84 (5), 26 m, Chile - onshore between 32°S and 36°S.
+unknown id, Inverse of UTM zone 18S + Inverse of SAD69 to SIRGAS-Chile 2002 (2) + SAD69 to WGS 84 (16), 10 m, unknown domain of validity
+unknown id, Inverse of UTM zone 18S + Inverse of SAD69 to SIRGAS-Chile 2002 (2) + SAD69 to WGS 84 (14), 10 m, unknown domain of validity
+unknown id, Inverse of UTM zone 18S + Inverse of SAD69 to SIRGAS-Chile 2002 (4) + SAD69 to WGS 84 (2), 14 m, unknown domain of validity
+unknown id, Inverse of UTM zone 18S + Inverse of SAD69 to SIRGAS-Chile 2002 (3) + SAD69 to WGS 84 (18), 9 m, unknown domain of validity
+unknown id, Inverse of UTM zone 18S + Inverse of SAD69 to SIRGAS-Chile 2002 (2) + SAD69 to WGS 84 (19), 12 m, unknown domain of validity
+unknown id, Inverse of UTM zone 18S + Inverse of PSAD56 to SIRGAS-Chile 2002 (3) + PSAD56 to WGS 84 (16), 22 m, unknown domain of validity
+unknown id, Inverse of UTM zone 18S + Inverse of PSAD56 to SIRGAS-Chile 2002 (2) + PSAD56 to WGS 84 (17), 22 m, unknown domain of validity
+unknown id, Inverse of UTM zone 18S + Ballpark geographic offset from SIRGAS-Chile 2002 to WGS 84, unknown accuracy, World, has ballpark transformation

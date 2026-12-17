@@ -401,8 +401,8 @@ the reason.
 | Case | PROJ 9.9.0 | projicio |
 |---|---|---|
 | Vertical offset or vertical grid after the steps back to degrees, EPSG:4979 to EPSG:7651 | raises "Mismatched units" | converts |
-| Geographic3D to Depth (gtx), EPSG:12217 and EPSG:12219 | raises, or runs the ballpark operation | runs the depth grid |
-| Time-specific Helmert, EPSG methods 1065 and 1066 | raises "Unimplemented" | runs with no coordinate epoch or at the reference epoch |
+| Geographic3D to Depth (gtx), EPSG:12217 and EPSG:12219 | raises, or runs the ballpark operation | runs the depth grid, so it is listed before operations PROJ puts ahead of it |
+| Time-specific Helmert, EPSG methods 1065 and 1066 | raises "Unimplemented" | runs with no coordinate epoch or at the reference epoch, so it is listed before operations PROJ puts ahead of it, and the ballpark operation PROJ lists for EPSG:10284 to EPSG:4326 is left out |
 | A transformation read back from its "Inverse of" form, EPSG:6989 | runs it forward | runs it as the inverse |
 | Geographic 3D CRSs whose height unit and angular unit both differ, such as degrees and metres to grads and feet | converts the height only, so 50 degrees becomes 50 grads | converts both |
 | `+proj=horner` inverse with no inverse coefficients | compares `+range` with the whole coordinate, which refuses UTM northings at the default range | compares `+range` with the offset from `+fwd_origin` |
@@ -420,6 +420,8 @@ the reason.
 | Compound CRS with northing before easting, such as EPSG:2393+6360, to a CRS that keeps its PROJ string | writes `+vunits` on the axisswap step, which ignores it, so a height of 100 feet stays 100 | writes `+vunits` on the projection step, so the height is 30.48 m |
 | Web mercator in a unit PROJ has no name for, to a CRS that keeps its PROJ string | raises "Cannot export Popular Visualisation Pseudo Mercator" | writes the unit as `+to_meter` and converts |
 | `+init=epsg:<code>` of a vertical CRS with another parameter, such as `+init=epsg:5773 +vunits=us-ft` | returns a vertical CRS with an unknown datum | raises |
+| CRS whose extent in proj.db has no bounding box, EPSG:21817, 23853, 23886 and 31461 | sorts its operations by accuracy, without the area they cover | sorts them by area first, then accuracy |
+| Operations from IGNF:RGWF96UTM1S.FUTUNA1997 and IGNF:RGWF96UTM1S.WALLIS96 | raises "components of the compound CRS do not belong to one of the allowed combinations" | lists them |
 | Derived engineering, temporal or parametric CRS to another CRS derived from the same base, with the base's coordinate system | takes the target for the base, so the point gets the first CRS's inverse conversion alone, even to itself | runs the inverse conversion, then the target's |
 
 ### PROJ's gie tests
@@ -1097,6 +1099,10 @@ components' extents, so a WKT1 PROJCS with an EPSG identifier and no extent filt
 candidates by the registered extent. A CRS whose name or identifier finds an ESRI, IGNF,
 IAU_2015 or OGC CRS resolves to it as to an EPSG one, so a PROJJSON CRS without identifiers
 named GCS_Graciosa_Base_SW_1948 lists the ESRI operations of ESRI:37241, as projinfo does.
+The search compares CRSs without proj.db's datum aliases, as PROJ does where it passes no
+database, so a CRS without identifiers named IGb20 stays on its datum though proj.db gives
+that name to EPSG:10178 too. The lookup of a datum's CRSs and the test for one datum on both
+sides use the aliases.
 
 Inside the search, a geographic, projected or vertical CRS left without an identifier the
 registry holds is looked up by name as `buildCRSIds` does, and a single match equivalent to it
@@ -1133,10 +1139,8 @@ An error building the registry CRS an identifier or a name finds, in `getResolve
 `buildCRSIds` and the projected CRS check of `createFromCoordinateReferenceSystemCodes`,
 leaves that CRS out and the search goes on, as PROJ's `catch` does.
 
-Left out, and raising:
-geoid models with an identifier of another authority than EPSG, and vertical CRSs and vertical
-datums without an identifier whose name finds a deprecated object. A compound CRS as a target of a BoundCRS finds no
-operation. Also left out: datum publication dates in the pivot searches.
+Left out: a compound CRS as a target of a BoundCRS finds no operation, and the pivot searches do
+not use datum publication dates.
 The sort counts the steps of an operation's PROJ string as PROJ does, velocity grid, point
 motion and deformation model steps included whether or not their grids are registered, and
 an affine step beside its inverse counts as none. An operation with an xyzgridshift step

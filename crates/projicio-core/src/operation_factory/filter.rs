@@ -7,7 +7,9 @@ use super::candidate::{
     is_null_transformation, operations_strictly_equivalent,
 };
 use super::context::{GridAvailabilityUse, OperationContext};
-use super::execution::{pipeline_key, proj_string_export, runs_at_coordinate_epoch};
+use super::execution::{
+    pipeline_key, proj_string_export, proj_string_text, runs_at_coordinate_epoch,
+};
 use super::extent::{AreaOfUse, pseudo_area};
 use crate::horizontal_shift_grid::NULL_GRID;
 use crate::iso19111::CoordinateOperation;
@@ -707,14 +709,16 @@ fn remove_uninteresting_operations(sorted: Vec<CandidateOperation>) -> Vec<Candi
 }
 
 fn remove_duplicate_operations(operations: Vec<CandidateOperation>) -> Vec<CandidateOperation> {
-    // proj's removeDuplicateOps, keyed on the execution steps where proj keys on the PROJ string
+    // proj's removeDuplicateOps
     if operations.len() <= 1 {
         return operations;
     }
     let mut seen = HashSet::new();
     let mut kept = Vec::new();
     for operation in operations {
-        let Some(mut key) = pipeline_key(operation.operation()) else {
+        // proj_string_text raises for a gridshift step whose grid is not registered, where proj writes the step
+        let proj_string = proj_string_text(operation.operation()).ok();
+        let Some(mut key) = proj_string.or_else(|| pipeline_key(operation.operation())) else {
             kept.push(operation);
             continue;
         };

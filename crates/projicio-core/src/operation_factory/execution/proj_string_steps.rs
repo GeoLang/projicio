@@ -1048,9 +1048,18 @@ fn proj_string_steps<'a>(
     let mut steps = Vec::new();
     for step in compiled {
         match step {
+            // singleoperation.cpp writes no height unit for an axis order reversal, and the angular units only when they differ
             ExecutableStep::AxisOrder { source, target } => {
-                steps.extend(to_radians(source));
-                steps.extend(from_radians(target));
+                steps.push(axis_swap(SWAP_FIRST_TWO_AXES, false));
+                let (input, output) = (source.radians_per_unit, target.radians_per_unit);
+                if (input - output).abs() > 1e-10 * input {
+                    steps.push(ProjStringStep::UnitConvert {
+                        horizontal_input_output: Some(
+                            [input, output].map(HorizontalUnit::RadiansPerUnit),
+                        ),
+                        height_input_output: None,
+                    });
+                }
             }
             // conversion.cpp writes the source CRS inverted, then the target CRS, under setOmitProjLongLatIfPossible
             ExecutableStep::GeocentricLatitude { source, target } => {

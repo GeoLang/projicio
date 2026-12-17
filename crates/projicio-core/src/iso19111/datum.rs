@@ -305,39 +305,39 @@ fn names_match_through_aliases(
         || compare_from_name(other_name, frame_name)
 }
 
-fn has_equivalent_name_using_alias(frame: &ComparedFrame, other: &ComparedFrame) -> bool {
-    // GeodeticReferenceFrame::hasEquivalentNameToUsingAlias
-    let compare = |frame_name: &str, other_name: &str| {
-        if frame_name == other_name || frame_name == "unknown" || other_name == "unknown" {
-            return true;
-        }
-        let unknown_based_on = "Unknown based on ";
-        if starts_with_ignoring_case(frame_name, unknown_based_on)
-            || starts_with_ignoring_case(other_name, unknown_based_on)
-        {
-            return false;
-        }
-        names_match_through_aliases(frame, other, frame_name, other_name)
-    };
+fn without_lone_esri_prefix<'a>(name: &'a str, other_name: &'a str) -> (&'a str, &'a str) {
     // PROJ: Esri prefixes datum names with "D_", PROJ issue 4514
-    let name = frame.name;
-    let other_name = other.name;
     let this_has_prefix = starts_with_ignoring_case(name, "D_");
     let other_has_prefix = starts_with_ignoring_case(other_name, "D_");
-    if this_has_prefix && !other_has_prefix {
-        return is_equivalent_name(&name[2..], other_name) || compare(&name[2..], other_name);
+    match (this_has_prefix, other_has_prefix) {
+        (true, false) => (&name[2..], other_name),
+        (false, true) => (name, &other_name[2..]),
+        _ => (name, other_name),
     }
-    if !this_has_prefix && other_has_prefix {
-        return is_equivalent_name(name, &other_name[2..]) || compare(name, &other_name[2..]);
-    }
-    compare(name, other_name)
+}
+
+fn has_equivalent_name(frame: &ComparedFrame, other: &ComparedFrame) -> bool {
+    // IdentifiedObject::_isEquivalentTo and the part of GeodeticReferenceFrame::hasEquivalentNameToUsingAlias that needs no DatabaseContext
+    let (name, other_name) = without_lone_esri_prefix(frame.name, other.name);
+    names_are_equivalent(frame.name, other.name)
+        || is_equivalent_name(name, other_name)
+        || name == "unknown"
+        || other_name == "unknown"
+}
+
+fn has_equivalent_name_using_alias(frame: &ComparedFrame, other: &ComparedFrame) -> bool {
+    // the part of GeodeticReferenceFrame::hasEquivalentNameToUsingAlias that needs a DatabaseContext
+    let (name, other_name) = without_lone_esri_prefix(frame.name, other.name);
+    let unknown_based_on = "Unknown based on ";
+    !starts_with_ignoring_case(name, unknown_based_on)
+        && !starts_with_ignoring_case(other_name, unknown_based_on)
+        && names_match_through_aliases(frame, other, name, other_name)
 }
 
 impl ComparedFrame<'_> {
     fn is_equivalent_to(&self, other: &ComparedFrame) -> bool {
-        let names_equivalent = is_equivalent_name(self.name, other.name)
-            || has_equivalent_name_using_alias(self, other)
-            || names_are_equivalent(self.name, other.name);
+        let names_equivalent =
+            has_equivalent_name(self, other) || has_equivalent_name_using_alias(self, other);
         if !names_equivalent
             || !self.prime_meridian.is_equivalent_to(other.prime_meridian)
             || !self.ellipsoid.is_equivalent_to(other.ellipsoid)
@@ -361,6 +361,11 @@ impl GeodeticReferenceFrame {
 
     pub fn is_equivalent_to(&self, other: &Self) -> bool {
         self.compared().is_equivalent_to(&other.compared())
+    }
+
+    pub(crate) fn is_equivalent_without_aliases_to(&self, other: &Self) -> bool {
+        // GeodeticReferenceFrame::_isEquivalentTo under EQUIVALENT with no DatabaseContext
+        has_equivalent_name(&self.compared(), &other.compared()) && self.is_equivalent_to(other)
     }
 
     pub fn is_strictly_equivalent_to(&self, other: &Self) -> bool {
@@ -531,6 +536,24 @@ impl GeodeticDatum {
                 .compared()
                 .is_equivalent_to(&ensemble.compared_datum()),
         }
+    }
+
+    fn compared(&self) -> ComparedFrame<'_> {
+        match self {
+            Self::ReferenceFrame(frame) => frame.compared(),
+            Self::Ensemble(ensemble) => ensemble.compared_datum(),
+        }
+    }
+
+    pub(crate) fn reference_frame_is_equivalent_to(&self, other: &Self) -> bool {
+        // SingleCRS::datumNonNull()->_isEquivalentTo under EQUIVALENT, which compares no ensemble names
+        self.compared().is_equivalent_to(&other.compared())
+    }
+
+    pub(crate) fn reference_frame_is_equivalent_without_aliases_to(&self, other: &Self) -> bool {
+        // SingleCRS::datumNonNull()->_isEquivalentTo under EQUIVALENT with no DatabaseContext
+        has_equivalent_name(&self.compared(), &other.compared())
+            && self.reference_frame_is_equivalent_to(other)
     }
 }
 

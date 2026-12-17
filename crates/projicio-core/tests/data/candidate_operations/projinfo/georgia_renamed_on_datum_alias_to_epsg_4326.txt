@@ -1,0 +1,8 @@
+Candidate operations found: 7
+unknown id, axis order change (geographic3D horizontal) + Conversion from Georgia Geodetic Datum (geographic) to Georgia Geodetic Datum + Georgia Geodetic Datum to WGS 84 (1) + Conversion from WGS 84 (geocentric) to WGS 84 (geog2D), 0.03 m, Georgia - onshore and offshore.
+unknown id, Null geographic offset from Georgia renamed to Georgia Geodetic Datum + Inverse of Pulkovo 1942 to Georgia Geodetic Datum (1) + Pulkovo 1942 to WGS 84 (16), 4.6 m, Georgia - onshore.
+unknown id, Null geographic offset from Georgia renamed to Georgia Geodetic Datum + Inverse of Pulkovo 1942 to Georgia Geodetic Datum (1) + Pulkovo 1942 to WGS 84 (14), 5.1 m, Georgia - onshore.
+unknown id, Null geographic offset from Georgia renamed to Georgia Geodetic Datum + Inverse of Pulkovo 1942 to Georgia Geodetic Datum (1) + Pulkovo 1942 to WGS 84 (20), 3.1 m, unknown domain of validity
+unknown id, Null geographic offset from Georgia renamed to Georgia Geodetic Datum + Inverse of Pulkovo 1942 to Georgia Geodetic Datum (1) + Pulkovo 1942 to WGS 84 (7), 44.1 m, unknown domain of validity
+unknown id, Null geographic offset from Georgia renamed to Georgia Geodetic Datum + Inverse of Pulkovo 1942 to Georgia Geodetic Datum (1) + Pulkovo 1942 to WGS 84 (1), unknown accuracy, unknown domain of validity
+unknown id, Ballpark geographic offset from Georgia renamed to WGS 84, unknown accuracy, World, has ballpark transformation

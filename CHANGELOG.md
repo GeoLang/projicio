@@ -86,6 +86,15 @@ All notable changes to this project will be documented in this file.
 - 2026-12-17: WKT2 and PROJJSON read and write an affine coordinate system, where they raised.
 - 2026-12-17: `OGC:AnsiDate`, `OGC:JulianDate` and `OGC:UnixTime` build their temporal CRSs, and
   `OGC:84` builds `OGC:CRS84`. All four raised.
+- 2026-12-17: The operation search compares CRSs without proj.db's datum aliases where PROJ does, so a
+  CRS without an identifier named `IGb20` or `GCS_WGS_1966` is no longer replaced by EPSG:10178 or
+  EPSG:4760. EPSG:11005 and EPSG:11398, whose steps meet only through an alias, raise as in PROJ.
+- 2026-12-17: Candidate operations with the same PROJ string and area are listed once, as PROJ does,
+  where NAD83(CSRS)v2 to WGS 84 and others listed both. The PROJ string of an axis order reversal has
+  no height unit, and its inverse keeps the name `axis order change`.
+- 2026-12-17: A datum ensemble named as its datum, such as World Geodetic System 1984, counts as that
+  datum. A superseded operation stays listed when one of its replacements is not found, and the pivot
+  search from an OGC or IAU_2015 CRS leaves out ESRI operations, all as in PROJ.
 - 2026-12-16: The guide lists every case where projicio differs from PROJ 9.9.0, under "Differences
   from PROJ".
 

@@ -106,7 +106,7 @@ pub(crate) fn is_same_geodetic_datum(datum: &GeodeticDatum, other: &GeodeticDatu
     if (name == "unknown") != (other_name == "unknown") {
         return false;
     }
-    datum.is_equivalent_to(other)
+    datum.reference_frame_is_equivalent_to(other)
 }
 
 pub(crate) fn axis_count(crs: &Crs) -> usize {

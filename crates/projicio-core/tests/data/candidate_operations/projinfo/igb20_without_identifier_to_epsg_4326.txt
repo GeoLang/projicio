@@ -1,0 +1,2 @@
+Candidate operations found: 1
+unknown id, Ballpark geographic offset from IGb20 to WGS 84, unknown accuracy, World, has ballpark transformation

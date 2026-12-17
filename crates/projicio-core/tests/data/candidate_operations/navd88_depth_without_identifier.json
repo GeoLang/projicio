@@ -1,0 +1,1 @@
+{"type":"VerticalCRS","name":"NAVD88 depth","datum":{"type":"VerticalReferenceFrame","name":"North American Vertical Datum 1988"},"coordinate_system":{"subtype":"vertical","axis":[{"name":"Depth","abbreviation":"D","direction":"down","unit":"metre"}]}}

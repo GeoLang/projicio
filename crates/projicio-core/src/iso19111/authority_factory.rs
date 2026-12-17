@@ -2634,7 +2634,7 @@ fn crs_more_or_less_equivalent(crs: &Crs, other: &Crs) -> bool {
             return true;
         }
     }
-    if crs.is_equivalent_to(other, Criterion::Equivalent) {
+    if crs.is_equivalent_without_aliases_to(other, Criterion::Equivalent) {
         return true;
     }
     // EPSG:10146 chains a compound CRS to a step whose CRS is only its vertical component

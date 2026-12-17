@@ -83,7 +83,9 @@ pub(super) fn is_2d_part_of_3d(
         && other_axes.len() == 3
         && axes[0].is_equivalent_to(&other_axes[0])
         && axes[1].is_equivalent_to(&other_axes[1])
-        && geographic.datum().is_equivalent_to(&other.datum)
+        && geographic
+            .datum()
+            .reference_frame_is_equivalent_without_aliases_to(&other.datum)
 }
 
 fn promoted_domains(domains: &[ObjectDomain]) -> Vec<ObjectDomain> {
@@ -1920,7 +1922,7 @@ impl Search<'_> {
             crs_equivalent(&demote_to_2d(vertical_hub), &horizontal_geographic_crs);
         let same_datum = horizontal_geographic
             .datum()
-            .is_equivalent_to(&target_geographic.datum);
+            .reference_frame_is_equivalent_without_aliases_to(&target_geographic.datum);
         if !vertical_hub_is_horizontal || same_datum {
             return Ok(Vec::new());
         }

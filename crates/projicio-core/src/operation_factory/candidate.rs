@@ -4,13 +4,18 @@ use std::sync::Arc;
 
 use super::execution::{ExecutionPlan, pipeline_key};
 use super::extent::AreaOfUse;
+use super::synthesized::axis_order_reversal;
 use crate::Error;
 use crate::iso19111::authority_factory::create_coordinate_operation;
+use crate::iso19111::common::epsg_code;
 use crate::iso19111::coordinate_operation::{
     build_operation_name, modified_identifiers, unsplit_inverse_name,
 };
 use crate::iso19111::datum::Ellipsoid;
 use crate::iso19111::metadata::Identifier;
+use crate::iso19111::method_and_parameter_codes::{
+    METHOD_AXIS_ORDER_REVERSAL_2D, METHOD_AXIS_ORDER_REVERSAL_3D,
+};
 use crate::iso19111::operation::{
     Conversion, operations_are_strictly_equivalent, single_operations_are_equivalent,
 };
@@ -484,6 +489,20 @@ fn inverse_name(operation: &CoordinateOperation) -> String {
 pub(crate) fn inverse_step(step: &CoordinateOperation) -> Result<CoordinateOperation, Error> {
     let name = inverse_name(step);
     match step {
+        // proj's Conversion::inverse gives an axis order reversal the name of the forward one
+        CoordinateOperation::Conversion {
+            conversion,
+            source_crs,
+            target_crs,
+        } if matches!(
+            epsg_code(&conversion.method.identifiers),
+            METHOD_AXIS_ORDER_REVERSAL_2D | METHOD_AXIS_ORDER_REVERSAL_3D
+        ) =>
+        {
+            let three_dimensional =
+                epsg_code(&conversion.method.identifiers) == METHOD_AXIS_ORDER_REVERSAL_3D;
+            Ok(axis_order_reversal(three_dimensional, target_crs, source_crs).operation)
+        }
         CoordinateOperation::Conversion {
             conversion,
             source_crs,
@@ -655,7 +674,8 @@ pub(crate) fn extent_of_steps(steps: &[CoordinateOperation]) -> OperationExtent 
 }
 
 pub(crate) fn crs_equivalent(crs: &Crs, other: &Crs) -> bool {
-    crs.is_equivalent_to(other, Criterion::Equivalent)
+    // proj's CoordinateOperationFactory compares CRSs with no DatabaseContext
+    crs.is_equivalent_without_aliases_to(other, Criterion::Equivalent)
 }
 
 fn source_ellipsoid(crs: &Crs) -> Option<&Ellipsoid> {

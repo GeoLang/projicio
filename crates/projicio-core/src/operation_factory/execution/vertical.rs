@@ -323,8 +323,10 @@ fn vertical_pair<'a, Part>(
     // singleoperation.cpp runs these methods between the vertical components of two compound CRSs with an equivalent horizontal CRS
     let (source, target) = match (source, target) {
         (Crs::Compound(source_compound), Crs::Compound(target_compound))
-            if source_compound.components[0]
-                .is_equivalent_to(&target_compound.components[0], Criterion::Equivalent) =>
+            if source_compound.components[0].is_equivalent_without_aliases_to(
+                &target_compound.components[0],
+                Criterion::Equivalent,
+            ) =>
         {
             (
                 &source_compound.components[1],

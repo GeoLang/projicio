@@ -328,6 +328,20 @@ fn factory_builds_deprecated_operations_as_projinfo() {
 }
 
 #[test]
+fn concatenated_steps_meeting_only_through_a_datum_alias_are_refused_as_projinfo() {
+    // projinfo -k operation EPSG:11005 and EPSG:11398: cannot build transformation: Inconsistent chaining of CRS in operations
+    for code in [11005, 11398] {
+        let error = create_coordinate_operation(OperationCode::Epsg(code)).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("Inconsistent chaining of CRS in operations"),
+            "EPSG:{code}: {error}"
+        );
+    }
+}
+
+#[test]
 fn factory_operations_between_non_geodetic_crs_write_the_projjson_projinfo_writes() {
     for (code, projjson) in NON_GEODETIC_OPERATION_FIXTURES {
         assert_factory_writes_projinfo_projjson(code, projjson);

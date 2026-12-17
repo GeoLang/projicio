@@ -275,8 +275,9 @@ pub(super) fn velocity_grid_offset<'a>(
     let interpolation = transformation.interpolation_crs.as_deref().ok_or_else(|| {
         NotExecutable::without_proj(format!("InterpolationCRS required for {method_name}"))
     })?;
-    let is_interpolation_crs =
-        |crs: &Crs| interpolation.is_equivalent_to(&demote_to_2d(crs), Criterion::Equivalent);
+    let is_interpolation_crs = |crs: &Crs| {
+        interpolation.is_equivalent_without_aliases_to(&demote_to_2d(crs), Criterion::Equivalent)
+    };
     let grid_crs = if is_interpolation_crs(forward_target) {
         forward_target
     } else if is_interpolation_crs(forward_source) {

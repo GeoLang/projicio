@@ -15,8 +15,8 @@
 //! PROJ's PROJ string operations, with the PROJ-authority compound CRSs and
 //! the NKG geodetic CRSs and areas of use these reach. It also carries the
 //! geodetic, projected, vertical and compound CRSs of proj.db's ESRI, IGNF,
-//! IAU_2015 and OGC authorities with the objects they reference, the ESRI and
-//! IGNF operations, and proj.db's authority_to_authority_preference table. It
+//! IAU_2015 and OGC authorities with the objects they reference, the ESRI,
+//! IGNF and NRCAN operations, and proj.db's authority_to_authority_preference table. It
 //! never carries transform behavior.
 //!
 //! # Container
@@ -142,7 +142,8 @@
 //! areas of use by authority code, grid alternatives by original name and
 //! supersessions by superseded code then replacement code, CRS deprecations by
 //! deprecated CRS code then replacement CRS code, geoid models by name then
-//! operation code. An authority code sorts by authority (ESRI, IGNF, IAU_2015, OGC) then by code string.
+//! operation code. An authority code sorts by authority (ESRI, IGNF, IAU_2015, OGC,
+//! NRCAN) then by code string.
 //!
 //! ```text
 //! unit of measure  code, name string, kind u8 (1 length 2 angle 3 scale
@@ -236,8 +237,8 @@
 //! method      code, name string
 //! parameters  count varint, then per parameter: code, name string,
 //!             value decimal, unit code
-//! authority code  varint `string << 2 | authority`, authority 0 ESRI,
-//!             1 IGNF, 2 IAU_2015, 3 OGC
+//! authority code  varint `string << 3 | authority`, authority 0 ESRI,
+//!             1 IGNF, 2 IAU_2015, 3 OGC, 4 NRCAN
 //! operation code  varint `EPSG code << 2`, `string << 2 | 1` for a
 //!             PROJ-authority code, `string << 2 | 2` for an NKG one or
 //!             `authority code << 2 | 3`; CRS codes are encoded the same way
@@ -282,7 +283,7 @@ pub mod records;
 /// File magic, the first eight bytes of the container.
 pub const MAGIC: [u8; 8] = *b"EPSGMETA";
 /// Container format version. Bump on any layout or semantic change.
-pub const VERSION: u16 = 15;
+pub const VERSION: u16 = 16;
 /// Magic (8) + format version (2) + section count (2).
 pub const HEADER_SIZE: usize = 12;
 /// Tag (4) + record count (4) + byte offset (4) + byte length (4).

@@ -8,7 +8,7 @@
 //! string operations with the PROJ-authority compound CRSs they reach, the
 //! NKG operations with the NKG geodetic CRSs and areas of use they reach, and
 //! the ESRI, IGNF, IAU_2015 and OGC CRSs with the objects they reference and
-//! the ESRI and IGNF operations, looked up by authority and code.
+//! the ESRI, IGNF and NRCAN operations, looked up by authority and code.
 //! Nothing here takes part in transforming a coordinate.
 //!
 //! The blob is parsed once on first use. The provenance file next to it

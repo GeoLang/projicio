@@ -169,7 +169,7 @@ operations, which projinfo builds and PROJ's operation search never uses. `creat
 The registry also holds proj.db's ESRI, IGNF, IAU_2015 and OGC geodetic, projected,
 vertical and compound CRSs, deprecated ones included, with every datum of those
 authorities, every conversion of those authorities, and the units, ellipsoids, prime meridians
-and coordinate systems they reference, the ESRI and IGNF operations and proj.db's
+and coordinate systems they reference, the ESRI, IGNF and NRCAN operations and proj.db's
 `authority_to_authority_preference` table, all looked up by authority and code:
 `registry::authority_crs(AuthorityCode { authority: Authority::Ignf, code: "LAMB93" })`
 and `create_coordinate_reference_system_of(CrsCode::Authority(..))` build IGNF:LAMB93. An
@@ -202,7 +202,7 @@ println!("{}\n{}", lambert_93.to_projjson(), nad27_to_nad83.to_projjson().unwrap
 
 `examples/authority_factory_report.rs` reads lines of `crs <EPSG code>`, `crs NKG:<code>`,
 `crs <ESRI, IGNF, IAU_2015 or OGC>:<code>`, `operation <EPSG code>`, `operation PROJ:<code>`,
-`operation NKG:<code>` or `operation <ESRI or IGNF>:<code>` on stdin and prints the factory's
+`operation NKG:<code>` or `operation <ESRI, IGNF or NRCAN>:<code>` on stdin and prints the factory's
 PROJJSON for each, or `error <message>`, each record ending in a nul byte. Its output
 equals `projinfo [-k operation] <authority>:<code> -o PROJJSON -q` byte for byte.
 

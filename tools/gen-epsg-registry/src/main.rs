@@ -734,6 +734,7 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
     let nkg_usages = |table: &str| load_usages(connection, table, NKG);
     let esri_usages = |table: &str| load_usages(connection, table, ESRI);
     let ignf_usages = |table: &str| load_usages(connection, table, IGNF);
+    let nrcan_usages = |table: &str| load_usages(connection, table, NRCAN);
 
     let mut crs_definitions = BTreeMap::new();
     let definitions = load_geodetic_crs(connection, &usages("geodetic_crs"))
@@ -783,6 +784,7 @@ fn load_epsg_tables(connection: &Connection) -> EpsgTables {
         load_grid_transformations(connection, IGNF, &ignf_usages("grid_transformation")),
         load_other_transformations(connection, IGNF, &ignf_usages("other_transformation")),
         load_concatenated_operations(connection, IGNF, &ignf_usages("concatenated_operation")),
+        load_grid_transformations(connection, NRCAN, &nrcan_usages("grid_transformation")),
     ];
     for operation in operations.into_iter().flatten() {
         insert_unique(
@@ -834,6 +836,7 @@ const PROJ: &str = "PROJ";
 const NKG: &str = "NKG";
 const ESRI: &str = "ESRI";
 const IGNF: &str = "IGNF";
+const NRCAN: &str = "NRCAN";
 // the authorities whose crs the registry holds next to EPSG, PROJ and NKG
 const CRS_AUTHORITIES: [&str; 4] = ["ESRI", "IGNF", "IAU_2015", "OGC"];
 // the authorities of the objects those crs reference, PROJ's coordinate systems and units included

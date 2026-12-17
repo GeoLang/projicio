@@ -12,7 +12,7 @@ use projicio_core::operation_factory::{
     CandidateOperation, CandidateOperations, CrsToCrsOptions, GridAvailabilityUse,
     crs_to_crs_operations, proj_string_text,
 };
-use projicio_core::registry::OperationCode;
+use projicio_core::registry::{Authority, AuthorityCode, OperationCode};
 use projicio_core::{Coord3d, GeodeticCoord, Transform};
 
 // cct and cs2cs -d 9 print nine decimals
@@ -787,6 +787,24 @@ fn geoid_model_without_identifier_is_looked_up_by_name_as_cs2cs() {
         assert_eq!(first.accuracy(), Some(0.015), "{first_name}");
         assert_close(operations.convert([40.0, -100.0, 100.0]).unwrap(), expected);
     }
+}
+
+#[test]
+fn nrcan_operation_runs_as_cct() {
+    let Some(directory) = installed_proj_data(&["ca_nrc_HT2_1997.tif"]) else {
+        return;
+    };
+    let operation = CandidateOperation::from_registry(OperationCode::Authority(AuthorityCode {
+        authority: Authority::Nrcan,
+        code: "HT2_1997_NAD83CSRSV7",
+    }))
+    .unwrap();
+    register_grids_of(directory, &[&operation]);
+    // echo "50 -115 100" | cct -d 9 NRCAN:HT2_1997_NAD83CSRSV7
+    assert_close(
+        operation.convert([50.0, -115.0, 100.0]).unwrap(),
+        [50.000000000, -115.000000000, 112.686249971],
+    );
 }
 
 fn nad83_2011_and_navd88_height_with_geoid_model_identifier(identifier: &str) -> Crs {

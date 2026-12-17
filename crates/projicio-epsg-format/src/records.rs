@@ -884,15 +884,17 @@ pub enum Authority {
     Ignf = 1,
     Iau2015 = 2,
     Ogc = 3,
+    Nrcan = 4,
 }
 
-const AUTHORITIES: [Authority; 4] = [
+const AUTHORITIES: [Authority; 5] = [
     Authority::Esri,
     Authority::Ignf,
     Authority::Iau2015,
     Authority::Ogc,
+    Authority::Nrcan,
 ];
-const AUTHORITY_BITS: u32 = 2;
+const AUTHORITY_BITS: u32 = 3;
 
 impl Authority {
     pub fn name(self) -> &'static str {
@@ -901,6 +903,7 @@ impl Authority {
             Authority::Ignf => "IGNF",
             Authority::Iau2015 => "IAU_2015",
             Authority::Ogc => "OGC",
+            Authority::Nrcan => "NRCAN",
         }
     }
 

@@ -60,6 +60,9 @@ All notable changes to this project will be documented in this file.
 - 2026-12-17: A compound CRS on a projected CRS that keeps its PROJ string converts when several
   operations are found, such as to EPSG:4267, and a conversion step to such a CRS in a concatenated
   operation is written as projinfo writes it. Both raised.
+- 2026-12-17: The registry has proj.db's two NRCAN operations, NAD83(CSRS)v7 to CGVD28 height, so
+  `NRCAN:HT2_1997_NAD83CSRSV7` builds and runs, where it raised. Registry format version 16, with
+  the authority of an authority code in three bits.
 - 2026-12-16: The guide lists every case where projicio differs from PROJ 9.9.0, under "Differences
   from PROJ".
 

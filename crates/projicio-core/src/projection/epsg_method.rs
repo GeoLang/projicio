@@ -676,7 +676,7 @@ pub(crate) fn epsg_method_projection(
             );
             EpsgMethodProjection::new(ellipsoid, a, Origin::natural(&p)?, col_urban)
         }
-        // PROJ 9.8 has no projection for these and refuses to export them to a PROJ string
+        // PROJ 9.9.0 has no projection for these and refuses to export them to a PROJ string
         9816 | 9817 | 9826 | 9828 | 9830 => {
             return Err(Error::ProjectionError(format!(
                 "EPSG method {method_code} has no PROJ implementation"

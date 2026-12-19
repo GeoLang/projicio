@@ -506,7 +506,7 @@ mod tests {
     }
 
     #[test]
-    fn atanh_stays_within_two_ulps_of_libm() {
+    fn atanh_stays_within_three_ulps_of_libm() {
         let inputs: Vec<[f64; 2]> = spread(400_000, -0.999, 0.999)
             .chain(powers_of_ten(-30, 0).flat_map(|x| [x * 0.99, -x * 0.99]))
             .map(|x| [x, 0.0])
@@ -515,6 +515,7 @@ mod tests {
         let largest = largest_ulps(&inputs, unary_lanes!(atanh), |x, _| {
             x.abs().atanh().copysign(x)
         });
-        assert!(largest <= 2, "{largest} ulps");
+        // msvc's log1p, under std's atanh on windows, is 2 ulps off at x = -0.12381387203468008
+        assert!(largest <= 3, "{largest} ulps");
     }
 }

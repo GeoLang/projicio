@@ -130,8 +130,18 @@ jobs:
             -DPROJ_DB_SQL_EXPECTED_MD5="$(head -n 1 sql/proj.db.sql.expected.md5)" \
             -DDATA_BINARY_DIR="${GITHUB_WORKSPACE}/proj-db" \
             -P generate_proj_db.cmake
+      - name: sqlite3 that built proj.db
+        run: |
+          command -v sqlite3
+          sqlite3 --version
+          ldd "$(command -v sqlite3)" | grep sqlite
       - name: Committed registry regenerates byte for byte
         run: cargo run --manifest-path tools/gen-epsg-registry/Cargo.toml -- --check --proj-db proj-db/proj.db
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: proj-db
+          path: proj-db/proj.db
       - name: Committed name tables and WKT mappings regenerate byte for byte
         run: |
           python3 -I tools/gen-wkt-tables/generate.py "proj-${PROJ_VERSION}" proj-db/proj.db

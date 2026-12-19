@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-19
+
 - 2026-12-19: Ported from PROJ 9.9.1, with the EPSG Dataset v13.108 from its proj.db.
 - 2026-12-19: Breaking. Between a geographic 3D CRS and a vertical CRS, x and y are in the
   geographic CRS's normalized order at both ends, so EPSG:4979 to EPSG:5773 takes and returns

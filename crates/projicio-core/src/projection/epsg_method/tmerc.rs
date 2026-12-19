@@ -35,16 +35,11 @@ const FC8: f64 = 1.0 / 56.0;
 pub(crate) enum TransverseMercatorAlgorithm {
     EvendenSnyder,
     PoderEngsager,
-    Auto,
 }
 
 pub(crate) enum TransverseMercator {
     PoderEngsager(PoderEngsager),
     EvendenSnyder(EvendenSnyder),
-    Auto {
-        approximate: EvendenSnyder,
-        exact: PoderEngsager,
-    },
     Spherical(Spherical),
 }
 
@@ -72,19 +67,7 @@ impl TransverseMercator {
         if shape.es == 0.0 {
             return Self::Spherical(Spherical { esp: k0, phi0 });
         }
-        // tmerc.cpp getAlgoFromParams runs auto as poder_engsager here, where its switch between the two was never worked out
-        let outside_auto_criterion = shape.es > 0.1 || phi0 != 0.0 || (k0 - 1.0).abs() > 0.01;
-        let algorithm = match algorithm {
-            TransverseMercatorAlgorithm::Auto if outside_auto_criterion => {
-                TransverseMercatorAlgorithm::PoderEngsager
-            }
-            chosen => chosen,
-        };
         match algorithm {
-            TransverseMercatorAlgorithm::Auto => Self::Auto {
-                approximate: EvendenSnyder::new(shape, phi0, k0),
-                exact: PoderEngsager::new(shape, phi0, k0),
-            },
             TransverseMercatorAlgorithm::PoderEngsager => {
                 Self::PoderEngsager(PoderEngsager::new(shape, phi0, k0))
             }
@@ -99,7 +82,7 @@ impl ClassicProjection for TransverseMercator {
     fn lanes(&self) -> Option<ClassicLanes<'_>> {
         match self {
             Self::PoderEngsager(exact) => Some(ClassicLanes::TransverseMercator(exact)),
-            Self::EvendenSnyder(_) | Self::Auto { .. } | Self::Spherical(_) => None,
+            Self::EvendenSnyder(_) | Self::Spherical(_) => None,
         }
     }
 
@@ -107,14 +90,6 @@ impl ClassicProjection for TransverseMercator {
         match self {
             Self::PoderEngsager(exact) => exact.forward(lp),
             Self::EvendenSnyder(approximate) => approximate.forward(lp),
-            // tmerc.cpp auto_e_fwd
-            Self::Auto { approximate, exact } => {
-                if lp.lambda.abs() > 3.0_f64.to_radians() {
-                    exact.forward(lp)
-                } else {
-                    approximate.forward(lp)
-                }
-            }
             Self::Spherical(spherical) => spherical.forward(lp),
         }
     }
@@ -123,14 +98,6 @@ impl ClassicProjection for TransverseMercator {
         match self {
             Self::PoderEngsager(exact) => exact.inverse(xy),
             Self::EvendenSnyder(approximate) => approximate.inverse(xy),
-            // tmerc.cpp auto_e_inv approximates three degrees from the central meridian by this parabola
-            Self::Auto { approximate, exact } => {
-                if xy.x.abs() > 0.053 - 0.022 * xy.y * xy.y {
-                    exact.inverse(xy)
-                } else {
-                    approximate.inverse(xy)
-                }
-            }
             Self::Spherical(spherical) => spherical.inverse(xy),
         }
     }

@@ -52,7 +52,12 @@ impl ClassicProjection for WinkelII {
             lambda: xy.x,
             phi: xy.y,
         };
-        generic_inverse_2d(xy, initial, DELTA_XY_TOLERANCE, |lp| self.forward_xy(lp))
+        generic_inverse_2d(
+            xy,
+            initial,
+            DELTA_XY_TOLERANCE,
+            |lp| Ok(self.forward_xy(lp)),
+        )
     }
 }
 

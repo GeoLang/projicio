@@ -9,7 +9,7 @@ use super::extent::AreaOfUse;
 use super::search::{accepts_coordinate_epoch, create_operations};
 use crate::Error;
 use crate::iso19111::authority_factory::create_coordinate_reference_system;
-use crate::iso19111::{CoordinateEpochs, Crs, rounded_epoch_in_decimal_year};
+use crate::iso19111::{CoordinateEpochs, CoordinateMetadata, Crs, rounded_epoch_in_decimal_year};
 
 // proj_trans tries the best operation and two more before it falls back
 const ATTEMPTS: usize = 3;
@@ -250,26 +250,48 @@ impl CandidateOperations {
         target: &Crs,
         target_epoch: f64,
     ) -> Result<Self, Error> {
-        // proj_create_crs_to_crs between two CoordinateMetadata, as cs2cs builds for "EPSG:a@epoch" or --s_epoch and --t_epoch
-        for crs in [source, target] {
-            if !accepts_coordinate_epoch(crs)? {
+        Self::between_coordinate_metadata(
+            CoordinateMetadata {
+                crs: source.clone(),
+                coordinate_epoch: Some(source_epoch),
+            },
+            CoordinateMetadata {
+                crs: target.clone(),
+                coordinate_epoch: Some(target_epoch),
+            },
+            CrsToCrsOptions::default(),
+        )
+    }
+
+    pub(crate) fn between_coordinate_metadata(
+        source: CoordinateMetadata,
+        target: CoordinateMetadata,
+        options: CrsToCrsOptions,
+    ) -> Result<Self, Error> {
+        // proj_create_crs_to_crs between CoordinateMetadata, as cs2cs builds for "EPSG:a@epoch" or --s_epoch and --t_epoch
+        for metadata in [&source, &target] {
+            if metadata.coordinate_epoch.is_some() && !accepts_coordinate_epoch(&metadata.crs)? {
                 return Err(Error::UnsupportedCrs(format!(
                     "{}: Coordinate epoch should not be provided for a static CRS",
-                    crs.name()
+                    metadata.crs.name()
                 )));
             }
         }
-        let epochs = CoordinateEpochs {
-            source: source_epoch,
-            target: target_epoch,
-        };
-        // proj writes set +v_4 with the rounded source epoch before the steps of every operation it returns
+        let coordinate_epochs = source
+            .coordinate_epoch
+            .zip(target.coordinate_epoch)
+            .map(|(source, target)| CoordinateEpochs { source, target });
+        // proj writes set +v_4 with the rounded source epoch, or the target epoch when only the target has one, before the steps of every operation it returns
+        let epoch = source
+            .coordinate_epoch
+            .or(target.coordinate_epoch)
+            .map(rounded_epoch_in_decimal_year);
         Self::build(
-            Arc::new(source.clone()),
-            Arc::new(target.clone()),
-            Some(rounded_epoch_in_decimal_year(source_epoch)),
-            Some(epochs),
-            CrsToCrsOptions::default(),
+            Arc::new(source.crs),
+            Arc::new(target.crs),
+            epoch,
+            coordinate_epochs,
+            options,
         )
     }
 

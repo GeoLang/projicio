@@ -57,7 +57,11 @@ vertical CRSs takes longitude and latitude in degrees.
 `convert` answers where `cs2cs` answers, ballpark answers included, and
 `Transform::at_epoch(from, to, epoch)` runs time-dependent operations at that epoch, and
 `Transform::between_epochs(from, source_epoch, to, target_epoch)` runs between two coordinate
-epochs as `cs2cs "EPSG:a@epoch" "EPSG:b@epoch"` does.
+epochs as `cs2cs "EPSG:a@epoch" "EPSG:b@epoch"` does. `Transform::new` and `with_options` read
+`EPSG:a@epoch` as `cs2cs` does. With an epoch on one CRS, time-dependent operations run at that
+epoch, as with `at_epoch`, and with epochs on both they run as `between_epochs`. A static CRS
+with an epoch raises, and so does `at_epoch` given a CRS with an epoch. `Crs::from_user_input`
+raises for `EPSG:a@epoch`, since a `Crs` has no epoch.
 `Transform::with_options(from, to, options)` takes the `CrsToCrsOptions` described under
 operation selection.
 
@@ -437,6 +441,9 @@ the reason.
 | CRS whose extent in proj.db has no bounding box, EPSG:21817, 23853, 23886 and 31461 | sorts its operations by accuracy, without the area they cover | sorts them by area first, then accuracy |
 | Operations from IGNF:RGWF96UTM1S.FUTUNA1997 and IGNF:RGWF96UTM1S.WALLIS96 | raises "components of the compound CRS do not belong to one of the allowed combinations" | lists them |
 | Derived engineering, temporal or parametric CRS to another CRS derived from the same base, with the base's coordinate system | takes the target for the base, so the point gets the first CRS's inverse conversion alone, even to itself | runs the inverse conversion, then the target's |
+| `+proj=wintri` inverse of a point whose solution check stays above 1e-12 after the last round | returns the last estimate as a result, and fails only when both counts stop exactly at their limit | raises |
+| `+proj=imw_p` inverse of a point that converges on the thousandth step | raises, since an off-by-one stops the loop before that step is checked | returns the point |
+| `+proj=tmerc +algo=auto` | runs Evenden/Snyder within three degrees of the central meridian and Poder/Engsager beyond | runs Poder/Engsager everywhere, which is more exact and runs four points at a time with SIMD |
 | Batch of points through a single exact Transverse Mercator, Lambert Conic Conformal or Mercator conversion, such as `proj_trans_generic` from EPSG:4326 to EPSG:32618 | runs libm's functions one point at a time | runs them four points at a time with SIMD, within 10 nm of PROJ, unless `simd_batches` is off |
 
 ### PROJ's gie tests

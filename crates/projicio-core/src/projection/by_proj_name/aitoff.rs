@@ -77,10 +77,9 @@ impl ClassicProjection for WinkelTripel {
         let cos_phi1 = self.cos_phi1;
         let mut phi = xy.y;
         let mut lambda = xy.x;
-        let mut iteration;
         let mut round = 0;
         loop {
-            iteration = 0;
+            let mut iteration = 0;
             loop {
                 let sl = (lambda * 0.5).sin();
                 let cl = (lambda * 0.5).cos();
@@ -137,18 +136,13 @@ impl ClassicProjection for WinkelTripel {
             let solution_above_epsilon =
                 (xy.x - x_solution).abs() > EPSILON || (xy.y - y_solution).abs() > EPSILON;
             if !solution_above_epsilon {
-                break;
+                return Ok(LambdaPhi { lambda, phi });
             }
             round += 1;
             if round > MAX_ROUNDS {
-                break;
+                return Err(outside_domain());
             }
         }
-        // aitoff.cpp fails only when both counts stop exactly at their limit
-        if iteration == MAX_ITERATIONS && round == MAX_ROUNDS {
-            return Err(outside_domain());
-        }
-        Ok(LambdaPhi { lambda, phi })
     }
 }
 

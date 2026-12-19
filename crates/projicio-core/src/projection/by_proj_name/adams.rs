@@ -1,6 +1,5 @@
 // adapted from PROJ src/projections/adams.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
-use std::cell::Cell;
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_2_PI, FRAC_PI_2, FRAC_PI_4, PI};
 
 use super::{ProjNamedProjection, ProjectionParameters, ProjectionSetup, SetupError};
@@ -202,18 +201,7 @@ impl Adams {
 
     fn generic_inverse(&self, xy: Coord, initial: LambdaPhi) -> Result<LambdaPhi, Error> {
         const DELTA_XY_TOLERANCE: f64 = 1e-10;
-        let forward_error = Cell::new(None);
-        let lp = generic_inverse_2d(xy, initial, DELTA_XY_TOLERANCE, |lp| {
-            self.forward(lp).unwrap_or_else(|error| {
-                forward_error.set(Some(error));
-                Coord::new(f64::NAN, f64::NAN)
-            })
-        });
-        // generic_inverse.cpp iterates on after adams_forward sets an error, and pj_inv then fails the point
-        match forward_error.into_inner() {
-            Some(error) => Err(error),
-            None => lp,
-        }
+        generic_inverse_2d(xy, initial, DELTA_XY_TOLERANCE, |lp| self.forward(lp))
     }
 
     fn peirce_square_inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {

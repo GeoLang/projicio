@@ -17,6 +17,7 @@ pub(crate) mod proj_pipeline;
 mod proj_string;
 mod projjson;
 mod user_input;
+pub(crate) use user_input::{CoordinateMetadata, coordinate_metadata_from_user_input};
 mod wkt;
 
 pub(crate) use proj_string::{

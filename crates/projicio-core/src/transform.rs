@@ -11,9 +11,10 @@ use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs,
 };
 use crate::iso19111::metadata::Identifier;
+use crate::iso19111::proj_init::Proj4InitRules;
 use crate::iso19111::{
     BoundCrs, CompoundCrs, Crs, DerivedEngineeringCrs, DerivedProjectedCrs, EngineeringCrs,
-    GeographicCrs, ProjectedCrs,
+    GeographicCrs, ProjectedCrs, coordinate_metadata_from_user_input,
 };
 use crate::operation_factory::{
     CandidateOperation, CandidateOperations, CrsToCrsOptions, ProjectionLanes,
@@ -78,15 +79,32 @@ impl Transform {
         epoch: Option<f64>,
         options: CrsToCrsOptions,
     ) -> Result<Self, Error> {
-        let crs_from_user_input = if options.proj4_init_rules {
-            Crs::from_user_input_with_proj4_init_rules
+        let rules = if options.proj4_init_rules {
+            Proj4InitRules::Enabled
         } else {
-            Crs::from_user_input
+            Proj4InitRules::Disabled
         };
-        let source = Arc::new(crs_from_user_input(from)?);
-        let target = Arc::new(crs_from_user_input(to)?);
+        let source = coordinate_metadata_from_user_input(from, rules)?;
+        let target = coordinate_metadata_from_user_input(to, rules)?;
+        let has_coordinate_epoch =
+            source.coordinate_epoch.is_some() || target.coordinate_epoch.is_some();
+        let operations = match epoch {
+            Some(_) if has_coordinate_epoch => {
+                return Err(Error::UnsupportedCrs(format!(
+                    "{from} to {to} has a coordinate epoch after @, so Transform::at_epoch gives a second one"
+                )));
+            }
+            Some(epoch) => CandidateOperations::build(
+                Arc::new(source.crs),
+                Arc::new(target.crs),
+                Some(epoch),
+                None,
+                options,
+            )?,
+            None => CandidateOperations::between_coordinate_metadata(source, target, options)?,
+        };
         Ok(Self::from_operations(
-            CandidateOperations::build(source, target, epoch, None, options)?,
+            operations,
             options.simd_batches.then(Level::new),
         ))
     }

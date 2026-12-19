@@ -28,6 +28,13 @@ All notable changes to this project will be documented in this file.
   `parts_per_million_per_year` give the EPSG units of those names.
 - 2026-12-19: A projected CRS with East and West axes, or North and South axes, is refused, as
   PROJ's axisswap refuses it. Its conversions gave a wrong answer.
+- 2026-12-19: `Transform::new` and `Transform::with_options` read a CRS with a coordinate epoch,
+  such as `EPSG:7912@2010`, as `cs2cs` does. With an epoch on one CRS the operations run at that
+  epoch, and with epochs on both they run as `Transform::between_epochs`.
+- 2026-12-19: `+proj=tmerc +algo=auto` runs Poder/Engsager at every longitude. The
+  `+proj=wintri` inverse raises for a point that has not converged, and the `+proj=imw_p`
+  inverse returns a point that converges on its thousandth step. The guide lists how PROJ
+  differs.
 
 ## [0.8.0] - 2026-12-17
 

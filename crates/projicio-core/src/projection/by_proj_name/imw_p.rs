@@ -113,8 +113,7 @@ impl ClassicProjection for InternationalMapOfTheWorldPolyconic {
             phi: self.phi2,
         };
         let mut yc = 0.0;
-        // imw_p.cpp fails when only the thousandth step converges, so that step is never run
-        for _ in 1..ITERATIONS {
+        for _ in 0..ITERATIONS {
             let located = self.locate(lp);
             if let Some(southern_parallel_y) = located.southern_parallel_y {
                 yc = southern_parallel_y;

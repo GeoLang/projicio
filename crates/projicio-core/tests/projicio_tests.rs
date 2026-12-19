@@ -225,6 +225,68 @@ fn transform_between_epochs_runs_the_time_dependent_helmert_at_the_source_epoch_
 }
 
 #[test]
+fn transform_runs_at_the_coordinate_epoch_of_either_crs_as_cs2cs() {
+    let cases = [
+        // printf '40 -100 0\n' | PROJ_NETWORK=OFF cs2cs -d 12 EPSG:7912@2010 EPSG:6319 prints 39.999993744684 -99.999988541536 0.963528054766
+        (
+            "EPSG:7912@2010",
+            "EPSG:6319",
+            -99.999988541536,
+            39.999993744684,
+            0.963528054766,
+        ),
+        // printf '40 -100 0\n' | PROJ_NETWORK=OFF cs2cs -d 12 EPSG:6319 EPSG:7912@2010 prints 40.000006255317 -100.000011458470 -0.963527565822
+        (
+            "EPSG:6319",
+            "EPSG:7912@2010",
+            -100.000011458470,
+            40.000006255317,
+            -0.963527565822,
+        ),
+    ];
+    for (from, to, expected_lon, expected_lat, expected_height) in cases {
+        let t = Transform::new(from, to).unwrap();
+        let Coord3d { x: lon, y: lat, z } = t.convert(Coord3d::new(-100.0, 40.0, 0.0)).unwrap();
+        assert!(
+            (lon - expected_lon).abs() < 1e-11,
+            "{from} to {to}: longitude {lon}"
+        );
+        assert!(
+            (lat - expected_lat).abs() < 1e-11,
+            "{from} to {to}: latitude {lat}"
+        );
+        assert!(
+            (z - expected_height).abs() < 1e-6,
+            "{from} to {to}: height {z}"
+        );
+    }
+}
+
+#[test]
+fn transform_with_both_coordinate_epochs_runs_as_between_epochs() {
+    // printf '50 10 0\n' | PROJ_NETWORK=OFF cs2cs -d 12 EPSG:9000@2020 EPSG:8999@2025 prints 49.999999994913 10.000000022223 0.004079741426
+    let t = Transform::new("EPSG:9000@2020", "EPSG:8999@2025").unwrap();
+    let Coord3d { x: lon, y: lat, z } = t.convert(Coord3d::new(10.0, 50.0, 0.0)).unwrap();
+    assert!((lon - 10.000000022223).abs() < 1e-11, "longitude {lon}");
+    assert!((lat - 49.999999994913).abs() < 1e-11, "latitude {lat}");
+    assert!((z - 0.004079741426).abs() < 1e-6, "height {z}");
+}
+
+#[test]
+fn transform_refuses_a_coordinate_epoch_on_a_static_crs_as_cs2cs() {
+    // printf '40 -100\n' | cs2cs EPSG:4267@2010 EPSG:4269 prints "Coordinate epoch should not be provided for a static CRS"
+    let Err(error) = Transform::new("EPSG:4267@2010", "EPSG:4269") else {
+        panic!("NAD27 is static");
+    };
+    assert!(error.to_string().contains("static CRS"), "{error}");
+}
+
+#[test]
+fn transform_at_epoch_refuses_a_second_coordinate_epoch() {
+    assert!(Transform::at_epoch("EPSG:7912@2010", "EPSG:6319", 2015.0).is_err());
+}
+
+#[test]
 fn transform_between_epochs_refuses_a_static_crs_as_cs2cs() {
     // printf -- '-41.3 174.8 100\n' | cs2cs "EPSG:7907@2020" "EPSG:4959@2020" prints "Coordinate epoch should not be provided for a static CRS"
     let Err(error) = Transform::between_epochs("EPSG:7907", 2020.0, "EPSG:4959", 2020.0) else {

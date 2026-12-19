@@ -85,7 +85,7 @@ impl Ellipsoidal {
         };
         // cass.cpp refines its series inverse with the generic Newton inverse, also for the hyperbolic case
         const DELTA_XY_TOLERANCE: f64 = 1e-12;
-        generic_inverse_2d(xy, initial, DELTA_XY_TOLERANCE, |lp| self.forward(lp))
+        generic_inverse_2d(xy, initial, DELTA_XY_TOLERANCE, |lp| Ok(self.forward(lp)))
     }
 }
 

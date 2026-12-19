@@ -124,6 +124,21 @@ fn tmerc_approx_runs_evenden_snyder_and_wkt1_writes_it() {
 }
 
 #[test]
+fn tmerc_algo_auto_runs_poder_engsager_near_the_central_meridian() {
+    let auto = converted(
+        "EPSG:4258",
+        "+proj=tmerc +algo=auto +lon_0=9 +ellps=GRS80 +type=crs",
+        [10.0, 47.0, 0.0],
+    );
+    let exact = converted(
+        "EPSG:4258",
+        "+proj=tmerc +algo=poder_engsager +lon_0=9 +ellps=GRS80 +type=crs",
+        [10.0, 47.0, 0.0],
+    );
+    assert_eq!(auto, exact);
+}
+
+#[test]
 fn utm_approx_runs_its_extension_and_wkt1_writes_it() {
     // echo "12 47" | proj990.sh cs2cs -d 6 EPSG:4258 "proj=utm zone=32 approx ellps=GRS80 type=crs" prints 4944014.071739 1671638.279638, and 4944303.349132 1671965.301162 without approx
     let target = "+proj=utm +zone=32 +approx +ellps=GRS80 +type=crs";

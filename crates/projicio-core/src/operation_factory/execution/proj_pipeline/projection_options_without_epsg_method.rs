@@ -86,9 +86,8 @@ fn transverse_mercator_algorithm(
         return Ok(TransverseMercatorAlgorithm::EvendenSnyder);
     }
     match step.value("algo") {
-        None | Some("poder_engsager") => Ok(TransverseMercatorAlgorithm::PoderEngsager),
+        None | Some("poder_engsager" | "auto") => Ok(TransverseMercatorAlgorithm::PoderEngsager),
         Some("evenden_snyder") => Ok(TransverseMercatorAlgorithm::EvendenSnyder),
-        Some("auto") => Ok(TransverseMercatorAlgorithm::Auto),
         Some(_) => Err(refused(step, "Invalid value for algo")),
     }
 }

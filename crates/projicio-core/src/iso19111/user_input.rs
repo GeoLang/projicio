@@ -55,37 +55,54 @@ impl UserInputObject {
 }
 
 fn crs_from_user_input(text: &str, rules: Proj4InitRules) -> Result<Crs, Error> {
-    match object_from_user_input(text, rules)? {
-        UserInputObject::Crs(crs) => Ok(*crs),
+    let metadata = coordinate_metadata_from_user_input(text, rules)?;
+    if let Some(epoch) = metadata.coordinate_epoch {
+        return Err(Error::UnsupportedCrs(format!(
+            "{text}: {} at the coordinate epoch {epoch} is a CoordinateMetadata, which Transform::new reads and a Crs has no epoch for",
+            metadata.crs.name()
+        )));
+    }
+    Ok(metadata.crs)
+}
+
+pub(crate) struct CoordinateMetadata {
+    pub(crate) crs: Crs,
+    // decimal years
+    pub(crate) coordinate_epoch: Option<f64>,
+}
+
+pub(crate) fn coordinate_metadata_from_user_input(
+    text: &str,
+    rules: Proj4InitRules,
+) -> Result<CoordinateMetadata, Error> {
+    // io.cpp createFromUserInput
+    let text = text.trim_start_matches([' ', '\t', '\r', '\n']);
+    let whole = object_from_user_input_without_epoch(text, rules);
+    // io.cpp createFromUserInput first reads the '@' as part of a name, and ignores every exception of that attempt
+    if let (Err(_), Some(at)) = (&whole, text.find('@')) {
+        let left_part = text[..at].trim_end_matches(' ');
+        let epoch_text = text[at + 1..].trim_start_matches(' ');
+        if !epoch_text.is_empty()
+            && let UserInputObject::Crs(crs) =
+                object_from_user_input_without_epoch(left_part, rules)?
+        {
+            let coordinate_epoch = as_double(epoch_text)
+                .map_err(|_| wrong_syntax_error(text, "non-numeric value after @".to_string()))?;
+            return Ok(CoordinateMetadata {
+                crs: *crs,
+                coordinate_epoch: Some(coordinate_epoch),
+            });
+        }
+    }
+    match whole? {
+        UserInputObject::Crs(crs) => Ok(CoordinateMetadata {
+            crs: *crs,
+            coordinate_epoch: None,
+        }),
         UserInputObject::OtherObject { kind, name } => Err(Error::UnsupportedCrs(format!(
             "{text} names the {kind} {name}, which is not a CRS"
         ))),
     }
-}
-
-fn object_from_user_input(text: &str, rules: Proj4InitRules) -> Result<UserInputObject, Error> {
-    // io.cpp createFromUserInput
-    let text = text.trim_start_matches([' ', '\t', '\r', '\n']);
-    let Some(at) = text.find('@') else {
-        return object_from_user_input_without_epoch(text, rules);
-    };
-    // io.cpp createFromUserInput first reads the '@' as part of a name, and ignores every exception of that attempt
-    if let Ok(object) = object_from_user_input_without_epoch(text, rules) {
-        return Ok(object);
-    }
-    let left_part = text[..at].trim_end_matches(' ');
-    let epoch_text = text[at + 1..].trim_start_matches(' ');
-    if !epoch_text.is_empty()
-        && let UserInputObject::Crs(crs) = object_from_user_input_without_epoch(left_part, rules)?
-    {
-        let epoch = as_double(epoch_text)
-            .map_err(|_| wrong_syntax_error(text, "non-numeric value after @".to_string()))?;
-        return Err(Error::UnsupportedCrs(format!(
-            "{text}: {} at the coordinate epoch {epoch} is a CoordinateMetadata, which projicio does not read, Transform::between_epochs takes the epoch",
-            crs.name()
-        )));
-    }
-    object_from_user_input_without_epoch(text, rules)
 }
 
 const WKT_KEYWORDS: [&str; 104] = [

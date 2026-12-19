@@ -551,7 +551,7 @@ pub(crate) fn generic_inverse_2d(
     xy: Coord,
     initial: LambdaPhi,
     delta_xy_tolerance: f64,
-    forward: impl Fn(LambdaPhi) -> Coord,
+    forward: impl Fn(LambdaPhi) -> Result<Coord, Error>,
 ) -> Result<LambdaPhi, Error> {
     let mut lp = initial;
     let mut jacobian = InverseJacobian {
@@ -561,7 +561,7 @@ pub(crate) fn generic_inverse_2d(
         phi_y: 0.0,
     };
     for iteration in 0..15 {
-        let xy_approx = forward(lp);
+        let xy_approx = forward(lp)?;
         let delta_x = xy_approx.x - xy.x;
         let delta_y = xy_approx.y - xy.y;
         if delta_x.abs() < delta_xy_tolerance && delta_y.abs() < delta_xy_tolerance {
@@ -573,7 +573,7 @@ pub(crate) fn generic_inverse_2d(
             let xy2 = forward(LambdaPhi {
                 lambda: lp.lambda + d_lambda,
                 phi: lp.phi,
-            });
+            })?;
             let deriv_x_lambda = (xy2.x - xy_approx.x) / d_lambda;
             let deriv_y_lambda = (xy2.y - xy_approx.y) / d_lambda;
 
@@ -581,7 +581,7 @@ pub(crate) fn generic_inverse_2d(
             let xy2 = forward(LambdaPhi {
                 lambda: lp.lambda,
                 phi: lp.phi + d_phi,
-            });
+            })?;
             let deriv_x_phi = (xy2.x - xy_approx.x) / d_phi;
             let deriv_y_phi = (xy2.y - xy_approx.y) / d_phi;
 

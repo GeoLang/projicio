@@ -1073,17 +1073,21 @@ fn transform_runs_wgs84_3d_to_the_dutch_compound_and_back_as_cs2cs() {
 }
 
 #[test]
-fn transform_to_egm96_height_keeps_the_operation_axis_order_as_proj_normalizes_it() {
+fn transform_to_egm96_height_keeps_longitude_first_as_proj_normalizes_it() {
     if !register_proj_data_grids(&["us_nga_egm96_15.tif"]) {
         return;
     }
     let t = Transform::new("EPSG:4979", "EPSG:5773").unwrap();
-    // CoordinateOperation::normalizeForVisualization swaps the axes of EPSG:4979 and not those of a vertical CRS
-    assert_close(transform_point(&t, [2.35, 48.85, 100.0]), CS2CS_4979_5773);
+    // CoordinateOperation::normalizeForVisualization of PROJ 9.9.1 swaps a vertical CRS's pass-through axes with those of EPSG:4979
+    let [latitude, longitude, height] = CS2CS_4979_5773;
+    assert_close(
+        transform_point(&t, [2.35, 48.85, 100.0]),
+        [longitude, latitude, height],
+    );
 }
 
 #[test]
-fn transform_from_egm96_height_takes_the_operation_axis_order_as_proj_normalizes_it() {
+fn transform_from_egm96_height_takes_longitude_first_as_proj_normalizes_it() {
     if !register_proj_data_grids(&["us_nga_egm96_15.tif"]) {
         return;
     }
@@ -1092,11 +1096,11 @@ fn transform_from_egm96_height_takes_the_operation_axis_order_as_proj_normalizes
         ..CrsToCrsOptions::default()
     };
     let t = Transform::with_options("EPSG:5773", "EPSG:4979", no_ballpark).unwrap();
-    // projinfo -s EPSG:5773 -t EPSG:4979 -o PROJ starts the pipeline with axisswap +order=2,1
-    let [latitude, longitude, height] = CS2CS_5773_4979;
+    let [latitude, longitude, height] = CS2CS_4979_5773;
+    let [expected_latitude, expected_longitude, expected_height] = CS2CS_5773_4979;
     assert_close(
-        transform_point(&t, CS2CS_4979_5773),
-        [longitude, latitude, height],
+        transform_point(&t, [longitude, latitude, height]),
+        [expected_longitude, expected_latitude, expected_height],
     );
 }
 

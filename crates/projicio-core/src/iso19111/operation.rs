@@ -426,6 +426,16 @@ pub(crate) fn towgs84_parameters(
     }
 }
 
+impl Transformation {
+    pub(crate) fn towgs84_parameters(&self) -> Option<[f64; 7]> {
+        // proj's Transformation::getTOWGS84Parameters reads an InverseTransformation through createApproximateInverseIfPossible, and fails when there is none
+        if self.is_inverse_transformation {
+            return self.approximate_helmert()?.towgs84_parameters();
+        }
+        towgs84_parameters(&self.method, &self.parameter_values)
+    }
+}
+
 fn is_towgs84_method(code: i32) -> bool {
     matches!(
         code,

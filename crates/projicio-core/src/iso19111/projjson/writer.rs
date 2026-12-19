@@ -729,6 +729,7 @@ fn write_abridged_transformation(
     transformation: &Transformation,
     write_source_crs: bool,
 ) {
+    let transformation = transformation.as_written();
     f.object(
         Some("AbridgedTransformation"),
         !transformation.identifiers.is_empty(),
@@ -1206,6 +1207,7 @@ fn write_operation_method(f: &mut Formatter, method: &OperationMethod) {
 }
 
 fn write_transformation(f: &mut Formatter, transformation: &Transformation) {
+    let transformation = transformation.as_written();
     f.object(
         Some("Transformation"),
         !transformation.identifiers.is_empty(),

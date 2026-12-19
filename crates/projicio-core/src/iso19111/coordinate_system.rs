@@ -135,6 +135,11 @@ impl CoordinateSystemAxis {
         Self::new("Ellipsoidal height", "h", AxisDirection::Up, unit)
     }
 
+    pub(crate) fn engineering_up(unit: &UnitOfMeasure) -> Self {
+        // crs.cpp CRS::promoteTo3D names an engineering CRS's added axis Up, Z
+        Self::new("Up", "Z", AxisDirection::Up, unit)
+    }
+
     pub fn is_equivalent_to(&self, other: &Self) -> bool {
         // PROJ compares names and abbreviations only under its STRICT criterion
         self.direction == other.direction && self.unit.is_equivalent_to(&other.unit)

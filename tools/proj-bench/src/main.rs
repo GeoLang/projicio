@@ -1,10 +1,11 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::hint::black_box;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use projicio_core::horizontal_shift_grid::register_from_directory;
-use projicio_core::{Coord3d, Transform};
+use projicio_core::{Coord3d, CrsToCrsOptions, Transform};
 
 #[link(name = "proj")]
 unsafe extern "C" {
@@ -104,7 +105,7 @@ struct Pair {
 
 const NAD83_UTM_18N_ESRI_WKT: &str = r#"PROJCS["NAD_1983_UTM_Zone_18N",GEOGCS["GCS_North_American_1983",DATUM["D_North_American_1983",SPHEROID["GRS_1980",6378137.0,298.257222101]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",500000.0],PARAMETER["False_Northing",0.0],PARAMETER["Central_Meridian",-75.0],PARAMETER["Scale_Factor",0.9996],PARAMETER["Latitude_Of_Origin",0.0],UNIT["Meter",1.0]]"#;
 
-const PAIRS: [Pair; 4] = [
+const PAIRS: [Pair; 6] = [
     Pair {
         name: "helmert",
         from: "EPSG:4289",
@@ -131,6 +132,22 @@ const PAIRS: [Pair; 4] = [
         to: "EPSG:32618",
         x_range: (-78.0, -72.0),
         y_range: (35.0, 45.0),
+        grids: &[],
+    },
+    Pair {
+        name: "lcc",
+        from: "EPSG:4171",
+        to: "EPSG:2154",
+        x_range: (-5.0, 10.0),
+        y_range: (41.0, 52.0),
+        grids: &[],
+    },
+    Pair {
+        name: "mercator",
+        from: "EPSG:4326",
+        to: "EPSG:3395",
+        x_range: (-180.0, 180.0),
+        y_range: (-80.0, 80.0),
         grids: &[],
     },
     Pair {
@@ -192,8 +209,10 @@ fn projicio_run(pair: &Pair, points: &[Coord3d]) -> Run {
     let batch = median(
         (0..BATCH_RUNS)
             .map(|_| {
-                let (converted, elapsed) = timed(|| transform.convert_batch(black_box(points)));
-                output = converted.unwrap_or_else(|e| panic!("projicio {}: {e}", pair.name));
+                output = points.to_vec();
+                let (converted, elapsed) =
+                    timed(|| transform.convert_in_place(black_box(&mut output)));
+                converted.unwrap_or_else(|e| panic!("projicio {}: {e}", pair.name));
                 elapsed
             })
             .collect(),
@@ -204,6 +223,48 @@ fn projicio_run(pair: &Pair, points: &[Coord3d]) -> Run {
         batch,
         output: output.iter().map(|point| [point.x, point.y]).collect(),
     }
+}
+
+fn projicio_threads_batch(pair: &Pair, points: &[Coord3d], threads: NonZeroUsize) -> Duration {
+    let transform = Transform::new(pair.from, pair.to)
+        .unwrap_or_else(|e| panic!("projicio {}: {e}", pair.name));
+    median(
+        (0..BATCH_RUNS)
+            .map(|_| {
+                let mut output = points.to_vec();
+                let (converted, elapsed) = timed(|| {
+                    transform.convert_in_place_on_threads(black_box(&mut output), threads)
+                });
+                converted.unwrap_or_else(|e| panic!("projicio {}: {e}", pair.name));
+                elapsed
+            })
+            .collect(),
+    )
+}
+
+fn projicio_scalar_batch(pair: &Pair, points: &[Coord3d]) -> (Duration, Vec<[f64; 2]>) {
+    let options = CrsToCrsOptions {
+        simd_batches: false,
+        ..CrsToCrsOptions::default()
+    };
+    let transform = Transform::with_options(pair.from, pair.to, options)
+        .unwrap_or_else(|e| panic!("projicio {}: {e}", pair.name));
+    let mut output = Vec::new();
+    let batch = median(
+        (0..BATCH_RUNS)
+            .map(|_| {
+                output = points.to_vec();
+                let (converted, elapsed) =
+                    timed(|| transform.convert_in_place(black_box(&mut output)));
+                converted.unwrap_or_else(|e| panic!("projicio {}: {e}", pair.name));
+                elapsed
+            })
+            .collect(),
+    );
+    (
+        batch,
+        output.iter().map(|point| [point.x, point.y]).collect(),
+    )
 }
 
 fn proj_run(context: &ProjContext, pair: &Pair, points: &[Coord3d]) -> Run {
@@ -280,7 +341,7 @@ fn main() {
     let grid_directory = PathBuf::from(
         arguments
             .next()
-            .expect("usage: proj-bench <grid directory> [helmert|grid|projected|wkt]"),
+            .expect("usage: proj-bench <grid directory> [helmert|grid|projected|lcc|mercator|wkt]"),
     );
     let only = arguments.next();
     if let Some(name) = &only {
@@ -290,8 +351,9 @@ fn main() {
         );
     }
     let context = ProjContext::new();
+    let threads = std::thread::available_parallelism().expect("the number of usable cores");
     println!(
-        "{:<10} {:>12} {:>12} {:>12} {:>12} {:>10} {:>10} {:>12}",
+        "{:<10} {:>12} {:>12} {:>12} {:>12} {:>10} {:>10} {:>12} {:>14} {:>10} {:>12}",
         "pair",
         "first new",
         "first PROJ",
@@ -299,7 +361,10 @@ fn main() {
         "repeat PROJ",
         "ns/pt",
         "PROJ ns/pt",
-        "max diff"
+        "max diff",
+        format!("{threads} thr ns/pt"),
+        "scalar ns/pt",
+        "scalar diff",
     );
     for pair in PAIRS
         .iter()
@@ -312,17 +377,22 @@ fn main() {
         let points = lattice(pair);
         let projicio = projicio_run(pair, &points);
         let proj = proj_run(&context, pair, &points);
-        let nanoseconds_per_point = |run: &Run| run.batch.as_nanos() as f64 / points.len() as f64;
+        let on_threads = projicio_threads_batch(pair, &points, threads);
+        let (scalar_batch, scalar_output) = projicio_scalar_batch(pair, &points);
+        let nanoseconds_per_point = |batch: Duration| batch.as_nanos() as f64 / points.len() as f64;
         println!(
-            "{:<10} {:>12.3?} {:>12.3?} {:>12.3?} {:>12.3?} {:>10.1} {:>10.1} {:>12.3e}",
+            "{:<10} {:>12.3?} {:>12.3?} {:>12.3?} {:>12.3?} {:>10.1} {:>10.1} {:>12.3e} {:>14.1} {:>10.1} {:>12.3e}",
             pair.name,
             projicio.first_build,
             proj.first_build,
             projicio.repeat_build,
             proj.repeat_build,
-            nanoseconds_per_point(&projicio),
-            nanoseconds_per_point(&proj),
+            nanoseconds_per_point(projicio.batch),
+            nanoseconds_per_point(proj.batch),
             largest_difference(&projicio.output, &proj.output),
+            nanoseconds_per_point(on_threads),
+            nanoseconds_per_point(scalar_batch),
+            largest_difference(&scalar_output, &proj.output),
         );
     }
 }

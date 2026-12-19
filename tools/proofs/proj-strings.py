@@ -17,7 +17,7 @@ CANDIDATE_HEADER = re.compile(r"^(\S+), (.*?), ([0-9.]+ m|unknown accuracy), ")
 
 binary = sys.argv[1]
 PROOF = "proj-strings"
-# projicio's tools/proj-agreement/deliberate_differences.tsv lists the cases where projicio gives the right answer and PROJ 9.9.0 does not
+# projicio's tools/proj-agreement/deliberate_differences.tsv lists the cases where projicio gives the right answer and PROJ 9.9.1 does not
 with open(os.environ["PROJICIO_DELIBERATE_DIFFERENCES"]) as table:
     deliberate_differences = {case for proof, case, _ in (line.split("\t") for line in table.read().splitlines()[1:]) if proof == PROOF}
 PASSING_VERDICTS = ("identical", "both refused", "deliberate difference")

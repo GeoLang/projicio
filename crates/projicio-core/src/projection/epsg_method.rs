@@ -16,6 +16,7 @@ pub(crate) mod geodesic;
 mod krovak;
 mod labrd;
 mod laea;
+mod lane_math;
 mod lcc;
 pub(crate) mod math;
 mod merc;
@@ -30,7 +31,11 @@ mod sterea;
 pub(crate) mod tmerc;
 mod tmerczoned;
 
-use math::{adjlon, illegal_argument_value, outside_domain, prepare_angular_input};
+use fearless_simd::{Simd, f64x4, mask64x4, prelude::*};
+use math::{
+    adjlon, adjlon_lanes, illegal_argument_value, outside_domain, prepare_angular_input,
+    prepare_angular_input_lanes,
+};
 use tmerc::TransverseMercatorAlgorithm;
 
 const LATITUDE_OF_NATURAL_ORIGIN: u32 = 8801;
@@ -70,6 +75,10 @@ pub(crate) struct LambdaPhi {
 pub(crate) trait ClassicProjection {
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error>;
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error>;
+
+    fn lanes(&self) -> Option<ClassicLanes<'_>> {
+        None
+    }
 
     fn has_forward(&self) -> bool {
         // pipeline.cpp refuses a step whose fwd or inv the PROJ setup leaves unset, where the step runs in that direction
@@ -161,12 +170,11 @@ impl EpsgMethodProjection {
     }
 }
 
-impl Projection for EpsgMethodProjection {
-    fn forward(&self, geo: Geographic) -> Result<Coord, Error> {
-        let longitude = geo.lon.to_radians();
-        let prepared = prepare_angular_input(longitude, geo.lat.to_radians())?;
+impl EpsgMethodProjection {
+    pub(crate) fn forward_radians(&self, lp: LambdaPhi) -> Result<Coord, Error> {
+        let prepared = prepare_angular_input(lp.lambda, lp.phi)?;
         let lambda = if self.over {
-            longitude - self.lam0
+            lp.lambda - self.lam0
         } else {
             adjlon(prepared.lambda - self.lam0)
         };
@@ -180,7 +188,7 @@ impl Projection for EpsgMethodProjection {
         Ok(Coord::new(xy.x * self.a + self.x0, xy.y * self.a + self.y0))
     }
 
-    fn inverse(&self, coord: Coord) -> Result<Geographic, Error> {
+    pub(crate) fn inverse_radians(&self, coord: Coord) -> Result<LambdaPhi, Error> {
         // inv.cpp inv_prepare sets this error code for a HUGE_VAL coordinate
         if !(coord.x.is_finite() && coord.y.is_finite()) {
             return Err(outside_domain());
@@ -196,7 +204,130 @@ impl Projection for EpsgMethodProjection {
         } else {
             adjlon(lp.lambda + self.lam0)
         };
-        Ok(Geographic::new(lambda.to_degrees(), lp.phi.to_degrees()))
+        Ok(LambdaPhi {
+            lambda,
+            phi: lp.phi,
+        })
+    }
+}
+
+pub(crate) struct CoordLanes<S: Simd> {
+    pub(crate) x: f64x4<S>,
+    pub(crate) y: f64x4<S>,
+    pub(crate) valid: mask64x4<S>,
+}
+
+pub(crate) struct LambdaPhiLanes<S: Simd> {
+    pub(crate) lambda: f64x4<S>,
+    pub(crate) phi: f64x4<S>,
+    pub(crate) valid: mask64x4<S>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ClassicLanes<'a> {
+    TransverseMercator(&'a tmerc::PoderEngsager),
+    LambertConformalConic(&'a lcc::LambertConformalConic),
+    Mercator(&'a merc::Mercator),
+}
+
+impl ClassicLanes<'_> {
+    #[inline(always)]
+    fn forward<S: Simd>(self, simd: S, lambda: f64x4<S>, phi: f64x4<S>) -> CoordLanes<S> {
+        match self {
+            Self::TransverseMercator(exact) => exact.forward_lanes(simd, lambda, phi),
+            Self::LambertConformalConic(lcc) => lcc.forward_lanes(simd, lambda, phi),
+            Self::Mercator(merc) => merc.forward_lanes(simd, lambda, phi),
+        }
+    }
+
+    #[inline(always)]
+    fn inverse<S: Simd>(self, simd: S, x: f64x4<S>, y: f64x4<S>) -> LambdaPhiLanes<S> {
+        match self {
+            Self::TransverseMercator(exact) => exact.inverse_lanes(simd, x, y),
+            Self::LambertConformalConic(lcc) => lcc.inverse_lanes(simd, x, y),
+            Self::Mercator(merc) => merc.inverse_lanes(simd, x, y),
+        }
+    }
+}
+
+pub(crate) struct EpsgMethodLanes<'a> {
+    projection: &'a EpsgMethodProjection,
+    classic: ClassicLanes<'a>,
+}
+
+impl EpsgMethodProjection {
+    pub(crate) fn lanes(&self) -> Option<EpsgMethodLanes<'_>> {
+        Some(EpsgMethodLanes {
+            projection: self,
+            classic: self.classic.lanes()?,
+        })
+    }
+}
+
+impl EpsgMethodLanes<'_> {
+    #[inline(always)]
+    pub(crate) fn forward_radians<S: Simd>(
+        &self,
+        simd: S,
+        lambda: f64x4<S>,
+        phi: f64x4<S>,
+    ) -> CoordLanes<S> {
+        let projection = self.projection;
+        let prepared = prepare_angular_input_lanes(simd, lambda, phi);
+        let lambda = if projection.over {
+            lambda - projection.lam0
+        } else {
+            adjlon_lanes(prepared.lambda - projection.lam0)
+        };
+        let normalized = self.classic.forward(simd, lambda, prepared.phi);
+        let finite = normalized.x.is_finite() & normalized.y.is_finite();
+        CoordLanes {
+            x: normalized.x * projection.a + projection.x0,
+            y: normalized.y * projection.a + projection.y0,
+            valid: prepared.valid & normalized.valid & finite,
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn inverse_radians<S: Simd>(
+        &self,
+        simd: S,
+        x: f64x4<S>,
+        y: f64x4<S>,
+    ) -> LambdaPhiLanes<S> {
+        let projection = self.projection;
+        let ra = 1.0 / projection.a;
+        let normalized =
+            self.classic
+                .inverse(simd, (x - projection.x0) * ra, (y - projection.y0) * ra);
+        let finite = x.is_finite()
+            & y.is_finite()
+            & normalized.lambda.is_finite()
+            & normalized.phi.is_finite();
+        let lambda = normalized.lambda + projection.lam0;
+        LambdaPhiLanes {
+            lambda: if projection.over {
+                lambda
+            } else {
+                adjlon_lanes(lambda)
+            },
+            phi: normalized.phi,
+            valid: normalized.valid & finite,
+        }
+    }
+}
+
+impl Projection for EpsgMethodProjection {
+    fn forward(&self, geo: Geographic) -> Result<Coord, Error> {
+        self.forward_radians(LambdaPhi {
+            lambda: geo.lon.to_radians(),
+            phi: geo.lat.to_radians(),
+        })
+    }
+
+    fn inverse(&self, coord: Coord) -> Result<Geographic, Error> {
+        let lp = self.inverse_radians(coord)?;
+        Ok(Geographic::new(lp.lambda.to_degrees(), lp.phi.to_degrees()))
     }
 
     fn ellipsoid(&self) -> &Ellipsoid {

@@ -4,6 +4,31 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 2026-12-19: Ported from PROJ 9.9.1, with the EPSG Dataset v13.108 from its proj.db.
+- 2026-12-19: Breaking. Between a geographic 3D CRS and a vertical CRS, x and y are in the
+  geographic CRS's normalized order at both ends, so EPSG:4979 to EPSG:5773 takes and returns
+  longitude first, where it took and returned latitude first. An engineering CRS whose first axis
+  points north, such as EPSG:5801, has its first two axes swapped as a geographic CRS's are.
+- 2026-12-19: A BoundCRS or PROJJSON holding an inverse Helmert, such as EPSG:6990
+  `--boundcrs-to-wgs84`, writes the negated Helmert, where it wrote the forward parameters.
+- 2026-12-19: Krovak's inverse is right when the false easting and northing differ, and the
+  ellipsoidal Orthographic inverse is right with an azimuth or scale factor. The spherical
+  Transverse Mercator keeps its precision near the equator. Engineering CRSs with a registered
+  transformation to another CRS chain through it, as EPSG:11378 to EPSG:4277 does through
+  EPSG:11388 and EPSG:27700. WKT1 ESRI writes the spherical Lambert Azimuthal Equal Area methods
+  with ESRI's names.
+- 2026-12-19: `Transform::convert_in_place` converts a slice in place, and
+  `Transform::convert_in_place_on_threads` splits it over threads. The threaded one is not
+  compiled for `wasm32-unknown-unknown`.
+- 2026-12-19: The batch methods convert four points at a time with SIMD where the operation is a
+  single exact Transverse Mercator, Lambert Conic Conformal or Mercator conversion, in either
+  direction. The result is within 10 nm of `convert`'s. `CrsToCrsOptions::simd_batches`, on by
+  default, turns this off.
+- 2026-12-19: `UnitOfMeasure::year`, `metre_per_year`, `arc_second_per_year` and
+  `parts_per_million_per_year` give the EPSG units of those names.
+- 2026-12-19: A projected CRS with East and West axes, or North and South axes, is refused, as
+  PROJ's axisswap refuses it. Its conversions gave a wrong answer.
+
 ## [0.8.0] - 2026-12-17
 
 - 2026-12-17: geolang-geotiff-reader is at 0.3. `GeoKey`, `GeoKeyDirectory` and `GeoKeyValue`,

@@ -2,6 +2,9 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
+use fearless_simd::{Simd, f64x4, mask64x4, prelude::*};
+
+use super::lane_math::{asinh, atanh, sinh};
 use super::{EllipsoidConstants, LambdaPhi};
 use crate::{Coord, Error, ProjErrorCode};
 
@@ -190,8 +193,9 @@ pub(crate) fn msfn(sin_phi: f64, cos_phi: f64, es: f64) -> f64 {
     cos_phi / (1.0 - es * sin_phi * sin_phi).sqrt()
 }
 
+const SINHPSI2TANPHI_ITERATIONS: usize = 5;
+
 pub(crate) fn sinhpsi2tanphi(taup: f64, e: f64) -> Result<f64, Error> {
-    const ITERATIONS: usize = 5;
     let rooteps = f64::EPSILON.sqrt();
     let tol = rooteps / 10.0;
     let tmax = 2.0 / rooteps;
@@ -205,7 +209,7 @@ pub(crate) fn sinhpsi2tanphi(taup: f64, e: f64) -> Result<f64, Error> {
     if tau.is_nan() || tau.abs() >= tmax {
         return Ok(tau);
     }
-    for _ in 0..ITERATIONS {
+    for _ in 0..SINHPSI2TANPHI_ITERATIONS {
         let tau1 = (1.0 + tau * tau).sqrt();
         let sig = (e * (e * tau / tau1).atanh()).sinh();
         let taupa = (1.0 + sig * sig).sqrt() * tau - sig * tau1;
@@ -221,6 +225,51 @@ pub(crate) fn sinhpsi2tanphi(taup: f64, e: f64) -> Result<f64, Error> {
         code: ProjErrorCode::InvalidOpIllegalArgValue,
         reason: "latitude from isometric latitude did not converge".into(),
     })
+}
+
+pub(super) struct TanPhiLanes<S: Simd> {
+    pub(super) tan_phi: f64x4<S>,
+    pub(super) converged: mask64x4<S>,
+}
+
+#[inline(always)]
+pub(super) fn sinhpsi2tanphi_lanes<S: Simd>(simd: S, taup: f64x4<S>, e: f64) -> TanPhiLanes<S> {
+    let rooteps = f64::EPSILON.sqrt();
+    let tol = rooteps / 10.0;
+    let tmax = 2.0 / rooteps;
+    let e2m = 1.0 - e * e;
+    let stol = taup.abs().max(f64x4::splat(simd, 1.0)) * tol;
+    let mut tau = taup
+        .abs()
+        .simd_gt(70.0)
+        .select(taup * (e * e.atanh()).exp(), taup / e2m);
+    let mut converged = tau.is_nan() | tau.abs().simd_ge(tmax);
+    for _ in 0..SINHPSI2TANPHI_ITERATIONS {
+        if converged.all_true() {
+            break;
+        }
+        let tau1 = (tau * tau + 1.0).sqrt();
+        let sig = sinh(simd, atanh(simd, tau * e / tau1) * e);
+        let taupa = (sig * sig + 1.0).sqrt() * tau - sig * tau1;
+        let dtau =
+            (taup - taupa) * (tau * tau * e2m + 1.0) / (tau1 * e2m * (taupa * taupa + 1.0).sqrt());
+        tau = converged.select(tau, tau + dtau);
+        converged = converged | dtau.is_nan() | dtau.abs().simd_lt(stol);
+    }
+    TanPhiLanes {
+        tan_phi: tau,
+        converged,
+    }
+}
+
+#[inline(always)]
+pub(super) fn isometric_latitude_lanes<S: Simd>(
+    simd: S,
+    sin_phi: f64x4<S>,
+    cos_phi: f64x4<S>,
+    e: f64,
+) -> f64x4<S> {
+    asinh(simd, sin_phi / cos_phi) - atanh(simd, sin_phi * e) * e
 }
 
 pub(crate) fn phi2(ts0: f64, e: f64) -> Result<f64, Error> {
@@ -319,7 +368,40 @@ pub(crate) fn adjlon(longitude: f64) -> f64 {
     longitude - PI
 }
 
+#[inline(always)]
+pub(crate) fn adjlon_lanes<S: Simd>(longitude: f64x4<S>) -> f64x4<S> {
+    let shifted = longitude + PI;
+    let wrapped = shifted - (shifted / (2.0 * PI)).floor() * (2.0 * PI) - PI;
+    longitude
+        .abs()
+        .simd_lt(PI + 1e-12)
+        .select(longitude, wrapped)
+}
+
 const PJ_EPS_LAT: f64 = 1e-12;
+
+pub(crate) struct PreparedLanes<S: Simd> {
+    pub(crate) lambda: f64x4<S>,
+    pub(crate) phi: f64x4<S>,
+    pub(crate) valid: mask64x4<S>,
+}
+
+#[inline(always)]
+pub(crate) fn prepare_angular_input_lanes<S: Simd>(
+    simd: S,
+    lambda: f64x4<S>,
+    phi: f64x4<S>,
+) -> PreparedLanes<S> {
+    // NaN fails both comparisons, so a NaN lane is invalid as prepare_angular_input's is_nan checks make it
+    let valid = (phi.abs() - FRAC_PI_2).simd_le(PJ_EPS_LAT) & lambda.abs().simd_le(10.0);
+    PreparedLanes {
+        lambda: adjlon_lanes(lambda),
+        phi: phi
+            .max(f64x4::splat(simd, -FRAC_PI_2))
+            .min(f64x4::splat(simd, FRAC_PI_2)),
+        valid,
+    }
+}
 
 pub(crate) fn prepare_angular_input(lambda: f64, phi: f64) -> Result<LambdaPhi, Error> {
     // fwd.cpp's fwd_prepare runs these checks before every step that takes angular input

@@ -1,11 +1,17 @@
-use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
+use std::sync::Arc;
+
+use projicio_core::iso19111::authority_factory::{
+    create_coordinate_operation, create_coordinate_reference_system,
+};
 use projicio_core::iso19111::common::UnitOfMeasure;
 use projicio_core::iso19111::coordinate_system::AxisDirection;
 use projicio_core::iso19111::datum::{EllipsoidShape, GeodeticDatum, VerticalDatum};
 use projicio_core::iso19111::operation::ParameterValue;
 use projicio_core::iso19111::{
-    Criterion, Crs, DerivedGeodeticBaseCrs, GeodeticBaseCrs, ProjectedCrs, WktDialect, WktLayout,
+    BoundCrs, CoordinateOperation, Criterion, Crs, DerivedGeodeticBaseCrs, GeodeticBaseCrs,
+    ProjectedCrs, WktDialect, WktLayout,
 };
+use projicio_core::registry::OperationCode;
 use projicio_core::{Coord3d, Error, Transform};
 
 struct Fixture {
@@ -401,6 +407,45 @@ fn wkt1_towgs84_becomes_a_bound_crs_to_wgs84() {
     );
     let reread = parse_wkt("BOUNDCRS", TOWGS84_WKT2);
     assert!(reread.is_equivalent_to(&crs, Criterion::Equivalent));
+}
+
+#[test]
+fn bound_crs_by_an_inverse_helmert_writes_the_negated_helmert() {
+    let CoordinateOperation::Transformation(wgs84_to_ig05_12) =
+        create_coordinate_operation(OperationCode::Epsg(9189)).unwrap()
+    else {
+        panic!("EPSG:9189 is a transformation");
+    };
+    let source_crs = create_coordinate_reference_system(6990).unwrap();
+    let crs = Crs::Bound(BoundCrs {
+        name: source_crs.name().to_string(),
+        identifiers: Vec::new(),
+        remarks: String::new(),
+        domains: Vec::new(),
+        source_crs: Arc::new(source_crs),
+        target_crs: Arc::new(create_coordinate_reference_system(4326).unwrap()),
+        transformation: wgs84_to_ig05_12.inverse().unwrap(),
+    });
+    // projinfo EPSG:6990 --boundcrs-to-wgs84 -o WKT1_GDAL -q --single-line, with PROJ 9.9.1
+    let expected_wkt1 = r#"GEOGCS["IG05/12 Intermediate CRS",DATUM["IG05_12_Intermediate_Datum",SPHEROID["GRS 1980",6378137,298.257222101,AUTHORITY["EPSG","7019"]],TOWGS84[23.772,17.49,17.859,-0.3132,-1.85274,1.67299,-5.4262],AUTHORITY["EPSG","1144"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","6990"]]"#;
+    assert_eq!(
+        written(
+            "EPSG:6990",
+            &crs,
+            WktDialect::Wkt1Gdal,
+            WktLayout::SingleLine
+        ),
+        expected_wkt1
+    );
+    // projinfo EPSG:6990 --boundcrs-to-wgs84 -o WKT2_2019 -q --single-line, with PROJ 9.9.1
+    let expected_abridged_transformation = r#"ABRIDGEDTRANSFORMATION["Inverse of WGS 84 to IG05/12 Intermediate CRS (approx. inversion)",METHOD["Coordinate Frame rotation (geog2D domain)",ID["EPSG",9607]],PARAMETER["X-axis translation",23.772,ID["EPSG",8605]],PARAMETER["Y-axis translation",17.49,ID["EPSG",8606]],PARAMETER["Z-axis translation",17.859,ID["EPSG",8607]],PARAMETER["X-axis rotation",0.3132,ID["EPSG",8608]],PARAMETER["Y-axis rotation",1.85274,ID["EPSG",8609]],PARAMETER["Z-axis rotation",-1.67299,ID["EPSG",8610]],PARAMETER["Scale difference",0.9999945738,ID["EPSG",8611]],"#;
+    let wkt2 = written(
+        "EPSG:6990",
+        &crs,
+        WktDialect::Wkt2_2019,
+        WktLayout::SingleLine,
+    );
+    assert!(wkt2.contains(expected_abridged_transformation), "{wkt2}");
 }
 
 fn mgi_with_towgs84(parameters: &str) -> String {

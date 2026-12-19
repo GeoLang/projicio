@@ -6,7 +6,12 @@ use super::math::{
     AUXILIARY_ORDER, AuxiliaryLatitude, MeridianDistance, auxiliary_coefficients,
     auxiliary_convert, auxiliary_convert_with_sine, outside_domain, rectifying_radius,
 };
-use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
+use fearless_simd::{Simd, f64x4, prelude::*};
+
+use super::lane_math::{SIN_COS_ARGUMENT_LIMIT, asinh, atan2, exp, sin_cos, sinh};
+use super::{
+    ClassicLanes, ClassicProjection, CoordLanes, EllipsoidConstants, LambdaPhi, LambdaPhiLanes,
+};
 use crate::hypot::hypot;
 use crate::{Coord, Error};
 
@@ -54,7 +59,6 @@ pub(crate) struct PoderEngsager {
 
 pub(crate) struct Spherical {
     esp: f64,
-    ml0: f64,
     phi0: f64,
 }
 
@@ -66,11 +70,7 @@ impl TransverseMercator {
         algorithm: TransverseMercatorAlgorithm,
     ) -> Self {
         if shape.es == 0.0 {
-            return Self::Spherical(Spherical {
-                esp: k0,
-                ml0: 0.5 * k0,
-                phi0,
-            });
+            return Self::Spherical(Spherical { esp: k0, phi0 });
         }
         // tmerc.cpp getAlgoFromParams runs auto as poder_engsager here, where its switch between the two was never worked out
         let outside_auto_criterion = shape.es > 0.1 || phi0 != 0.0 || (k0 - 1.0).abs() > 0.01;
@@ -96,6 +96,13 @@ impl TransverseMercator {
 }
 
 impl ClassicProjection for TransverseMercator {
+    fn lanes(&self) -> Option<ClassicLanes<'_>> {
+        match self {
+            Self::PoderEngsager(exact) => Some(ClassicLanes::TransverseMercator(exact)),
+            Self::EvendenSnyder(_) | Self::Auto { .. } | Self::Spherical(_) => None,
+        }
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         match self {
             Self::PoderEngsager(exact) => exact.forward(lp),
@@ -376,56 +383,153 @@ impl PoderEngsager {
     }
 }
 
+#[inline(always)]
+fn clenshaw_lanes<S: Simd>(simd: S, sin_zeta: f64x4<S>, cos_zeta: f64x4<S>, f: &[f64]) -> f64x4<S> {
+    let x = (cos_zeta - sin_zeta) * 2.0 * (cos_zeta + sin_zeta);
+    let (mut u0, mut u1) = (f64x4::splat(simd, 0.0), f64x4::splat(simd, 0.0));
+    for &coefficient in f.iter().rev() {
+        let t = x * u0 - u1 + coefficient;
+        u1 = u0;
+        u0 = t;
+    }
+    sin_zeta * 2.0 * cos_zeta * u0
+}
+
+#[inline(always)]
+fn clen_s_lanes<S: Simd>(
+    simd: S,
+    a: &[f64],
+    sin_arg_r: f64x4<S>,
+    cos_arg_r: f64x4<S>,
+    sinh_arg_i: f64x4<S>,
+    cosh_arg_i: f64x4<S>,
+) -> [f64x4<S>; 2] {
+    let r = cos_arg_r * 2.0 * cosh_arg_i;
+    let i = sin_arg_r * -2.0 * sinh_arg_i;
+    let zero = f64x4::splat(simd, 0.0);
+    let (mut hr1, mut hi1, mut hi) = (zero, zero, zero);
+    let mut coefficients = a.iter().rev();
+    let mut hr = f64x4::splat(simd, *coefficients.next().expect("series has coefficients"));
+    for &coefficient in coefficients {
+        let hr2 = hr1;
+        let hi2 = hi1;
+        hr1 = hr;
+        hi1 = hi;
+        hr = -hr2 + r * hr1 - i * hi1 + coefficient;
+        hi = -hi2 + i * hr1 + r * hi1;
+    }
+    let r = sin_arg_r * cosh_arg_i;
+    let i = cos_arg_r * sinh_arg_i;
+    [r * hr - i * hi, r * hi + i * hr]
+}
+
+impl PoderEngsager {
+    #[inline(always)]
+    pub(crate) fn forward_lanes<S: Simd>(
+        &self,
+        simd: S,
+        lambda: f64x4<S>,
+        phi: f64x4<S>,
+    ) -> CoordLanes<S> {
+        let (sin_phi, cos_phi) = sin_cos(phi);
+        let cn = phi + clenshaw_lanes(simd, sin_phi, cos_phi, &self.cbg);
+        let (sin_cn, cos_cn) = sin_cos(cn);
+        let (sin_ce, cos_ce) = sin_cos(lambda);
+
+        let cos_cn_cos_ce = cos_cn * cos_ce;
+        let cn = atan2(simd, sin_cn, cos_cn_cos_ce);
+
+        let inv_denom_tan_ce = 1.0 / (sin_cn * sin_cn + cos_cn_cos_ce * cos_cn_cos_ce).sqrt();
+        let tan_ce = sin_ce * cos_cn * inv_denom_tan_ce;
+
+        let ce = asinh(simd, tan_ce);
+
+        let two_inv_denom_tan_ce = inv_denom_tan_ce * 2.0;
+        let two_inv_denom_tan_ce_square = two_inv_denom_tan_ce * inv_denom_tan_ce;
+        let tmp_r = cos_cn_cos_ce * two_inv_denom_tan_ce_square;
+        let sin_arg_r = sin_cn * tmp_r;
+        let cos_arg_r = cos_cn_cos_ce * tmp_r - 1.0;
+
+        let sinh_arg_i = tan_ce * two_inv_denom_tan_ce;
+        let cosh_arg_i = two_inv_denom_tan_ce_square - 1.0;
+
+        let [real, imaginary] = clen_s_lanes(
+            simd, &self.gtu, sin_arg_r, cos_arg_r, sinh_arg_i, cosh_arg_i,
+        );
+        let cn = cn + real;
+        let ce = ce + imaginary;
+        CoordLanes {
+            x: ce * self.qn,
+            y: cn * self.qn + self.zb,
+            valid: ce.abs().simd_le(MAX_NORMALIZED_EASTING),
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn inverse_lanes<S: Simd>(
+        &self,
+        simd: S,
+        x: f64x4<S>,
+        y: f64x4<S>,
+    ) -> LambdaPhiLanes<S> {
+        let cn = (y - self.zb) / self.qn;
+        let ce = x / self.qn;
+        let within_domain = ce.abs().simd_le(MAX_NORMALIZED_EASTING)
+            & (cn * 2.0).abs().simd_lt(SIN_COS_ARGUMENT_LIMIT);
+        let (sin_arg_r, cos_arg_r) = sin_cos(cn * 2.0);
+
+        let exp_2_ce = exp(simd, ce * 2.0);
+        let half_inv_exp_2_ce = 0.5 / exp_2_ce;
+        let sinh_arg_i = exp_2_ce * 0.5 - half_inv_exp_2_ce;
+        let cosh_arg_i = exp_2_ce * 0.5 + half_inv_exp_2_ce;
+
+        let [real, imaginary] = clen_s_lanes(
+            simd, &self.utg, sin_arg_r, cos_arg_r, sinh_arg_i, cosh_arg_i,
+        );
+        let cn = cn + real;
+        let ce = ce + imaginary;
+
+        let (sin_cn, cos_cn) = sin_cos(cn);
+        let sinh_ce = sinh(simd, ce);
+        let lambda = atan2(simd, sinh_ce, cos_cn);
+        let modulus_ce = (sinh_ce * sinh_ce + cos_cn * cos_cn).sqrt();
+        let rr = (sin_cn * sin_cn + modulus_ce * modulus_ce).sqrt();
+        let cn = atan2(simd, sin_cn, modulus_ce);
+        LambdaPhiLanes {
+            lambda,
+            phi: cn + clenshaw_lanes(simd, sin_cn / rr, modulus_ce / rr, &self.cgb),
+            valid: within_domain,
+        }
+    }
+}
+
 impl Spherical {
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let cosphi = lp.phi.cos();
-        let mut b = cosphi * lp.lambda.sin();
+        let b = cosphi * lp.lambda.sin();
         if (b.abs() - 1.0).abs() <= EPS10 {
             return Err(outside_domain());
         }
 
-        let x = self.ml0 * ((1.0 + b) / (1.0 - b)).ln();
-        let mut y;
-        if cosphi == 1.0 {
-            y = if lp.lambda < -FRAC_PI_2 || lp.lambda > FRAC_PI_2 {
-                std::f64::consts::PI
-            } else {
-                0.0
-            };
-        } else {
-            y = cosphi * lp.lambda.cos() / (1.0 - b * b).sqrt();
-            b = y.abs();
-            if b >= 1.0 {
-                if (b - 1.0) > EPS10 {
-                    return Err(outside_domain());
-                }
-                y = 0.0;
-            } else {
-                y = y.acos();
-            }
-        }
-
-        if lp.phi < 0.0 {
-            y = -y;
-        }
-        y = self.esp * (y - self.phi0);
-        Ok(Coord::new(x, y))
+        // asinh of this ratio is atanh(b), which loses precision as |b| nears 1
+        let x = self.esp * (lp.lambda.sin() / hypot(lp.phi.tan(), lp.lambda.cos())).asinh();
+        // acos(cosphi * cos(lambda) / sqrt(1 - b * b)) gives the same angle but loses precision near the equator
+        let y = lp.phi.sin().atan2(cosphi * lp.lambda.cos());
+        Ok(Coord::new(x, self.esp * (y - self.phi0)))
     }
 
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
-        let mut h = (xy.x / self.esp).exp();
-        if h == 0.0 {
+        let g = (xy.x / self.esp).sinh();
+        if g.is_infinite() {
             return Err(outside_domain());
         }
-        let g = 0.5 * (h - 1.0 / h);
         let d = self.phi0 + xy.y / self.esp;
-        h = d.cos();
-        let phi = ((1.0 - h * h) / (1.0 + g * g)).sqrt().asin().copysign(d);
-        let lambda = if g != 0.0 || h != 0.0 {
-            g.atan2(h)
-        } else {
-            0.0
-        };
-        Ok(LambdaPhi { lambda, phi })
+        let cos_d = d.cos();
+        // asin(sqrt((1 - cos_d^2) / (1 + g^2))) gives the same angle but loses precision near the equator
+        let phi = d.sin().atan2(hypot(g, cos_d));
+        Ok(LambdaPhi {
+            lambda: g.atan2(cos_d),
+            phi,
+        })
     }
 }

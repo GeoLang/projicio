@@ -110,9 +110,8 @@ impl Orthographic {
         ))
     }
 
-    fn s_inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
-        let mut x = (self.cosalpha * xy.x + self.sinalpha * xy.y) / self.k0;
-        let mut y = (-self.sinalpha * xy.x + self.cosalpha * xy.y) / self.k0;
+    fn s_inverse_unrotated(&self, xy: Coord) -> Result<LambdaPhi, Error> {
+        let Coord { mut x, mut y } = xy;
 
         let rh = hypot(x, y);
         let mut sinc = rh;
@@ -250,8 +249,7 @@ impl Orthographic {
         if square(x) + square(xy_recentered.y) > 1.0 + 1e-11 {
             return Err(outside_domain());
         }
-        // ortho.cpp seeds Newton with the spherical inverse, which rotates and scales its input a second time
-        let mut lp = self.s_inverse(xy_recentered)?;
+        let mut lp = self.s_inverse_unrotated(xy_recentered)?;
         for _ in 0..20 {
             let cosphi = lp.phi.cos();
             let sinphi = lp.phi.sin();
@@ -300,7 +298,10 @@ impl ClassicProjection for Orthographic {
     fn inverse(&self, xy: Coord) -> Result<LambdaPhi, Error> {
         match &self.ellipsoidal {
             Some(ellipsoidal) => self.e_inverse(ellipsoidal, xy),
-            None => self.s_inverse(xy),
+            None => self.s_inverse_unrotated(Coord::new(
+                (self.cosalpha * xy.x + self.sinalpha * xy.y) / self.k0,
+                (-self.sinalpha * xy.x + self.cosalpha * xy.y) / self.k0,
+            )),
         }
     }
 }

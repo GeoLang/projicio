@@ -303,7 +303,7 @@
     },
     {
       "type": "Transformation",
-      "name": "Inverse of ED50 to WGS 84 (18)",
+      "name": "Inverse of ED50 to WGS 84 (18) (approx. inversion)",
       "source_crs": {
         "type": "GeographicCRS",
         "name": "WGS 84",
@@ -435,16 +435,16 @@
         }
       },
       "method": {
-        "name": "Inverse of Position Vector transformation (geog2D domain)",
+        "name": "Position Vector transformation (geog2D domain)",
         "id": {
-          "authority": "INVERSE(EPSG)",
+          "authority": "EPSG",
           "code": 9606
         }
       },
       "parameters": [
         {
           "name": "X-axis translation",
-          "value": -89.5,
+          "value": 89.5,
           "unit": "metre",
           "id": {
             "authority": "EPSG",
@@ -453,7 +453,7 @@
         },
         {
           "name": "Y-axis translation",
-          "value": -93.8,
+          "value": 93.8,
           "unit": "metre",
           "id": {
             "authority": "EPSG",
@@ -462,7 +462,7 @@
         },
         {
           "name": "Z-axis translation",
-          "value": -123.1,
+          "value": 123.1,
           "unit": "metre",
           "id": {
             "authority": "EPSG",
@@ -497,7 +497,7 @@
         },
         {
           "name": "Z-axis rotation",
-          "value": -0.156,
+          "value": 0.156,
           "unit": {
             "type": "AngularUnit",
             "name": "arc-second",
@@ -510,7 +510,7 @@
         },
         {
           "name": "Scale difference",
-          "value": 1.2,
+          "value": -1.2,
           "unit": {
             "type": "ScaleUnit",
             "name": "parts per million",

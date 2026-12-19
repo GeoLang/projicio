@@ -964,6 +964,10 @@ impl Crs {
         }
     }
 
+    pub(crate) fn is_engineering(&self) -> bool {
+        matches!(self, Self::Engineering(_) | Self::DerivedEngineering(_))
+    }
+
     pub fn identifiers(&self) -> &[Identifier] {
         match self {
             Self::Geographic(crs) => &crs.identifiers,

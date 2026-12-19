@@ -9,7 +9,7 @@ log_directory=$(realpath -m "$5")
 mkdir -p "$log_directory"
 examples=$release/examples
 db=$prefix/share/proj/proj.db
-# gdal 3.12.4 links libproj.so.25, the soname PROJ 9.9.0 also has, so LD_LIBRARY_PATH makes the gdal proofs run this PROJ
+# gdal 3.12.4 links libproj.so.25, the soname PROJ 9.9.1 also has, so LD_LIBRARY_PATH makes the gdal proofs run this PROJ
 export PATH=$prefix/bin:$PATH LD_LIBRARY_PATH=$prefix/lib64:$prefix/lib PROJ_DATA=$prefix/share/proj:$grids
 export PROJICIO_DELIBERATE_DIFFERENCES=$proofs/../proj-agreement/deliberate_differences.tsv
 run() {

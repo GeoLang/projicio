@@ -1,5 +1,6 @@
 // adapted from PROJ src/iso19111/operation/coordinateoperation.cpp, concatenatedoperation.cpp, singleoperation.cpp, transformation.cpp, conversion.cpp and oputils.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::common::{Measure, ObjectDomain, UnitOfMeasure, epsg_code};
@@ -19,8 +20,8 @@ use super::method_and_parameter_codes::{
     PARAMETER_UNIT_CONVERSION_SCALAR, PARAMETER_VERTICAL_OFFSET,
 };
 use super::operation::{
-    Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
-    Transformation, single_operations_are_equivalent,
+    Conversion, HelmertMethodKind, OperationMethod, OperationParameter, OperationParameterValue,
+    ParameterValue, Transformation, helmert_method_kind, single_operations_are_equivalent,
 };
 use super::proj_pipeline::{self, inverted_pipeline_text};
 use crate::Error;
@@ -920,6 +921,128 @@ impl Transformation {
         };
         Ok(inverse)
     }
+
+    pub(crate) fn as_written(&self) -> Cow<'_, Self> {
+        // proj's InverseTransformation export writes the helmert of createApproximateInverseIfPossible when there is one
+        self.approximate_helmert()
+            .map_or(Cow::Borrowed(self), Cow::Owned)
+    }
+
+    pub(crate) fn approximate_helmert(&self) -> Option<Transformation> {
+        // proj's createApproximateInverseIfPossible, applied to the forward of an InverseTransformation
+        if !self.is_inverse_transformation {
+            return None;
+        }
+        let method = inverse_method(&self.method);
+        let method_code = epsg_code(&method.identifiers);
+        let parameter_count = self.parameter_values.len();
+        let time_dependent = contains_ignoring_case(&method.name, "time dependent")
+            || contains_ignoring_case(&method.name, "time-dependent");
+        let seven_parameters = matches!(
+            helmert_method_kind(&method, parameter_count),
+            Some(HelmertMethodKind::CoordinateFrame | HelmertMethodKind::PositionVector)
+        ) && !time_dependent;
+        let named_helmert = contains_ignoring_case(&method.name, "Coordinate Frame")
+            || contains_ignoring_case(&method.name, "Position Vector");
+        // epsg methods 1053 to 1058 are the time-dependent position vector and coordinate frame methods
+        let fifteen_parameters = (parameter_count == 15 && named_helmert && time_dependent)
+            || (1053..=1058).contains(&method_code);
+        if !seven_parameters && !fifteen_parameters {
+            return None;
+        }
+        // proj's parameterValueNumeric reads a missing parameter as 0
+        let value_in = |code: i32, unit: &UnitOfMeasure| {
+            parameter_measure(&self.parameter_values, code)
+                .map_or(0.0, |measure| measure.convert_to_unit(unit))
+        };
+        let measured = |code: i32, value: f64, unit: UnitOfMeasure| OperationParameterValue {
+            parameter: epsg_parameter(code),
+            value: ParameterValue::Measure(Measure::new(value, unit)),
+        };
+        let metre = UnitOfMeasure::metre();
+        let arc_second = UnitOfMeasure::arc_second();
+        let mut negated_units = vec![
+            (PARAMETER_X_AXIS_TRANSLATION, metre.clone()),
+            (PARAMETER_Y_AXIS_TRANSLATION, metre.clone()),
+            (PARAMETER_Z_AXIS_TRANSLATION, metre),
+            (PARAMETER_X_AXIS_ROTATION, arc_second.clone()),
+            (PARAMETER_Y_AXIS_ROTATION, arc_second.clone()),
+            (PARAMETER_Z_AXIS_ROTATION, arc_second),
+            (
+                PARAMETER_SCALE_DIFFERENCE,
+                UnitOfMeasure::parts_per_million(),
+            ),
+        ];
+        if fifteen_parameters {
+            let metre_per_year = UnitOfMeasure::metre_per_year();
+            let arc_second_per_year = UnitOfMeasure::arc_second_per_year();
+            let parts_per_million_per_year = UnitOfMeasure::parts_per_million_per_year();
+            negated_units.extend([
+                (PARAMETER_RATE_X_AXIS_TRANSLATION, metre_per_year.clone()),
+                (PARAMETER_RATE_Y_AXIS_TRANSLATION, metre_per_year.clone()),
+                (PARAMETER_RATE_Z_AXIS_TRANSLATION, metre_per_year),
+                (PARAMETER_RATE_X_AXIS_ROTATION, arc_second_per_year.clone()),
+                (PARAMETER_RATE_Y_AXIS_ROTATION, arc_second_per_year.clone()),
+                (PARAMETER_RATE_Z_AXIS_ROTATION, arc_second_per_year),
+                (PARAMETER_RATE_SCALE_DIFFERENCE, parts_per_million_per_year),
+            ]);
+        }
+        let mut parameter_values: Vec<OperationParameterValue> = negated_units
+            .into_iter()
+            .map(|(code, unit)| measured(code, negate(value_in(code, &unit)), unit))
+            .collect();
+        if fifteen_parameters {
+            let year = UnitOfMeasure::year();
+            parameter_values.push(measured(
+                PARAMETER_REFERENCE_EPOCH,
+                value_in(PARAMETER_REFERENCE_EPOCH, &year),
+                year,
+            ));
+        }
+        let exact = [
+            PARAMETER_X_AXIS_ROTATION,
+            PARAMETER_Y_AXIS_ROTATION,
+            PARAMETER_Z_AXIS_ROTATION,
+            PARAMETER_SCALE_DIFFERENCE,
+            PARAMETER_RATE_X_AXIS_ROTATION,
+            PARAMETER_RATE_Y_AXIS_ROTATION,
+            PARAMETER_RATE_Z_AXIS_ROTATION,
+            PARAMETER_RATE_SCALE_DIFFERENCE,
+        ]
+        .into_iter()
+        .all(|code| {
+            parameter_measure(&self.parameter_values, code)
+                .is_none_or(|measure| measure.value == 0.0)
+        });
+        let name = if exact {
+            self.name.clone()
+        } else {
+            format!("{} (approx. inversion)", self.name)
+        };
+        let method_identifiers = if method_code == 0 {
+            Vec::new()
+        } else {
+            vec![Identifier::new("EPSG", &method_code.to_string())]
+        };
+        Some(Transformation {
+            name,
+            identifiers: self.identifiers.clone(),
+            remarks: self.remarks.clone(),
+            domains: self.domains.clone(),
+            source_crs: self.source_crs.clone(),
+            target_crs: self.target_crs.clone(),
+            interpolation_crs: None,
+            method: OperationMethod {
+                name: method.name,
+                approximate_transverse_mercator: false,
+                identifiers: method_identifiers,
+            },
+            parameter_values,
+            accuracies: self.accuracies.clone(),
+            is_inverse_transformation: false,
+            operation_version: None,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -1034,13 +1157,39 @@ mod tests {
         else {
             panic!("EPSG:9189 is a transformation");
         };
-        let inverse = CoordinateOperation::Transformation(forward.inverse().unwrap());
-        let read_back =
-            CoordinateOperation::from_projjson(&inverse.to_projjson().unwrap()).unwrap();
+        let inverse_transformation = forward.inverse().unwrap();
+        let plain = CoordinateOperation::Transformation(Transformation {
+            is_inverse_transformation: false,
+            ..inverse_transformation.clone()
+        });
+        let inverse = CoordinateOperation::Transformation(inverse_transformation);
         // InverseCoordinateOperation::_isEquivalentTo is false against a plain Transformation, which compares only methods and values
-        assert!(!inverse.is_equivalent_to(&read_back));
-        assert!(read_back.is_equivalent_to(&inverse));
+        assert!(!inverse.is_equivalent_to(&plain));
+        assert!(plain.is_equivalent_to(&inverse));
         let other_inverse = CoordinateOperation::Transformation(forward.inverse().unwrap());
         assert!(inverse.is_equivalent_to(&other_inverse));
+    }
+
+    #[test]
+    fn inverse_of_a_time_dependent_helmert_writes_its_negated_parameters_in_proj_units() {
+        let CoordinateOperation::Transformation(forward) =
+            create_coordinate_operation(OperationCode::Epsg(6276)).unwrap()
+        else {
+            panic!("EPSG:6276 is a transformation");
+        };
+        let inverse = CoordinateOperation::Transformation(forward.inverse().unwrap());
+        let written: serde_json::Value =
+            serde_json::from_str(&inverse.to_projjson().unwrap()).unwrap();
+        let written_fields: serde_json::Map<String, serde_json::Value> =
+            ["name", "method", "parameters", "id"]
+                .into_iter()
+                .map(|key| (key.to_string(), written[key].clone()))
+                .collect();
+        // projinfo -s EPSG:4938 -t EPSG:5332 -o PROJJSON --spatial-test intersects -q, the name, method, parameters and id of the first operation, with PROJ 9.9.1
+        let expected = r#"{"name":"Inverse of ITRF2008 to GDA94 (1) (approx. inversion)","method":{"name":"Time-dependent Coordinate Frame rotation (geocen)","id":{"authority":"EPSG","code":1056}},"parameters":[{"name":"X-axis translation","value":0.08468,"unit":"metre","id":{"authority":"EPSG","code":8605}},{"name":"Y-axis translation","value":0.01942,"unit":"metre","id":{"authority":"EPSG","code":8606}},{"name":"Z-axis translation","value":-0.03201,"unit":"metre","id":{"authority":"EPSG","code":8607}},{"name":"X-axis rotation","value":0.0004254,"unit":{"type":"AngularUnit","name":"arc-second","conversion_factor":4.84813681109536e-06},"id":{"authority":"EPSG","code":8608}},{"name":"Y-axis rotation","value":-0.0022578,"unit":{"type":"AngularUnit","name":"arc-second","conversion_factor":4.84813681109536e-06},"id":{"authority":"EPSG","code":8609}},{"name":"Z-axis rotation","value":-0.0024015,"unit":{"type":"AngularUnit","name":"arc-second","conversion_factor":4.84813681109536e-06},"id":{"authority":"EPSG","code":8610}},{"name":"Scale difference","value":-0.00971,"unit":{"type":"ScaleUnit","name":"parts per million","conversion_factor":1e-06},"id":{"authority":"EPSG","code":8611}},{"name":"Rate of change of X-axis translation","value":-0.00142,"unit":{"type":"LinearUnit","name":"metres per year","conversion_factor":3.16887651727315e-08},"id":{"authority":"EPSG","code":1040}},{"name":"Rate of change of Y-axis translation","value":-0.00134,"unit":{"type":"LinearUnit","name":"metres per year","conversion_factor":3.16887651727315e-08},"id":{"authority":"EPSG","code":1041}},{"name":"Rate of change of Z-axis translation","value":-0.0009,"unit":{"type":"LinearUnit","name":"metres per year","conversion_factor":3.16887651727315e-08},"id":{"authority":"EPSG","code":1042}},{"name":"Rate of change of X-axis rotation","value":-0.0015461,"unit":{"type":"AngularUnit","name":"arc-seconds per year","conversion_factor":1.53631468932076e-13},"id":{"authority":"EPSG","code":1043}},{"name":"Rate of change of Y-axis rotation","value":-0.001182,"unit":{"type":"AngularUnit","name":"arc-seconds per year","conversion_factor":1.53631468932076e-13},"id":{"authority":"EPSG","code":1044}},{"name":"Rate of change of Z-axis rotation","value":-0.0011551,"unit":{"type":"AngularUnit","name":"arc-seconds per year","conversion_factor":1.53631468932076e-13},"id":{"authority":"EPSG","code":1045}},{"name":"Rate of change of Scale difference","value":-0.000109,"unit":{"type":"ScaleUnit","name":"parts per million per year","conversion_factor":3.16887651727315e-14},"id":{"authority":"EPSG","code":1046}},{"name":"Parameter reference epoch","value":1994,"unit":{"type":"TimeUnit","name":"year","conversion_factor":31556925.445},"id":{"authority":"EPSG","code":1047}}],"id":{"authority":"INVERSE(EPSG)","code":6276}}"#;
+        assert_eq!(
+            serde_json::Value::Object(written_fields),
+            serde_json::from_str::<serde_json::Value>(expected).unwrap()
+        );
     }
 }

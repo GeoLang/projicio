@@ -14,13 +14,12 @@ struct Cli {
 
 #[derive(clap::Subcommand)]
 enum Commands {
-    /// Transform a coordinate between two CRSs, with PROJ 9.9.0's choice of operation.
+    /// Transform a coordinate between two CRSs, with PROJ 9.9.1's choice of operation.
     /// Each CRS is an EPSG code, WKT, PROJJSON, or a legacy PROJ string starting with +.
     /// A CRS whose first axis points north takes and prints longitude then latitude, or
     /// easting then northing. Other CRSs keep their own axis order. A vertical CRS takes and
-    /// prints x and y in the order of the operation that runs, so a vertical target reached
-    /// from EPSG:4979 prints latitude first. Prints three values, the height last, as cs2cs
-    /// does.
+    /// prints x and y in the order of the other CRS. Prints three values, the height last,
+    /// as cs2cs does.
     Transform {
         /// Source CRS
         #[arg(long)]
@@ -84,6 +83,7 @@ fn main() {
         allow_ballpark: !no_ballpark,
         only_best,
         proj4_init_rules,
+        ..projicio_core::CrsToCrsOptions::default()
     };
     let result = projicio_core::Transform::with_options(&from, &to, options)
         .and_then(|transform| transform.convert(projicio_core::Coord3d::new(x, y, z)));

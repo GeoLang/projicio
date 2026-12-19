@@ -723,8 +723,8 @@ fn esri_projected_crs_named_unknown_is_found_through_its_text_definition_as_proj
 #[test]
 fn ellipsoid_alone_finds_the_geodetic_crs_of_every_authority_in_proj_db_order() {
     for (proj_string, name, count) in [
-        ("+proj=longlat +ellps=GRS80 +type=crs", "longlat_grs80", 287),
-        ("+proj=geocent +ellps=GRS80 +type=crs", "geocent_grs80", 218),
+        ("+proj=longlat +ellps=GRS80 +type=crs", "longlat_grs80", 295),
+        ("+proj=geocent +ellps=GRS80 +type=crs", "geocent_grs80", 226),
     ] {
         let crs = Crs::from_proj_string(proj_string).unwrap();
         let matches = identified_in_any_authority(name, &crs);

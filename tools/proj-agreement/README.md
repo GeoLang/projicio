@@ -47,13 +47,13 @@ The answer is `error <reason>` or as many values as coordinates came in. `from` 
 
 PROJ refuses a point when cs2cs exits non-zero, which happens when PROJ builds no operation for the pair, or prints `*` or `inf` for it. projicio refuses a point with an `error` line.
 
-cs2cs 9.9.0 refuses a vertical source or target CRS outright when PROJ has more than one candidate operation for the pair, so many cases touching a vertical CRS pass only when projicio refuses too. An operation case measures the operation cs2cs picks between the two CRSs, which is not always the operation under test. A point motion operation has the same source and target CRS, and with one epoch cs2cs answers the input unchanged.
+cs2cs 9.9.1 refuses a vertical source or target CRS outright when PROJ has more than one candidate operation for the pair, so many cases touching a vertical CRS pass only when projicio refuses too. An operation case measures the operation cs2cs picks between the two CRSs, which is not always the operation under test. A point motion operation has the same source and target CRS, and with one epoch cs2cs answers the input unchanged.
 
 ## Known divergences
 
-`known_divergences.tsv` lists cases where a PROJ 9.9.0 defect makes cs2cs refuse or run another operation and projicio answers, each with the failure it shows, the error cs2cs prints or the operation it runs, and the defect behind it. Such a case counts neither as passing nor as failing: `summary.txt` leaves it out of each share and lists it on its own line with its reason, and `crs.tsv` and `operations.tsv` mark it `known divergence`. A listed case that fails any other way, or passes, counts as usual.
+`known_divergences.tsv` lists cases where a PROJ 9.9.1 defect makes cs2cs refuse or run another operation and projicio answers, each with the failure it shows, the error cs2cs prints or the operation it runs, and the defect behind it. Such a case counts neither as passing nor as failing: `summary.txt` leaves it out of each share and lists it on its own line with its reason, and `crs.tsv` and `operations.tsv` mark it `known divergence`. A listed case that fails any other way, or passes, counts as usual.
 
-`deliberate_differences.tsv` lists, for the identify, proj-strings and operations-by-code proofs, the cases where projicio gives the right answer and PROJ 9.9.0 does not. Those proofs read it from `PROJICIO_DELIBERATE_DIFFERENCES` and count a listed case as passing.
+`deliberate_differences.tsv` lists, for the identify, proj-strings and operations-by-code proofs, the cases where projicio gives the right answer and PROJ 9.9.1 does not. Those proofs read it from `PROJICIO_DELIBERATE_DIFFERENCES` and count a listed case as passing.
 
 The cases listed today come from these defects:
 

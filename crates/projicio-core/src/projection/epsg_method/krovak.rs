@@ -191,9 +191,8 @@ impl ClassicProjection for Krovak {
         let e = self.e;
         let Coord { mut x, mut y } = xy;
         if self.axes == KrovakAxes::EastingNorthing {
-            // krovak.cpp pairs y with x0 and x with y0 here, which only inverts the forward when x0 equals y0
-            y = -xy.y - 2.0 * self.x0 / a;
-            x = -xy.x - 2.0 * self.y0 / a;
+            x = -xy.x - 2.0 * self.x0 / a;
+            y = -xy.y - 2.0 * self.y0 / a;
         }
 
         std::mem::swap(&mut x, &mut y);

@@ -26,7 +26,10 @@ use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, ParameterValue, Transformation,
 };
 use crate::iso19111::{ConcatenatedOperation, CoordinateOperation, Crs, GeographicCrs};
-use crate::transform::{NORMALIZED_AXIS_ORDER_SUFFIX, axis_order_must_be_switched};
+use crate::transform::{
+    NORMALIZED_AXIS_ORDER_SUFFIX, axis_order_must_be_switched,
+    axis_swaps_with_horizontal_pass_through,
+};
 
 pub(crate) fn epsg_method(code: i32, name: &str) -> OperationMethod {
     OperationMethod {
@@ -298,8 +301,12 @@ pub(crate) fn normalized_for_visualization(
 ) -> Result<CoordinateOperation, Error> {
     // CoordinateOperation::normalizeForVisualization
     let (source, target) = (operation.source_crs(), operation.target_crs());
-    let swap_source = axis_order_must_be_switched(source);
-    let swap_target = axis_order_must_be_switched(target);
+    let (swap_source, swap_target) = axis_swaps_with_horizontal_pass_through(
+        source,
+        target,
+        axis_order_must_be_switched(source),
+        axis_order_must_be_switched(target),
+    );
     if !swap_source && !swap_target {
         return Ok(operation.clone());
     }

@@ -1949,17 +1949,6 @@ fn bound_crs_of_a_vertical_crs_alone_and_in_a_compound_crs_lists_as_projinfo() {
 }
 
 #[test]
-fn engineering_crs_to_geographic_has_no_operation_as_in_proj() {
-    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
-    // projinfo -s EPSG:5800 -t EPSG:4326 finds no candidate
-    assert!(
-        create_operations(&crs(5800), &crs(4326), &context)
-            .unwrap()
-            .is_empty()
-    );
-}
-
-#[test]
 fn wgs84_to_gda2020_lists_the_null_transformation_first_as_projinfo() {
     // PROJ_DATA=<directory holding only proj.db> PROJ_NETWORK=OFF projinfo -s EPSG:4326 -t EPSG:7844 --spatial-test intersects --grid-check known_available --summary
     assert_candidates_match_projinfo(4326, 7844, GridAvailabilityUse::KnownAvailable);
@@ -2903,5 +2892,25 @@ fn temporal_and_parametric_crs_have_no_operation_and_a_compound_crs_runs_without
             .unwrap()
         ),
         ["Null geographic offset from WGS 84 to WGS 84"]
+    );
+}
+
+#[test]
+fn compound_crss_on_one_vertical_datum_in_two_units_change_the_height_unit_alone_as_projinfo() {
+    let source = Crs::from_user_input("EPSG:6588+6360").unwrap();
+    let target = Crs::from_user_input("EPSG:4326+5703").unwrap();
+    let context = OperationContext::crs_to_crs(GridAvailabilityUse::KnownAvailable);
+    let operations = create_operations(&source, &target, &context).unwrap();
+    // PROJ_NETWORK=OFF projinfo 9.9.1 -s EPSG:6588+6360 -t EPSG:4326+5703 --spatial-test intersects --grid-check known_available --summary
+    assert_eq!(
+        names(&operations),
+        [
+            "Inverse of SPCS83 Texas South Central zone (US survey foot) + Conversion from NAVD88 height (ftUS) to NAVD88 height + NAD83(2011) to WGS 84 (1)"
+        ]
+    );
+    // the same with -o PROJ -q --single-line
+    assert_eq!(
+        proj_string_text(operations[0].operation()).unwrap(),
+        "+proj=pipeline +step +proj=unitconvert +xy_in=us-ft +xy_out=m +step +inv +proj=lcc +lat_0=27.8333333333333 +lon_0=-99 +lat_1=30.2833333333333 +lat_2=28.3833333333333 +x_0=600000 +y_0=3999999.9998984 +ellps=GRS80 +step +proj=unitconvert +xy_in=rad +z_in=us-ft +xy_out=deg +z_out=m +step +proj=axisswap +order=2,1"
     );
 }

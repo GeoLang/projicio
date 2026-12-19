@@ -2,14 +2,21 @@
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
-use super::math::{self, illegal_argument_value, msfn, tsfn};
-use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
+use fearless_simd::{Simd, f64x4, prelude::*};
+
+use super::lane_math::{atan, atan2, exp, log, sin_cos, sinh};
+use super::math::{
+    self, illegal_argument_value, isometric_latitude_lanes, msfn, sinhpsi2tanphi_lanes, tsfn,
+};
+use super::{
+    ClassicLanes, ClassicProjection, CoordLanes, EllipsoidConstants, LambdaPhi, LambdaPhiLanes,
+};
 use crate::hypot::hypot;
 use crate::{Coord, Error};
 
 const EPS10: f64 = 1e-10;
 
-pub(super) struct LambertConformalConic {
+pub(crate) struct LambertConformalConic {
     es: f64,
     e: f64,
     k0: f64,
@@ -93,7 +100,57 @@ impl LambertConformalConic {
     }
 }
 
+impl LambertConformalConic {
+    #[inline(always)]
+    pub(super) fn forward_lanes<S: Simd>(
+        &self,
+        simd: S,
+        lambda: f64x4<S>,
+        phi: f64x4<S>,
+    ) -> CoordLanes<S> {
+        let (sin_phi, cos_phi) = sin_cos(phi);
+        // tsfn is exp of minus the isometric latitude, for the sphere too, so its nth power needs no pow
+        let isometric_latitude = isometric_latitude_lanes(simd, sin_phi, cos_phi, self.e);
+        let rho = exp(simd, isometric_latitude * -self.n) * self.c;
+        let (sin_lambda, cos_lambda) = sin_cos(lambda * self.n);
+        CoordLanes {
+            x: rho * sin_lambda * self.k0,
+            y: (self.rho0 - rho * cos_lambda) * self.k0,
+            valid: (phi.abs() - FRAC_PI_2).abs().simd_ge(EPS10),
+        }
+    }
+
+    #[inline(always)]
+    pub(super) fn inverse_lanes<S: Simd>(
+        &self,
+        simd: S,
+        x: f64x4<S>,
+        y: f64x4<S>,
+    ) -> LambdaPhiLanes<S> {
+        let x = x / self.k0;
+        let y = self.rho0 - y / self.k0;
+        let rho = (x * x + y * y).sqrt();
+        let (rho, x, y) = if self.n < 0.0 {
+            (-rho, -x, -y)
+        } else {
+            (rho, x, y)
+        };
+        // phi2's ts0 is (rho / c)^(1 / n), and minus its logarithm is the isometric latitude
+        let isometric_latitude = log(simd, rho / self.c) / -self.n;
+        let tan_phi = sinhpsi2tanphi_lanes(simd, sinh(simd, isometric_latitude), self.e);
+        LambdaPhiLanes {
+            lambda: atan2(simd, x, y) / self.n,
+            phi: atan(simd, tan_phi.tan_phi),
+            valid: !rho.simd_eq(0.0) & tan_phi.converged,
+        }
+    }
+}
+
 impl ClassicProjection for LambertConformalConic {
+    fn lanes(&self) -> Option<ClassicLanes<'_>> {
+        Some(ClassicLanes::LambertConformalConic(self))
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let rho = if (lp.phi.abs() - FRAC_PI_2).abs() < EPS10 {
             if lp.phi * self.n <= 0.0 {

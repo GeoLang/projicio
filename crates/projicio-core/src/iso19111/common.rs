@@ -3,6 +3,7 @@
 use std::f64::consts::PI;
 
 use super::metadata::{EPSG, Extent, Identifier, is_equivalent_name};
+use crate::datum_transformation::SECONDS_PER_YEAR;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnitType {
@@ -67,6 +68,37 @@ impl UnitOfMeasure {
 
     pub fn parts_per_million() -> Self {
         Self::epsg("parts per million", 1e-6, UnitType::Scale, "9202")
+    }
+
+    pub fn year() -> Self {
+        Self::epsg("year", SECONDS_PER_YEAR, UnitType::Time, "1029")
+    }
+
+    pub fn metre_per_year() -> Self {
+        Self::epsg(
+            "metres per year",
+            1.0 / SECONDS_PER_YEAR,
+            UnitType::Linear,
+            "1042",
+        )
+    }
+
+    pub fn arc_second_per_year() -> Self {
+        Self::epsg(
+            "arc-seconds per year",
+            PI / 180.0 / 3600.0 / SECONDS_PER_YEAR,
+            UnitType::Angular,
+            "1043",
+        )
+    }
+
+    pub fn parts_per_million_per_year() -> Self {
+        Self::epsg(
+            "parts per million per year",
+            1e-6 / SECONDS_PER_YEAR,
+            UnitType::Scale,
+            "1036",
+        )
     }
 
     pub fn has_same_name(&self, other: &Self) -> bool {

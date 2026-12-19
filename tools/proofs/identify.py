@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 binary = sys.argv[1]
 PROOF = "identify"
-# projicio's tools/proj-agreement/deliberate_differences.tsv lists the cases where projicio gives the right answer and PROJ 9.9.0 does not
+# projicio's tools/proj-agreement/deliberate_differences.tsv lists the cases where projicio gives the right answer and PROJ 9.9.1 does not
 with open(os.environ["PROJICIO_DELIBERATE_DIFFERENCES"]) as table:
     deliberate_differences = {case for proof, case, _ in (line.split("\t") for line in table.read().splitlines()[1:]) if proof == PROOF}
 proj_db = sys.argv[2] if len(sys.argv) > 2 else "/usr/share/proj/proj.db"

@@ -1,7 +1,7 @@
 use projicio_core::iso19111::Crs;
 
 // projinfo -q -o PROJJSON <input>, then projinfo --normalize-axis-order -q -o PROJJSON on that projjson
-const CASES: [(&str, &str, &str); 6] = [
+const CASES: [(&str, &str, &str); 7] = [
     (
         "EPSG:4326",
         include_str!("data/projjson/epsg_4326.json"),
@@ -26,6 +26,11 @@ const CASES: [(&str, &str, &str); 6] = [
         "projinfo --boundcrs-to-wgs84 EPSG:4807",
         include_str!("data/normalize_visualization/epsg_4807_bound_to_wgs84.json"),
         include_str!("data/normalize_visualization/epsg_4807_bound_to_wgs84_normalized.json"),
+    ),
+    (
+        "EPSG:5801",
+        include_str!("data/normalize_visualization/epsg_5801.json"),
+        include_str!("data/normalize_visualization/epsg_5801_normalized.json"),
     ),
     (
         "EPSG:3857",

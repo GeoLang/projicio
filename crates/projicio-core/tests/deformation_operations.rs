@@ -280,10 +280,7 @@ fn nad83_csrs_v7_and_cgvd2013a_2002_height_at_2002_go_through_nad83_csrs_v4_as_c
     );
     assert_eq!(
         candidate_names(&forward),
-        [
-            "Inverse of NAD83(CSRS)v4 to CGVD2013a(2002) height (1)",
-            "Transformation from CGVD2013a(2002) height to NAD83(CSRS)v4 (ballpark vertical transformation, without ellipsoid height to vertical height correction)",
-        ]
+        ["Inverse of NAD83(CSRS)v4 to CGVD2013a(2002) height (1)"]
     );
     assert_angular_close(
         forward.convert([60.0, -100.0, 100.0]).unwrap(),
@@ -317,10 +314,7 @@ fn nad83_csrs_v7_and_cgvd2013a_1997_height_at_1997_go_through_nad83_csrs_v3_as_p
     );
     assert_eq!(
         candidate_names(&operations),
-        [
-            "Inverse of NAD83(CSRS)v3 to CGVD2013a(1997) height (1)",
-            "Transformation from CGVD2013a(1997) height to NAD83(CSRS)v3 (ballpark vertical transformation, without ellipsoid height to vertical height correction)",
-        ]
+        ["Inverse of NAD83(CSRS)v3 to CGVD2013a(1997) height (1)"]
     );
 }
 

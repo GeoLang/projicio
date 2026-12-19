@@ -601,7 +601,7 @@
   "steps": [
     {
       "type": "Transformation",
-      "name": "Inverse of S-JTSK/05 to ETRS89 (1)",
+      "name": "Inverse of S-JTSK/05 to ETRS89 (1) (approx. inversion)",
       "source_crs": {
         "type": "GeographicCRS",
         "name": "ETRS89",
@@ -1099,16 +1099,16 @@
         "remarks": "Derived through projCRS 5515 to improve the scale and homogeneity of CRS 4156 within Czechia as a scientific working system, but CRS 4156 remains the legal system. See CRS code 5229 for Ferro-referenced alternative."
       },
       "method": {
-        "name": "Inverse of Coordinate Frame rotation (geog2D domain)",
+        "name": "Coordinate Frame rotation (geog2D domain)",
         "id": {
-          "authority": "INVERSE(EPSG)",
+          "authority": "EPSG",
           "code": 9607
         }
       },
       "parameters": [
         {
           "name": "X-axis translation",
-          "value": 572.213,
+          "value": -572.213,
           "unit": "metre",
           "id": {
             "authority": "EPSG",
@@ -1117,7 +1117,7 @@
         },
         {
           "name": "Y-axis translation",
-          "value": 85.334,
+          "value": -85.334,
           "unit": "metre",
           "id": {
             "authority": "EPSG",
@@ -1126,7 +1126,7 @@
         },
         {
           "name": "Z-axis translation",
-          "value": 461.94,
+          "value": -461.94,
           "unit": "metre",
           "id": {
             "authority": "EPSG",
@@ -1135,7 +1135,7 @@
         },
         {
           "name": "X-axis rotation",
-          "value": -4.9732,
+          "value": 4.9732,
           "unit": {
             "type": "AngularUnit",
             "name": "arc-second",
@@ -1148,7 +1148,7 @@
         },
         {
           "name": "Y-axis rotation",
-          "value": -1.529,
+          "value": 1.529,
           "unit": {
             "type": "AngularUnit",
             "name": "arc-second",
@@ -1161,7 +1161,7 @@
         },
         {
           "name": "Z-axis rotation",
-          "value": -5.2484,
+          "value": 5.2484,
           "unit": {
             "type": "AngularUnit",
             "name": "arc-second",
@@ -1174,7 +1174,7 @@
         },
         {
           "name": "Scale difference",
-          "value": 3.5378,
+          "value": -3.5378,
           "unit": {
             "type": "ScaleUnit",
             "name": "parts per million",

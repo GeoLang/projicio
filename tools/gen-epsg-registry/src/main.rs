@@ -63,8 +63,8 @@ const GENERATOR_VERSION: &str = env!("CARGO_PKG_VERSION");
 const EPSG_VERSION_KEY: &str = "EPSG.VERSION";
 const PROJ_VERSION_KEY: &str = "PROJ.VERSION";
 
-const PINNED_PROJ_VERSION: &str = "9.9.0";
-const PINNED_EPSG_VERSION: &str = "v13.102";
+const PINNED_PROJ_VERSION: &str = "9.9.1";
+const PINNED_EPSG_VERSION: &str = "v13.108";
 
 fn main() {
     let args = Args::parse();

@@ -16,7 +16,7 @@ use crate::iso19111::coordinate_operation::{
     PARAMETER_X_AXIS_TRANSLATION, PARAMETER_Z_AXIS_TRANSLATION, build_operation_name,
 };
 use crate::iso19111::coordinate_system::{
-    AxisDirection, CartesianCs, CoordinateSystemAxis, EllipsoidalCs, VerticalCs,
+    AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs, VerticalCs,
 };
 use crate::iso19111::datum::VerticalReferenceFrame;
 use crate::iso19111::metadata::Identifier;
@@ -29,12 +29,12 @@ use crate::iso19111::method_and_parameter_codes::{
 };
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameter, OperationParameterValue, ParameterValue,
-    Transformation, towgs84_parameters,
+    Transformation,
 };
 use crate::iso19111::{
     BoundCrs, CompoundCrs, CoordinateOperation, Crs, DerivedGeodeticBaseCrs, DerivedGeographicCrs,
-    ExtractedGeographicCrs, ExtractedVerticalCrs, GeodeticBaseCrs, GeographicCrs, GeoidModel,
-    NameTable, ProjBasedOperation, ProjectedCrs, VerticalCrs, VerticalHorizontalCrs,
+    EngineeringCrs, ExtractedGeographicCrs, ExtractedVerticalCrs, GeodeticBaseCrs, GeographicCrs,
+    GeoidModel, NameTable, ProjBasedOperation, ProjectedCrs, VerticalCrs, VerticalHorizontalCrs,
     first_epsg_geographic_crs_named, objects_named, proj_to_string,
 };
 use crate::operation_factory::candidate::{
@@ -116,15 +116,24 @@ fn promoted_remarks(identifiers: &[Identifier], remarks: &str) -> String {
 }
 
 pub(crate) fn promote_to_3d(crs: &Crs) -> Crs {
-    // proj 9.9.0's CRS::promoteTo3D gives a projected CRS an ellipsoidal height in the unit of its first axis
-    let height_unit = match crs {
-        Crs::Projected(projected) => projected.coordinate_system.axes[0].unit.clone(),
-        _ => UnitOfMeasure::metre(),
+    // proj's CRS::promoteTo3D takes the height unit from the first axis of a projected or engineering CRS, or of a BoundCRS's base CRS
+    let unit_crs = match crs {
+        Crs::Bound(bound) => &*bound.source_crs,
+        other => other,
     };
-    promote_to_3d_with_axis(
-        crs,
-        &CoordinateSystemAxis::ellipsoidal_height_up(&height_unit),
-    )
+    let vertical_axis = match unit_crs {
+        Crs::Projected(projected) => {
+            CoordinateSystemAxis::ellipsoidal_height_up(&projected.coordinate_system.axes[0].unit)
+        }
+        Crs::Engineering(engineering) => {
+            CoordinateSystemAxis::engineering_up(&engineering.coordinate_system.axes()[0].unit)
+        }
+        Crs::DerivedEngineering(derived) => {
+            CoordinateSystemAxis::engineering_up(&derived.coordinate_system.axes()[0].unit)
+        }
+        _ => ellipsoidal_height_metre(),
+    };
+    promote_to_3d_with_axis(crs, &vertical_axis)
 }
 
 fn promote_geographic_to_3d(
@@ -203,9 +212,7 @@ fn promote_to_3d_with_axis(crs: &Crs, vertical_axis: &CoordinateSystemAxis) -> C
         Crs::Bound(bound) => {
             let source_crs = Arc::new(promote_to_3d_with_axis(&bound.source_crs, vertical_axis));
             let transformation = &bound.transformation;
-            let has_towgs84 =
-                towgs84_parameters(&transformation.method, &transformation.parameter_values)
-                    .is_some();
+            let has_towgs84 = transformation.towgs84_parameters().is_some();
             // proj keeps the 2D hub of a transformation by grid
             if !has_towgs84 {
                 return Crs::Bound(BoundCrs {
@@ -251,6 +258,20 @@ fn promote_to_3d_with_axis(crs: &Crs, vertical_axis: &CoordinateSystemAxis) -> C
                 },
                 coordinate_system_is_implicit: false,
                 wkt1_compound_form: None,
+            })
+        }
+        Crs::Engineering(engineering) if engineering.coordinate_system.axes().len() == 2 => {
+            let axes = engineering.coordinate_system.axes();
+            Crs::Engineering(EngineeringCrs {
+                name: engineering.name.clone(),
+                identifiers: Vec::new(),
+                remarks: promoted_remarks(&engineering.identifiers, &engineering.remarks),
+                domains: promoted_domains(&engineering.domains),
+                datum: engineering.datum.clone(),
+                coordinate_system: CoordinateSystem::Cartesian(CartesianCs {
+                    identifiers: Vec::new(),
+                    axes: vec![axes[0].clone(), axes[1].clone(), vertical_axis.clone()],
+                }),
             })
         }
         _ => crs.clone(),
@@ -348,6 +369,21 @@ pub(in crate::operation_factory) fn demote_to_2d(crs: &Crs) -> Crs {
             })
         }
         Crs::Compound(compound) if compound.components.len() >= 2 => compound.components[0].clone(),
+        // proj's EngineeringCRS::demoteTo2D keeps the name alone
+        Crs::Engineering(engineering) if engineering.coordinate_system.axes().len() == 3 => {
+            let axes = engineering.coordinate_system.axes();
+            Crs::Engineering(EngineeringCrs {
+                name: engineering.name.clone(),
+                identifiers: Vec::new(),
+                remarks: String::new(),
+                domains: Vec::new(),
+                datum: engineering.datum.clone(),
+                coordinate_system: CoordinateSystem::Cartesian(CartesianCs {
+                    identifiers: Vec::new(),
+                    axes: vec![axes[0].clone(), axes[1].clone()],
+                }),
+            })
+        }
         _ => crs.clone(),
     }
 }
@@ -1775,23 +1811,27 @@ impl Search<'_> {
         result
     }
 
-    fn find_ops_in_registry_direct_to(
+    pub(super) fn find_ops_in_registry_direct_to(
         &mut self,
         target: &Crs,
     ) -> Result<Vec<CandidateOperation>, Error> {
-        // proj's findOpsInRegistryDirectTo: every operation from or to the CRS, in the direction proj.db stores it
+        // proj's findOpsInRegistryDirectTo: every operation from or to the CRS, inverted where needed so that it ends at the CRS, as factory.cpp createFromCoordinateReferenceSystemCodes does with tryReverseOrder
         for code in self.registry_crs_codes(target)? {
             let mut found = Vec::new();
             for authority in self.registry_authorities_between(code, code) {
-                let stored: Vec<DirectedOperation> = operations_from_any(code)
+                let ending_at_target: Vec<DirectedOperation> = operations_from_any(code)
                     .into_iter()
                     .map(|directed| DirectedOperation {
                         operation: directed.operation,
-                        inverse: false,
+                        inverse: !directed.inverse,
                     })
                     .collect();
                 let report_only_intersecting = true;
-                found.extend(self.registry_rows(stored, authority, report_only_intersecting)?);
+                found.extend(self.registry_rows(
+                    ending_at_target,
+                    authority,
+                    report_only_intersecting,
+                )?);
                 if authority == super::PROJ_AUTHORITY {
                     continue;
                 }
@@ -2394,14 +2434,20 @@ impl Search<'_> {
                         tried_vertical_transforms = true;
                         vertical_transforms =
                             self.operations(&source_components[1], &target_components[1])?;
-                        through_intermediate = (vertical_transforms.len() == 1
-                            && vertical_transforms[0].has_ballpark_transformation)
-                            || (!same_geographic
-                                && !intermediate_source.identifiers().is_empty()
-                                && !intermediate_target.identifiers().is_empty()
-                                && geographic_operations.first().is_some_and(|operation| {
-                                    !operation.has_ballpark_transformation
-                                }));
+                        // proj's createOperationsCompoundToCompound goes through the geographic CRSs only between different vertical datums
+                        let same_vertical_datum = source_vertical
+                            .datum()
+                            .as_reference_frame()
+                            .is_equivalent_to(&target_vertical.datum().as_reference_frame());
+                        through_intermediate = !same_vertical_datum
+                            && ((vertical_transforms.len() == 1
+                                && vertical_transforms[0].has_ballpark_transformation)
+                                || (!same_geographic
+                                    && !intermediate_source.identifiers().is_empty()
+                                    && !intermediate_target.identifiers().is_empty()
+                                    && geographic_operations.first().is_some_and(|operation| {
+                                        !operation.has_ballpark_transformation
+                                    })));
                     }
                 }
             }
@@ -2711,6 +2757,50 @@ mod tests {
     use crate::iso19111::authority_factory::{
         create_coordinate_operation, create_coordinate_reference_system,
     };
+
+    #[test]
+    fn engineering_crs_promotes_with_an_up_axis_in_its_unit_and_demotes_back() {
+        // test_crs.cpp promoteTo3D_and_demoteTo2D of PROJ 9.9.1
+        let crs = Crs::from_wkt(
+            r#"LOCAL_CS["Engineering CRS (ft)",LOCAL_DATUM["Engineering datum",12345],UNIT["foot",0.3048],AXIS["Northing",NORTH],AXIS["Easting",EAST]]"#,
+        )
+        .unwrap();
+        let promoted = promote_to_3d(&crs);
+        let Crs::Engineering(engineering) = &promoted else {
+            panic!("{promoted:?}");
+        };
+        let axes = engineering.coordinate_system.axes();
+        assert_eq!(
+            axes.iter().map(|axis| axis.direction).collect::<Vec<_>>(),
+            [AxisDirection::North, AxisDirection::East, AxisDirection::Up]
+        );
+        assert_eq!(
+            (axes[2].name.as_str(), axes[2].abbreviation.as_str()),
+            ("Up", "Z")
+        );
+        assert_eq!(axes[2].unit.conversion_to_si, 0.3048);
+        assert!(demote_to_2d(&promoted).is_equivalent_to(&crs, Criterion::Equivalent));
+    }
+
+    #[test]
+    fn bound_crs_promotes_with_the_height_in_its_base_crs_unit() {
+        // test_crs.cpp promoteTo3D_and_demoteTo2D_bound_feetUS of PROJ 9.9.1, from projinfo ESRI:102630 --boundcrs-to-wgs84 -o wkt1_gdal -q
+        let crs = Crs::from_wkt(
+            r#"PROJCS["NAD_1983_StatePlane_Alabama_West_FIPS_0102_Feet",GEOGCS["NAD83",DATUM["North_American_Datum_1983",SPHEROID["GRS 1980",6378137,298.257222101,AUTHORITY["EPSG","7019"]],TOWGS84[0.9956,-1.9013,-0.5215,-0.025915,-0.009426,-0.011599,0.00062],AUTHORITY["EPSG","6269"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4269"]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",30],PARAMETER["central_meridian",-87.5],PARAMETER["scale_factor",0.999933333333333],PARAMETER["false_easting",1968500],PARAMETER["false_northing",0],UNIT["US survey foot",0.304800609601219,AUTHORITY["EPSG","9003"]],AXIS["Easting",EAST],AXIS["Northing",NORTH],AUTHORITY["ESRI","102630"]]"#,
+        )
+        .unwrap();
+        let promoted = promote_to_3d(&crs);
+        let Crs::Bound(bound) = &promoted else {
+            panic!("{promoted:?}");
+        };
+        let Crs::Projected(base) = &*bound.source_crs else {
+            panic!("{:?}", bound.source_crs);
+        };
+        let axes = &base.coordinate_system.axes;
+        assert_eq!(axes.len(), 3);
+        assert_eq!(axes[2].direction, AxisDirection::Up);
+        assert_eq!(axes[2].unit.name, axes[0].unit.name);
+    }
 
     #[test]
     fn promote_takes_the_first_same_named_3d_crs_only_when_it_is_on_the_same_datum() {

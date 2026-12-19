@@ -1,7 +1,4 @@
 proof	case	reason
-identify	EPSG:6989	a BoundCRS holding a parsed "Inverse of" Helmert identifies at 100 with the registered transformation, where projinfo runs that Helmert forward and gives 70
-identify	EPSG:6990	a BoundCRS holding a parsed "Inverse of" Helmert identifies at 100 with the registered transformation, where projinfo runs that Helmert forward and gives 70
-identify	EPSG:6991	a BoundCRS holding a parsed "Inverse of" Helmert identifies at 100 with the registered transformation, where projinfo runs that Helmert forward and gives 70
 proj-strings	operation EPSG:7702	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
 proj-strings	operation EPSG:7703	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented
 proj-strings	operation EPSG:7705	time-specific Helmert, EPSG method 1065 or 1066, written as the seven parameter Helmert, where projinfo raises Unimplemented

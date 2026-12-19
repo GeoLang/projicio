@@ -5615,7 +5615,7 @@ pub(crate) static PARAMS_ESRI_PEIRCE_QUINCUNCIAL_ALT2: [EsriParamMapping; 6] = [
     },
 ];
 
-pub(crate) static ESRI_METHOD_MAPPINGS: [EsriMethodMapping; 82] = [
+pub(crate) static ESRI_METHOD_MAPPINGS: [EsriMethodMapping; 85] = [
     EsriMethodMapping {
         esri_name: "Equidistant_Cylindrical",
         wkt2_name: "Equidistant Cylindrical",
@@ -5845,15 +5845,33 @@ pub(crate) static ESRI_METHOD_MAPPINGS: [EsriMethodMapping; 82] = [
         params: &PARAMS_ESRI_LAMBERT_AZIMUTHAL_EQUAL_AREA,
     },
     EsriMethodMapping {
+        esri_name: "Lambert_Azimuthal_Equal_Area",
+        wkt2_name: "Lambert Azimuthal Equal Area (Spherical)",
+        epsg_code: 1027,
+        params: &PARAMS_ESRI_LAMBERT_AZIMUTHAL_EQUAL_AREA,
+    },
+    EsriMethodMapping {
         esri_name: "Cylindrical_Equal_Area",
         wkt2_name: "Lambert Cylindrical Equal Area",
         epsg_code: 9835,
         params: &PARAMS_ESRI_CYLINDRICAL_EQUAL_AREA,
     },
     EsriMethodMapping {
+        esri_name: "Cylindrical_Equal_Area",
+        wkt2_name: "Lambert Cylindrical Equal Area (Spherical)",
+        epsg_code: 9834,
+        params: &PARAMS_ESRI_CYLINDRICAL_EQUAL_AREA,
+    },
+    EsriMethodMapping {
         esri_name: "Behrmann",
         wkt2_name: "Lambert Cylindrical Equal Area",
         epsg_code: 9835,
+        params: &PARAMS_ESRI_BEHRMANN,
+    },
+    EsriMethodMapping {
+        esri_name: "Behrmann",
+        wkt2_name: "Lambert Cylindrical Equal Area (Spherical)",
+        epsg_code: 9834,
         params: &PARAMS_ESRI_BEHRMANN,
     },
     EsriMethodMapping {

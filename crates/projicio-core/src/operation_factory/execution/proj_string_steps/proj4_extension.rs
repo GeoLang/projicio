@@ -15,7 +15,7 @@ use crate::iso19111::crs_proj_string::{
 };
 use crate::iso19111::datum::GeodeticDatum;
 use crate::iso19111::method_and_parameter_codes::PARAMETER_GEOID_CORRECTION_FILE;
-use crate::iso19111::operation::{ParameterValue, towgs84_parameters};
+use crate::iso19111::operation::ParameterValue;
 use crate::iso19111::proj_pipeline::{PipelineStep, parse_pipeline, written};
 use crate::iso19111::{
     BoundCrs, CoordinateOperation, Crs, ProjStringOperation, ProjectedCrs, ProjectionStepCrs,
@@ -69,13 +69,12 @@ fn bound_datum_shift(bound: &BoundCrs) -> Result<DatumShift, Error> {
         return Ok(DatumShift::None);
     }
     let transformation = &bound.transformation;
-    let values = towgs84_parameters(&transformation.method, &transformation.parameter_values)
-        .ok_or_else(|| {
-            Error::UnsupportedProjString(format!(
-                "{} cannot be formatted as TOWGS84 parameters",
-                transformation.name
-            ))
-        })?;
+    let values = transformation.towgs84_parameters().ok_or_else(|| {
+        Error::UnsupportedProjString(format!(
+            "{} cannot be formatted as TOWGS84 parameters",
+            transformation.name
+        ))
+    })?;
     Ok(DatumShift::Towgs84(values))
 }
 
@@ -339,4 +338,39 @@ pub(crate) fn operation_through_proj_string_extensions(
         proj_string: written(steps),
         accuracies: Vec::new(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::iso19111::authority_factory::{
+        create_coordinate_operation, create_coordinate_reference_system,
+    };
+    use crate::registry::OperationCode;
+
+    #[test]
+    fn bound_crs_by_an_inverse_helmert_writes_the_negated_towgs84() {
+        let CoordinateOperation::Transformation(wgs84_to_ig05_12) =
+            create_coordinate_operation(OperationCode::Epsg(9189)).unwrap()
+        else {
+            panic!("EPSG:9189 is a transformation");
+        };
+        let source_crs = create_coordinate_reference_system(6990).unwrap();
+        let crs = Crs::Bound(BoundCrs {
+            name: source_crs.name().to_string(),
+            identifiers: Vec::new(),
+            remarks: String::new(),
+            domains: Vec::new(),
+            source_crs: Arc::new(source_crs),
+            target_crs: Arc::new(create_coordinate_reference_system(4326).unwrap()),
+            transformation: wgs84_to_ig05_12.inverse().unwrap(),
+        });
+        // projinfo EPSG:6990 --boundcrs-to-wgs84 -o PROJ -q with PROJ 9.9.1, without +no_defs +type=crs
+        assert_eq!(
+            legacy_crs_texts(&crs, &DatumShift::None).unwrap(),
+            [
+                "+proj=longlat +ellps=GRS80 +towgs84=23.772,17.49,17.859,-0.3132,-1.85274,1.67299,-5.4262"
+            ]
+        );
+    }
 }

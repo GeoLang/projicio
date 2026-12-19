@@ -2,11 +2,18 @@
 
 use std::f64::consts::FRAC_PI_2;
 
-use super::math::{illegal_argument_value, msfn, sinhpsi2tanphi};
-use super::{ClassicProjection, EllipsoidConstants, LambdaPhi};
+use fearless_simd::{Simd, f64x4, mask64x4, prelude::*};
+
+use super::lane_math::{atan, sin_cos, sinh};
+use super::math::{
+    illegal_argument_value, isometric_latitude_lanes, msfn, sinhpsi2tanphi, sinhpsi2tanphi_lanes,
+};
+use super::{
+    ClassicLanes, ClassicProjection, CoordLanes, EllipsoidConstants, LambdaPhi, LambdaPhiLanes,
+};
 use crate::{Coord, Error};
 
-pub(super) struct Mercator {
+pub(crate) struct Mercator {
     k0: f64,
     e: f64,
     spherical: bool,
@@ -49,7 +56,43 @@ impl Mercator {
     }
 }
 
+impl Mercator {
+    #[inline(always)]
+    pub(super) fn forward_lanes<S: Simd>(
+        &self,
+        simd: S,
+        lambda: f64x4<S>,
+        phi: f64x4<S>,
+    ) -> CoordLanes<S> {
+        let (sin_phi, cos_phi) = sin_cos(phi);
+        CoordLanes {
+            x: lambda * self.k0,
+            y: isometric_latitude_lanes(simd, sin_phi, cos_phi, self.e) * self.k0,
+            valid: mask64x4::splat(simd, true),
+        }
+    }
+
+    #[inline(always)]
+    pub(super) fn inverse_lanes<S: Simd>(
+        &self,
+        simd: S,
+        x: f64x4<S>,
+        y: f64x4<S>,
+    ) -> LambdaPhiLanes<S> {
+        let tan_phi = sinhpsi2tanphi_lanes(simd, sinh(simd, y / self.k0), self.e);
+        LambdaPhiLanes {
+            lambda: x / self.k0,
+            phi: atan(simd, tan_phi.tan_phi),
+            valid: tan_phi.converged,
+        }
+    }
+}
+
 impl ClassicProjection for Mercator {
+    fn lanes(&self) -> Option<ClassicLanes<'_>> {
+        Some(ClassicLanes::Mercator(self))
+    }
+
     fn forward(&self, lp: LambdaPhi) -> Result<Coord, Error> {
         let x = self.k0 * lp.lambda;
         if self.spherical {

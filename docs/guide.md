@@ -5,7 +5,7 @@ How projicio resolves CRSs, what it embeds, how datum shifts and grids work, how
 ## CRS Coverage
 
 `Transform::new(from, to)` reads each side into the ISO 19111 model and builds the
-candidate operations using the port of PROJ 9.9.0's `proj_create_crs_to_crs`, see
+candidate operations using the port of PROJ 9.9.1's `proj_create_crs_to_crs`, see
 [choosing an operation](#choosing-an-operation-between-two-crss). Each side is read by
 `Crs::from_user_input`, the port of PROJ's `createFromUserInput`, and is one of:
 
@@ -25,20 +25,34 @@ candidate operations using the port of PROJ 9.9.0's `proj_create_crs_to_crs`, se
   approximately as PROJ matches it, or two names joined by `" + "` for a compound CRS. A
   name that matches several CRSs, or names an ellipsoid, datum or operation, raises
 
-`convert(Coord3d { x, y, z })` converts three coordinates as `proj_trans` does, and
-`convert_batch` a slice of them. It swaps the first two axes of a CRS whose first axis points
-north, such as EPSG:4326 or EPSG:4979, to longitude before latitude or easting before
-northing, as PROJ's `proj_normalize_for_visualization` does, and never moves the height.
+`convert(Coord3d { x, y, z })` converts three coordinates as `proj_trans` does.
+`convert_batch` converts a slice into a new vector and `convert_in_place` converts a slice in
+place. `convert_in_place_on_threads` splits the slice into one part per thread. It is not
+compiled for `wasm32-unknown-unknown`, which has no threads. Each stops at the first point that fails, where
+`proj_trans_generic` writes `HUGE_VAL` and goes on, and the threaded one returns the error of
+the earliest part that fails.
+
+The batch methods convert four points at a time with SIMD instructions where the operation is a
+single exact Transverse Mercator, Lambert Conic Conformal or Mercator conversion, in either
+direction, such as WGS 84 to a UTM zone. The CPU's best
+instruction set, AVX2 on most x86-64 machines, is picked at run time. The result is within 10 nm
+of `convert`'s, and a point the SIMD path cannot convert goes through `convert`, which raises its
+error. Other operations run one point at a time. `CrsToCrsOptions { simd_batches: false, .. }`
+turns the SIMD path off, so that every batch matches `convert` bit for bit.
+
+Each method swaps the first two axes of a CRS whose first axis points
+north, such as EPSG:4326, EPSG:4979 or the engineering CRS EPSG:5801, to longitude before
+latitude or easting before northing, as PROJ's `proj_normalize_for_visualization` does, and never moves the height.
 Other axis orders are kept, so Krovak (EPSG:5513) stays southing and westing and a
 south-oriented Transverse Mercator stays westing and southing. Coordinates are in the CRS's
 own units. A 2D CRS's z is a height that passes through a datum shift, as `cs2cs` passes its
 third input column. To a vertical target, a 2D source's z is an ellipsoidal height, as in
 `cs2cs EPSG:4326 EPSG:5773`. A geocentric CRS takes and returns X, Y and Z.
 
-`normalizeForVisualization` swaps no axis of a vertical CRS, so x and y of a vertical source
-or target are in the horizontal order of the operation that runs. A grid between two vertical
-CRSs takes longitude and latitude in degrees. EPSG:5773 to EPSG:4979 takes latitude first,
-and EPSG:4979 to EPSG:5773 returns latitude first.
+x and y of a vertical source or target, or of a compound CRS whose first component is
+vertical, are in the order of the CRS at the other end, as PROJ's `normalizeForVisualization`
+swaps them, so EPSG:4979 to EPSG:5773 takes and returns longitude first. A grid between two
+vertical CRSs takes longitude and latitude in degrees.
 
 `convert` answers where `cs2cs` answers, ballpark answers included, and
 `Transform::at_epoch(from, to, epoch)` runs time-dependent operations at that epoch, and
@@ -206,7 +220,7 @@ println!("{}\n{}", lambert_93.to_projjson(), nad27_to_nad83.to_projjson().unwrap
 PROJJSON for each, or `error <message>`, each record ending in a nul byte. Its output
 equals `projinfo [-k operation] <authority>:<code> -o PROJJSON -q` byte for byte.
 
-The data is a binary blob generated from PROJ 9.9.0's proj.db (EPSG v13.102) by
+The data is a binary blob generated from PROJ 9.9.1's proj.db (EPSG v13.108) by
 `tools/gen-epsg-registry`, a package outside the workspace so that building or testing
 projicio never builds SQLite. The generator refuses a proj.db from any other PROJ
 release:
@@ -218,25 +232,25 @@ cargo run --manifest-path tools/gen-epsg-registry/Cargo.toml -- --proj-db /usr/s
 It prints each section's size and the blob's size after gzip.
 `crates/projicio-core/data/epsg.provenance.json` records the EPSG and PROJ versions it
 came from, its checksum and its record counts. To verify that the blob
-regenerates byte for byte, build `proj.db` from the PROJ 9.9.0 release
+regenerates byte for byte, build `proj.db` from the PROJ 9.9.1 release
 tarball and add `--check` to the generator command.
 
 The WKT method and parameter tables (`src/iso19111/wkt/mappings.rs`) and the ESRI name
 table (`data/esri_names.tsv`, 1.4 MB, embedded) come from a
-PROJ 9.9.0 source checkout and its proj.db:
+PROJ 9.9.1 source checkout and its proj.db:
 
 ```bash
-uv run tools/gen-wkt-tables/generate.py <PROJ 9.9.0 source> <PROJ 9.9.0 proj.db>
+uv run tools/gen-wkt-tables/generate.py <PROJ 9.9.1 source> <PROJ 9.9.1 proj.db>
 rustfmt --edition 2024 crates/projicio-core/src/iso19111/wkt/mappings.rs
 ```
 
 The CRS and vertical datum name table (`data/crs_and_vertical_datum_names.tsv`, 1.8 MB,
 embedded), every geodetic, projected, vertical and compound CRS name and
 vertical datum name proj.db holds with its authority, code, deprecated flag and whether it
-is an alias, comes from PROJ 9.9.0's proj.db alone, the one `epsg.bin` is built from:
+is an alias, comes from PROJ 9.9.1's proj.db alone, the one `epsg.bin` is built from:
 
 ```bash
-uv run tools/gen-crs-and-vertical-datum-names/generate.py <PROJ 9.9.0 proj.db>
+uv run tools/gen-crs-and-vertical-datum-names/generate.py <PROJ 9.9.1 proj.db>
 ```
 
 The blob and the ESRI table are embedded in every build, the wasm bindings included. CI's
@@ -282,7 +296,7 @@ PROJ's shipped proj.ini leaves out an operation whose grid is missing, and the n
 would try runs.
 
 `horizontal_shift_grid::search_proj_directories()` makes projicio also find grids where
-PROJ 9.9.0 looks for them: the user writable directory (`PROJ_USER_WRITABLE_DIRECTORY`, else
+PROJ 9.9.1 looks for them: the user writable directory (`PROJ_USER_WRITABLE_DIRECTORY`, else
 `$XDG_DATA_HOME/proj`, else `~/.local/share/proj`, unless
 `PROJ_SKIP_READ_USER_WRITABLE_DIRECTORY` is set), then each directory of `PROJ_DATA`, or of
 `PROJ_LIB` without it. Without either, `/usr/share/proj` and then `/usr/local/share/proj`
@@ -362,14 +376,14 @@ file.
 
 ## Accuracy
 
-Projections are ported from PROJ 9.9.0. The test suite checks them against IOGP Guidance
+Projections are ported from PROJ 9.9.1. The test suite checks them against IOGP Guidance
 Note 7-2 worked examples, NOAA NGS datasheets and IGN's published Lambert-93 constants.
 
 The parity suite compares transforms against C PROJ's `cs2cs`. CI runs it weekly against
-PROJ 9.9.0 (`.github/workflows/parity.yml`). To run against a local build:
+PROJ 9.9.1 (`.github/workflows/parity.yml`). To run against a local build:
 
 ```bash
-PROJICIO_CS2CS=/path/to/proj-9.9.0/bin/cs2cs cargo test -p projicio-core --test proj_parity -- --ignored
+PROJICIO_CS2CS=/path/to/proj-9.9.1/bin/cs2cs cargo test -p projicio-core --test proj_parity -- --ignored
 ```
 
 `tools/proj-agreement` measures agreement with `cs2cs` over every current EPSG CRS and
@@ -377,7 +391,7 @@ operation, see [its README](../tools/proj-agreement/README.md). At 0.2.1, 10,397
 cases land within 1 cm of `cs2cs` or are refused by both, and 10,411 of 10,411 with no grids
 installed, outside the cases listed in `known_divergences.tsv`. The proofs in
 [`tools/proofs`](../tools/proofs/README.md) compare the CRS model, the writers, identification
-and every registry operation with PROJ 9.9.0 byte for byte or within 1 mm. The README lists
+and every registry operation with PROJ 9.9.1 byte for byte or within 1 mm. The README lists
 their results.
 
 Between two different datums the accuracy is the accuracy of the operation PROJ picks,
@@ -394,17 +408,16 @@ geocentric coordinates moves latitude by up to 1e-9 degrees between WGS84 and GR
 
 ### Differences from PROJ
 
-projicio follows PROJ 9.9.0 except in the cases below. Cases that the proofs and the agreement run compare are also in
+projicio follows PROJ 9.9.1 except in the cases below. Cases that the proofs and the agreement run compare are also in
 [`deliberate_differences.tsv`](../tools/proj-agreement/deliberate_differences.tsv) and
 [`known_divergences.tsv`](../tools/proj-agreement/known_divergences.tsv), one row each with
 the reason.
 
-| Case | PROJ 9.9.0 | projicio |
+| Case | PROJ 9.9.1 | projicio |
 |---|---|---|
 | Vertical offset or vertical grid after the steps back to degrees, EPSG:4979 to EPSG:7651 | raises "Mismatched units" | converts |
 | Geographic3D to Depth (gtx), EPSG:12217 and EPSG:12219 | raises, or runs the ballpark operation | runs the depth grid, so it is listed before operations PROJ puts ahead of it |
 | Time-specific Helmert, EPSG methods 1065 and 1066 | raises "Unimplemented" | runs with no coordinate epoch or at the reference epoch, so it is listed before operations PROJ puts ahead of it, and the ballpark operation PROJ lists for EPSG:10284 to EPSG:4326 is left out |
-| A transformation read back from its "Inverse of" form, EPSG:6989 | runs it forward | runs it as the inverse |
 | Geographic 3D CRSs whose height unit and angular unit both differ, such as degrees and metres to grads and feet | converts the height only, so 50 degrees becomes 50 grads | converts both |
 | `+proj=horner` inverse with no inverse coefficients | compares `+range` with the whole coordinate, which refuses UTM northings at the default range | compares `+range` with the offset from `+fwd_origin` |
 | `+proj=horner` inverse of a degree 0 complex polynomial | returns a point | raises, a constant has no inverse |
@@ -424,6 +437,7 @@ the reason.
 | CRS whose extent in proj.db has no bounding box, EPSG:21817, 23853, 23886 and 31461 | sorts its operations by accuracy, without the area they cover | sorts them by area first, then accuracy |
 | Operations from IGNF:RGWF96UTM1S.FUTUNA1997 and IGNF:RGWF96UTM1S.WALLIS96 | raises "components of the compound CRS do not belong to one of the allowed combinations" | lists them |
 | Derived engineering, temporal or parametric CRS to another CRS derived from the same base, with the base's coordinate system | takes the target for the base, so the point gets the first CRS's inverse conversion alone, even to itself | runs the inverse conversion, then the target's |
+| Batch of points through a single exact Transverse Mercator, Lambert Conic Conformal or Mercator conversion, such as `proj_trans_generic` from EPSG:4326 to EPSG:32618 | runs libm's functions one point at a time | runs them four points at a time with SIMD, within 10 nm of PROJ, unless `simd_batches` is off |
 
 ### PROJ's gie tests
 
@@ -442,13 +456,13 @@ Any other `operation` runs through `operation_factory::ProjPipeline`, forward or
 them. After `use_proj4_init_rules true` the operation runs through
 `ProjPipeline::new_with_proj4_init_rules`, where a step `+init=epsg:<code>` or
 `+init=IGNF:<code>` takes the parameters of the registry CRS's PROJ.4 string after its own, as
-PROJ 9.9.0 expands it.
+PROJ 9.9.1 expands it.
 Otherwise it runs through `ProjPipeline::new`, which refuses `+init=epsg:` and `+init=IGNF:`
 with `InvalidOpWrongSyntax`, as `proj_create` does by default, so the nine GIGS `.failing`
 files without that command fail every case, as in PROJ. A step `+init=<file>:<section>`
-takes the section of PROJ 9.9.0's init file of that name, such as `nad27`, bundled in
+takes the section of PROJ 9.9.1's init file of that name, such as `nad27`, bundled in
 `crates/projicio-core/data/proj-init`, inside a pipeline or outside one. Every
-operation of PROJ 9.9.0's `pj_list.h` runs, and any other `+proj=` name is refused as `init.cpp`
+operation of PROJ 9.9.1's `pj_list.h` runs, and any other `+proj=` name is refused as `init.cpp`
 refuses it. An `operation` given by
 an OGC URN, such as `urn:ogc:def:coordinateOperation:NKG::ITRF2014_TO_NO`, builds that registry
 operation and runs the PROJ string `proj_string_text` writes for it, as `ProjPipeline::new` does
@@ -532,7 +546,7 @@ Colombia Urban.
 The other five have no PROJ implementation and return an error: Tunisia Mining Grid
 (9816), Lambert Conic Near-Conformal (9817), Lambert Conic Conformal West Orientated
 (9826), Bonne South Orientated (9828) and Polar Stereographic variant C (9830). The
-`epsg_method` tests compare every implemented method against PROJ 9.9.0's `cs2cs` to
+`epsg_method` tests compare every implemented method against PROJ 9.9.1's `cs2cs` to
 1 mm forward and 1e-9 degrees inverse. Orthographic (9840), which no current EPSG CRS uses,
 also runs, and PROJ's gie cases for `+proj=ortho` check it instead.
 
@@ -541,7 +555,7 @@ also runs, and PROJ's gie cases for `+proj=ortho` check it instead.
 A projection step of a PROJ string operation whose `+proj=` name maps to no EPSG method runs
 PROJ's own setup, forward and inverse from `projection/by_proj_name`, one file for each file
 of PROJ's `src/projections`. `PROJ_NAMED_PROJECTIONS` holds the 133 projection names of PROJ
-9.9.0's `pj_list.h` that map to no EPSG method. Whether a name has an EPSG method is
+9.9.1's `pj_list.h` that map to no EPSG method. Whether a name has an EPSG method is
 `proj_name_has_epsg_method`, decided from the name alone.
 
 Every PROJ string step reads its ellipsoid as `ell_set.cpp` does, after `init.cpp`'s default
@@ -588,7 +602,7 @@ operation of PROJ's `pj_list.h` is refused with `PROJ_ERR_INVALID_OP_ILLEGAL_ARG
 
 PROJ's shared helpers are in `projection/epsg_method/math.rs`: `MeridianDistance` for
 `pj_enfn`, `pj_mlfn` and `pj_inv_mlfn`, `msfn`, `tsfn`, `phi2`, `authalic_q` and
-`AuthalicLatitude` for `pj_qsfn`, `pj_authset` and `pj_authlat` (9.9.0's
+`AuthalicLatitude` for `pj_qsfn`, `pj_authset` and `pj_authlat` (9.9.1's
 `pj_authalic_lat_q`, `pj_authalic_lat` and `pj_authalic_lat_inverse`), `aasin`, `aacos`,
 `asqrt`, `aatan2`, `zpoly1`, `zpolyd1`, `adjlon` and `generic_inverse_2d`.
 
@@ -612,13 +626,13 @@ its own height.
 on geocentric coordinates, for operations between geocentric CRSs.
 `GeocentricConversion` converts geodetic to geocentric coordinates and back.
 
-The math is ported from PROJ 9.9.0's `helmert.cpp`, `cart.cpp`, `affine.cpp` and
+The math is ported from PROJ 9.9.1's `helmert.cpp`, `cart.cpp`, `affine.cpp` and
 `latlong.cpp`, and the method mapping from `singleoperation.cpp`. It covers geocentric
 translations (1031, 9603, 1035), position vector (1033, 9606, 1037), coordinate frame
 (1032, 9607, 1038), coordinate frame full matrix (1132, 1133, 1140), their time-dependent
 forms (1053 to 1058), Molodensky-Badekas (1061, 1062, 1063, 1034, 1039, 9636), longitude
 rotation (9601), geographic 2D offsets (9619) and the time-specific Helmert methods
-(1065, 1066), which PROJ 9.9.0 cannot run. These are all the non-grid methods of
+(1065, 1066), which PROJ 9.9.1 cannot run. These are all the non-grid methods of
 current EPSG operations between geodetic CRSs. A longitude
 rotation uses PROJ's value of a named prime meridian when the offset is within 1e-10
 radians of it, as `cs2cs` does. A method with no EPSG code is a Helmert when its name holds
@@ -667,7 +681,7 @@ registered raises naming every accepted name, and a point outside every grid rai
 the grid.
 
 Reading, subgrid selection, bilinear interpolation and the iterative inverse are ported
-from PROJ 9.9.0's `grids.cpp`, NADCON5 from `gridshift.cpp` and the IGN grids from
+from PROJ 9.9.1's `grids.cpp`, NADCON5 from `gridshift.cpp` and the IGN grids from
 `xyzgridshift.cpp`. The `horizontal_shift_grid` tests compare small NTv2, NTv1, CTable2 and
 GeoTIFF grids against `cct` in both directions, and check GeoTIFF grids the test writes
 from known values. `horizontal_shift_grid_proj_data` compares EPSG:15958, 1241 and 1312 on
@@ -696,11 +710,11 @@ CRSs, it receives the coordinates unchanged, which are YKJ easting and northing 
 search runs it in its interpolation CRS, EPSG:2393. A point
 outside every triangle raises naming the file, unless the file's `fallback_strategy`
 picks the nearest side or centroid. The parser, the barycentric interpolation, the
-fallback search and the quadtree that finds the triangle are ported from PROJ 9.9.0's
+fallback search and the quadtree that finds the triangle are ported from PROJ 9.9.1's
 `tinshift_json_impl.hpp` and `quadtree.hpp`.
 
 A file whose name ends in `.gpkg` or `.GPKG` registers as a GeoPackage triangulation, as
-PROJ 9.9.0's `tinshift.cpp` opens it, with the checks and messages of `tinshift_gpkg.cpp`:
+PROJ 9.9.1's `tinshift.cpp` opens it, with the checks and messages of `tinshift_gpkg.cpp`:
 the `https://proj.org` entry of `gpkg_metadata`, the `vertices` bounding box in
 `gpkg_contents`, and the `vertices` and `triangles_def` tables, all read at registration.
 projicio reads the SQLite file with its own read-only reader (`src/sqlite_file`, written
@@ -727,7 +741,7 @@ take radians and height-up metres and run PROJ's `vgridshift` in the direction
 `isGeographic3DToGravityRelatedHeight` takes by code or name (forward runs PROJ's inverse), VERTCON (9658,
 millimetres in a GTX), and the vertical offset grids of `isRegularVerticalGridMethod`, NRCan
 ones with the sign reversed. Geographic3D to Depth (txt, 1116, and gtx, 1121) raise, as PROJ
-9.9.0 writes no pipeline for them.
+9.9.1 writes no pipeline for them.
 `register_from_directory(directory, file_name)` registers the first accepted name
 the directory holds, unless one is registered already. `tests/vertical_shift_grid.rs`
 compares EGM96, VERTCON, an NRCan grid and a GTX file the test writes with `cct`.
@@ -743,7 +757,7 @@ that falls back to the HORIZONTAL_OFFSET grids gets the second pass.
 ## WKT in the ISO 19111 model
 
 `iso19111::Crs::from_wkt` reads WKT1 GDAL, WKT1 ESRI, WKT2 2015 and WKT2 2019, and
-`Crs::to_wkt(dialect, layout)` writes them as projinfo 9.9.0 does. projinfo prints WKT1
+`Crs::to_wkt(dialect, layout)` writes them as projinfo 9.9.1 does. projinfo prints WKT1
 ESRI on one line, which is `WktLayout::SingleLine`. A WKT1 TOWGS84 reads as a BoundCRS to
 WGS 84. An ESRI projected 3D CRS writes as `PROJCS[...],VERTCS[...]` and reads back as a
 projected 3D CRS. Vertical CRSs (frames, dynamic frames, ensembles and WKT2 2019 geoid
@@ -761,7 +775,7 @@ parameter. A DerivedProjectedCRS reads from WKT2 and PROJJSON and writes to WKT2
 PROJJSON. Operations from it run the inverse of its deriving conversion, then the operations
 from its base projected CRS, as PROJ's `createOperationsDerivedTo` builds them, and
 operations to it run those inverted. A 3D Affine parametric deriving conversion converts the
-units and axes of the base and derived CRSs around its affine step, as PROJ 9.9.0 does. An engineering CRS reads and writes an ordinal
+units and axes of the base and derived CRSs around its affine step, as PROJ 9.9.1 does. An engineering CRS reads and writes an ordinal
 coordinate system, whose axes have no unit, and an affine one. A vertical CRS whose datum has a PROJ4_GRIDS
 extension reads as a BoundCRS by that geoid grid, to the geographic CRS of its COMPD_CS in 3D, or
 to EPSG:4979 when there is none or it is not in degrees from Greenwich. It writes back
@@ -940,7 +954,7 @@ back unchanged.
 
 `operation_factory::CandidateOperations::new(source, target)` takes two `iso19111::Crs` and
 `from_epsg(source_code, target_code)` two EPSG codes. It lists the candidate operations
-PROJ 9.9.0's `proj_create_crs_to_crs` builds with no options, ported from
+PROJ 9.9.1's `proj_create_crs_to_crs` builds with no options, ported from
 `coordinateoperationfactory.cpp`: registry operations in both directions, PROJ's own
 operations between EPSG CRSs, concatenated operations, pivots through other CRSs, the
 geographic offset PROJ falls back on, ordered as `filterAndSort` orders them. Vertical,
@@ -988,7 +1002,7 @@ since an epoch in its fourth input column changes the coordinate and not the sea
 reaches every step of the operation `convert` runs, as `proj_trans` passes the coordinate's
 time to each pipeline step: the time-dependent Helmert methods (1053 to 1058) evaluate their
 rates at it, and the other steps ignore it. The time-specific Helmert methods (1065, 1066)
-run with no coordinate epoch or at their reference epoch and raise at any other, where PROJ 9.9.0
+run with no coordinate epoch or at their reference epoch and raise at any other, where PROJ 9.9.1
 writes no pipeline for them. PROJ sorts an operation it
 cannot write as a PROJ string after every one it can, so another candidate, often the ballpark
 one, converts the point.

@@ -112,7 +112,6 @@ def crs_and_epoch_options(crs, option):
 
 
 def cs2cs(source, target, point):
-    # cs2cs 9.9.0 crashes on "EPSG:c@epoch", its proj_crs_is_dynamic call logs through a null context, and --s_epoch builds the same coordinate metadata
     source_options, source_crs = crs_and_epoch_options(source, "--s_epoch")
     target_options, target_crs = crs_and_epoch_options(target, "--t_epoch")
     result = subprocess.run(

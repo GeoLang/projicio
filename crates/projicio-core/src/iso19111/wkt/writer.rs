@@ -17,17 +17,18 @@ use super::mappings::{
 use super::methods::{
     METHOD_EQUIDISTANT_CYLINDRICAL, METHOD_EQUIDISTANT_CYLINDRICAL_SPHERICAL,
     METHOD_HOTINE_OBLIQUE_MERCATOR_VARIANT_A, METHOD_HOTINE_OBLIQUE_MERCATOR_VARIANT_B,
-    METHOD_LAMBERT_CYLINDRICAL_EQUAL_AREA, METHOD_MERCATOR_SPHERICAL, METHOD_MERCATOR_VARIANT_A,
-    METHOD_MERCATOR_VARIANT_B, METHOD_POLAR_STEREOGRAPHIC_VARIANT_A,
-    METHOD_POLAR_STEREOGRAPHIC_VARIANT_B, METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR,
-    METHOD_TRANSVERSE_MERCATOR, METHOD_VERTICAL_PERSPECTIVE,
-    PARAMETER_ANGLE_RECTIFIED_TO_SKEW_GRID, PARAMETER_AZIMUTH_PROJECTION_CENTRE,
-    PARAMETER_FALSE_EASTING, PARAMETER_FALSE_NORTHING, PARAMETER_LATITUDE_1ST_STD_PARALLEL,
-    PARAMETER_LATITUDE_DIFFERENCE_FILE, PARAMETER_LATITUDE_OF_NATURAL_ORIGIN,
-    PARAMETER_LATITUDE_STD_PARALLEL, PARAMETER_LONGITUDE_OF_NATURAL_ORIGIN, ProjectionStepCrs,
-    esri_mapping, mapping_by_code, mapping_for_method, method_epsg_code, parameter_mapping,
-    parameter_name_of_code, parameter_si_value, parameter_value_by_code,
-    parameter_value_by_name_or_code, parameter_value_in_unit, projection_step_text,
+    METHOD_LAMBERT_CYLINDRICAL_EQUAL_AREA, METHOD_LAMBERT_CYLINDRICAL_EQUAL_AREA_SPHERICAL,
+    METHOD_MERCATOR_SPHERICAL, METHOD_MERCATOR_VARIANT_A, METHOD_MERCATOR_VARIANT_B,
+    METHOD_POLAR_STEREOGRAPHIC_VARIANT_A, METHOD_POLAR_STEREOGRAPHIC_VARIANT_B,
+    METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR, METHOD_TRANSVERSE_MERCATOR,
+    METHOD_VERTICAL_PERSPECTIVE, PARAMETER_ANGLE_RECTIFIED_TO_SKEW_GRID,
+    PARAMETER_AZIMUTH_PROJECTION_CENTRE, PARAMETER_FALSE_EASTING, PARAMETER_FALSE_NORTHING,
+    PARAMETER_LATITUDE_1ST_STD_PARALLEL, PARAMETER_LATITUDE_DIFFERENCE_FILE,
+    PARAMETER_LATITUDE_OF_NATURAL_ORIGIN, PARAMETER_LATITUDE_STD_PARALLEL,
+    PARAMETER_LONGITUDE_OF_NATURAL_ORIGIN, ProjectionStepCrs, esri_mapping, mapping_by_code,
+    mapping_for_method, method_epsg_code, parameter_mapping, parameter_name_of_code,
+    parameter_si_value, parameter_value_by_code, parameter_value_by_name_or_code,
+    parameter_value_in_unit, projection_step_text,
 };
 use super::node::WktNode;
 use super::reader::epsg_parameter;
@@ -59,7 +60,7 @@ use crate::iso19111::method_and_parameter_codes::{
 };
 use crate::iso19111::operation::{
     Conversion, OperationMethod, OperationParameterValue, PARAMETER_EPSG_CODE_FOR_HORIZONTAL_CRS,
-    PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS, ParameterValue, Transformation, towgs84_parameters,
+    PARAMETER_EPSG_CODE_FOR_INTERPOLATION_CRS, ParameterValue, Transformation,
 };
 use crate::iso19111::proj_string_extension;
 use crate::iso19111::projjson::{proj_to_string, rounded_epoch_in_decimal_year};
@@ -1123,7 +1124,7 @@ pub(in crate::iso19111) fn esri_method_name_and_params(
             };
             (name, mapping.params)
         }
-        METHOD_LAMBERT_CYLINDRICAL_EQUAL_AREA => {
+        METHOD_LAMBERT_CYLINDRICAL_EQUAL_AREA | METHOD_LAMBERT_CYLINDRICAL_EQUAL_AREA_SPHERICAL => {
             let first_parallel = parameter_value_in_unit(
                 values,
                 PARAMETER_LATITUDE_1ST_STD_PARALLEL,
@@ -2037,6 +2038,7 @@ pub(crate) fn interpolation_crs_parameter(
 
 fn write_transformation(f: &mut Formatter, transformation: &Transformation) -> Result<(), Error> {
     // SingleOperation::exportTransformationToWKT for the abridged transformation of a BoundCRS
+    let transformation = transformation.as_written();
     f.start_node(
         "ABRIDGEDTRANSFORMATION",
         !transformation.identifiers.is_empty(),
@@ -2132,11 +2134,7 @@ fn write_bound_crs(f: &mut Formatter, crs: &BoundCrs) -> Result<(), Error> {
             "Cannot export BoundCRS with non-WGS 84 hub CRS in WKT1",
         ));
     }
-    let parameters = towgs84_parameters(
-        &crs.transformation.method,
-        &crs.transformation.parameter_values,
-    )
-    .ok_or_else(|| {
+    let parameters = crs.transformation.towgs84_parameters().ok_or_else(|| {
         formatting_error("Transformation cannot be formatted as WKT1 TOWGS84 parameters")
     })?;
     if !f.use_esri_dialect {

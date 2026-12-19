@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use fearless_simd::{Level, Simd, dispatch, f64x4, prelude::*};
+
 use crate::horizontal_shift_grid::{NULL_GRID, accepted_names, grid_list_entries, is_available};
 use crate::iso19111::authority_factory::create_coordinate_reference_system;
 use crate::iso19111::common::UnitOfMeasure;
@@ -10,10 +12,11 @@ use crate::iso19111::coordinate_system::{
 };
 use crate::iso19111::metadata::Identifier;
 use crate::iso19111::{
-    BoundCrs, CompoundCrs, Crs, DerivedProjectedCrs, GeographicCrs, ProjectedCrs,
+    BoundCrs, CompoundCrs, Crs, DerivedEngineeringCrs, DerivedProjectedCrs, EngineeringCrs,
+    GeographicCrs, ProjectedCrs,
 };
 use crate::operation_factory::{
-    CandidateOperation, CandidateOperations, CrsToCrsOptions,
+    CandidateOperation, CandidateOperations, CrsToCrsOptions, ProjectionLanes,
     operations_with_known_grids_available, operations_with_known_grids_available_at,
 };
 use crate::{Coord3d, Error};
@@ -24,10 +27,22 @@ fn in_native_order(point: Coord3d, swap_axes: bool) -> [f64; 3] {
     if swap_axes { [y, x, z] } else { [x, y, z] }
 }
 
+#[inline(always)]
+fn from_native_order(native: [f64; 3], swap_axes: bool) -> Coord3d {
+    let [first, second, z] = native;
+    let (x, y) = if swap_axes {
+        (second, first)
+    } else {
+        (first, second)
+    };
+    Coord3d { x, y, z }
+}
+
 pub struct Transform {
     operations: CandidateOperations,
     swap_source_axes: bool,
     swap_target_axes: bool,
+    simd_level: Option<Level>,
 }
 
 impl Transform {
@@ -47,12 +62,10 @@ impl Transform {
     ) -> Result<Self, Error> {
         let source = Crs::from_user_input(from)?;
         let target = Crs::from_user_input(to)?;
-        Ok(Self::from_operations(CandidateOperations::between_epochs(
-            &source,
-            source_epoch,
-            &target,
-            target_epoch,
-        )?))
+        Ok(Self::from_operations(
+            CandidateOperations::between_epochs(&source, source_epoch, &target, target_epoch)?,
+            Some(Level::new()),
+        ))
     }
 
     pub fn with_options(from: &str, to: &str, options: CrsToCrsOptions) -> Result<Self, Error> {
@@ -72,33 +85,106 @@ impl Transform {
         };
         let source = Arc::new(crs_from_user_input(from)?);
         let target = Arc::new(crs_from_user_input(to)?);
-        Ok(Self::from_operations(CandidateOperations::build(
-            source, target, epoch, None, options,
-        )?))
+        Ok(Self::from_operations(
+            CandidateOperations::build(source, target, epoch, None, options)?,
+            options.simd_batches.then(Level::new),
+        ))
     }
 
-    fn from_operations(operations: CandidateOperations) -> Self {
+    fn from_operations(operations: CandidateOperations, simd_level: Option<Level>) -> Self {
+        let (source, target) = (operations.source_crs(), operations.target_crs());
+        let (swap_source_axes, swap_target_axes) = axis_swaps_with_horizontal_pass_through(
+            source,
+            target,
+            visualization_order_swaps_axes(source),
+            visualization_order_swaps_axes(target),
+        );
         Self {
-            swap_source_axes: visualization_order_swaps_axes(operations.source_crs()),
-            swap_target_axes: visualization_order_swaps_axes(operations.target_crs()),
+            swap_source_axes,
+            swap_target_axes,
             operations,
+            simd_level,
         }
     }
 
     pub fn convert(&self, point: Coord3d) -> Result<Coord3d, Error> {
-        let [first, second, third] = self
+        let native = self
             .operations
             .convert(in_native_order(point, self.swap_source_axes))?;
-        let (x, y) = if self.swap_target_axes {
-            (second, first)
-        } else {
-            (first, second)
-        };
-        Ok(Coord3d { x, y, z: third })
+        Ok(from_native_order(native, self.swap_target_axes))
     }
 
     pub fn convert_batch(&self, points: &[Coord3d]) -> Result<Vec<Coord3d>, Error> {
-        points.iter().map(|&point| self.convert(point)).collect()
+        let mut converted = points.to_vec();
+        self.convert_in_place(&mut converted)?;
+        Ok(converted)
+    }
+
+    pub fn convert_in_place(&self, points: &mut [Coord3d]) -> Result<(), Error> {
+        if let Some(level) = self.simd_level
+            && let Some(lanes) = self.operations.projection_lanes()
+        {
+            return dispatch!(level, simd => self.convert_in_lanes(simd, &lanes, points));
+        }
+        for point in points {
+            *point = self.convert(*point)?;
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn convert_in_lanes<S: Simd>(
+        &self,
+        simd: S,
+        lanes: &ProjectionLanes<'_>,
+        points: &mut [Coord3d],
+    ) -> Result<(), Error> {
+        let mut chunks = points.chunks_exact_mut(4);
+        for chunk in &mut chunks {
+            let native: [[f64; 3]; 4] =
+                std::array::from_fn(|lane| in_native_order(chunk[lane], self.swap_source_axes));
+            let converted = lanes.run(
+                simd,
+                std::array::from_fn(|axis| f64x4::from_fn(simd, |lane| native[lane][axis])),
+            );
+            let valid = converted
+                .valid
+                .select(f64x4::splat(simd, 1.0), f64x4::splat(simd, 0.0));
+            for (lane, point) in chunk.iter_mut().enumerate() {
+                if valid.as_slice()[lane] == 0.0 {
+                    *point = self.convert(*point)?;
+                    continue;
+                }
+                *point = from_native_order(
+                    converted.native.map(|axis| axis.as_slice()[lane]),
+                    self.swap_target_axes,
+                );
+            }
+        }
+        for point in chunks.into_remainder() {
+            *point = self.convert(*point)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    pub fn convert_in_place_on_threads(
+        &self,
+        points: &mut [Coord3d],
+        threads: std::num::NonZeroUsize,
+    ) -> Result<(), Error> {
+        let points_per_thread = points.len().div_ceil(threads.get()).max(1);
+        std::thread::scope(|scope| {
+            let running: Vec<_> = points
+                .chunks_mut(points_per_thread)
+                .map(|chunk| scope.spawn(|| self.convert_in_place(chunk)))
+                .collect();
+            running.into_iter().try_for_each(|thread| {
+                thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+        })
     }
 
     pub fn source_crs(&self) -> &Crs {
@@ -159,17 +245,50 @@ pub(crate) fn axis_order_must_be_switched(crs: &Crs) -> bool {
             .components
             .first()
             .is_some_and(axis_order_must_be_switched),
+        Crs::Engineering(engineering) => cartesian_north_first(&engineering.coordinate_system),
+        Crs::DerivedEngineering(derived) => cartesian_north_first(&derived.coordinate_system),
         Crs::Bound(_)
         | Crs::Geodetic(_)
         | Crs::Vertical(_)
-        | Crs::Engineering(_)
         | Crs::DerivedGeodetic(_)
         | Crs::DerivedVertical(_)
         | Crs::Temporal(_)
         | Crs::Parametric(_)
-        | Crs::DerivedEngineering(_)
         | Crs::DerivedTemporal(_)
         | Crs::DerivedParametric(_) => false,
+    }
+}
+
+fn cartesian_north_first(coordinate_system: &CoordinateSystem) -> bool {
+    matches!(coordinate_system, CoordinateSystem::Cartesian(cartesian) if axes_list_north_first(&cartesian.axes))
+}
+
+fn has_no_horizontal_axes(crs: &Crs) -> bool {
+    // crs.cpp CRS::hasNoHorizontalAxes
+    match crs {
+        Crs::Vertical(_) | Crs::DerivedVertical(_) => true,
+        Crs::Compound(compound) => compound
+            .components
+            .first()
+            .is_some_and(has_no_horizontal_axes),
+        _ => false,
+    }
+}
+
+pub(crate) fn axis_swaps_with_horizontal_pass_through(
+    source: &Crs,
+    target: &Crs,
+    swap_source: bool,
+    swap_target: bool,
+) -> (bool, bool) {
+    // CoordinateOperation::normalizeForVisualization: horizontal coordinates pass through a CRS without horizontal axes in the other CRS's order
+    match (
+        has_no_horizontal_axes(source),
+        has_no_horizontal_axes(target),
+    ) {
+        (false, true) => (swap_source, swap_source),
+        (true, false) => (swap_target, swap_target),
+        _ => (swap_source, swap_target),
     }
 }
 
@@ -201,6 +320,24 @@ fn axis_order_reversed_remarks(identifiers: &[Identifier], remarks: &str) -> Str
         return reference;
     }
     format!("{reference}. {remarks}")
+}
+
+fn axis_order_reversed_cartesian(
+    coordinate_system: &CoordinateSystem,
+    crs: &Crs,
+) -> Result<CoordinateSystem, Error> {
+    let CoordinateSystem::Cartesian(cartesian) = coordinate_system else {
+        return Err(Error::UnsupportedCrs(format!(
+            "axis order reversal not supported on {}, whose coordinate system is not Cartesian",
+            crs.name()
+        )));
+    };
+    let mut axes = cartesian.axes.clone();
+    axes.swap(0, 1);
+    Ok(CoordinateSystem::Cartesian(CartesianCs {
+        identifiers: Vec::new(),
+        axes,
+    }))
 }
 
 fn axis_order_reversed(crs: &Crs) -> Result<Crs, Error> {
@@ -275,8 +412,35 @@ fn axis_order_reversed(crs: &Crs) -> Result<Crs, Error> {
                 }),
             }))
         }
+        Crs::DerivedEngineering(derived) => {
+            let coordinate_system = axis_order_reversed_cartesian(&derived.coordinate_system, crs)?;
+            Ok(Crs::DerivedEngineering(DerivedEngineeringCrs {
+                name: axis_order_reversed_name(&derived.name),
+                identifiers: Vec::new(),
+                remarks: axis_order_reversed_remarks(&derived.identifiers, &derived.remarks),
+                domains: derived.domains.clone(),
+                base_crs: derived.base_crs.clone(),
+                deriving_conversion: derived.deriving_conversion.clone(),
+                coordinate_system,
+            }))
+        }
+        Crs::Engineering(engineering) => {
+            let coordinate_system =
+                axis_order_reversed_cartesian(&engineering.coordinate_system, crs)?;
+            Ok(Crs::Engineering(EngineeringCrs {
+                name: axis_order_reversed_name(&engineering.name),
+                identifiers: Vec::new(),
+                remarks: axis_order_reversed_remarks(
+                    &engineering.identifiers,
+                    &engineering.remarks,
+                ),
+                domains: engineering.domains.clone(),
+                datum: engineering.datum.clone(),
+                coordinate_system,
+            }))
+        }
         _ => Err(Error::UnsupportedCrs(format!(
-            "axis order reversal not supported on {}, which is not a geographic, projected or compound CRS",
+            "axis order reversal not supported on {}, which is not a geographic, projected, engineering or compound CRS",
             crs.name()
         ))),
     }
@@ -345,7 +509,12 @@ pub fn missing_grids(spec: &str) -> Result<Vec<String>, Error> {
 pub fn missing_grids_at(spec: &str, points: &[Coord3d]) -> Result<Vec<String>, Error> {
     let crs = Crs::from_user_input(spec)?;
     let wgs84 = create_coordinate_reference_system(WGS84_GEOGRAPHIC)?;
-    let swap_axes = visualization_order_swaps_axes(&crs);
+    let (swap_axes, _) = axis_swaps_with_horizontal_pass_through(
+        &crs,
+        &wgs84,
+        visualization_order_swaps_axes(&crs),
+        visualization_order_swaps_axes(&wgs84),
+    );
     let native_points: Vec<[f64; 3]> = points
         .iter()
         .map(|&point| in_native_order(point, swap_axes))
@@ -358,6 +527,158 @@ pub fn missing_grids_at(spec: &str, points: &[Coord3d]) -> Result<Vec<String>, E
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct SimdPair {
+        from: &'static str,
+        to: &'static str,
+        x_range: (f64, f64),
+        y_range: (f64, f64),
+        tolerance: f64,
+    }
+
+    // 1e-8 m and 1e-13 degrees are both about ten nanometres
+    const SIMD_PAIRS: [SimdPair; 14] = [
+        SimdPair {
+            from: "EPSG:4326",
+            to: "EPSG:32618",
+            x_range: (-95.0, -55.0),
+            y_range: (-89.0, 89.0),
+            tolerance: 1e-8,
+        },
+        SimdPair {
+            from: "EPSG:32618",
+            to: "EPSG:4326",
+            x_range: (100_000.0, 900_000.0),
+            y_range: (-1_000_000.0, 9_900_000.0),
+            tolerance: 1e-13,
+        },
+        SimdPair {
+            from: "EPSG:4171",
+            to: "EPSG:2154",
+            x_range: (-5.0, 10.0),
+            y_range: (41.0, 52.0),
+            tolerance: 1e-8,
+        },
+        SimdPair {
+            from: "EPSG:2154",
+            to: "EPSG:4171",
+            x_range: (100_000.0, 1_300_000.0),
+            y_range: (6_000_000.0, 7_200_000.0),
+            tolerance: 1e-13,
+        },
+        // n is negative south of the equator
+        SimdPair {
+            from: "EPSG:4283",
+            to: "EPSG:3112",
+            x_range: (110.0, 155.0),
+            y_range: (-45.0, -10.0),
+            tolerance: 1e-8,
+        },
+        SimdPair {
+            from: "EPSG:3112",
+            to: "EPSG:4283",
+            x_range: (-2_500_000.0, 2_500_000.0),
+            y_range: (-5_000_000.0, -1_000_000.0),
+            tolerance: 1e-13,
+        },
+        // grads and the Paris meridian
+        SimdPair {
+            from: "EPSG:4807",
+            to: "EPSG:27572",
+            x_range: (-5.0, 6.0),
+            y_range: (46.0, 57.0),
+            tolerance: 1e-8,
+        },
+        SimdPair {
+            from: "EPSG:27572",
+            to: "EPSG:4807",
+            x_range: (50_000.0, 1_200_000.0),
+            y_range: (1_600_000.0, 2_700_000.0),
+            tolerance: 1e-13,
+        },
+        // US survey feet
+        SimdPair {
+            from: "EPSG:4269",
+            to: "EPSG:2263",
+            x_range: (-74.3, -71.8),
+            y_range: (40.4, 41.3),
+            tolerance: 1e-8,
+        },
+        SimdPair {
+            from: "EPSG:2263",
+            to: "EPSG:4269",
+            x_range: (0.0, 2_000_000.0),
+            y_range: (-500_000.0, 800_000.0),
+            tolerance: 1e-13,
+        },
+        SimdPair {
+            from: "EPSG:4326",
+            to: "EPSG:3857",
+            x_range: (-180.0, 180.0),
+            y_range: (-85.0, 85.0),
+            tolerance: 1e-8,
+        },
+        SimdPair {
+            from: "EPSG:3857",
+            to: "EPSG:4326",
+            x_range: (-2e7, 2e7),
+            y_range: (-2e7, 2e7),
+            tolerance: 1e-13,
+        },
+        SimdPair {
+            from: "EPSG:4326",
+            to: "EPSG:3395",
+            x_range: (-180.0, 180.0),
+            y_range: (-85.0, 85.0),
+            tolerance: 1e-8,
+        },
+        SimdPair {
+            from: "EPSG:3395",
+            to: "EPSG:4326",
+            x_range: (-2e7, 2e7),
+            y_range: (-2e7, 2e7),
+            tolerance: 1e-13,
+        },
+    ];
+
+    #[test]
+    fn simd_batches_agree_with_convert_within_ten_nanometres() {
+        const SIDE: usize = 101;
+        let step = |(low, high): (f64, f64), index: usize| {
+            low + (high - low) * index as f64 / (SIDE - 1) as f64
+        };
+        for pair in &SIMD_PAIRS {
+            let t = Transform::new(pair.from, pair.to).unwrap();
+            assert!(
+                t.operations.projection_lanes().is_some(),
+                "{} to {} has no SIMD path",
+                pair.from,
+                pair.to
+            );
+            let points: Vec<Coord3d> = (0..SIDE * SIDE)
+                .map(|index| {
+                    Coord3d::new(
+                        step(pair.x_range, index % SIDE),
+                        step(pair.y_range, index / SIDE),
+                        12.5,
+                    )
+                })
+                .collect();
+            let mut converted = points.clone();
+            t.convert_in_place(&mut converted).unwrap();
+            for (point, simd_point) in points.iter().zip(&converted) {
+                let expected = t.convert(*point).unwrap();
+                assert!(
+                    (simd_point.x - expected.x).abs() < pair.tolerance
+                        && (simd_point.y - expected.y).abs() < pair.tolerance,
+                    "{} to {}, {point:?}: {simd_point:?} against {expected:?}",
+                    pair.from,
+                    pair.to
+                );
+                assert_eq!(simd_point.z, expected.z);
+            }
+        }
+    }
 
     #[test]
     fn web_mercator_takes_longitude_and_latitude_in_that_order() {
@@ -667,13 +988,6 @@ mod tests {
     }
 
     #[test]
-    fn an_engineering_crs_to_wgs84_raises_as_cs2cs_fails() {
-        // echo 100 200 0 | PROJ_DATA=<proj.db and proj.ini> PROJ_NETWORK=OFF cs2cs EPSG:5800 EPSG:4326 exits 3 with "cannot initialize transformation"
-        let error = Transform::new("EPSG:5800", "EPSG:4326").unwrap_err();
-        assert!(matches!(error, Error::NoOperation { .. }), "{error}");
-    }
-
-    #[test]
     fn unknown_codes_and_specs_raise() {
         assert!(Transform::new("EPSG:4326", "EPSG:99999").is_err());
         assert!(Transform::new("not_a_crs", "EPSG:4326").is_err());
@@ -754,5 +1068,42 @@ mod tests {
             let at_point = missing_grids_at("EPSG:4267", &[point]).unwrap();
             assert_eq!(at_point.iter().collect::<Vec<_>>(), expected, "{point:?}");
         }
+    }
+
+    #[test]
+    fn engineering_crss_run_through_the_crs_of_their_registered_operation_as_cs2cs() {
+        // echo 19000 61000 | cs2cs 9.9.1 -d 8 EPSG:6715 EPSG:32748, and echo 15000 9500 | cs2cs 9.9.1 -d 8 EPSG:5817 EPSG:32639
+        for (source, target, input, expected) in [
+            (
+                "EPSG:6715",
+                "EPSG:32748",
+                (19_000.0, 61_000.0),
+                (569_014.999_999_96, 8_841_000.999_962_41),
+            ),
+            (
+                "EPSG:5817",
+                "EPSG:32639",
+                (15_000.0, 9_500.0),
+                (615_155.392_123_85, 3_063_886.662_278_05),
+            ),
+        ] {
+            let converted = Transform::new(source, target)
+                .unwrap()
+                .convert(Coord3d::new(input.0, input.1, 0.0))
+                .unwrap();
+            assert!(
+                (converted.x - expected.0).abs() < 1e-6 && (converted.y - expected.1).abs() < 1e-6,
+                "{source} to {target}: {converted:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn geographic_3d_to_vertical_keeps_longitude_before_latitude() {
+        let converted = Transform::new("EPSG:4979", "EPSG:5703")
+            .unwrap()
+            .convert(Coord3d::new(-100.0, 40.0, 50.0))
+            .unwrap();
+        assert_eq!((converted.x, converted.y), (-100.0, 40.0));
     }
 }

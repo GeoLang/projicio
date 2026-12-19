@@ -1,6 +1,6 @@
 // Comprehensive integration tests for projicio-core.
 
-use projicio_core::{Coord3d, Ellipsoid, Transform};
+use projicio_core::{Coord3d, CrsToCrsOptions, Ellipsoid, Transform};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Ellipsoid tests
@@ -127,6 +127,22 @@ fn codeless_hyperbolic_cassini_runs_by_method_name_as_cs2cs() {
 }
 
 #[test]
+fn projected_crs_with_east_and_west_axes_is_refused_as_proj_axisswap() {
+    let crs = codeless_projected_crs(
+        r#"{"name":"unknown","method":{"name":"Transverse Mercator"},"parameters":[{"name":"Latitude of natural origin","value":0,"unit":"degree"},{"name":"Longitude of natural origin","value":-75,"unit":"degree"},{"name":"Scale factor at natural origin","value":0.9996,"unit":"unity"},{"name":"False easting","value":500000,"unit":"metre"},{"name":"False northing","value":0,"unit":"metre"}]}"#,
+    )
+    .replace(
+        r#""name":"Northing","abbreviation":"N","direction":"north""#,
+        r#""name":"Westing","abbreviation":"W","direction":"west""#,
+    );
+    // cs2cs EPSG:4326 on this crs fails with "axisswap: duplicate axes specified"
+    let error = Transform::new("EPSG:4326", &crs)
+        .and_then(|transform| transform.convert(Coord3d::new(40.0, -75.0, 0.0)))
+        .unwrap_err();
+    assert!(error.to_string().contains("same axis"), "{error}");
+}
+
+#[test]
 fn test_transform_unsupported_crs() {
     let result = Transform::new("EPSG:4326", "EPSG:99999");
     assert!(result.is_err());
@@ -140,8 +156,56 @@ fn test_transform_batch() {
         Coord3d::new(1.0, 1.0, 0.0),
         Coord3d::new(-1.0, -1.0, 0.0),
     ];
-    let results = t.convert_batch(&coords).unwrap();
-    assert_eq!(results.len(), 3);
+    let expected: Vec<Coord3d> = coords
+        .iter()
+        .map(|&point| t.convert(point).unwrap())
+        .collect();
+    assert_eq!(t.convert_batch(&coords).unwrap(), expected);
+    let mut in_place = coords.clone();
+    t.convert_in_place(&mut in_place).unwrap();
+    assert_eq!(in_place, expected);
+    let mut on_threads = coords.clone();
+    t.convert_in_place_on_threads(&mut on_threads, std::num::NonZeroUsize::new(2).unwrap())
+        .unwrap();
+    assert_eq!(on_threads, expected);
+}
+
+#[test]
+fn batches_without_simd_equal_convert() {
+    let t = Transform::new("EPSG:4326", "EPSG:32618").unwrap();
+    let points: Vec<Coord3d> = (0..10_001)
+        .map(|index| {
+            let fraction = f64::from(index) / 10_000.0;
+            Coord3d::new(
+                -75.0 + 40.0 * (fraction - 0.5),
+                89.0 * (2.0 * fraction - 1.0),
+                12.5,
+            )
+        })
+        .collect();
+    let without_simd = CrsToCrsOptions {
+        simd_batches: false,
+        ..CrsToCrsOptions::default()
+    };
+    let scalar = Transform::with_options("EPSG:4326", "EPSG:32618", without_simd).unwrap();
+    let mut converted = points.clone();
+    scalar.convert_in_place(&mut converted).unwrap();
+    let expected: Vec<Coord3d> = points
+        .iter()
+        .map(|&point| t.convert(point).unwrap())
+        .collect();
+    assert_eq!(converted, expected);
+}
+
+#[test]
+fn simd_batches_raise_the_error_of_their_first_failing_point() {
+    let t = Transform::new("EPSG:4326", "EPSG:32618").unwrap();
+    let outside = Coord3d::new(-75.0, 91.0, 0.0);
+    let mut points = vec![Coord3d::new(-75.0, 10.0, 0.0); 8];
+    points[5] = outside;
+    let expected = t.convert(outside).unwrap_err().to_string();
+    let error = t.convert_in_place(&mut points).unwrap_err().to_string();
+    assert_eq!(error, expected);
 }
 
 #[test]

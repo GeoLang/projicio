@@ -10,6 +10,8 @@ mod vertical_tests;
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use fearless_simd::{Simd, f64x4, mask64x4};
+
 pub use proj_pipeline::{CoordinateUnits, ProjPipeline};
 pub(crate) use proj_pipeline::{RotatedProjection, rotated_projection};
 pub use proj_string_steps::proj_string_text;
@@ -70,7 +72,8 @@ use crate::iso19111::{
 };
 use crate::projection::epsg_method::math::adjlon;
 use crate::projection::epsg_method::{
-    EpsgMethodProjection, LONGITUDE_OF_NATURAL_ORIGIN, LONGITUDE_OF_ORIGIN, epsg_method_projection,
+    EpsgMethodLanes, EpsgMethodProjection, LONGITUDE_OF_NATURAL_ORIGIN, LONGITUDE_OF_ORIGIN,
+    LambdaPhi, epsg_method_projection,
 };
 use crate::{Coord, Ellipsoid, Error, GeocentricCoord, Geographic, ProjErrorCode, Projection};
 use vertical::{GridPosition, VerticalStep};
@@ -140,16 +143,16 @@ type GeographicAxisOrder = [i8; 2];
 const LONGITUDE_LATITUDE: GeographicAxisOrder = [1, 2];
 
 fn longitude_latitude(axis_order: GeographicAxisOrder, native: [f64; 2]) -> [f64; 2] {
-    let mut longitude_latitude = [0.0; 2];
-    for (value, order) in native.into_iter().zip(axis_order) {
-        longitude_latitude[usize::from(order.unsigned_abs()) - 1] =
-            value * f64::from(order.signum());
+    let [first, second] = [0, 1].map(|axis| native[axis] * f64::from(axis_order[axis].signum()));
+    if axis_order[0].unsigned_abs() == 1 {
+        [first, second]
+    } else {
+        [second, first]
     }
-    longitude_latitude
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct GeographicAxes {
+pub(crate) struct GeographicAxes {
     axis_order: GeographicAxisOrder,
     radians_per_unit: f64,
     // None for a 2D CRS, whose third coordinate passes through untouched
@@ -193,11 +196,16 @@ impl GeographicAxes {
             point.latitude
         } / self.radians_per_unit;
         let height = point.height / self.metres_per_height_unit.unwrap_or(1.0);
-        let longitude_latitude = [longitude, latitude];
-        let [first, second] = self.axis_order.map(|order| {
-            longitude_latitude[usize::from(order.unsigned_abs()) - 1] * f64::from(order.signum())
-        });
-        [first, second, height]
+        let [first, second] = if self.axis_order[0].unsigned_abs() == 1 {
+            [longitude, latitude]
+        } else {
+            [latitude, longitude]
+        };
+        [
+            first * f64::from(self.axis_order[0].signum()),
+            second * f64::from(self.axis_order[1].signum()),
+            height,
+        ]
     }
 
     fn relative_to_greenwich(&self, point: GeodeticCoord) -> GeodeticCoord {
@@ -223,7 +231,7 @@ impl GeographicAxes {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct PlanarAxes {
+pub(crate) struct PlanarAxes {
     // native axis i holds signs[i] times easting (index 0) or northing (index 1)
     indices: [usize; 2],
     signs: [f64; 2],
@@ -233,25 +241,31 @@ struct PlanarAxes {
 
 impl PlanarAxes {
     fn decode(&self, native: [f64; 3]) -> [f64; 3] {
-        let mut easting_northing = [0.0; 2];
-        for ((index, sign), value) in self.indices.iter().zip(self.signs).zip(native) {
-            easting_northing[*index] = value * self.metres_per_unit * sign;
-        }
+        let [first, second] =
+            [0, 1].map(|axis| native[axis] * self.metres_per_unit * self.signs[axis]);
+        let [easting, northing] = if self.indices[0] == 0 {
+            [first, second]
+        } else {
+            [second, first]
+        };
         [
-            easting_northing[0],
-            easting_northing[1],
+            easting,
+            northing,
             native[2] * self.metres_per_height_unit.unwrap_or(1.0),
         ]
     }
 
     fn encode(&self, easting_northing_height: [f64; 3]) -> [f64; 3] {
-        let [first, second] = std::array::from_fn(|axis| {
-            easting_northing_height[self.indices[axis]] * self.signs[axis] / self.metres_per_unit
-        });
+        let [easting, northing, height] = easting_northing_height;
+        let [first, second] = if self.indices[0] == 0 {
+            [easting, northing]
+        } else {
+            [northing, easting]
+        };
         [
-            first,
-            second,
-            easting_northing_height[2] / self.metres_per_height_unit.unwrap_or(1.0),
+            first * self.signs[0] / self.metres_per_unit,
+            second * self.signs[1] / self.metres_per_unit,
+            height / self.metres_per_height_unit.unwrap_or(1.0),
         ]
     }
 }
@@ -324,7 +338,7 @@ fn geographic_axes(crs: &Crs) -> Result<GeographicAxes, NotExecutable> {
     })
 }
 
-fn planar_axes(axes: &[CoordinateSystemAxis]) -> PlanarAxes {
+fn planar_axes(axes: &[CoordinateSystemAxis]) -> Result<PlanarAxes, NotExecutable> {
     // proj's ProjectedCRS::addUnitConvertAndAxisSwap
     let identity = ([0, 1], [1.0, 1.0]);
     let mapped = |direction: AxisDirection| match direction {
@@ -339,6 +353,13 @@ fn planar_axes(axes: &[CoordinateSystemAxis]) -> PlanarAxes {
         identity
     } else if first != second {
         match (mapped(first), mapped(second)) {
+            (Some((first_index, _)), Some((second_index, _))) if first_index == second_index => {
+                // axisswap.cpp refuses an order with the same axis twice
+                return Err(NotExecutable {
+                    kind: NotExecutableKind::Refused(ProjErrorCode::InvalidOpIllegalArgValue),
+                    reason: format!("axisswap: {first:?} and {second:?} axes are the same axis"),
+                });
+            }
             (Some((first_index, first_sign)), Some((second_index, second_sign))) => {
                 ([first_index, second_index], [first_sign, second_sign])
             }
@@ -355,12 +376,12 @@ fn planar_axes(axes: &[CoordinateSystemAxis]) -> PlanarAxes {
             identity
         }
     };
-    PlanarAxes {
+    Ok(PlanarAxes {
         indices,
         signs,
         metres_per_unit: axes[0].unit.conversion_to_si,
         metres_per_height_unit: axes.get(2).map(|axis| axis.unit.conversion_to_si),
-    }
+    })
 }
 
 fn crs_coordinates(crs: &Crs) -> Result<CrsCoordinates, NotExecutable> {
@@ -373,7 +394,7 @@ fn crs_coordinates(crs: &Crs) -> Result<CrsCoordinates, NotExecutable> {
         }
         Crs::Projected(projected) => Ok(CrsCoordinates::Planar(planar_axes(
             &projected.coordinate_system.axes,
-        ))),
+        )?)),
         Crs::Geodetic(geodetic) => Ok(CrsCoordinates::Geocentric {
             metres_per_unit: geodetic.coordinate_system.axes()[0].unit.conversion_to_si,
         }),
@@ -385,7 +406,7 @@ fn crs_coordinates(crs: &Crs) -> Result<CrsCoordinates, NotExecutable> {
         Crs::Compound(compound) => crs_coordinates(&compound.components[0]),
         Crs::DerivedProjected(derived) => Ok(CrsCoordinates::Planar(planar_axes(
             derived.coordinate_system.axes(),
-        ))),
+        )?)),
         Crs::Vertical(_)
         | Crs::Engineering(_)
         | Crs::DerivedVertical(_)
@@ -514,7 +535,7 @@ impl ConversionEnd {
 }
 
 enum ProjectionMethod {
-    Native(Box<dyn Projection + Send + Sync>),
+    Native(Box<EpsgMethodProjection>),
     // the conversion's PROJ string, for a method from_epsg_method does not run
     ProjPipeline(proj_pipeline::ProjPipeline),
 }
@@ -682,11 +703,8 @@ impl ExecutableStep {
                 projection: ProjectionMethod::Native(projection),
                 inverse: false,
             } => {
-                let [longitude, latitude, height] = forward_source.decode(native);
-                let projected = projection.forward(Geographic::new(
-                    longitude.to_degrees(),
-                    latitude.to_degrees(),
-                ))?;
+                let [lambda, phi, height] = forward_source.decode(native);
+                let projected = projection.forward_radians(LambdaPhi { lambda, phi })?;
                 Ok(forward_target.encode([projected.x, projected.y, height]))
             }
             ExecutableStep::Projection {
@@ -696,8 +714,8 @@ impl ExecutableStep {
                 inverse: true,
             } => {
                 let [easting, northing, height] = forward_target.decode(native);
-                let point = projection.inverse(Coord::new(easting, northing))?;
-                Ok(forward_source.encode([point.lon.to_radians(), point.lat.to_radians(), height]))
+                let point = projection.inverse_radians(Coord::new(easting, northing))?;
+                Ok(forward_source.encode([point.lambda, point.phi, height]))
             }
             ExecutableStep::GeographicGeocentric { source, target } => {
                 Ok(target.native_from_geocentric(source.native_to_geocentric(native)?))
@@ -839,6 +857,126 @@ impl ExecutableStep {
 
 pub(crate) struct ExecutionPlan {
     steps: Vec<ExecutableStep>,
+}
+
+pub(crate) enum ProjectionLanes<'a> {
+    Forward {
+        source: &'a GeographicAxes,
+        target: &'a PlanarAxes,
+        projection: EpsgMethodLanes<'a>,
+    },
+    Inverse {
+        source: &'a PlanarAxes,
+        target: &'a GeographicAxes,
+        projection: EpsgMethodLanes<'a>,
+    },
+}
+
+impl ExecutionPlan {
+    pub(crate) fn projection_lanes(&self) -> Option<ProjectionLanes<'_>> {
+        let [
+            ExecutableStep::Projection {
+                forward_source: ConversionEnd::Geographic(geographic),
+                forward_target: ConversionEnd::Planar(planar),
+                projection: ProjectionMethod::Native(projection),
+                inverse,
+            },
+        ] = self.steps.as_slice()
+        else {
+            return None;
+        };
+        if geographic.geocentric_latitude {
+            return None;
+        }
+        let projection = projection.lanes()?;
+        Some(if *inverse {
+            ProjectionLanes::Inverse {
+                source: planar,
+                target: geographic,
+                projection,
+            }
+        } else {
+            ProjectionLanes::Forward {
+                source: geographic,
+                target: planar,
+                projection,
+            }
+        })
+    }
+}
+
+pub(crate) struct ConvertedLanes<S: Simd> {
+    pub(crate) native: [f64x4<S>; 3],
+    pub(crate) valid: mask64x4<S>,
+}
+
+impl ProjectionLanes<'_> {
+    #[inline(always)]
+    pub(crate) fn run<S: Simd>(&self, simd: S, native: [f64x4<S>; 3]) -> ConvertedLanes<S> {
+        match self {
+            Self::Forward {
+                source,
+                target,
+                projection,
+            } => {
+                let [first, second] = [0, 1].map(|axis| {
+                    native[axis]
+                        * source.radians_per_unit
+                        * f64::from(source.axis_order[axis].signum())
+                });
+                let [longitude, latitude] = if source.axis_order[0].unsigned_abs() == 1 {
+                    [first, second]
+                } else {
+                    [second, first]
+                };
+                let height = native[2] * source.metres_per_height_unit.unwrap_or(1.0);
+                let projected = projection.forward_radians(simd, longitude, latitude);
+                let [first, second] = if target.indices[0] == 0 {
+                    [projected.x, projected.y]
+                } else {
+                    [projected.y, projected.x]
+                };
+                ConvertedLanes {
+                    native: [
+                        first * target.signs[0] / target.metres_per_unit,
+                        second * target.signs[1] / target.metres_per_unit,
+                        height / target.metres_per_height_unit.unwrap_or(1.0),
+                    ],
+                    valid: projected.valid,
+                }
+            }
+            Self::Inverse {
+                source,
+                target,
+                projection,
+            } => {
+                let [first, second] =
+                    [0, 1].map(|axis| native[axis] * source.metres_per_unit * source.signs[axis]);
+                let [easting, northing] = if source.indices[0] == 0 {
+                    [first, second]
+                } else {
+                    [second, first]
+                };
+                let height = native[2] * source.metres_per_height_unit.unwrap_or(1.0);
+                let geographic = projection.inverse_radians(simd, easting, northing);
+                let longitude = geographic.lambda / target.radians_per_unit;
+                let latitude = geographic.phi / target.radians_per_unit;
+                let [first, second] = if target.axis_order[0].unsigned_abs() == 1 {
+                    [longitude, latitude]
+                } else {
+                    [latitude, longitude]
+                };
+                ConvertedLanes {
+                    native: [
+                        first * f64::from(target.axis_order[0].signum()),
+                        second * f64::from(target.axis_order[1].signum()),
+                        height / target.metres_per_height_unit.unwrap_or(1.0),
+                    ],
+                    valid: geographic.valid,
+                }
+            }
+        }
+    }
 }
 
 fn proj_cart_pair_cancels(previous: &Ellipsoid, current: &Ellipsoid) -> bool {
@@ -1696,7 +1834,7 @@ fn seismic_bin_grid(
         origin[row] - (matrix[row][0] * origin_easting + matrix[row][1] * origin_northing)
     });
     let forward_source_axes = match method.forward(source, target).0 {
-        Crs::Projected(projected) => planar_axes(&projected.coordinate_system.axes),
+        Crs::Projected(projected) => planar_axes(&projected.coordinate_system.axes)?,
         _ => UNCHANGED_PLANAR_AXES,
     };
     affine(offsets, matrix, forward_source_axes, method.inverse)
@@ -1803,7 +1941,7 @@ fn conversion_source_end(crs: &Crs) -> Result<ConversionEnd, NotExecutable> {
         }
         Crs::Projected(projected) => Ok(ConversionEnd::Planar(planar_axes(
             &projected.coordinate_system.axes,
-        ))),
+        )?)),
         Crs::DerivedGeographic(_) => {
             refuse_derived_crs_export(horizontal)?;
             Ok(ConversionEnd::Planar(UNCHANGED_PLANAR_AXES))
@@ -1833,12 +1971,12 @@ fn conversion_target_end(crs: &Crs) -> Result<ConversionEnd, NotExecutable> {
     if let Some(projected) = projected_component(crs) {
         return Ok(ConversionEnd::Planar(planar_axes(
             &projected.coordinate_system.axes,
-        )));
+        )?));
     }
     match horizontal_component(crs) {
         Crs::DerivedProjected(derived) => Ok(ConversionEnd::Planar(planar_axes(
             derived.coordinate_system.axes(),
-        ))),
+        )?)),
         derived @ Crs::DerivedGeographic(_) => {
             Ok(ConversionEnd::Geographic(geographic_axes(derived)?))
         }
@@ -2157,21 +2295,16 @@ fn cartesian_grid_offsets(
     source: &Crs,
     target: &Crs,
 ) -> Result<ExecutableStep, NotExecutable> {
-    // singleoperation.cpp converts a projected CRS's units and axes, and writes the step for an engineering CRS only with metre Cartesian axes
+    // singleoperation.cpp converts the units and axes of a projected CRS, and of an engineering CRS with metre Cartesian axes
     let planar = |crs: &Crs| match crs {
-        Crs::Projected(projected) => Ok(planar_axes(&projected.coordinate_system.axes)),
+        Crs::Projected(projected) => planar_axes(&projected.coordinate_system.axes),
         Crs::Engineering(engineering) => match &engineering.coordinate_system {
             CoordinateSystem::Cartesian(cartesian)
                 if cartesian.axes[0]
                     .unit
                     .is_equivalent_to(&UnitOfMeasure::metre()) =>
             {
-                Ok(PlanarAxes {
-                    indices: [0, 1],
-                    signs: [1.0, 1.0],
-                    metres_per_unit: 1.0,
-                    metres_per_height_unit: None,
-                })
+                planar_axes(&cartesian.axes)
             }
             _ => Err(NotExecutable::without_proj(format!(
                 "singleoperation.cpp applies Cartesian grid offsets only to an engineering CRS with metre Cartesian axes, not {}",
@@ -2197,20 +2330,20 @@ fn cartesian_grid_offsets(
     })
 }
 
-fn degree_geographic_axis_swap(crs: &Crs) -> Option<PlanarAxes> {
+fn degree_geographic_axis_swap(crs: &Crs) -> Result<Option<PlanarAxes>, NotExecutable> {
     let Crs::Geographic(geographic) = crs else {
-        return None;
+        return Ok(None);
     };
     let axes = &geographic.coordinate_system.axes;
+    if !axes[0].unit.has_same_name(&UnitOfMeasure::degree()) {
+        return Ok(None);
+    }
     // GeodeticCRS::addAxisSwap converts neither the degrees nor the height
-    axes[0]
-        .unit
-        .has_same_name(&UnitOfMeasure::degree())
-        .then(|| PlanarAxes {
-            metres_per_unit: 1.0,
-            metres_per_height_unit: None,
-            ..planar_axes(axes)
-        })
+    Ok(Some(PlanarAxes {
+        metres_per_unit: 1.0,
+        metres_per_height_unit: None,
+        ..planar_axes(axes)?
+    }))
 }
 
 const UNCHANGED_PLANAR_AXES: PlanarAxes = PlanarAxes {
@@ -2231,7 +2364,7 @@ fn vertical_tin_axes(position: GridPosition<'_>) -> Result<PlanarAxes, NotExecut
     ) {
         (VerticalHorizontalCrs::Interpolation, Some(Crs::Projected(projected))) => Ok(PlanarAxes {
             metres_per_height_unit: None,
-            ..planar_axes(&projected.coordinate_system.axes)
+            ..planar_axes(&projected.coordinate_system.axes)?
         }),
         _ => Err(NotExecutable::unported(format!(
             "{} runs a vertical TIN outside a projected interpolation CRS",
@@ -2257,9 +2390,9 @@ fn tin_shift_step(
             (
                 METHOD_CARTESIAN_GRID_OFFSETS_BY_TIN_INTERPOLATION_JSON,
                 Crs::Projected(projected),
-            ) => Some(planar_axes(&projected.coordinate_system.axes)),
+            ) => Some(planar_axes(&projected.coordinate_system.axes)?),
             (METHOD_GEOGRAPHIC2D_OFFSETS_BY_TIN_INTERPOLATION_JSON, _) => {
-                degree_geographic_axis_swap(crs)
+                degree_geographic_axis_swap(crs)?
             }
             (METHOD_VERTICAL_OFFSET_BY_TIN_INTERPOLATION_JSON, Crs::Vertical(_)) => vertical_axes,
             _ => None,
@@ -3333,7 +3466,7 @@ impl GeographicToCrs {
                     })?;
                 GeographicToCrsKind::Projected {
                     geographic,
-                    planar: planar_axes(&projected.coordinate_system.axes),
+                    planar: planar_axes(&projected.coordinate_system.axes)?,
                     projection: Box::new(projection),
                 }
             }

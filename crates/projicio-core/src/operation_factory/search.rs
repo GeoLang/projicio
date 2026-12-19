@@ -395,6 +395,7 @@ struct Search<'a> {
     in_geographic_to_vertical_with_intermediate_vertical: bool,
     in_vertical_to_vertical_with_intermediate_vertical: bool,
     in_geographic_to_vertical_with_alternative_geographic: bool,
+    in_engineering_with_intermediate: bool,
     // proj's skipHorizontalTransformation, set while createOperationsCompoundToGeog looks for vertical transforms
     skip_horizontal_transformation: bool,
     // proj's geogCRSOfVertCRSStack
@@ -1086,6 +1087,7 @@ impl<'a> Search<'a> {
             in_geographic_to_vertical_with_intermediate_vertical: false,
             in_vertical_to_vertical_with_intermediate_vertical: false,
             in_geographic_to_vertical_with_alternative_geographic: false,
+            in_engineering_with_intermediate: false,
             skip_horizontal_transformation: false,
             geographic_datum_of_vertical_crs: Vec::new(),
             coordinate_epochs: context.coordinate_epochs,
@@ -1388,6 +1390,20 @@ impl<'a> Search<'a> {
         })
     }
 
+    fn inverses_of_reversed_search(
+        &mut self,
+        reversed_search: impl FnOnce(&mut Self) -> Result<Vec<CandidateOperation>, Error>,
+    ) -> Result<Vec<CandidateOperation>, Error> {
+        let swapped = self.coordinate_epochs.map(|epochs| CoordinateEpochs {
+            source: epochs.target,
+            target: epochs.source,
+        });
+        let coordinate_epochs = std::mem::replace(&mut self.coordinate_epochs, swapped);
+        let reversed = reversed_search(self);
+        self.coordinate_epochs = coordinate_epochs;
+        inverses(reversed?)
+    }
+
     fn create_operations_from_database(
         &mut self,
         source: &Crs,
@@ -1478,6 +1494,19 @@ impl<'a> Search<'a> {
         {
             self.with_datum_pivot(found, source, target)?;
             filter_and_check_perfect = !found.is_empty();
+        } else if geodetic.is_none()
+            && found.is_empty()
+            && !self.in_engineering_with_intermediate
+            && self.context.intermediate_crs_use != IntermediateCrsUse::Never
+        {
+            if source.is_engineering() {
+                *found = self.engineering_with_intermediate(source, target)?;
+            }
+            if found.is_empty() && target.is_engineering() {
+                *found = self.inverses_of_reversed_search(|search| {
+                    search.engineering_with_intermediate(target, source)
+                })?;
+            }
         }
 
         let mut found_instantiable = false;
@@ -1589,14 +1618,9 @@ impl<'a> Search<'a> {
                     self.ensemble_crs_to_other_geodetic_crs(ends)?
                 } else {
                     // proj searches the symmetrical case with the target epoch at the source end
-                    let swapped = self.coordinate_epochs.map(|epochs| CoordinateEpochs {
-                        source: epochs.target,
-                        target: epochs.source,
-                    });
-                    let coordinate_epochs = std::mem::replace(&mut self.coordinate_epochs, swapped);
-                    let operations = self.ensemble_crs_to_other_geodetic_crs(ends);
-                    self.coordinate_epochs = coordinate_epochs;
-                    inverses(operations?)?
+                    self.inverses_of_reversed_search(|search| {
+                        search.ensemble_crs_to_other_geodetic_crs(ends)
+                    })?
                 };
                 found.extend(member_operations);
                 filter_and_check_perfect = !found.is_empty();
@@ -1605,6 +1629,30 @@ impl<'a> Search<'a> {
 
         Ok(filter_and_check_perfect
             && has_perfect_accuracy_result(found, self.context, &self.extents()))
+    }
+
+    fn engineering_with_intermediate(
+        &mut self,
+        engineering: &Crs,
+        target: &Crs,
+    ) -> Result<Vec<CandidateOperation>, Error> {
+        // proj's createOperationsEngineeringWithIntermediate, as for EPSG:11378 to EPSG:4277 through EPSG:11388 and EPSG:27700
+        self.in_engineering_with_intermediate = true;
+        let result = (|| -> Result<Vec<CandidateOperation>, Error> {
+            let mut found = Vec::new();
+            for first in inverses(self.find_ops_in_registry_direct_to(engineering)?)? {
+                let intermediate = first.target_crs().clone();
+                if crs_equivalent(&intermediate, target) {
+                    continue;
+                }
+                for second in self.operations(&intermediate, target)? {
+                    found.extend(concatenate(vec![first.clone(), second], true)?);
+                }
+            }
+            Ok(found)
+        })();
+        self.in_engineering_with_intermediate = false;
+        result
     }
 
     fn ensemble_crs_to_other_geodetic_crs(

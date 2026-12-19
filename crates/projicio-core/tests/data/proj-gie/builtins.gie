@@ -3582,6 +3582,19 @@ accept  16.849771944444445  50.20901166666667
 expect  568991.00           1050538.64
 roundtrip 1
 
+# False easting and false northing that differ
+-------------------------------------------------------------------------------
+operation +proj=krovak +lat_0=49.5 +lon_0=42.5 +k=0.9999 +x_0=100 +y_0=200 +ellps=bessel +pm=ferro
+-------------------------------------------------------------------------------
+tolerance 1 mm
+accept  16.849771944444445  50.20901166666667
+expect  -569090.995437      -1050738.630846
+roundtrip 1
+
+direction inverse
+accept  -569090.995437      -1050738.630846
+expect  16.849771944444445  50.20901166666667
+
 ===============================================================================
 # Krovak Modified
 # 	PCyl., Ellps.
@@ -6030,6 +6043,17 @@ accept      -122.3846388888889      37.62607694444444
 expect      886.13676       118.97406
 roundtrip   100
 
+# Far from the centre, the ellipsoidal inverse must not apply alpha and k twice
+operation   +proj=ortho +lat_0=37.6289686531 +lon_0=-122.3939412704 +alpha=27.7928209333 +k=0.9999968 +x_0=0 +y_0=0 +ellps=GRS80
+tolerance   0.1 mm
+accept      -60     -30
+expect      6224135.32487735        -1302321.70243383
+roundtrip   1
+
+direction   inverse
+accept      6224135.32487735        -1302321.70243383
+expect      -60     -30
+
 ===============================================================================
 # Perspective Conic
 # 	Conic, Sph
@@ -7454,6 +7478,106 @@ roundtrip 1
 
 accept -4.0000001 0
 expect -121392.0532 0
+roundtrip 1
+
+-------------------------------------------------------------------------------
+# Moon spherical Transverse Mercator, close to the equator (including
+# |longitudes| > 90), where acos() and asin() used to lose precision.
+# Expected values from a 50-digit computation of
+# x = R * atanh(cos(phi) * sin(lam)), y = R * atan2(sin(phi), cos(phi) * cos(lam))
+operation +proj=tmerc   +R=1737400
+-------------------------------------------------------------------------------
+tolerance 0.001 mm
+
+accept  0 -0.000000001
+expect  0 -0.0000303
+roundtrip 1
+
+accept  0 0.000000001
+expect  0 0.0000303
+roundtrip 1
+
+accept  3.5 -0.000000001
+expect  106197.7943388 -0.0000304
+roundtrip 1
+
+accept  2 -0.0000003
+expect  60659.0206290 -0.0091026
+roundtrip 1
+
+accept  1 -0.000001
+expect  30324.8900449 -0.0303280
+roundtrip 1
+
+accept  0.5 0.000004
+expect  15161.8676537 0.1212980
+roundtrip 1
+
+accept  120 -0.000000001
+expect  2288082.6501172 -5458203.0762863
+roundtrip 1
+
+accept  120 0.000000001
+expect  2288082.6501172 5458203.0762863
+roundtrip 1
+
+accept  -150 0.0000001
+expect  -954364.4951660 5458203.0728455
+roundtrip 1
+
+accept  -150 -0.000001
+expect  -954364.4951660 -5458203.0413325
+roundtrip 1
+
+accept  179 -0.000000001
+expect  30324.8900449 -5458203.0763166
+roundtrip 1
+
+# acos() argument rounded to -1 used to give y = 0 instead of +/- pi * R
+accept  172.622541429877 -0.0000009247995698785671
+expect  224329.9961977 -5458203.0480698
+roundtrip 1
+
+accept  172.622541429877 0.0000009247995698785671
+expect  224329.9961977 5458203.0480698
+roundtrip 1
+
+direction inverse
+
+accept  0 -0.0000303
+expect  0 -0.000000001
+
+accept  106197.7943388 -0.0000304
+expect  3.5 -0.000000001
+
+accept  60659.0206290 -0.0091026
+expect  2 -0.0000003
+
+accept  30324.8900449 -0.0303280
+expect  1 -0.000001
+
+accept  2288082.6501172 5458203.0762863
+expect  120 0.000000001
+
+accept  -954364.4951660 -5458203.0413325
+expect  -150 -0.000001
+
+-------------------------------------------------------------------------------
+# Same, close to longitude +/-90 at the equator, where the forward easting
+# R * log((1 + b) / (1 - b)) / 2 lost up to 0.2 m, since b = cos(phi) * sin(lam)
+# is close to +/-1 there. The easting is badly conditioned there (one unit
+# in the last place of the longitude moves it by about 0.01 mm), hence the
+# larger tolerance.
+operation +proj=tmerc   +R=1737400
+-------------------------------------------------------------------------------
+tolerance 0.1 mm
+
+accept  -89.998988 -0.001034
+expect  -19597452.4882573 -1383231.7697083
+roundtrip 1
+
+accept  90.001468 0.001013
+expect  19233888.9285643 4408778.9085841
 roundtrip 1
 
 -------------------------------------------------------------------------------

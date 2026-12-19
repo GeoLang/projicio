@@ -41,39 +41,39 @@ EPSG:8617, NAD27 to WGS 84 (64), 1.5 m, United States (USA) - New York., at leas
 EPSG:8594, NAD27 to WGS 84 (41), 1.5 m, United States (USA) - California south of 36.5°N, at least one grid missing
 EPSG:8610, NAD27 to WGS 84 (57), 1.5 m, United States (USA) - Missouri., at least one grid missing
 EPSG:8620, NAD27 to WGS 84 (67), 1.5 m, United States (USA) - Oklahoma., at least one grid missing
-EPSG:8629, NAD27 to WGS 84 (76), 1.5 m, United States (USA) - Wisconsin., at least one grid missing
 EPSG:1249, NAD27 to WGS 84 (21), 15.0 m, United States (USA) - Alaska - Aleutian Islands onshore east of 180°E.
+EPSG:8629, NAD27 to WGS 84 (76), 1.5 m, United States (USA) - Wisconsin., at least one grid missing
 EPSG:8595, NAD27 to WGS 84 (42), 1.5 m, United States (USA) - Colorado., at least one grid missing
 EPSG:8612, NAD27 to WGS 84 (59), 1.5 m, United States (USA) - Idaho and Montana - west of 113°W., at least one grid missing
 EPSG:8630, NAD27 to WGS 84 (77), 1.5 m, United States (USA) - Wyoming., at least one grid missing
-EPSG:8613, NAD27 to WGS 84 (60), 1.5 m, United States (USA) - Nebraska - counties of Adams; Antelope; Arthur; Banner; Blaine; Boone; Box Butte; Boyd; Brown; Buffalo; Burt; Butler; Cass; Cedar; Chase; Cherry; Cheyenne; Clay; Colfax; Cuming; Custer; Dakota; Dawes; Dawson; Deuel; Dixon; Dodge; Douglas; Dundy; Fillmore; Franklin; Frontier; Furnas; Gage; Garden; Garfield; Gosper; Grant; Greeley; Hall; Hamilton; Harlan; Hayes; Hitchcock; Holt; Hooker; Howard; Jefferson; Johnson; Kearney; Keith; Keya Paha; Kimball; Knox; Lancaster; Lincoln; Logan; Loup; Madison; McPherson; Merrick; Morrill; Nance; Nemaha; Nuckolls; Otoe; Pawnee; Perkins; Phelps; Pierce; Platte; Polk; Red Willow; Richardson; Rock; Saline; Sarpy; Saunders; Scotts Bluff; Seward; Sheridan; Sherman; Sioux; Stanton; Thayer; Thomas; Thurston; Valley; Washington; Wayne; Webster; Wheeler; York., at least one grid missing
-EPSG:8626, NAD27 to WGS 84 (73), 1.5 m, United States (USA) - Utah., at least one grid missing
+EPSG:8613, NAD27 to WGS 84 (60), 1.5 m, United States (USA) - Nebraska., at least one grid missing
 EPSG:8627, NAD27 to WGS 84 (74), 1.5 m, United States (USA) - Virginia., at least one grid missing
+EPSG:8626, NAD27 to WGS 84 (73), 1.5 m, United States (USA) - Utah., at least one grid missing
 EPSG:8598, NAD27 to WGS 84 (45), 1.5 m, United States (USA) - Illinois., at least one grid missing
-EPSG:8597, NAD27 to WGS 84 (44), 1.5 m, United States (USA) - Georgia., at least one grid missing
 EPSG:8622, NAD27 to WGS 84 (69), 1.5 m, United States (USA) - South Dakota., at least one grid missing
 EPSG:8603, NAD27 to WGS 84 (50), 1.5 m, United States (USA) - Louisiana., at least one grid missing
+EPSG:8597, NAD27 to WGS 84 (44), 1.5 m, United States (USA) - Georgia., at least one grid missing
 EPSG:8601, NAD27 to WGS 84 (48), 1.5 m, United States (USA) - Kansas., at least one grid missing
 EPSG:8602, NAD27 to WGS 84 (49), 1.5 m, United States (USA) - Kentucky., at least one grid missing
 EPSG:8618, NAD27 to WGS 84 (65), 1.5 m, United States (USA) - North Dakota., at least one grid missing
 EPSG:8600, NAD27 to WGS 84 (47), 1.5 m, United States (USA) - Iowa., at least one grid missing
-EPSG:8609, NAD27 to WGS 84 (56), 1.5 m, United States (USA) - Mississippi., at least one grid missing
 EPSG:8590, NAD27 to WGS 84 (37), 1.5 m, United States (USA) - Alabama., at least one grid missing
+EPSG:8609, NAD27 to WGS 84 (56), 1.5 m, United States (USA) - Mississippi., at least one grid missing
 EPSG:7698, NAD27 to WGS 84 (89), 1.0 m, Panama - onshore.
 EPSG:15699, NAD27 to WGS 84 (87), 5.0 m, Mexico - offshore Gulf of Mexico (GoM) - Bay of Campeche southeast.
 EPSG:8592, NAD27 to WGS 84 (39), 1.5 m, United States (USA) - Arkansas., at least one grid missing
-EPSG:8628, NAD27 to WGS 84 (75), 1.5 m, United States (USA) - West Virginia., at least one grid missing
 EPSG:8604, NAD27 to WGS 84 (51), 1.5 m, United States (USA) - Maine., at least one grid missing
+EPSG:8628, NAD27 to WGS 84 (75), 1.5 m, United States (USA) - West Virginia., at least one grid missing
 EPSG:8619, NAD27 to WGS 84 (66), 1.5 m, United States (USA) - Ohio., at least one grid missing
 EPSG:8606, NAD27 to WGS 84 (53), 1.5 m, United States (USA) - Connecticut; Massachusetts; New Hampshire; Rhode Island; Vermont., at least one grid missing
-EPSG:8623, NAD27 to WGS 84 (70), 1.5 m, United States (USA) - Tennessee - counties of Anderson; Bedford; Benton; Bledsoe; Blount; Bradley; Campbell; Cannon; Carroll; Carter; Cheatham; Chester; Claiborne; Clay; Cocke; Coffee; Crockett; Cumberland; Davidson; De Kalb; Decatur; Dickson; Dyer; Fayette; Fentress; Franklin; Gibson; Giles; Grainger; Greene; Grundy; Hamblen; Hamilton; Hancock; Hardeman; Hardin; Hawkins; Haywood; Henderson; Henry; Hickman; Houston; Humphreys; Jackson; Jefferson; Johnson; Knox; Lake; Lauderdale; Lawrence; Lewis; Lincoln; Loudon; Macon; Madison; Marion; Marshall; Maury; McMinn; McNairy; Meigs; Monroe; Montgomery; Moore; Morgan; Obion; Overton; Perry; Pickett; Polk; Putnam; Rhea; Roane; Robertson; Rutherford; Scott; Sequatchie; Sevier; Shelby; Smith; Stewart; Sullivan; Sumner; Tipton; Trousdale; Unicoi; Union; Van Buren; Warren; Washington; Wayne; Weakley; White; Williamson; Wilson., at least one grid missing
+EPSG:8623, NAD27 to WGS 84 (70), 1.5 m, United States (USA) - Tennessee., at least one grid missing
 EPSG:15913, NAD27 to WGS 84 (86), 5.0 m, Mexico - offshore Gulf of Mexico (GoM) - Bay of Campeche northeast.
 EPSG:8599, NAD27 to WGS 84 (46), 1.5 m, United States (USA) - Indiana., at least one grid missing
 EPSG:1186, NAD27 to WGS 84 (17), 44.0 m, Greenland - Hayes Peninsula.
 EPSG:1250, NAD27 to WGS 84 (22), 18.0 m, United States (USA) - Alaska - Aleutian Islands onshore west of 180°W.
 EPSG:8605, NAD27 to WGS 84 (52), 1.5 m, United States (USA) - Delaware, District of Columbia (DC) and Maryland., at least one grid missing
 EPSG:15854, NAD27 to WGS 84 (82), 5.0 m, United States (USA) - offshore Gulf of Mexico (GoM) west of approximately 95°W - protraction areas Brazos (including south addition), Matagorda Island, Mustang Island (including east addition); North Padre Island (including east addition), South Padre Island (including east addition), Corpus Christi and Port Isabel. Also protraction areas Galveston (including south addition), East Breaks and Aliminos Canyon - west of 95°W.
-EPSG:8615, NAD27 to WGS 84 (62), 1.5 m, United States (USA) - New Jersey - counties of Atlantic; Bergen; Burlington; Camden; Cape May; Cumberland; Essex; Gloucester; Hudson; Hunterdon; Mercer; Middlesex; Monmouth; Morris; Ocean; Passaic; Salem; Somerset; Sussex; Union; Warren., at least one grid missing
+EPSG:8615, NAD27 to WGS 84 (62), 1.5 m, United States (USA) - New Jersey., at least one grid missing
 EPSG:15855, NAD27 to WGS 84 (83), 5.0 m, Mexico - offshore Gulf of Mexico (GoM) - Tampico area.
 EPSG:1184, NAD27 to WGS 84 (15), 35.0 m, Panama - Canal Zone.
 EPSG:1178, NAD27 to WGS 84 (9), 44.0 m, Bahamas (San Salvador Island) - onshore.

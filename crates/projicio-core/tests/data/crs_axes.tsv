@@ -1,5 +1,5 @@
 # EPSG code, unit and name of the first axis (of the horizontal CRS for a compound CRS)
-# from projinfo EPSG:<code> -o PROJJSON, PROJ 9.9.0 with EPSG v13.102
+# from projinfo EPSG:<code> -o PROJJSON, PROJ 9.9.1 with EPSG v13.108
 2393	metre	Northing
 3812	metre	Easting
 3857	metre	Easting

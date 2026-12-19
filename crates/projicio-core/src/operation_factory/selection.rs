@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::candidate::{CandidateOperation, operation_domains};
 use super::context::{GridAvailabilityUse, OperationContext};
-use super::execution::{ExecutionPlan, GeographicToCrs, NotExecutable};
+use super::execution::{ExecutionPlan, GeographicToCrs, NotExecutable, ProjectionLanes};
 use super::extent::AreaOfUse;
 use super::search::{accepts_coordinate_epoch, create_operations};
 use crate::Error;
@@ -168,6 +168,7 @@ pub struct CrsToCrsOptions {
     pub only_best: bool,
     // proj_context_use_proj4_init_rules, which lets a PROJ string CRS read +init=epsg: and +init=IGNF:
     pub proj4_init_rules: bool,
+    pub simd_batches: bool,
 }
 
 impl Default for CrsToCrsOptions {
@@ -177,6 +178,7 @@ impl Default for CrsToCrsOptions {
             allow_ballpark: true,
             only_best: false,
             proj4_init_rules: false,
+            simd_batches: true,
         }
     }
 }
@@ -304,6 +306,13 @@ impl CandidateOperations {
         self.candidates.iter().map(|candidate| &candidate.operation)
     }
 
+    pub(crate) fn projection_lanes(&self) -> Option<ProjectionLanes<'_>> {
+        if self.prepared_areas.is_some() {
+            return None;
+        }
+        self.candidates[0].plan.as_ref().ok()?.projection_lanes()
+    }
+
     pub fn convert(&self, point: [f64; 3]) -> Result<[f64; 3], Error> {
         let Some(prepared_areas) = &self.prepared_areas else {
             return self.candidates[0].run(point, self.epoch);
@@ -376,6 +385,10 @@ impl CandidateOperations {
         let mut candidates = candidates_with(grid_availability)?;
         if candidates.is_empty() {
             return Err(no_operation(&source, &target));
+        }
+        // proj_create_crs_to_crs_from_pj keeps the best candidate alone when either CRS is an engineering CRS, whose coordinates no area of use is given in
+        if source.is_engineering() || target.is_engineering() {
+            candidates.truncate(1);
         }
         if candidates.len() == 1 {
             if options.only_best {

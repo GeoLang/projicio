@@ -22,7 +22,7 @@ use super::metadata::{
 use super::method_and_parameter_codes::METHOD_LONGITUDE_ROTATION;
 use super::operation::{
     METHOD_LAMBERT_CONIC_CONFORMAL_2SP, PARAMETER_LATITUDE_1ST_STD_PARALLEL,
-    PARAMETER_LATITUDE_2ND_STD_PARALLEL, ParameterValue, Transformation, towgs84_parameters,
+    PARAMETER_LATITUDE_2ND_STD_PARALLEL, ParameterValue, Transformation,
 };
 use super::proj_string::proj_well_known_ellipsoid;
 use super::projjson::proj_to_string;
@@ -187,7 +187,7 @@ fn identify_bound(
 
 fn towgs84_of(transformation: &Transformation) -> Result<[f64; 7], Error> {
     // Transformation::getTOWGS84Parameters, which throws for a transformation of another method
-    towgs84_parameters(&transformation.method, &transformation.parameter_values).ok_or_else(|| {
+    transformation.towgs84_parameters().ok_or_else(|| {
         Error::UnsupportedCrs(
             "Transformation cannot be formatted as WKT1 TOWGS84 parameters".to_string(),
         )

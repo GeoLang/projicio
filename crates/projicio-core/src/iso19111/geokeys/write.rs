@@ -35,7 +35,6 @@ use crate::iso19111::authority_factory::create_coordinate_reference_system;
 use crate::iso19111::common::leading_integer;
 use crate::iso19111::crs::Crs;
 use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameSearch, NameTable, objects_named};
-use crate::iso19111::operation::towgs84_parameters;
 use crate::iso19111::wkt::{WktDialect, WktLayout, WktNode, strip_quotes};
 use crate::registry;
 
@@ -785,10 +784,7 @@ fn towgs84_of(crs: &Crs) -> Option<[f64; 7]> {
         },
         _ => return None,
     };
-    towgs84_parameters(
-        &bound.transformation.method,
-        &bound.transformation.parameter_values,
-    )
+    bound.transformation.towgs84_parameters()
 }
 
 #[derive(Clone, Copy)]

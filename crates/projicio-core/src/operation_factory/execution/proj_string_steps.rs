@@ -1646,12 +1646,12 @@ fn tin_shift_steps(operation: &CoordinateOperation) -> Option<Vec<ProjStringStep
             Crs::Projected(source),
             Crs::Projected(target),
         ) => (
-            planar_axes(&source.coordinate_system.axes),
-            planar_axes(&target.coordinate_system.axes),
+            planar_axes(&source.coordinate_system.axes).ok()?,
+            planar_axes(&target.coordinate_system.axes).ok()?,
         ),
         (METHOD_GEOGRAPHIC2D_OFFSETS_BY_TIN_INTERPOLATION_JSON, source, target) => (
-            degree_geographic_axis_swap(source)?,
-            degree_geographic_axis_swap(target)?,
+            degree_geographic_axis_swap(source).ok().flatten()?,
+            degree_geographic_axis_swap(target).ok().flatten()?,
         ),
         (METHOD_VERTICAL_OFFSET_BY_TIN_INTERPOLATION_JSON, Crs::Vertical(_), Crs::Vertical(_)) => {
             return Some(vec![tin_shift]);
@@ -2016,7 +2016,7 @@ fn horizontal_vertical_horizontal_steps<'a>(
     // ProjectedCRS::addUnitConvertAndAxisSwap converts a projected CRS's height unit even under pushOmitZUnitConversion
     let (into_interpolation, out_of_interpolation) = match interpolation {
         Crs::Projected(projected) => {
-            let planar = planar_axes(&projected.coordinate_system.axes);
+            let planar = planar_axes(&projected.coordinate_system.axes).ok()?;
             (
                 inverted_steps(planar_steps(&planar, false)),
                 planar_steps(&planar, false),

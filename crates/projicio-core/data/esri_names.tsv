@@ -68,7 +68,7 @@ object	geographic_2D_crs	EPSG:4182	Azores Occidental 1939	GCS_Azores_Occidental_
 object	geographic_2D_crs	EPSG:4183	Azores Central 1948	GCS_Azores_Central_1948
 object	geographic_2D_crs	EPSG:4184	Azores Oriental 1940	GCS_Azores_Oriental_1940
 object	geographic_2D_crs	EPSG:4188	OSNI 1952	GCS_OSNI_1952
-object	geographic_2D_crs	EPSG:4189	REGVEN	GCS_REGVEN
+object	geographic_2D_crs	EPSG:4189	SIRGAS-REGVEN	GCS_REGVEN
 object	geographic_2D_crs	EPSG:4190	POSGAR 98	GCS_POSGAR_1998
 object	geographic_2D_crs	EPSG:4191	Albanian 1987	GCS_Albanian_1987
 object	geographic_2D_crs	EPSG:4192	Douala 1948	GCS_Douala_1948
@@ -718,7 +718,7 @@ object	geographic_3D_crs	EPSG:4955	NAD83(CSRS)	North_American_1983_CSRS_3D
 object	geographic_3D_crs	EPSG:4957	NAD83(HARN)	North_American_1983_HARN_3D
 object	geographic_3D_crs	EPSG:4959	NZGD2000	NZGD_2000_3D
 object	geographic_3D_crs	EPSG:4961	POSGAR 98	POSGAR_1998_3D
-object	geographic_3D_crs	EPSG:4963	REGVEN	REGVEN_3D
+object	geographic_3D_crs	EPSG:4963	SIRGAS-REGVEN	REGVEN_3D
 object	geographic_3D_crs	EPSG:4965	ETRS89-FRA [RGF93 v1]	RGF_1993_3D
 object	geographic_3D_crs	EPSG:4967	RGFG95	RGFG_1995_3D
 object	geographic_3D_crs	EPSG:4971	RGR92	RGR_1992_3D
@@ -1058,9 +1058,9 @@ object	projected_crs	EPSG:2196	ETRS89 / Kp2000 Jutland	ETRS_1989_Kp2000_Jutland
 object	projected_crs	EPSG:2197	ETRS89 / Kp2000 Zealand	ETRS_1989_Kp2000_Zealand
 object	projected_crs	EPSG:2198	ETRS89 / Kp2000 Bornholm	ETRS_1989_Kp2000_Bornholm
 object	projected_crs	EPSG:2200	ATS77 / New Brunswick Stereographic (ATS77)	ATS_1977_New_Brunswick_Stereographic
-object	projected_crs	EPSG:2201	REGVEN / UTM zone 18N	REGVEN_UTM_Zone_18N
-object	projected_crs	EPSG:2202	REGVEN / UTM zone 19N	REGVEN_UTM_Zone_19N
-object	projected_crs	EPSG:2203	REGVEN / UTM zone 20N	REGVEN_UTM_Zone_20N
+object	projected_crs	EPSG:2201	SIRGAS-REGVEN / UTM zone 18N	REGVEN_UTM_Zone_18N
+object	projected_crs	EPSG:2202	SIRGAS-REGVEN / UTM zone 19N	REGVEN_UTM_Zone_19N
+object	projected_crs	EPSG:2203	SIRGAS-REGVEN / UTM zone 20N	REGVEN_UTM_Zone_20N
 object	projected_crs	EPSG:2204	NAD27 / Tennessee	NAD_1927_StatePlane_Tennessee_FIPS_4100
 object	projected_crs	EPSG:2205	NAD83 / Kentucky North	NAD_1983_StatePlane_Kentucky_North_FIPS_1601
 object	projected_crs	EPSG:2206	ED50 / 3-degree Gauss-Kruger zone 9	ED_1950_3_Degree_GK_Zone_9
@@ -2076,15 +2076,15 @@ object	projected_crs	EPSG:3373	NAD83 / UTM zone 60N	NAD_1983_UTM_Zone_60N
 object	projected_crs	EPSG:3374	FD54 / UTM zone 29N	FD_1954_UTM_Zone_29N
 object	projected_crs	EPSG:3375	GDM2000 / Peninsula RSO	GDM_2000_MRSO_Peninsular_Malaysia
 object	projected_crs	EPSG:3376	GDM2000 / East Malaysia BRSO	GDM_2000_BRSO_East_Malaysia
-object	projected_crs	EPSG:3377	GDM2000 / Johor Grid	GDM_2000_State_Cassini_Johor
-object	projected_crs	EPSG:3378	GDM2000 / Sembilan and Melaka Grid	GDM_2000_State_Cassini_Negeri_Sembilan_and_Melaka
-object	projected_crs	EPSG:3379	GDM2000 / Pahang Grid	GDM_2000_State_Cassini_Pahang
-object	projected_crs	EPSG:3380	GDM2000 / Selangor Grid	GDM_2000_State_Cassini_Selangor
-object	projected_crs	EPSG:3381	GDM2000 / Terengganu Grid	GDM_2000_State_Cassini_Terengganu
-object	projected_crs	EPSG:3382	GDM2000 / Pinang Grid	GDM_2000_State_Cassini_Pulau_Pinang_and_Seberang_Perai
-object	projected_crs	EPSG:3383	GDM2000 / Kedah and Perlis Grid	GDM_2000_State_Cassini_Perlis
-object	projected_crs	EPSG:3384	GDM2000 / Perak Grid	GDM_2000_State_Cassini_Perak
-object	projected_crs	EPSG:3385	GDM2000 / Kelantan Grid	GDM_2000_State_Cassini_Kelantan
+object	projected_crs	EPSG:3377	GDM2000 / Johor Grid (E-N)	GDM_2000_State_Cassini_Johor
+object	projected_crs	EPSG:3378	GDM2000 / Sembilan and Melaka Grid (E-N)	GDM_2000_State_Cassini_Negeri_Sembilan_and_Melaka
+object	projected_crs	EPSG:3379	GDM2000 / Pahang Grid (E-N)	GDM_2000_State_Cassini_Pahang
+object	projected_crs	EPSG:3380	GDM2000 / Selangor Grid (E-N)	GDM_2000_State_Cassini_Selangor
+object	projected_crs	EPSG:3381	GDM2000 / Terengganu Grid (E-N)	GDM_2000_State_Cassini_Terengganu
+object	projected_crs	EPSG:3382	GDM2000 / Pinang Grid (E-N)	GDM_2000_State_Cassini_Pulau_Pinang_and_Seberang_Perai
+object	projected_crs	EPSG:3383	GDM2000 / Kedah and Perlis Grid (E-N)	GDM_2000_State_Cassini_Perlis
+object	projected_crs	EPSG:3384	GDM2000 / Perak Grid (E-N)	GDM_2000_State_Cassini_Perak
+object	projected_crs	EPSG:3385	GDM2000 / Kelantan Grid (E-N)	GDM_2000_State_Cassini_Kelantan
 object	projected_crs	EPSG:3386	KKJ / Finland zone 0	KKJ_Finland_Zone_0
 object	projected_crs	EPSG:3387	KKJ / Finland zone 5	KKJ_Finland_Zone_5
 object	projected_crs	EPSG:3388	Pulkovo 1942 / Caspian Sea Mercator	Pulkovo_1942_Caspian_Sea_Mercator
@@ -6886,7 +6886,7 @@ object	geodetic_datum	EPSG:6738	Hong Kong 1963	D_Hong_Kong_1963
 object	geodetic_datum	EPSG:6739	Hong Kong 1963(67)	D_Hong_Kong_1963_67
 object	geodetic_datum	EPSG:6740	Parametry Zemli 1990	D_Parametrop_Zemp_1990
 object	geodetic_datum	EPSG:6741	Faroe Datum 1954	D_Faroe_Datum_1954
-object	geodetic_datum	EPSG:6742	Geodetic Datum of Malaysia 2000	D_GDM_2000
+object	geodetic_datum	EPSG:6742	Geocentric Datum of Malaysia 2000	D_GDM_2000
 object	geodetic_datum	EPSG:6743	Karbala 1979	D_Karbala_1979_Polservice
 object	geodetic_datum	EPSG:6744	Nahrwan 1934	D_Nahrwan_1934
 object	geodetic_datum	EPSG:6745	Rauenberg Datum/83	D_Rauenberg_1983
@@ -8404,6 +8404,7 @@ by_name	geodetic_datum	GWWAB22-IRF	GWWAB22_Intermediate_Reference_Frame
 by_name	geodetic_datum	GWWWA22-IRF	GWWWA22_Intermediate_Reference_Frame
 by_name	geodetic_datum	Galleria di base del Brennero	Brenner_Base_Tunnel_2000
 by_name	geodetic_datum	Genuk	D_Batavia
+by_name	geodetic_datum	Geodetic Datum of Malaysia 2000	D_GDM_2000
 by_name	geodetic_datum	Georgia Geodetic Datum 2011	Georgia_Geodetic_Datum
 by_name	geodetic_datum	Grand Cayman 1959	D_Grand_Cayman_1959
 by_name	geodetic_datum	Guam Geodetic Network 1993	D_North_American_1983_HARN
@@ -8697,6 +8698,7 @@ by_name	geodetic_datum	SIRGAS2000	D_SIRGAS_2000
 by_name	geodetic_datum	SLD99	D_Sri_Lanka_Datum_1999
 by_name	geodetic_datum	SMITB20-IRF	SMITB20_Intermediate_Reference_Frame
 by_name	geodetic_datum	SRGI2013	Sistem_Referensi_Geospasial_Indonesia_2013
+by_name	geodetic_datum	SVY95	D_SVY21
 by_name	geodetic_datum	SWEREF99	D_SWEREF99
 by_name	geodetic_datum	SYC20-IRF	SYC20_Intermediate_Reference_Frame
 by_name	geodetic_datum	Sainte Anne	D_Sainte_Anne
@@ -8980,6 +8982,7 @@ by_name	vertical_crs	Poolbeg height	Poolbeg
 by_name	vertical_crs	Puerto Rico Vertical Datum of 2002 height (m)	PRVD02_height
 by_name	vertical_crs	QazVRF	Baltic
 by_name	vertical_crs	RO_CONST / NH	Constanta
+by_name	vertical_crs	Reduced Levels (RL)	SHD_height
 by_name	vertical_crs	SE_AMST / NH	RH70
 by_name	vertical_crs	SE_AMST2000 / NH	RH2000
 by_name	vertical_crs	SHOM 1953 height	Mayotte_1950
@@ -13239,8 +13242,8 @@ official	projected_crs	ETRS_1989_Poland_CS2000_Zone_6	ETRS89-POL [PL-ETRF2000] /
 official	projected_crs	ETRS_1989_Poland_CS2000_Zone_7	ETRS89-POL [PL-ETRF2000] / CS2000/21	EPSG:2178
 official	projected_crs	ETRS_1989_Poland_CS2000_Zone_8	ETRS89-POL [PL-ETRF2000] / CS2000/24	EPSG:2179
 official	projected_crs	ETRS_1989_Poland_CS92	ETRS89 / PL-1992	EPSG:2180
-official	projected_crs	GDM_2000_State_Cassini_Negeri_Sembilan_&_Melaka	GDM2000 / Sembilan and Melaka Grid	EPSG:3378
-official	projected_crs	GDM_2000_State_Cassini_Pulau_Pinang_&_Seberang_Perai	GDM2000 / Pinang Grid	EPSG:3382
+official	projected_crs	GDM_2000_State_Cassini_Negeri_Sembilan_&_Melaka	GDM2000 / Sembilan and Melaka Grid (E-N)	EPSG:3378
+official	projected_crs	GDM_2000_State_Cassini_Pulau_Pinang_&_Seberang_Perai	GDM2000 / Pinang Grid (E-N)	EPSG:3382
 official	projected_crs	Irish_National_Grid	TM65 / Irish Grid	EPSG:29902
 official	projected_crs	K0_1949_UTM_42S	IGN 1962 Kerguelen / UTM zone 42S	EPSG:3336
 official	projected_crs	Korea_2000_Korea_Central_Belt	KGD2002 / Central Belt	EPSG:5181
@@ -13352,6 +13355,9 @@ datum_name	geodetic_datum	California Spatial Reference Network epoch 2025.0 (NAD
 datum_name	geodetic_datum	Greenland Reference 1996 (2021)	
 datum_name	geodetic_datum	Greenland Reference 1996 (1996)	
 datum_name	geodetic_datum	AGRS2010 (ETRF2000)	
+datum_name	geodetic_datum	Geocentric Datum of Malaysia 2000 (Revision 2006)	
+datum_name	geodetic_datum	Geocentric Datum of Malaysia 2000 (Revision 2009)	
+datum_name	geodetic_datum	Geocentric Datum of Malaysia 2000 (Revision 2016)	
 datum_name	geodetic_datum	Not specified (based on Airy 1830 ellipsoid)	
 datum_name	geodetic_datum	Not specified (based on Airy Modified 1849 ellipsoid)	
 datum_name	geodetic_datum	Not specified (based on Australian National Spheroid)	
@@ -13544,6 +13550,7 @@ esri_vertical	Bonaire	EPSG:1396
 esri_vertical	Bonaire_2004	EPSG:1397	Bonaire_2004
 esri_vertical	Brenner_Base_Tunnel_2000	EPSG:1367	BBT2000
 esri_vertical	Bulgaria_Geodetic_System_2005	EPSG:1167	BGS2005
+esri_vertical	CATRF2022e2020	EPSG:1409	
 esri_vertical	CH1903_(Bern)	EPSG:6801	
 esri_vertical	CHTRF95	EPSG:1449	
 esri_vertical	CNH22_Intermediate_Reference_Frame	EPSG:1336	
@@ -13556,6 +13563,7 @@ esri_vertical	CWS13_Intermediate_Reference_Frame	EPSG:1338
 esri_vertical	California_Spatial_Reference_Network_epoch_2025.0_(ITRF2020)	EPSG:1418	CSRN_epoch_2025.0_(ITRF2020)
 esri_vertical	California_Spatial_Reference_Network_epoch_2025.0_(NAD83_2011)	EPSG:1414	CSRN_epoch_2025.0_(NAD83_2011)
 esri_vertical	Camacupa_2015	EPSG:1217	
+esri_vertical	Caribbean Terrestrial Reference Frame of 2022 epoch 2020.00	EPSG:1409	
 esri_vertical	Carthage_(Paris)	EPSG:6816	
 esri_vertical	Copenhagen_Commune_Intermediate_Datum	EPSG:1349	
 esri_vertical	Côte d'Ivoire (Ivory Coast)	EPSG:6142	
@@ -14078,6 +14086,11 @@ esri_vertical	European_Terrestrial_Reference_Frame_2020	EPSG:1382	ETRF2020
 esri_vertical	FNL22_Intermediate_Reference_Frame	EPSG:1321	
 esri_vertical	GBK19_Intermediate_Reference_Frame	EPSG:1289	
 esri_vertical	GDA2020	EPSG:1168	GDA2020
+esri_vertical	GDM2000 (2006)	EPSG:1468	
+esri_vertical	GDM2000 (2009)	EPSG:1469	
+esri_vertical	GDM2000 (2016)	EPSG:1470	
+esri_vertical	GDM2020	EPSG:1471	
+esri_vertical	GGD2015	EPSG:1474	
 esri_vertical	GGRS87	EPSG:6121	
 esri_vertical	GR96	EPSG:1421	Greenland_1996
 esri_vertical	GWPBS22_Intermediate_Reference_Frame	EPSG:1340	
@@ -14086,6 +14099,10 @@ esri_vertical	GWWWA22_Intermediate_Reference_Frame	EPSG:1342
 esri_vertical	Gandajika	EPSG:6685	
 esri_vertical	Generalstabens_System_Bornholm_Intermediate_Datum	EPSG:1348	
 esri_vertical	Generalstabens_System_Intermediate_Datum	EPSG:1347	
+esri_vertical	Geocentric Datum of Malaysia 2000 (Revision 2006)	EPSG:1468	
+esri_vertical	Geocentric Datum of Malaysia 2000 (Revision 2009)	EPSG:1469	
+esri_vertical	Geocentric Datum of Malaysia 2000 (Revision 2016)	EPSG:1470	
+esri_vertical	Geocentric Datum of Malaysia 2020	EPSG:1471	
 esri_vertical	Geodezicheskaya_Sistema_Koordinat_2011	EPSG:1159	GSK-2011
 esri_vertical	Georgia_Geodetic_Datum	EPSG:1404	
 esri_vertical	Graciosa	EPSG:6183	
@@ -14095,6 +14112,7 @@ esri_vertical	Greenland_Reference_1996_(2021)	EPSG:1419	GR96(2021)
 esri_vertical	Greenland_Reference_1996_ensemble	EPSG:1421	Greenland_1996
 esri_vertical	Gunung_Segara_(Jakarta)	EPSG:6820	
 esri_vertical	Gusterberg_(Ferro)	EPSG:1188	
+esri_vertical	Guyana Geodetic Datum of 2015	EPSG:1474	
 esri_vertical	HS2_Intermediate_Reference_Frame	EPSG:1264	
 esri_vertical	HULLEE13_Intermediate_Reference_Frame	EPSG:1317	
 esri_vertical	Hellenic Terrestrial Reference System of 2007	EPSG:1437	
@@ -14130,6 +14148,7 @@ esri_vertical	Lisbon_1890_(Lisbon)	EPSG:6904
 esri_vertical	Lisbon_1937_(Lisbon)	EPSG:6803	
 esri_vertical	Lyon_Turin_Ferroviaire_2004	EPSG:1295	LTF2004(G)
 esri_vertical	MALS09_Intermediate_Reference_Frame	EPSG:1343	
+esri_vertical	MATRF2022e2020	EPSG:1411	
 esri_vertical	MML07_Intermediate_Reference_Frame	EPSG:1271	
 esri_vertical	MOLDOR11_Intermediate_Reference_Frame	EPSG:1315	
 esri_vertical	MOMRA_Terrestrial_Reference_Frame_2000	EPSG:1218	MTRF-2000
@@ -14138,6 +14157,7 @@ esri_vertical	MWC18_Intermediate_Reference_Frame	EPSG:1324
 esri_vertical	Macao_1920	EPSG:1207	
 esri_vertical	Makassar_(Jakarta)	EPSG:6804	
 esri_vertical	Marco_Geocentrico_Nacional_de_Referencia_2018	EPSG:1329	MAGNA-SIRGAS_2018
+esri_vertical	Mariana Terrestrial Reference Frame of 2022 epoch 2020.00	EPSG:1411	
 esri_vertical	Mayotte_Geodetic_Reference_Frame_2023	EPSG:1389	
 esri_vertical	Militar-Geographische_Institut_(Ferro)	EPSG:6805	
 esri_vertical	Ministerio_de_Marina_Norte	EPSG:1258	
@@ -14175,7 +14195,9 @@ esri_vertical	Oman_National_Geodetic_Datum_2014	EPSG:1147	ONGD14
 esri_vertical	Oman_National_Geodetic_Datum_2017	EPSG:1263	
 esri_vertical	Ostenfeld_Intermediate_Datum	EPSG:1350	
 esri_vertical	OxWo08_Intermediate_Reference_Frame	EPSG:1344	
+esri_vertical	PATRF2022e2020	EPSG:1410	
 esri_vertical	POSGAR	EPSG:1062	POSGAR_2007
+esri_vertical	Pacific Terrestrial Reference Frame of 2022 epoch 2020.00	EPSG:1410	
 esri_vertical	Padang 1884 (Jakarta)	EPSG:6808	
 esri_vertical	Parametry_Zemli_1990.02	EPSG:1157	PZ-90.02
 esri_vertical	Parametry_Zemli_1990.11	EPSG:1158	PZ-90.11
@@ -15005,6 +15027,7 @@ datum_search	D_NAD_1983_HARN_Adj_MN_Waseca	ESRI:106781	D_NAD_1983_HARN_Adj_MN_Wa
 datum_search	D_NAD_1983_HARN_Adj_MN_Winona	ESRI:106783	D_NAD_1983_HARN_Adj_MN_Winona	0
 datum_search	D_NAD_1983_HARN_Adj_MN_Wright	ESRI:106784	D_NAD_1983_HARN_Adj_MN_Wright	0
 datum_search	D_Sphere_GRS_1980_Mean_Radius	ESRI:106047	D_Sphere_GRS_1980_Mean_Radius	0
+datum_search	Guyana Geodetic Datum of 2015	EPSG:1474	Guyana Geodetic Datum of 2015	0
 datum_search	Ostenfeld  Intermediate Datum	EPSG:1350	Ostenfeld  Intermediate Datum	0
 datum_search	SAT84 (RURUTU) ILES AUSTRALES	IGNF:REG0310001	SAT84 (RURUTU) ILES AUSTRALES	0
 datum_search	SHM 1947-1950 (ATOLL HIKUERU)	IGNF:REG5820001	SHM 1947-1950 (ATOLL HIKUERU)	0
@@ -15059,7 +15082,6 @@ datum_search	D_NAD_1983_HARN_Adj_MN_Renville	ESRI:106763	D_NAD_1983_HARN_Adj_MN_
 datum_search	D_NAD_1983_HARN_Adj_MN_St_Louis	ESRI:106786	D_NAD_1983_HARN_Adj_MN_St_Louis	0
 datum_search	D_NAD_1983_HARN_Adj_MN_Traverse	ESRI:106778	D_NAD_1983_HARN_Adj_MN_Traverse	0
 datum_search	D_NAD_1983_HARN_Adj_MN_Watonwan	ESRI:106782	D_NAD_1983_HARN_Adj_MN_Watonwan	0
-datum_search	Geodetic Datum of Malaysia 2000	EPSG:6742	Geodetic Datum of Malaysia 2000	0
 datum_search	Greenland Reference 1996 (1996)	EPSG:1420	Greenland Reference 1996 (1996)	0
 datum_search	Greenland Reference 1996 (2021)	EPSG:1419	Greenland Reference 1996 (2021)	0
 datum_search	Iraq-Kuwait Boundary Datum 1992	EPSG:6667	Iraq-Kuwait Boundary Datum 1992	0
@@ -15094,6 +15116,8 @@ datum_search	D_Observatorio_Meteorologico_1939	ESRI:106245	D_Observatorio_Meteor
 datum_search	D_Observatorio_Meteorologico_1965	ESRI:106274	D_Observatorio_Meteorologico_1965	0
 datum_search	EWR2 Intermediate Reference Frame	EPSG:1311	EWR2 Intermediate Reference Frame	0
 datum_search	EWR3 Intermediate Reference Frame	EPSG:1405	EWR3 Intermediate Reference Frame	0
+datum_search	Geocentric Datum of Malaysia 2000	EPSG:6742	Geocentric Datum of Malaysia 2000	0
+datum_search	Geocentric Datum of Malaysia 2020	EPSG:1471	Geocentric Datum of Malaysia 2020	0
 datum_search	Greenland Reference 1996 ensemble	EPSG:1421	Greenland Reference 1996 ensemble	0
 datum_search	Iraqi Geospatial Reference System	EPSG:1029	Iraqi Geospatial Reference System	0
 datum_search	Israeli Geodetic Datum 2005(2012)	EPSG:1115	Israeli Geodetic Datum 2005(2012)	0
@@ -15294,6 +15318,9 @@ datum_search	SIRGAS Continuously Operating Network SIR15P01	EPSG:1241	SIRGAS Con
 datum_search	SIRGAS Continuously Operating Network SIR17P01	EPSG:1242	SIRGAS Continuously Operating Network SIR17P01	0
 datum_search	Reseau de Reference des Antilles Francaises 1991	EPSG:1047	Reseau de Reference des Antilles Francaises 1991	0
 datum_search	Generalstabens System Bornholm Intermediate Datum	EPSG:1348	Generalstabens System Bornholm Intermediate Datum	0
+datum_search	Geocentric Datum of Malaysia 2000 (Revision 2006)	EPSG:1468	Geocentric Datum of Malaysia 2000 (Revision 2006)	0
+datum_search	Geocentric Datum of Malaysia 2000 (Revision 2009)	EPSG:1469	Geocentric Datum of Malaysia 2000 (Revision 2009)	0
+datum_search	Geocentric Datum of Malaysia 2000 (Revision 2016)	EPSG:1470	Geocentric Datum of Malaysia 2000 (Revision 2016)	0
 datum_search	Reseau Geodesique de Saint Pierre et Miquelon 2006	EPSG:1038	Reseau Geodesique de Saint Pierre et Miquelon 2006	0
 datum_search	Sistema Geodesico Nacional de Panama MACARIO SOLIS	EPSG:1066	Sistema Geodesico Nacional de Panama MACARIO SOLIS	0
 datum_search	European Terrestrial Reference System 1989 ensemble	EPSG:6258	European Terrestrial Reference System 1989 ensemble	0
@@ -15304,7 +15331,10 @@ datum_search	Sistem Referensi Geospasial Indonesia 2013 epoch 2021.0	EPSG:1426	S
 datum_search	System of the Unified Trigonometrical Cadastral Network	EPSG:6156	System of the Unified Trigonometrical Cadastral Network	0
 datum_search	Sistema de Referencia Geocentrico para las AmericaS 2000	EPSG:6674	Sistema de Referencia Geocentrico para las AmericaS 2000	0
 datum_search	IGN53 (IGN RAIATEA-TAHAA) RAIATEA-TAHAA-BORA BORA-HUAHINE	IGNF:REG0300001	IGN53 (IGN RAIATEA-TAHAA) RAIATEA-TAHAA-BORA BORA-HUAHINE	0
+datum_search	Mariana Terrestrial Reference Frame of 2022 epoch 2020.00	EPSG:1411	Mariana Terrestrial Reference Frame of 2022 epoch 2020.00	0
+datum_search	Pacific Terrestrial Reference Frame of 2022 epoch 2020.00	EPSG:1410	Pacific Terrestrial Reference Frame of 2022 epoch 2020.00	0
 datum_search	System of the Unified Trigonometrical Cadastral Network/05	EPSG:1052	System of the Unified Trigonometrical Cadastral Network/05	0
+datum_search	Caribbean Terrestrial Reference Frame of 2022 epoch 2020.00	EPSG:1409	Caribbean Terrestrial Reference Frame of 2022 epoch 2020.00	0
 datum_search	Sistema de Referencia Geocentrico para America del Sur 1995	EPSG:6170	Sistema de Referencia Geocentrico para America del Sur 1995	0
 datum_search	MHPF 1967 (MANGAREVA - AGAKAUITAI - AUKENA - MEKIRO) GAMBIER	IGNF:REG0270001	MHPF 1967 (MANGAREVA - AGAKAUITAI - AUKENA - MEKIRO) GAMBIER	0
 datum_search	California Spatial Reference Network epoch 2025.0 (ITRF2020) 	EPSG:1418	California Spatial Reference Network epoch 2025.0 (ITRF2020) 	0
@@ -15410,6 +15440,7 @@ datum_search	RGM04	EPSG:1036	Reseau Geodesique de Mayotte 2004	0
 datum_search	RGM23	EPSG:1389	Mayotte Geodetic Reference Frame 2023	0
 datum_search	RGR92	EPSG:6627	Reseau Geodesique de la Reunion 1992	0
 datum_search	SLD99	EPSG:1053	Sri Lanka Datum 1999	0
+datum_search	SVY95	EPSG:6757	SVY21	0
 datum_search	TUREF	EPSG:1057	Turkish National Reference Frame	0
 datum_search	TWD67	EPSG:1025	Taiwan Datum 1967	0
 datum_search	TWD97	EPSG:1026	Taiwan Datum 1997	0
@@ -15518,7 +15549,9 @@ datum_search	D_SVY21	EPSG:6757	SVY21	0
 datum_search	D_Tahaa	EPSG:6629	Tahaa 54	0
 datum_search	D_Tokyo	EPSG:6301	Tokyo	0
 datum_search	GDA2020	EPSG:1168	Geocentric Datum of Australia 2020	0
-datum_search	GDM2000	EPSG:6742	Geodetic Datum of Malaysia 2000	0
+datum_search	GDM2000	EPSG:6742	Geocentric Datum of Malaysia 2000	0
+datum_search	GDM2020	EPSG:1471	Geocentric Datum of Malaysia 2020	0
+datum_search	GGD2015	EPSG:1474	Guyana Geodetic Datum of 2015	0
 datum_search	GSB-IRF	EPSG:1348	Generalstabens System Bornholm Intermediate Datum	0
 datum_search	HS2-IRF	EPSG:1264	HS2 Intermediate Reference Frame	0
 datum_search	IKBD-92	EPSG:6667	Iraq-Kuwait Boundary Datum 1992	0
@@ -15673,7 +15706,7 @@ datum_search	D_DOS_71_4	EPSG:6710	Astro DOS 71	0
 datum_search	D_Datum_73	EPSG:6274	Datum 73	0
 datum_search	D_GDA_1994	EPSG:6283	Geocentric Datum of Australia 1994	0
 datum_search	D_GDBD2009	EPSG:1056	Geocentric Datum Brunei Darussalam 2009	0
-datum_search	D_GDM_2000	EPSG:6742	Geodetic Datum of Malaysia 2000	0
+datum_search	D_GDM_2000	EPSG:6742	Geocentric Datum of Malaysia 2000	0
 datum_search	D_Gan_1970	EPSG:6684	Gan 1970	0
 datum_search	D_IGM_1995	EPSG:6670	Istituto Geografico Militare 1995	0
 datum_search	D_IRENET95	EPSG:6173	ETRS89-IRE [ETRF2000]	0
@@ -15887,6 +15920,7 @@ datum_search	ASTRO DOS 71/4	EPSG:6710	Astro DOS 71	0
 datum_search	Bas Congo 1955	EPSG:6701	Institut Geographique du Congo Belge 1955	0
 datum_search	Bellevue (IGN)	EPSG:6714	Bellevue	0
 datum_search	Blue Nile 1958	EPSG:6201	Adindan	0
+datum_search	CATRF2022e2020	EPSG:1409	Caribbean Terrestrial Reference Frame of 2022 epoch 2020.00	0
 datum_search	Corrego Alegre	EPSG:6225	Corrego Alegre 1970-72	0
 datum_search	D_Abidjan_1987	EPSG:6143	Abidjan 1987	0
 datum_search	D_Antigua_1943	EPSG:6601	Antigua 1943	0
@@ -15929,10 +15963,15 @@ datum_search	D_Solomon_1968	EPSG:6718	Solomon 1968	0
 datum_search	D_Tristan_1968	EPSG:6734	Tristan 1968	0
 datum_search	D_Ukraine_2000	EPSG:1077	Ukraine 2000	0
 datum_search	D_Vietnam_2000	EPSG:6756	Vietnam 2000	0
+datum_search	GDM2000 (2006)	EPSG:1468	Geocentric Datum of Malaysia 2000 (Revision 2006)	0
+datum_search	GDM2000 (2009)	EPSG:1469	Geocentric Datum of Malaysia 2000 (Revision 2009)	0
+datum_search	GDM2000 (2016)	EPSG:1470	Geocentric Datum of Malaysia 2000 (Revision 2016)	0
 datum_search	Greek_(Athens)	EPSG:6815	Greek (Athens)	0
 datum_search	ITRF2020-u2023	EPSG:1322	International Terrestrial Reference Frame 2020	0
 datum_search	ITRF2020-u2024	EPSG:1322	International Terrestrial Reference Frame 2020	0
+datum_search	MATRF2022e2020	EPSG:1411	Mariana Terrestrial Reference Frame of 2022 epoch 2020.00	0
 datum_search	NATRF2022e2020	EPSG:1422	North American Terrestrial Reference Frame of 2022 epoch 2020.00	0
+datum_search	PATRF2022e2020	EPSG:1410	Pacific Terrestrial Reference Frame of 2022 epoch 2020.00	0
 datum_search	S-JTSK (Ferro)	EPSG:6818	System of the Unified Trigonometrical Cadastral Network (Ferro)	0
 datum_search	Sint_Eustatius	EPSG:1393	Sint Eustatius	0
 datum_search	Uvea SHOM 1978	EPSG:6639	MOP78	0
@@ -16273,6 +16312,7 @@ datum_search	Uzbekistan_Geodetic_Datum_2024	EPSG:1392	Uzbekistan Geodetic Datum 
 datum_search	D_Saint_Pierre_et_Miquelon_1950	EPSG:6638	Saint Pierre et Miquelon 1950	0
 datum_search	ETRS89-DEU [ETRS89/DREF91/2016]	EPSG:1353	ETRS89/DREF91 Realization 2016	0
 datum_search	ETRS89-DEU [ETRS89/DREF91/2025]	EPSG:1446	ETRS89/DREF91 Realization 2025	0
+datum_search	Geodetic Datum of Malaysia 2000	EPSG:6742	Geocentric Datum of Malaysia 2000	0
 datum_search	Greenland_Reference_1996_(1996)	EPSG:1420	Greenland Reference 1996 (1996)	0
 datum_search	Greenland_Reference_1996_(2021)	EPSG:1419	Greenland Reference 1996 (2021)	0
 datum_search	NAD_1983_(Federal_Base_Network)	EPSG:1211	NAD83 (Federal Base Network)	0
@@ -17269,6 +17309,9 @@ datum_alias	EPSG:1406	WSPG-IRF	EPSG
 datum_alias	EPSG:1406	WSPG_Intermediate_Reference_Frame	ESRI
 datum_alias	EPSG:1407	ETRS89-NOR [EUREF89]	EPSG
 datum_alias	EPSG:1407	European Terrestrial Reference System 1989	EPSG_OLD
+datum_alias	EPSG:1409	CATRF2022e2020	EPSG
+datum_alias	EPSG:1410	PATRF2022e2020	EPSG
+datum_alias	EPSG:1411	MATRF2022e2020	EPSG
 datum_alias	EPSG:1413	Asse 2025	EPSG
 datum_alias	EPSG:1413	Asse_geodetic_datum_2025	ESRI
 datum_alias	EPSG:1414	CSRN2025 (NAD83 2011)	EPSG
@@ -17318,6 +17361,11 @@ datum_alias	EPSG:1449	ETRS89-CHE [CHTRF95]	EPSG
 datum_alias	EPSG:1453	ETRS89-LUX [ETRF2000]	EPSG
 datum_alias	EPSG:1460	Dart-IRF	EPSG
 datum_alias	EPSG:1461	SZCTW-IRF	EPSG
+datum_alias	EPSG:1468	GDM2000 (2006)	EPSG
+datum_alias	EPSG:1469	GDM2000 (2009)	EPSG
+datum_alias	EPSG:1470	GDM2000 (2016)	EPSG
+datum_alias	EPSG:1471	GDM2020	EPSG
+datum_alias	EPSG:1474	GGD2015	EPSG
 datum_alias	EPSG:6001	D_Airy_1830	ESRI
 datum_alias	EPSG:6002	D_Airy_Modified	ESRI
 datum_alias	EPSG:6003	D_Australian	ESRI
@@ -17977,6 +18025,7 @@ datum_alias	EPSG:6741	D_Faroe_Datum_1954	ESRI
 datum_alias	EPSG:6741	FD54	EPSG
 datum_alias	EPSG:6742	D_GDM_2000	ESRI
 datum_alias	EPSG:6742	GDM2000	EPSG
+datum_alias	EPSG:6742	Geodetic Datum of Malaysia 2000	EPSG
 datum_alias	EPSG:6743	D_Karbala_1979_Polservice	ESRI
 datum_alias	EPSG:6743	Karbala 1979 (Polservice)	EPSG
 datum_alias	EPSG:6744	D_Nahrwan_1934	ESRI
@@ -18006,6 +18055,7 @@ datum_alias	EPSG:6755	Indonesian Geodetic Datum 1995	EPSG
 datum_alias	EPSG:6756	D_Vietnam_2000	ESRI
 datum_alias	EPSG:6756	VN-2000	EPSG
 datum_alias	EPSG:6757	D_SVY21	ESRI
+datum_alias	EPSG:6757	SVY95	EPSG
 datum_alias	EPSG:6758	D_Jamaica_2001	ESRI
 datum_alias	EPSG:6758	JAD2001	EPSG
 datum_alias	EPSG:6759	D_NAD_1983_NSRS2007	ESRI

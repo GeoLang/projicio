@@ -104,6 +104,9 @@ jobs:
       # must match PINNED_PROJ_VERSION in tools/gen-epsg-registry, which refuses any other proj.db
       PROJ_VERSION: 9.9.1
       PROJ_SHA256: 26b62002f5ab5c8b0ea77172b7dcff32e01a69b080e473f3a3b8bf2de5e23fc6
+      # sqlite versions store some literals differently, 3.55.0 keeps the -0.0 of ESRI:8049 and the runner's 3.46.1 reads EPSG:12311's 100.38109386 one ulp off
+      SQLITE_RELEASE: 2026/sqlite-autoconf-3540100
+      SQLITE_SHA3_256: b6ced585c750916b1052667239a12c25a7ff34e7f06e1e6e01ecb0427657d9c4
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -113,7 +116,15 @@ jobs:
         with:
           workspaces: tools/gen-epsg-registry
       - name: Install proj.db build tools
-        run: sudo apt-get update && sudo apt-get install -y cmake sqlite3
+        run: sudo apt-get update && sudo apt-get install -y cmake
+      - name: Build sqlite3 from ${{ env.SQLITE_RELEASE }}
+        run: |
+          curl -sSfL "https://www.sqlite.org/${SQLITE_RELEASE}.tar.gz" -o sqlite.tar.gz
+          python3 -I -c 'import hashlib, os; assert hashlib.sha3_256(open("sqlite.tar.gz", "rb").read()).hexdigest() == os.environ["SQLITE_SHA3_256"]'
+          tar xzf sqlite.tar.gz
+          sqlite_source="$(basename "${SQLITE_RELEASE}")"
+          gcc -O2 -o sqlite3 "${sqlite_source}/shell.c" "${sqlite_source}/sqlite3.c" -lpthread -ldl -lm
+          ./sqlite3 --version
       - name: Build proj.db from the PROJ ${{ env.PROJ_VERSION }} release
         run: |
           curl -sSfL "https://github.com/OSGeo/PROJ/releases/download/${PROJ_VERSION}/proj-${PROJ_VERSION}.tar.gz" -o proj.tar.gz
@@ -124,24 +135,14 @@ jobs:
           # PROJ's data/CMakeLists.txt runs this script with these variables to build proj.db
           cmake \
             -DALL_SQL_IN="${GITHUB_WORKSPACE}/proj-db/all.sql.in" \
-            -DEXE_SQLITE3="$(command -v sqlite3)" \
+            -DEXE_SQLITE3="${GITHUB_WORKSPACE}/sqlite3" \
             -DPROJ_DB="${GITHUB_WORKSPACE}/proj-db/proj.db" \
             -DPROJ_VERSION="${PROJ_VERSION}" \
             -DPROJ_DB_SQL_EXPECTED_MD5="$(head -n 1 sql/proj.db.sql.expected.md5)" \
             -DDATA_BINARY_DIR="${GITHUB_WORKSPACE}/proj-db" \
             -P generate_proj_db.cmake
-      - name: sqlite3 that built proj.db
-        run: |
-          command -v sqlite3
-          sqlite3 --version
-          ldd "$(command -v sqlite3)" | grep sqlite
       - name: Committed registry regenerates byte for byte
         run: cargo run --manifest-path tools/gen-epsg-registry/Cargo.toml -- --check --proj-db proj-db/proj.db
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: proj-db
-          path: proj-db/proj.db
       - name: Committed name tables and WKT mappings regenerate byte for byte
         run: |
           python3 -I tools/gen-wkt-tables/generate.py "proj-${PROJ_VERSION}" proj-db/proj.db

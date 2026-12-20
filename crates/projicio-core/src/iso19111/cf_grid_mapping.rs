@@ -1080,7 +1080,7 @@ fn projection_attributes(
     Ok((projection.grid_mapping_name, attributes))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "registry"))]
 mod tests {
     use super::*;
     use crate::iso19111::Criterion;

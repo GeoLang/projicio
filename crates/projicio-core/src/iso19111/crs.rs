@@ -964,6 +964,7 @@ impl Crs {
         }
     }
 
+    #[cfg(feature = "registry")]
     pub(crate) fn is_engineering(&self) -> bool {
         matches!(self, Self::Engineering(_) | Self::DerivedEngineering(_))
     }

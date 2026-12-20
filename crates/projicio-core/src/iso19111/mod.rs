@@ -1,22 +1,36 @@
+#[cfg(feature = "registry")]
 pub mod authority_factory;
+#[cfg(not(feature = "registry"))]
+pub(crate) use crate::without_registry::{authority_factory, identify};
+#[cfg(feature = "registry")]
 mod auto_identify_epsg;
 mod cf_grid_mapping;
 pub mod common;
 pub mod coordinate_operation;
 pub mod coordinate_system;
 pub mod crs;
+pub(crate) mod crs_dimensions;
 pub(crate) mod crs_proj_string;
 pub mod datum;
+#[cfg(feature = "registry")]
 mod geokeys;
+#[cfg(feature = "registry")]
 mod identify;
 pub mod metadata;
 pub mod method_and_parameter_codes;
 pub mod operation;
 pub(crate) mod proj_init;
+pub(crate) use identify::{
+    epsg_projected_crs_codes_named, first_datum_named, first_ellipsoid_named,
+    first_epsg_geographic_crs_named, only_full_epsg_match,
+};
 pub(crate) mod proj_pipeline;
 mod proj_string;
 mod projjson;
+pub(crate) mod saved;
+#[cfg(feature = "registry")]
 mod user_input;
+#[cfg(feature = "registry")]
 pub(crate) use user_input::{CoordinateMetadata, coordinate_metadata_from_user_input};
 mod wkt;
 
@@ -40,14 +54,17 @@ pub use crs::{
     GeoidModel, ParametricCrs, ProjectedCrs, SingleCrs, TemporalCrs, VerticalCrs,
 };
 pub use geotiff_reader::{GeoKey, GeoKeyDirectory, GeoKeyValue};
+#[cfg(feature = "registry")]
 pub use identify::IdentifiedCrs;
-pub(crate) use identify::{
-    DatumKind, NameSearch, NameTable, first_epsg_geographic_crs_named, objects_named,
-};
+#[cfg(feature = "registry")]
+pub(crate) use identify::{NameSearch, NameTable, objects_named};
+#[cfg(feature = "registry")]
 use proj_string::utm_zone_conversion;
 pub(crate) use proj_string::{
+    PARAMETERS_PROJ_ACCEPTS_UNREAD, PARAMETERS_PROJ_READS, ProjStringCrs,
     ROTATED_GEOGRAPHIC_METHOD_PREFIXES, dmstor, proj_name_has_epsg_method,
-    proj_prime_meridian_definition, proj_string_extension, remarks_with_proj_string_extension,
+    proj_prime_meridian_definition, proj_string_extension, read_proj_string,
+    remarks_with_proj_string_extension,
 };
 pub(crate) use proj_string::{words, words_with_whole_title};
 pub(crate) use wkt::{

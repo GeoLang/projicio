@@ -2,8 +2,7 @@
 
 mod vertical;
 
-pub(super) use vertical::demote_to_2d;
-pub(crate) use vertical::{promote_to_3d, records_named_ignoring_ascii_case};
+pub(crate) use vertical::records_named_ignoring_ascii_case;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -36,6 +35,7 @@ use crate::iso19111::authority_factory::{
 use crate::iso19111::common::ObjectDomain;
 use crate::iso19111::common::{Measure, UnitOfMeasure};
 use crate::iso19111::coordinate_system::{AxisOrder, EllipsoidalCs};
+use crate::iso19111::crs_dimensions::{is_2d_part_of_3d, promote_to_3d};
 use crate::iso19111::datum::{
     DatumEnsemble, GeodeticDatum, NON_EARTH_BODY, SAME_CELESTIAL_BODY_RELATIVE_ERROR, VerticalDatum,
 };
@@ -1050,16 +1050,16 @@ fn operations_from_any(crs_code: CrsCode<'_>) -> Vec<DirectedOperation> {
 fn promoted_to_3d(operation: CandidateOperation) -> Result<CandidateOperation, Error> {
     // the sourceAndTargetAre3D branch of proj's createTransformations, setCRSs on every step promoted to 3D
     if !matches!(operation.operation, CoordinateOperation::Concatenated(_)) {
-        let source = vertical::promote_to_3d(operation.source_crs());
-        let target = vertical::promote_to_3d(operation.target_crs());
+        let source = promote_to_3d(operation.source_crs());
+        let target = promote_to_3d(operation.target_crs());
         return Ok(operation.with_crs(&source, &target));
     }
     let steps = operation
         .step_candidates()
         .into_iter()
         .map(|step| {
-            let source = vertical::promote_to_3d(step.source_crs());
-            let target = vertical::promote_to_3d(step.target_crs());
+            let source = promote_to_3d(step.source_crs());
+            let target = promote_to_3d(step.target_crs());
             step.with_crs(&source, &target)
         })
         .collect();
@@ -1463,12 +1463,12 @@ impl<'a> Search<'a> {
                     (Crs::Geographic(geographic), Crs::Vertical(_))
                         if geographic.coordinate_system.axes.len() == 2 =>
                     {
-                        Some((vertical::promote_to_3d(source), target.clone()))
+                        Some((promote_to_3d(source), target.clone()))
                     }
                     (Crs::Vertical(_), Crs::Geographic(geographic))
                         if geographic.coordinate_system.axes.len() == 2 =>
                     {
-                        Some((source.clone(), vertical::promote_to_3d(target)))
+                        Some((source.clone(), promote_to_3d(target)))
                     }
                     _ => None,
                 };
@@ -2804,7 +2804,7 @@ impl<'a> Search<'a> {
         let three_dimensional = axis_count(source) == 3 && axis_count(target) == 3;
         let dimensioned = |candidate: &Crs| {
             if three_dimensional {
-                vertical::promote_to_3d(candidate)
+                promote_to_3d(candidate)
             } else {
                 candidate.clone()
             }
@@ -2986,7 +2986,7 @@ impl<'a> Search<'a> {
             self.operations(source_candidate, target_candidate)?
         };
         let third_source = if three_dimensional {
-            vertical::promote_to_3d(target_candidate)
+            promote_to_3d(target_candidate)
         } else {
             target_candidate.clone()
         };
@@ -3234,10 +3234,10 @@ impl<'a> Search<'a> {
         target_geographic: &GeographicCrs,
         found: &mut Vec<CandidateOperation>,
     ) -> Result<(), Error> {
-        // proj's createOperationsBoundToGeog, without its Clarke 1866 grid case
+        // proj's createOperationsBoundToGeog, without its Clarke 1866 grid case, and with the transformation of a geocentric base to a geocentric hub, which proj leaves out
         let hub = &*bound.target_crs;
         let hub_is_geographic = matches!(hub, Crs::Geographic(_));
-        let hub_is_target_in_2d = matches!(hub, Crs::Geographic(hub) if vertical::is_2d_part_of_3d(ExtractedGeographicCrs::Geographic(hub), target_geographic));
+        let hub_is_target_in_2d = matches!(hub, Crs::Geographic(hub) if is_2d_part_of_3d(ExtractedGeographicCrs::Geographic(hub), target_geographic));
         let base = &*bound.source_crs;
         if let (Crs::Vertical(_), Crs::Geographic(hub_geographic)) = (base, hub) {
             return self.vertical_bound_to_geographic(
@@ -3267,6 +3267,20 @@ impl<'a> Search<'a> {
         let transformation = CandidateOperation::new(CoordinateOperation::Transformation(
             bound.transformation.clone(),
         ));
+
+        if let (Crs::Geodetic(base_geodetic), Crs::Geodetic(_)) = (base, hub) {
+            if base_geodetic
+                .datum
+                .reference_frame_is_equivalent_to(target_datum)
+            {
+                *found = self.operations(base, target)?;
+                return Ok(());
+            }
+            for last in self.operations(hub, target)? {
+                found.extend(concatenate(vec![transformation.clone(), last], true)?);
+            }
+            return Ok(());
+        }
 
         if let Some(base_geographic) = &base_geographic {
             let base_datum = base_geographic
@@ -3394,13 +3408,21 @@ impl<'a> Search<'a> {
         other: &BoundCrs,
         found: &mut Vec<CandidateOperation>,
     ) -> Result<(), Error> {
-        // proj's createOperationsBoundToBound, without its vertical CRS cases
+        // proj's createOperationsBoundToBound, without its vertical CRS cases, and with a geocentric hub on the datum of the other hub, which proj leaves out
         let (hub, other_hub) = (&*bound.target_crs, &*other.target_crs);
         let source = Crs::Bound(bound.clone());
         let target = Crs::Bound(other.clone());
-        if matches!((hub, other_hub), (Crs::Geographic(_), Crs::Geographic(_)))
-            && crs_equivalent(hub, other_hub)
-        {
+        let geographic_hubs_are_equivalent =
+            matches!((hub, other_hub), (Crs::Geographic(_), Crs::Geographic(_)))
+                && crs_equivalent(hub, other_hub);
+        let geocentric_hub_shares_the_datum = matches!(
+            (hub, other_hub),
+            (Crs::Geodetic(_), _) | (_, Crs::Geodetic(_))
+        ) && matches!(
+            (geodetic_datum(hub), geodetic_datum(other_hub)),
+            (Some(datum), Some(other_datum)) if datum.reference_frame_is_equivalent_to(other_datum)
+        );
+        if geographic_hubs_are_equivalent || geocentric_hub_shares_the_datum {
             let firsts = self.operations(&source, hub)?;
             let lasts = self.operations(hub, &target)?;
             for first in &firsts {

@@ -1,6 +1,8 @@
+#![cfg(feature = "registry")]
+
 // Comprehensive integration tests for projicio-core.
 
-use projicio_core::{Coord3d, CrsToCrsOptions, Ellipsoid, Transform};
+use projicio_core::{Coord3d, CrsToCrsOptions, Ellipsoid, Error, Jacobian, Transform};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Ellipsoid tests
@@ -206,6 +208,166 @@ fn simd_batches_raise_the_error_of_their_first_failing_point() {
     let expected = t.convert(outside).unwrap_err().to_string();
     let error = t.convert_in_place(&mut points).unwrap_err().to_string();
     assert_eq!(error, expected);
+}
+
+#[test]
+fn columns_match_convert_in_place_bit_for_bit() {
+    let points: Vec<Coord3d> = (0..1_003)
+        .map(|index| {
+            let fraction = f64::from(index) / 1_002.0;
+            Coord3d::new(3.0 + 4.0 * fraction, 50.5 + 3.0 * fraction, 12.5 * fraction)
+        })
+        .collect();
+    for (from, to, with_heights) in [
+        ("EPSG:4326", "EPSG:32631", true),
+        ("EPSG:4289", "EPSG:4326", false),
+    ] {
+        let t = Transform::new(from, to).unwrap();
+        let mut expected: Vec<Coord3d> = points
+            .iter()
+            .map(|point| Coord3d::new(point.x, point.y, if with_heights { point.z } else { 0.0 }))
+            .collect();
+        t.convert_in_place(&mut expected).unwrap();
+        let mut x: Vec<f64> = points.iter().map(|point| point.x).collect();
+        let mut y: Vec<f64> = points.iter().map(|point| point.y).collect();
+        let mut z: Vec<f64> = points.iter().map(|point| point.z).collect();
+        t.convert_columns(&mut x, &mut y, with_heights.then_some(z.as_mut_slice()))
+            .unwrap();
+        for (index, expected) in expected.iter().enumerate() {
+            assert_eq!(x[index].to_bits(), expected.x.to_bits(), "{from} to {to}");
+            assert_eq!(y[index].to_bits(), expected.y.to_bits(), "{from} to {to}");
+            if with_heights {
+                assert_eq!(z[index].to_bits(), expected.z.to_bits(), "{from} to {to}");
+            }
+        }
+    }
+}
+
+#[test]
+fn columns_of_different_lengths_raise() {
+    let t = Transform::new("EPSG:4326", "EPSG:32631").unwrap();
+    let error = t
+        .convert_columns(&mut [3.0, 4.0], &mut [50.0, 51.0], Some(&mut [0.0]))
+        .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::ColumnLengthMismatch {
+                column: "z",
+                length: 1,
+                x_length: 2
+            }
+        ),
+        "{error}"
+    );
+}
+
+fn assert_jacobian_close(got: Jacobian, expected: Jacobian, tolerance: f64) {
+    let pairs = [
+        (got.x_per_x, expected.x_per_x),
+        (got.x_per_y, expected.x_per_y),
+        (got.x_per_z, expected.x_per_z),
+        (got.y_per_x, expected.y_per_x),
+        (got.y_per_y, expected.y_per_y),
+        (got.y_per_z, expected.y_per_z),
+        (got.z_per_x, expected.z_per_x),
+        (got.z_per_y, expected.z_per_y),
+        (got.z_per_z, expected.z_per_z),
+    ];
+    for (got_value, expected_value) in pairs {
+        assert!(
+            (got_value - expected_value).abs() <= tolerance * expected_value.abs().max(1.0),
+            "{got:?} is not {expected:?}"
+        );
+    }
+}
+
+#[test]
+fn jacobian_of_spherical_web_mercator_matches_its_closed_form() {
+    // x = R lon and y = R ln tan(pi / 4 + lat / 2) in radians. A step of 1e-5 radian leaves a truncation error of about 2e-10 of the derivative at 60 degrees and a rounding error below 1e-10
+    let t = Transform::new("EPSG:4326", "EPSG:3857").unwrap();
+    let radius = 6_378_137.0;
+    let metres_per_degree = radius * std::f64::consts::PI / 180.0;
+    for (longitude, latitude) in [(-74.006, 40.7128), (10.0, -60.0), (179.0, 0.0)] {
+        let jacobian = t.jacobian(Coord3d::new(longitude, latitude, 25.0)).unwrap();
+        let expected = Jacobian {
+            x_per_x: metres_per_degree,
+            x_per_y: 0.0,
+            x_per_z: 0.0,
+            y_per_x: 0.0,
+            y_per_y: metres_per_degree / latitude.to_radians().cos(),
+            y_per_z: 0.0,
+            z_per_x: 0.0,
+            z_per_y: 0.0,
+            z_per_z: 1.0,
+        };
+        assert_jacobian_close(jacobian, expected, 1e-8);
+    }
+}
+
+#[test]
+fn jacobian_of_a_unit_change_is_the_ratio_of_the_units() {
+    // both maps are linear, so the error is rounding alone, below 1e-10 of each derivative at steps of 1e-5 radian and 63.78 m
+    let diagonal_jacobian = |x_per_x: f64, y_per_y: f64| Jacobian {
+        x_per_x,
+        x_per_y: 0.0,
+        x_per_z: 0.0,
+        y_per_x: 0.0,
+        y_per_y,
+        y_per_z: 0.0,
+        z_per_x: 0.0,
+        z_per_y: 0.0,
+        z_per_z: 1.0,
+    };
+    // NTF (Paris) in grads to NTF in degrees is EPSG:1763, a longitude rotation, and 0.9 degree per grad
+    let grads_to_degrees = Transform::new("EPSG:4807", "EPSG:4275").unwrap();
+    assert_jacobian_close(
+        grads_to_degrees
+            .jacobian(Coord3d::new(2.0, 50.0, 10.0))
+            .unwrap(),
+        diagonal_jacobian(0.9, 0.9),
+        1e-9,
+    );
+    let feet_per_metre = 1.0 / 0.304_800_609_601_219_2;
+    let metres_to_us_survey_feet = Transform::new(
+        "+proj=utm +zone=18 +datum=WGS84 +units=m",
+        "+proj=utm +zone=18 +datum=WGS84 +units=us-ft",
+    )
+    .unwrap();
+    assert_jacobian_close(
+        metres_to_us_survey_feet
+            .jacobian(Coord3d::new(585_000.0, 4_510_000.0, 10.0))
+            .unwrap(),
+        diagonal_jacobian(feet_per_metre, feet_per_metre),
+        1e-9,
+    );
+}
+
+#[test]
+fn jacobian_runs_its_stencil_through_the_operation_of_the_point() {
+    // ED50 to WGS 84 (6) covers latitudes up to 60.9 and convert takes ED50 to WGS 84 (7) just north of it, so a difference through both gives x per y of -0.034 instead of -6e-5
+    let t = Transform::new("EPSG:4230", "EPSG:4326").unwrap();
+    let at_the_edge = t.jacobian(Coord3d::new(-9.0, 60.8998, 0.0)).unwrap();
+    let inside = t.jacobian(Coord3d::new(-9.0, 60.85, 0.0)).unwrap();
+    assert_jacobian_close(at_the_edge, inside, 1e-6);
+}
+
+#[test]
+fn jacobian_raises_with_the_stencil_point_that_leaves_the_domain() {
+    let t = Transform::new("EPSG:4326", "EPSG:3857").unwrap();
+    let point = Coord3d::new(0.0, 89.9998, 0.0);
+    t.convert(point).unwrap();
+    let error = t.jacobian(point).unwrap_err();
+    let Error::JacobianStencilPointFailed {
+        point: failed_at,
+        stencil_point,
+        ..
+    } = error
+    else {
+        panic!("{error}");
+    };
+    assert_eq!(failed_at, point);
+    assert!(stencil_point.y > 90.0, "{stencil_point:?}");
 }
 
 #[test]

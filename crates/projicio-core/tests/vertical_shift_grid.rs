@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 use std::env::VarError;
 use std::path::Path;
 

@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 use projicio_core::iso19111::common::UnitOfMeasure;
 use projicio_core::iso19111::coordinate_system::{AxisDirection, EllipsoidalCs};
 use projicio_core::iso19111::datum::{GeodeticDatum, VerticalDatum};

@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 mod compound_crs;
 mod proj_data;
 

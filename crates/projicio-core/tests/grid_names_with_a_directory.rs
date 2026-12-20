@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 use std::path::Path;
 
 use projicio_core::{Coord3d, Transform, horizontal_shift_grid};

@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

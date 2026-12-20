@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
 use projicio_core::iso19111::coordinate_system::AxisDirection;
 use projicio_core::iso19111::{

@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 use projicio_core::horizontal_shift_grid::InterpolationCrs;
 use projicio_core::operation_factory::ProjPipeline;
 use projicio_core::{

@@ -1,10 +1,10 @@
 // adapted from PROJ src/iso19111/metadata.cpp, src/iso19111/operation/coordinateoperationfactory.cpp and src/iso19111/factory.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
 use crate::Error;
+#[cfg(feature = "registry")]
 use crate::iso19111::Crs;
 use crate::iso19111::common::ObjectDomain;
 use crate::iso19111::metadata::{Extent, GeographicBoundingBox};
-use crate::registry::ExtentCode;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoundingBox {
@@ -26,6 +26,7 @@ impl BoundingBox {
         })
     }
 
+    #[cfg(feature = "registry")]
     pub(crate) fn is_world(&self) -> bool {
         self.west == -180.0 && self.east == 180.0 && self.south == -90.0 && self.north == 90.0
     }
@@ -129,6 +130,7 @@ impl BoundingBox {
         Some(BoundingBox::raw(w.max(ow), s.max(os), e.min(oe), n.min(on)))
     }
 
+    #[cfg(feature = "registry")]
     pub(crate) fn pseudo_area(&self) -> f64 {
         let mut east = self.east;
         if self.west > east {
@@ -181,6 +183,7 @@ impl AreaOfUse {
             .and_then(AreaOfUse::from_extent)
     }
 
+    #[cfg(feature = "registry")]
     pub(crate) fn to_domain(&self) -> ObjectDomain {
         let bounding_box = &self.bounding_box;
         ObjectDomain {
@@ -229,6 +232,7 @@ impl AreaOfUse {
     }
 }
 
+#[cfg(feature = "registry")]
 pub(crate) fn crs_area_of_use(crs: &Crs) -> Option<AreaOfUse> {
     // proj's getExtent(crs): the first usage, and a bound CRS's base
     let domains = match crs {
@@ -255,11 +259,15 @@ pub(crate) fn crs_area_of_use(crs: &Crs) -> Option<AreaOfUse> {
     AreaOfUse::from_domains(domains)
 }
 
+#[cfg(feature = "registry")]
 pub(crate) fn pseudo_area(area: Option<&AreaOfUse>) -> f64 {
     area.map_or(0.0, |area| area.bounding_box.pseudo_area())
 }
 
-pub(crate) fn registry_area(extent_code: ExtentCode<'_>) -> Result<AreaOfUse, Error> {
+#[cfg(feature = "registry")]
+pub(crate) fn registry_area(
+    extent_code: crate::registry::ExtentCode<'_>,
+) -> Result<AreaOfUse, Error> {
     let extent =
         crate::registry::extent(extent_code).ok_or_else(|| Error::NoSuchAuthorityCode {
             kind: "extent",
@@ -276,7 +284,7 @@ pub(crate) fn registry_area(extent_code: ExtentCode<'_>) -> Result<AreaOfUse, Er
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "registry"))]
 mod tests {
     use super::*;
 

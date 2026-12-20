@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 use std::sync::Arc;
 
 use projicio_core::iso19111::authority_factory::{

@@ -1,5 +1,8 @@
+#[cfg(feature = "registry")]
+mod from_registry;
+
 use projicio_core::iso19111::Crs;
-use projicio_core::{Coord3d, CrsToCrsOptions, Transform, horizontal_shift_grid};
+use projicio_core::{Coord3d, Transform, horizontal_shift_grid};
 use wasm_bindgen::prelude::*;
 
 fn is_geocentric_or_vertical(crs: &Crs) -> bool {
@@ -32,22 +35,19 @@ fn coordinate_pairs(coordinates: &[f64]) -> Result<Vec<Coord3d>, JsError> {
         .collect())
 }
 
-fn converted_pairs(
-    from: &str,
-    to: &str,
-    coordinates: &[f64],
-    options: CrsToCrsOptions,
-) -> Result<Vec<f64>, JsError> {
-    let points = coordinate_pairs(coordinates)?;
-    let transform =
-        Transform::with_options(from, to, options).map_err(|e| JsError::new(&e.to_string()))?;
+fn horizontal(transform: Transform) -> Result<Transform, JsError> {
     let target = transform.target_crs();
     if is_geocentric_or_vertical(target) {
         return Err(JsError::new(&format!(
-            "transform_coordinates returns x,y pairs, and {} is a geocentric or vertical CRS",
+            "projicio-wasm returns x and y only, and {} is a geocentric or vertical CRS",
             target.name()
         )));
     }
+    Ok(transform)
+}
+
+fn converted_pairs(transform: &Transform, coordinates: &[f64]) -> Result<Vec<f64>, JsError> {
+    let points = coordinate_pairs(coordinates)?;
     let mut result = Vec::with_capacity(coordinates.len());
     for point in points {
         let converted = transform
@@ -60,26 +60,29 @@ fn converted_pairs(
 }
 
 #[wasm_bindgen]
-pub fn transform_coordinates(
-    from: &str,
-    to: &str,
-    coordinates: &[f64],
-) -> Result<Vec<f64>, JsError> {
-    converted_pairs(from, to, coordinates, CrsToCrsOptions::default())
+pub struct SavedTransform {
+    transform: Transform,
 }
 
 #[wasm_bindgen]
-pub fn transform_coordinates_without_ballpark(
-    from: &str,
-    to: &str,
-    coordinates: &[f64],
-) -> Result<Vec<f64>, JsError> {
-    // cs2cs --no-ballpark
-    let options = CrsToCrsOptions {
-        allow_ballpark: false,
-        ..CrsToCrsOptions::default()
-    };
-    converted_pairs(from, to, coordinates, options)
+impl SavedTransform {
+    #[wasm_bindgen(constructor)]
+    pub fn new(saved: &str) -> Result<SavedTransform, JsError> {
+        let transform = Transform::from_saved(saved).map_err(|e| JsError::new(&e.to_string()))?;
+        Ok(SavedTransform {
+            transform: horizontal(transform)?,
+        })
+    }
+
+    pub fn convert_coordinates(&self, coordinates: &[f64]) -> Result<Vec<f64>, JsError> {
+        converted_pairs(&self.transform, coordinates)
+    }
+
+    pub fn convert_columns(&self, x: &mut [f64], y: &mut [f64]) -> Result<(), JsError> {
+        self.transform
+            .convert_columns(x, y, None)
+            .map_err(|e| JsError::new(&e.to_string()))
+    }
 }
 
 #[wasm_bindgen]
@@ -90,41 +93,4 @@ pub fn register_grid(name: &str, bytes: &[u8]) -> Result<(), JsError> {
 #[wasm_bindgen]
 pub fn registered_grids() -> Vec<String> {
     horizontal_shift_grid::registered()
-}
-
-#[wasm_bindgen]
-pub fn missing_grids_at(spec: &str, coordinates: &[f64]) -> Result<Vec<String>, JsError> {
-    let points = coordinate_pairs(coordinates)?;
-    projicio_core::missing_grids_at(spec, &points).map_err(|e| JsError::new(&e.to_string()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_batch_utm_to_lonlat() {
-        let result =
-            transform_coordinates("EPSG:32618", "EPSG:4326", &[585_000.0, 4_510_000.0]).unwrap();
-        assert!((result[0] - (-73.994)).abs() < 0.01, "{}", result[0]);
-        assert!((result[1] - 40.729).abs() < 0.01, "{}", result[1]);
-    }
-
-    #[test]
-    fn geocentric_and_vertical_targets_are_refused_and_3d_and_compound_targets_pass() {
-        // wasm-bindgen's JsError::new panics outside wasm targets
-        for (to, refused) in [
-            ("EPSG:4978", true),
-            ("EPSG:5773", true),
-            ("EPSG:4979", false),
-            ("EPSG:7415", false),
-        ] {
-            let transform = Transform::new("EPSG:4979", to).unwrap();
-            assert_eq!(
-                is_geocentric_or_vertical(transform.target_crs()),
-                refused,
-                "{to}"
-            );
-        }
-    }
 }

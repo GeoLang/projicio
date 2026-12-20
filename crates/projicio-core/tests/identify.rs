@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 use projicio_core::Error;
 use projicio_core::iso19111::authority_factory::{
     create_coordinate_reference_system, create_coordinate_reference_system_from_urn,

@@ -41,6 +41,10 @@ $ projicio transform --from "WGS 84" --to EPSG:27700 -- -0.1275 51.50722
 $ projicio transform --from EPSG:4979 --to EPSG:7415 -- 5.387 52.155 50
 154986.07315130948 462980.82937194686 50
 
+$ printf '%s\n' '-0.1275 51.50722' '-3.1883 55.9533 10' | projicio transform --from "WGS 84" --to EPSG:27700
+530050.0776323065 180360.61022860848 0
+325897.2179829373 674001.2016146986 10
+
 $ projicio --grid us_noaa_conus.tif=/usr/share/proj/us_noaa_conus.tif \
     transform --from EPSG:4267 --to EPSG:4269 -- -100 35
 -100.00038407166934 35.00005278555619 0

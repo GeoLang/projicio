@@ -38,7 +38,7 @@ pub(super) fn init_expansion(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "registry"))]
 mod tests {
     use super::*;
     use crate::operation_factory::ProjPipeline;

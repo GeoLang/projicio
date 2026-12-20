@@ -4,23 +4,28 @@ use std::sync::Arc;
 
 use fearless_simd::{Level, Simd, dispatch, f64x4, prelude::*};
 
-use crate::horizontal_shift_grid::{NULL_GRID, accepted_names, grid_list_entries, is_available};
-use crate::iso19111::authority_factory::create_coordinate_reference_system;
-use crate::iso19111::common::UnitOfMeasure;
+use crate::iso19111::common::{UnitOfMeasure, UnitType};
 use crate::iso19111::coordinate_system::{
     AxisDirection, CartesianCs, CoordinateSystem, CoordinateSystemAxis, EllipsoidalCs,
 };
 use crate::iso19111::metadata::Identifier;
-use crate::iso19111::proj_init::Proj4InitRules;
 use crate::iso19111::{
     BoundCrs, CompoundCrs, Crs, DerivedEngineeringCrs, DerivedProjectedCrs, EngineeringCrs,
-    GeographicCrs, ProjectedCrs, coordinate_metadata_from_user_input,
+    GeographicCrs, ProjectedCrs,
 };
-use crate::operation_factory::{
-    CandidateOperation, CandidateOperations, CrsToCrsOptions, ProjectionLanes,
-    operations_with_known_grids_available, operations_with_known_grids_available_at,
-};
+use crate::operation_factory::{CandidateOperations, ProjectionLanes, axes_of_crs};
 use crate::{Coord3d, Error};
+
+#[cfg(feature = "registry")]
+mod bounds;
+#[cfg(feature = "registry")]
+mod from_registry;
+mod saved;
+
+#[cfg(feature = "registry")]
+pub use bounds::RECOMMENDED_DENSIFY_POINTS;
+#[cfg(feature = "registry")]
+pub use from_registry::{missing_grids, missing_grids_at};
 
 fn in_native_order(point: Coord3d, swap_axes: bool) -> [f64; 3] {
     // CoordinateOperation::normalizeForVisualization swaps the first two axes and never the height
@@ -47,68 +52,6 @@ pub struct Transform {
 }
 
 impl Transform {
-    pub fn new(from: &str, to: &str) -> Result<Self, Error> {
-        Self::build(from, to, None, CrsToCrsOptions::default())
-    }
-
-    pub fn at_epoch(from: &str, to: &str, epoch: f64) -> Result<Self, Error> {
-        Self::build(from, to, Some(epoch), CrsToCrsOptions::default())
-    }
-
-    pub fn between_epochs(
-        from: &str,
-        source_epoch: f64,
-        to: &str,
-        target_epoch: f64,
-    ) -> Result<Self, Error> {
-        let source = Crs::from_user_input(from)?;
-        let target = Crs::from_user_input(to)?;
-        Ok(Self::from_operations(
-            CandidateOperations::between_epochs(&source, source_epoch, &target, target_epoch)?,
-            Some(Level::new()),
-        ))
-    }
-
-    pub fn with_options(from: &str, to: &str, options: CrsToCrsOptions) -> Result<Self, Error> {
-        Self::build(from, to, None, options)
-    }
-
-    fn build(
-        from: &str,
-        to: &str,
-        epoch: Option<f64>,
-        options: CrsToCrsOptions,
-    ) -> Result<Self, Error> {
-        let rules = if options.proj4_init_rules {
-            Proj4InitRules::Enabled
-        } else {
-            Proj4InitRules::Disabled
-        };
-        let source = coordinate_metadata_from_user_input(from, rules)?;
-        let target = coordinate_metadata_from_user_input(to, rules)?;
-        let has_coordinate_epoch =
-            source.coordinate_epoch.is_some() || target.coordinate_epoch.is_some();
-        let operations = match epoch {
-            Some(_) if has_coordinate_epoch => {
-                return Err(Error::UnsupportedCrs(format!(
-                    "{from} to {to} has a coordinate epoch after @, so Transform::at_epoch gives a second one"
-                )));
-            }
-            Some(epoch) => CandidateOperations::build(
-                Arc::new(source.crs),
-                Arc::new(target.crs),
-                Some(epoch),
-                None,
-                options,
-            )?,
-            None => CandidateOperations::between_coordinate_metadata(source, target, options)?,
-        };
-        Ok(Self::from_operations(
-            operations,
-            options.simd_batches.then(Level::new),
-        ))
-    }
-
     fn from_operations(operations: CandidateOperations, simd_level: Option<Level>) -> Self {
         let (source, target) = (operations.source_crs(), operations.target_crs());
         let (swap_source_axes, swap_target_axes) = axis_swaps_with_horizontal_pass_through(
@@ -185,6 +128,49 @@ impl Transform {
         Ok(())
     }
 
+    pub fn convert_columns(
+        &self,
+        x: &mut [f64],
+        y: &mut [f64],
+        mut z: Option<&mut [f64]>,
+    ) -> Result<(), Error> {
+        let length_mismatch = |column, length| Error::ColumnLengthMismatch {
+            column,
+            length,
+            x_length: x.len(),
+        };
+        if y.len() != x.len() {
+            return Err(length_mismatch("y", y.len()));
+        }
+        if let Some(z) = z.as_deref()
+            && z.len() != x.len()
+        {
+            return Err(length_mismatch("z", z.len()));
+        }
+        // POINTS_PER_BUFFER is a multiple of four so the SIMD chunks fall on the same points as in convert_in_place
+        const POINTS_PER_BUFFER: usize = 4 * 64;
+        let mut buffer = [Coord3d::new(0.0, 0.0, 0.0); POINTS_PER_BUFFER];
+        for start in (0..x.len()).step_by(POINTS_PER_BUFFER) {
+            let end = x.len().min(start + POINTS_PER_BUFFER);
+            let points = &mut buffer[..end - start];
+            for (offset, point) in points.iter_mut().enumerate() {
+                let index = start + offset;
+                let height = z.as_deref().map_or(0.0, |z| z[index]);
+                *point = Coord3d::new(x[index], y[index], height);
+            }
+            self.convert_in_place(points)?;
+            for (offset, point) in points.iter().enumerate() {
+                let index = start + offset;
+                x[index] = point.x;
+                y[index] = point.y;
+                if let Some(z) = z.as_deref_mut() {
+                    z[index] = point.z;
+                }
+            }
+        }
+        Ok(())
+    }
+
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     pub fn convert_in_place_on_threads(
         &self,
@@ -211,6 +197,142 @@ impl Transform {
 
     pub fn target_crs(&self) -> &Crs {
         self.operations.target_crs()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Jacobian {
+    pub x_per_x: f64,
+    pub x_per_y: f64,
+    pub x_per_z: f64,
+    pub y_per_x: f64,
+    pub y_per_y: f64,
+    pub y_per_z: f64,
+    pub z_per_x: f64,
+    pub z_per_y: f64,
+    pub z_per_z: f64,
+}
+
+// pj_factors' DEFAULT_H
+const ANGULAR_STEP_RADIANS: f64 = 1e-5;
+// the arc of ANGULAR_STEP_RADIANS on the WGS 84 equator, 63.78 metres
+const LINEAR_STEP_METRES: f64 = ANGULAR_STEP_RADIANS * 6_378_137.0;
+
+fn axis_step(crs: &Crs, unit: &UnitOfMeasure) -> Result<f64, Error> {
+    match unit.unit_type {
+        UnitType::Angular => Ok(ANGULAR_STEP_RADIANS / unit.conversion_to_si),
+        UnitType::Linear => Ok(LINEAR_STEP_METRES / unit.conversion_to_si),
+        _ => Err(Error::UnsupportedCrs(format!(
+            "{} has an axis in {}, and Transform::jacobian steps only angular and linear axes",
+            crs.name(),
+            unit.name
+        ))),
+    }
+}
+
+fn native_input_steps(source: &Crs, target: &Crs) -> Result<[f64; 3], Error> {
+    let source_axes = axes_of_crs(source);
+    if !has_no_horizontal_axes(source) {
+        return match source_axes[..] {
+            // Transform::convert passes the z of a 2D CRS through as a height in metres
+            [first, second] => Ok([
+                axis_step(source, &first.unit)?,
+                axis_step(source, &second.unit)?,
+                LINEAR_STEP_METRES,
+            ]),
+            [first, second, third] => Ok([
+                axis_step(source, &first.unit)?,
+                axis_step(source, &second.unit)?,
+                axis_step(source, &third.unit)?,
+            ]),
+            _ => Err(Error::UnsupportedCrs(format!(
+                "{} has {} axes, and Transform::jacobian takes a CRS of two or three",
+                source.name(),
+                source_axes.len()
+            ))),
+        };
+    }
+    let height_step = axis_step(source, &source_axes[0].unit)?;
+    if has_no_horizontal_axes(target) {
+        // grids between two vertical CRSs take longitude and latitude in degrees
+        let degrees = ANGULAR_STEP_RADIANS.to_degrees();
+        return Ok([degrees, degrees, height_step]);
+    }
+    let target_axes = axes_of_crs(target);
+    Ok([
+        axis_step(target, &target_axes[0].unit)?,
+        axis_step(target, &target_axes[1].unit)?,
+        height_step,
+    ])
+}
+
+impl Transform {
+    pub fn jacobian(&self, point: Coord3d) -> Result<Jacobian, Error> {
+        let candidate = self
+            .operations
+            .convert_choosing_candidate(in_native_order(point, self.swap_source_axes))?
+            .candidate;
+        let Coord3d { x, y, z } = from_native_order(
+            native_input_steps(self.source_crs(), self.target_crs())?,
+            self.swap_source_axes,
+        );
+        let steps = [x, y, z];
+        let centre = [point.x, point.y, point.z];
+        let converted_stencil_point = |[x, y, z]: [f64; 3]| -> Result<[f64; 3], Error> {
+            let stencil_point = Coord3d { x, y, z };
+            let native = self
+                .operations
+                .convert_with_candidate(
+                    candidate,
+                    in_native_order(stencil_point, self.swap_source_axes),
+                )
+                .map_err(|error| Error::JacobianStencilPointFailed {
+                    point,
+                    stencil_point,
+                    source: Box::new(error),
+                })?;
+            let Coord3d { x, y, z } = from_native_order(native, self.swap_target_axes);
+            Ok([x, y, z])
+        };
+        let derivatives_along = |axis: usize| -> Result<[f64; 3], Error> {
+            let (mut upper, mut lower) = (centre, centre);
+            upper[axis] += steps[axis];
+            lower[axis] -= steps[axis];
+            let upper_converted = converted_stencil_point(upper)?;
+            let lower_converted = converted_stencil_point(lower)?;
+            // the coordinate plus or minus the step rounds, so the width differs from twice the step
+            let width = upper[axis] - lower[axis];
+            Ok(std::array::from_fn(|output| {
+                (upper_converted[output] - lower_converted[output]) / width
+            }))
+        };
+        let [x_per_x, y_per_x, z_per_x] = derivatives_along(0)?;
+        let [x_per_y, y_per_y, z_per_y] = derivatives_along(1)?;
+        let [x_per_z, y_per_z, z_per_z] = derivatives_along(2)?;
+        Ok(Jacobian {
+            x_per_x,
+            x_per_y,
+            x_per_z,
+            y_per_x,
+            y_per_y,
+            y_per_z,
+            z_per_x,
+            z_per_y,
+            z_per_z,
+        })
+    }
+
+    pub(crate) fn convert_choosing_candidate(
+        &self,
+        point: Coord3d,
+    ) -> Result<(Coord3d, usize), Error> {
+        let conversion = self
+            .operations
+            .convert_choosing_candidate(in_native_order(point, self.swap_source_axes))?;
+        Ok((
+            from_native_order(conversion.converted, self.swap_target_axes),
+            conversion.candidate,
+        ))
     }
 }
 
@@ -495,56 +617,12 @@ pub fn visualization_order_swaps_axes(crs: &Crs) -> bool {
     }
 }
 
-const WGS84_GEOGRAPHIC: u32 = 4326;
-
-fn missing_grid_names(operations: &[CandidateOperation]) -> Vec<String> {
-    let mut missing: Vec<String> = Vec::new();
-    for operation in operations {
-        for grid in operation.operation().grids_needed() {
-            for entry in grid_list_entries(grid.file_name) {
-                if entry.name == NULL_GRID || is_available(entry.name) {
-                    continue;
-                }
-                for name in accepted_names(entry.name) {
-                    if !missing.contains(&name) {
-                        missing.push(name);
-                    }
-                }
-            }
-        }
-    }
-    missing
-}
-
-pub fn missing_grids(spec: &str) -> Result<Vec<String>, Error> {
-    let crs = Crs::from_user_input(spec)?;
-    let wgs84 = create_coordinate_reference_system(WGS84_GEOGRAPHIC)?;
-    Ok(missing_grid_names(&operations_with_known_grids_available(
-        &crs, &wgs84, None,
-    )?))
-}
-
-pub fn missing_grids_at(spec: &str, points: &[Coord3d]) -> Result<Vec<String>, Error> {
-    let crs = Crs::from_user_input(spec)?;
-    let wgs84 = create_coordinate_reference_system(WGS84_GEOGRAPHIC)?;
-    let (swap_axes, _) = axis_swaps_with_horizontal_pass_through(
-        &crs,
-        &wgs84,
-        visualization_order_swaps_axes(&crs),
-        visualization_order_swaps_axes(&wgs84),
-    );
-    let native_points: Vec<[f64; 3]> = points
-        .iter()
-        .map(|&point| in_native_order(point, swap_axes))
-        .collect();
-    Ok(missing_grid_names(
-        &operations_with_known_grids_available_at(&crs, &wgs84, &native_points)?,
-    ))
-}
-
-#[cfg(test)]
+#[cfg(all(test, feature = "registry"))]
 mod tests {
     use super::*;
+    use crate::operation_factory::{
+        ChosenOperation, CrsToCrsOptions, MissingGrid, SkippedOperation,
+    };
 
     struct SimdPair {
         from: &'static str,
@@ -765,6 +843,68 @@ mod tests {
             osgb.convert(Coord3d::new(-0.1275, 51.5072, 0.0)).unwrap();
         assert!((lat - 51.507_710_348).abs() < 1e-9, "{lat}");
         assert!((lon - (-0.129_106_327)).abs() < 1e-9, "{lon}");
+    }
+
+    #[test]
+    fn explain_lists_the_ostn15_operation_skipped_for_its_unregistered_grid() {
+        // PROJ_NETWORK=OFF projinfo -s EPSG:4277 -t EPSG:4326 --spatial-test intersects --grid-check none --summary --bbox -0.13,51.50,-0.12,51.51
+        let osgb = Transform::new("EPSG:4277", "EPSG:4326").unwrap();
+        let choice = osgb.explain(Coord3d::new(-0.1275, 51.5072, 0.0)).unwrap();
+        assert_eq!(
+            choice.chosen,
+            ChosenOperation {
+                name: "OSGB36 to WGS 84 (6)".to_string(),
+                code: Some("EPSG:1314".to_string()),
+                step_codes: vec!["EPSG:1314".to_string()],
+                accuracy: Some(2.0),
+                is_ballpark: false,
+            }
+        );
+        assert_eq!(
+            choice.skipped,
+            [SkippedOperation {
+                name: "OSGB36 to WGS 84 (9)".to_string(),
+                code: Some("DERIVED_FROM(EPSG):7710".to_string()),
+                step_codes: vec!["DERIVED_FROM(EPSG):7710".to_string()],
+                accuracy: 1.0,
+                missing_grids: vec![MissingGrid {
+                    name: "uk_os_OSTN15_NTv2_OSGBtoETRS.tif".to_string(),
+                    url: Some("https://cdn.proj.org/uk_os_OSTN15_NTv2_OSGBtoETRS.tif".to_string()),
+                }],
+            }]
+        );
+    }
+
+    #[test]
+    fn explain_gives_the_step_codes_of_a_concatenated_operation() {
+        let choice = Transform::new("EPSG:27700", "EPSG:4326")
+            .unwrap()
+            .explain(Coord3d::new(530_000.0, 180_000.0, 0.0))
+            .unwrap();
+        assert_eq!(choice.chosen.code, None);
+        assert_eq!(
+            choice.chosen.step_codes,
+            ["INVERSE(EPSG):19916", "EPSG:1314"]
+        );
+        let skipped_step_codes: Vec<&[String]> = choice
+            .skipped
+            .iter()
+            .map(|skipped| skipped.step_codes.as_slice())
+            .collect();
+        assert_eq!(
+            skipped_step_codes,
+            [["INVERSE(EPSG):19916", "DERIVED_FROM(EPSG):7710"]]
+        );
+    }
+
+    #[test]
+    fn explain_skips_nothing_where_no_operation_needs_a_grid() {
+        let choice = Transform::new("EPSG:4326", "EPSG:3857")
+            .unwrap()
+            .explain(Coord3d::new(-74.006, 40.7128, 0.0))
+            .unwrap();
+        assert_eq!(choice.chosen.name, "Popular Visualisation Pseudo-Mercator");
+        assert!(choice.skipped.is_empty(), "{:?}", choice.skipped);
     }
 
     #[test]

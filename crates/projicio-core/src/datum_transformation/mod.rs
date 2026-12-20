@@ -5,7 +5,9 @@ mod helmert;
 
 pub use cart::GeocentricConversion;
 pub use helmert::Helmert;
-pub(crate) use helmert::{SECONDS_PER_YEAR, is_at_reference_epoch};
+pub(crate) use helmert::SECONDS_PER_YEAR;
+#[cfg(feature = "registry")]
+pub(crate) use helmert::is_at_reference_epoch;
 
 use crate::projection::epsg_method::Parameters;
 use crate::projection::epsg_method::math::{adjlon, prepare_angular_input};

@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 use projicio_core::iso19111::authority_factory::create_coordinate_reference_system_of;
 use projicio_core::iso19111::{Crs, WktDialect, WktLayout};
 use projicio_core::operation_factory::{

@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- `Transform::to_saved` and `Transform::from_saved` write and load a transform that converts bit
+  for bit as the original, and the `registry` feature, on by default, can be turned off to build
+  projicio-core and projicio-wasm without the embedded EPSG registry. `projicio save-transform`
+  and `projicio transform --saved` write and run one.
+
 ## [0.9.0] - 2026-12-19
 
 - 2026-12-19: Ported from PROJ 9.9.1, with the EPSG Dataset v13.108 from its proj.db.

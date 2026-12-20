@@ -11,6 +11,10 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["registry"]
+registry = ["projicio-core/registry"]
+
 [dependencies]
 projicio-core.workspace = true
 wasm-bindgen = "0.2"

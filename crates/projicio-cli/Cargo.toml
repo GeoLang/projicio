@@ -15,5 +15,5 @@ name = "projicio"
 path = "src/main.rs"
 
 [dependencies]
-projicio-core.workspace = true
+projicio-core = { workspace = true, features = ["registry"] }
 clap = { version = "4", features = ["derive"] }

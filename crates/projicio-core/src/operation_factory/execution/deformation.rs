@@ -1,6 +1,5 @@
 // adapted from PROJ src/iso19111/operation/singleoperation.cpp (Transformation::_exportToPROJString and PointMotionOperation::_exportToPROJString) (MIT), see LICENSES/PROJ-MIT.txt
 
-use super::super::search::demote_to_2d;
 use super::super::synthesized::geodetic_datum;
 use super::{
     ExecutableStep, GeodeticEnd, GeographicAxes, MethodCode, NotExecutable, geographic_axes,
@@ -17,6 +16,7 @@ use crate::iso19111::coordinate_operation::{
     PARAMETER_GEOCENTRIC_TRANSLATION_FILE, PARAMETER_POINT_MOTION_VELOCITY_GRID_FILE,
     PARAMETER_POINT_MOTION_VELOCITY_NORTH_GRID_FILE,
 };
+use crate::iso19111::crs_dimensions::demote_to_2d;
 use crate::iso19111::datum::{GeodeticDatum, VerticalDatum};
 use crate::iso19111::method_and_parameter_codes::{
     METHOD_GEOCENTRIC_TRANSLATIONS_BY_GRID_GTG_AND_NEU_VELOCITIES_GTG,

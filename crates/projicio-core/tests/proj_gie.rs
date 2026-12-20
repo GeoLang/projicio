@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 mod gie;
 mod proj_data;
 

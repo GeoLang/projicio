@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 mod cct_fixtures;
 
 use cct_fixtures::{EpsgCase, check_against_cct};

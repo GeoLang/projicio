@@ -32,6 +32,12 @@ compiled for `wasm32-unknown-unknown`, which has no threads. Each stops at the f
 `proj_trans_generic` writes `HUGE_VAL` and goes on, and the threaded one returns the error of
 the earliest part that fails.
 
+`convert_columns(x, y, z)` converts separate x, y and optional z slices in place, as Arrow and
+GeoArrow buffers hold them. Its results match `convert_in_place` bit for bit. Without a z slice
+the height is 0, as `cs2cs` reads a line of two values. Slices of different lengths raise
+`Error::ColumnLengthMismatch`. The wasm build exports it as `transform_columns(from, to, x, y)`,
+which converts two `Float64Array`s in place.
+
 The batch methods convert four points at a time with SIMD instructions where the operation is a
 single exact Transverse Mercator, Lambert Conic Conformal or Mercator conversion, in either
 direction, such as WGS 84 to a UTM zone. The CPU's best
@@ -70,6 +76,152 @@ use projicio_core::{Coord3d, Transform};
 
 let t = Transform::new("EPSG:4277", "EPSG:27700").unwrap();
 let point = t.convert(Coord3d::new(0.5, 50.5, 0.0)).unwrap();
+```
+
+### Jacobian of a transform
+
+`jacobian(point)` returns a `Jacobian` of the nine derivatives of the output x, y and z by the
+input x, y and z, where `x_per_y` is the derivative of the output x by the input y. They cover
+the whole operation, datum shifts, grid shifts and unit and axis changes included, and are in
+the units and axis order `convert` takes and returns, so EPSG:4326 to EPSG:3857 gives metres per
+degree. PROJ's `proj_factors` covers a projection step alone.
+
+Each derivative is a central difference of two `convert` results, both through the operation
+chosen for the point itself, so a stencil that crosses into another operation's area of use
+stays on that operation. The step is 1e-5 radian on an angular axis, the step of `proj_factors`,
+and 63.78 m, that angle on the WGS 84 equator, on a linear axis, both converted to the axis's
+unit. The z of a 2D CRS steps 63.78 m. A stencil point that does not convert, such as one past a
+pole, raises `Error::JacobianStencilPointFailed` with that point, where `proj_factors` moves a
+point near a pole away from it. Where the output wraps at the antimeridian, a stencil across it
+includes the jump, and a stencil across the edge of a grid cell mixes the slopes of the two cells.
+
+`projicio transform --jacobian` prints the three rows after each converted point, and the wasm
+build exports `transform_jacobians(from, to, coordinates)`, which returns nine values per x,y
+pair, row by row.
+
+### Approximation grid for raster warping
+
+`approximation_grid(bounds, maximum_error)` builds an `ApproximationGrid` over a `Bounds` box in
+the source CRS, in the axis order `convert` takes. The grid stores the target x and y at the
+corners of its cells and interpolates between them bilinearly. Its `convert(point)` and
+`convert_columns(x, y)` raise `Error::PointOutsideApproximationGrid` for a point outside the box.
+The grid is 2D: it is built at height 0 and passes z through unchanged. Building raises
+`Error::ApproximationGridHeightChanged` where `convert` changes a height of 0 by more than
+`maximum_error`.
+
+The box starts as 8 by 8 cells. A cell is split in half, along x or y, where one of these
+checks fails:
+
+- `convert` at the centre and the four edge midpoints is within `maximum_error` of the
+  interpolated value
+- the curvature estimate along each axis is within half of `maximum_error`. Linear
+  interpolation over a width w errs by up to w² / 8 times the second derivative, and the change
+  of the `jacobian` columns between two corners, divided by w, estimates that derivative
+- the nine points convert, to finite values, through the same operation
+- the `jacobian` at each corner has no stencil point that fails
+
+A cell is split at most 16 times along each axis. A cell at that size that still fails raises
+`Error::ApproximationGridCellFailed` with the cell and the failed checks, so a box that crosses
+a pole, the antimeridian wrap of a geographic target or the edge of an operation's area of use
+raises instead of interpolating across it.
+
+The error is checked at sample points and estimated from the Jacobians. It is not a bound: a
+feature narrower than a cell, such as a strip of another operation's area of use that falls
+between the sample points, is not seen. GDAL's approximate transformer checks the midpoint of
+each scanline span against its end points. Over EPSG:4326 to EPSG:3857 from 5°E 45°N to 10°E
+50°N, a maximum error of 0.01 m gives 16384 cells. Over EPSG:32632 from 400000
+5000000 to 500000 5100000, 1e-7° gives 13224 cells.
+
+`projicio approximate --from A --to B --min-x .. --min-y .. --max-x .. --max-y ..
+--maximum-error E` reads points from stdin as `transform` does, prints the interpolated points
+and prints the number of cells to stderr. The wasm build exports the class `ApproximationGrid`,
+built with `new ApproximationGrid(from, to, min_x, min_y, max_x, max_y, maximum_error)`, whose
+`convert_coordinates(coordinates)` converts a `Float64Array` of x,y pairs.
+
+### Transforming a box
+
+`transform_bounds(Bounds { min_x, min_y, max_x, max_y }, densify_points)` returns the box in
+the target CRS that holds every converted point of the source box, as PROJ's
+`proj_trans_bounds` does. Both boxes are in the axis order `convert` takes. Each edge is
+sampled at `densify_points` points between its corners, and `RECOMMENDED_DENSIFY_POINTS` is
+the 21 PROJ recommends. Points that fail to convert are skipped. Where three neighbouring
+samples on an edge bracket a maximum or minimum of an output coordinate, a golden-section
+search along the edge finds it, and the box grows to hold it. So the box is never smaller than
+PROJ's for the same count. From EPSG:4326 to a Lambert azimuthal equal-area projection
+centred on 100 W, the box from 120 W to 80 W and 40 N to 64 N reaches -555797.97 m south at any
+count. PROJ gives -350356.81 m with no added points and -555777.79 m with 100.
+
+To a geographic target the count must be at least 2. A box holding a pole gives longitudes
+from -180 to 180 and a latitude limit of 90 or -90. Where the converted longitudes cross the
+antimeridian, `min_x` is greater than `max_x` and the box runs east from `min_x` to `max_x`. A
+geographic source box may cross it the same way. A no-op operation returns the box unchanged,
+and a box with no point on its edges that converts raises.
+
+`transform_bounds_3d(Bounds3d { .. }, densify_points)` is `proj_trans_bounds_3D`. It samples
+the edges at the lowest and highest height, and from a geocentric source the four vertical
+edges as well.
+
+`projicio bounds --from EPSG:4326 --to EPSG:32661 -180 60 180 90` prints min x, min y, max x
+and max y, and `--densify` sets the count.
+
+### Saved transforms
+
+`Transform::to_saved()` writes a transform as JSON text, and `Transform::from_saved(text)` builds
+a transform that converts as the original does, bit for bit, in `convert` and `convert_in_place`,
+SIMD batches included, and whose `convert_columns` and `jacobian` run the same compiled
+operations. The text holds the source and target
+CRS, every candidate operation, the `CrsToCrsOptions`, whether an operation is chosen per point
+by area of use, the SIMD setting, and the proj.db `grid_alternatives` rows of the grids the
+operations read. Each object is written with all its fields, and each number as Rust's shortest
+form that reads back to the same bits. Loading compiles the operations and computes their areas
+of use again, and searches for nothing. The JSON has PROJJSON's type names and nesting, but it is
+not PROJJSON: it holds fields PROJJSON has no place for, and `Crs::from_projjson` does not read
+it. It has `"version": 1`, and loading raises for any other version and for any missing field.
+
+Every operation repeats its CRSs in full, so EPSG:4326 to EPSG:32618 is 81 KB, 2.7 KB after
+gzip -9, and EPSG:4267 to EPSG:4269 with the conus grid registered is 25 KB, 2.8 KB after gzip.
+
+Grids are not in the text, and are registered at run time as for any transform. Which grid
+operations a saved transform holds depends on the grids registered when it was saved. Loading
+raises `Error::OperationNotExecutable`, naming the operation, where a grid that was registered
+then is missing now. A grid can be registered under any name its `grid_alternatives` row gives.
+Loading raises where a saved `grid_alternatives` row differs from the registry's row of the same
+name, or, without the registry, from the row an earlier saved transform loaded.
+
+`projicio save-transform --from A --to B` prints the text, with `--grid` registering grids first,
+and `projicio transform --saved FILE` runs it on the points given or read from stdin.
+
+### Builds without the registry
+
+The `registry` feature of projicio-core, on by default, embeds the EPSG registry, `data/epsg.bin`
+and the name table beside it, and compiles the code that reads it. With `--no-default-features`
+projicio-core offers `Transform::from_saved`, conversion with the loaded transform (`convert`,
+`convert_in_place`, `convert_in_place_on_threads`, `convert_columns`, `jacobian` and
+`approximation_grid`), grid registration and `ProjPipeline::new`. It has no constructor of a
+transform from two CRSs, no `authority_factory`, `epsg` or `registry` module, no identification,
+no operation search, no `explain`, no `transform_bounds`, no `missing_grids` and no
+`epsg_grid_operation`.
+
+WKT, PROJJSON and PROJ string reading and writing stay, since `ProjPipeline` reads PROJ strings
+through code they share. Their registry lookups find nothing, as PROJ's do without proj.db:
+`+init=epsg:` and operation URNs raise `Error::NoSuchAuthorityCode`, datums compare by name
+without aliases, a radius far from the Earth's gets the body "Non-Earth body", and a deformation
+model counts a CRS it names by code as geographic.
+
+projicio-wasm passes its own `registry` feature, also on by default, to projicio-core. Built
+without it, the module exports `register_grid`, `registered_grids` and the class
+`SavedTransform`, whose `convert_coordinates(xy)` converts a `Float64Array` of x,y pairs and
+`convert_columns(x, y)` converts two columns in place. Built for `wasm32-unknown-unknown` in
+release, `projicio_wasm.wasm` is 12.0 MB, 2.9 MB after gzip -9, and 5.0 MB, 1.25 MB after gzip,
+without the registry.
+
+```js
+import init, { register_grid, SavedTransform } from "projicio-wasm";
+
+await init();
+const saved = await fetch("/transforms/epsg_4326_to_32618.json").then((r) => r.text());
+const transform = new SavedTransform(saved);
+transform.convert_coordinates(new Float64Array([-74.006, 40.7128]));
 ```
 
 ### PROJ strings
@@ -338,6 +490,8 @@ transform_coordinates(spec, "EPSG:4326", new Float64Array([-100, 35]));
 
 `registered_grids()` lists what this instance holds. `transform_coordinates` takes and
 returns flat x,y pairs with height 0, and raises for a geocentric or vertical target.
+`transform_bounds(from, to, bounds)` takes and returns min x, min y, max x and max y, with 21
+points added along each edge.
 
 ### OSTN15 for the British National Grid
 
@@ -430,7 +584,9 @@ the reason.
 | Parameter value with a tab or `;` in a PROJ string that is written out | writes it without quotes, so it splits when read again | quotes it |
 | Unquoted `+title=` of several words with a parameter name among them, such as `+title=UTM zone 31 +proj=utm +zone=32` | reads the words as parameters too, so it raises "Invalid value for zone" | reads one title and runs |
 | Unquoted `+title=` of several words followed by a `proj=` without its `+`, such as `+title=a b proj=utm +zone=32` | reads the `proj=` as part of the title and runs `+proj=noop` | raises |
+| PROJ string parameter that neither the step's setup nor `init.cpp` reads, such as `+proj=merc +lat_tss=10 +ellps=WGS84` | ignores it, and `projinfo` drops it from the CRS, as for `+proj=utm +zone=32 +lat_ts=5`, `+proj=lcc +approx`, `+proj=longlat +lat_ts=5` and `+proj=lsat +lat_ts=3` | raises `Error::UnreadProjStringParameters` with the projection and the parameters, for a CRS string and an operation alike. `+type`, `+title` and `+wktext` pass unread. The gie cases on `+proj=collg`, `healpix`, `lcca`, `leac` and `loxim` with a `+lat_1` or `+lat_2` they never read, and GIGS 5101.1's etmerc with the typo `+no_def`, are in `gie_known_failures.txt` |
 | Seven-value `+towgs84` whose rotations are copied from an EPSG Coordinate Frame transformation, such as EPSG:1024 | `projinfo` reverses the rotation signs, `cs2cs` uses the signs given | always reverses them |
+| `+proj=geocent` with `+towgs84`, such as `+proj=geocent +ellps=GRS80 +towgs84=100,-50,30,1,-2,0.5,3 +type=crs` to EPSG:4978, EPSG:4326 or another CRS with `+towgs84` | `cs2cs` prints `* * inf`, `projinfo` raises "Invalid nature of source and/or target CRS for Geographic/Geocentric conversion" | runs the `+towgs84` Helmert on the geocentric coordinates |
 | `+proj=topocentric` in a unit other than the metre | converts the geocentric coordinates to that unit before the topocentric step, so the result is wrong | converts the topocentric result |
 | `+proj=topocentric` with its origin as `+lon_0`, `+lat_0` and `+h_0` | writes a geocentric origin of 0, 0, 0, and operations fail with "Mismatched units" | computes the geocentric origin |
 | `+proj=topocentric` with a parameter the CRS does not use, such as `+over` | keeps the string in the remarks, and operations from EPSG:4979 fail with "Mismatched units" | drops the parameter and converts |
@@ -445,6 +601,10 @@ the reason.
 | `+proj=imw_p` inverse of a point that converges on the thousandth step | raises, since an off-by-one stops the loop before that step is checked | returns the point |
 | `+proj=tmerc +algo=auto` | runs Evenden/Snyder within three degrees of the central meridian and Poder/Engsager beyond | runs Poder/Engsager everywhere, which is more exact and runs four points at a time with SIMD |
 | Batch of points through a single exact Transverse Mercator, Lambert Conic Conformal or Mercator conversion, such as `proj_trans_generic` from EPSG:4326 to EPSG:32618 | runs libm's functions one point at a time | runs them four points at a time with SIMD, within 10 nm of PROJ, unless `simd_batches` is off |
+| Box transform, with the extreme of an output coordinate between two samples on an edge | takes the extremes of the samples, so the box can be too small, by 20 m in `proj_trans_bounds_densify_100` | searches between the samples and widens the box |
+| Box transform where no point on the edges converts, at either height in 3D | returns success with `HUGE_VAL` limits | raises |
+| `proj_trans_bounds_3D` to a geographic CRS whose first axis is latitude | compares latitudes with longitudes from the second height on | keeps them apart |
+| Box transform, picking the longitude axis of a geographic CRS | takes the axis whose abbreviation is `lon` or `Lon` | takes the axis that points east or west |
 
 ### PROJ's gie tests
 
@@ -982,6 +1142,18 @@ when it fails, and the first operation that needs no grid when none applies, whe
 area of use is. That answer can come from a ballpark operation, which for the geographic
 offset keeps latitude and longitude, as `cs2cs` answers. A 2D CRS's third coordinate is a
 height that a datum shift keeps, as PROJ's push and pop of the height does.
+
+`Transform::explain(point)` returns an `OperationChoice` for one point: `chosen`, the operation
+`convert` runs there, with its name, authority code, the authority codes of its steps,
+accuracy in metres and whether it is a ballpark operation, and `skipped`, the operations more accurate than it whose area of use holds
+the point and which are left out because a grid they need is not registered, most accurate
+first. A concatenated operation such as EPSG:27700 to EPSG:4326 has no code of its own, and its
+step codes, `INVERSE(EPSG):19916` and `EPSG:1314`, name the transformation it runs. Each
+skipped operation lists its missing grids under their CDN name, with the CDN URL
+where proj.db has one. At London, EPSG:4277 to EPSG:4326 runs EPSG:1314, OSGB36 to WGS 84 (6),
+2 m, and skips OSGB36 to WGS 84 (9), 1 m, which needs `uk_os_OSTN15_NTv2_OSGBtoETRS.tif`. It
+raises where `convert` raises. PROJ has no call for this. The CLI prints the same report to
+stderr with `transform --explain`, and the wasm bindings return it from `explain_operation`.
 
 `with_options(source, target, options)` takes a `CrsToCrsOptions`, the two options of
 `proj_create_crs_to_crs_from_pj` that change which answer comes back.

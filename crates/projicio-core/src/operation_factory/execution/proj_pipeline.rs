@@ -35,9 +35,6 @@ use crate::horizontal_shift_grid::{
     grid_transformation_from_epsg_method, horizontal_and_vertical_velocity_grids,
     proj_geocentric_translation_grid, proj_grid_shift, proj_vertical_grid_shift,
 };
-use crate::iso19111::authority_factory::{
-    OperationOrConversion, create_coordinate_operation_from_urn,
-};
 use crate::iso19111::method_and_parameter_codes::{
     METHOD_MOLODENSKY_BADEKAS_COORDINATE_FRAME_GEOCENTRIC,
     METHOD_MOLODENSKY_BADEKAS_POSITION_VECTOR_GEOCENTRIC,
@@ -52,7 +49,10 @@ use crate::iso19111::{
     Crs, dmstor, proj_named_ellipsoid, proj_prime_meridian_definition, words,
     words_with_whole_title,
 };
-use crate::iso19111::{proj_name_has_epsg_method, proj_string_extension};
+use crate::iso19111::{
+    PARAMETERS_PROJ_ACCEPTS_UNREAD, PARAMETERS_PROJ_READS, ProjStringCrs,
+    proj_name_has_epsg_method, proj_string_extension, read_proj_string,
+};
 use crate::projection::by_proj_name::{
     ProjNamedProjection, ProjectionParameters, SETUPS_SETTING_ES_TO_ZERO, SetupError,
     latitude_of_origin_and_scale, proj_named_projection,
@@ -1006,13 +1006,17 @@ fn projection(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
     let mut definition = format!("+proj={}", step.name);
     let ignores_latitude_of_origin =
         PROJECTIONS_IGNORING_LATITUDE_OF_ORIGIN.contains(&step.name.as_str());
-    let kept = step.parameters.iter().filter(|parameter| {
-        let key = parameter.key.as_str();
-        !PARAMETERS_OUTSIDE_THE_CONVERSION.contains(&key)
-            && !SPHERIFICATION_PARAMETERS.contains(&key)
-            && !(ignores_latitude_of_origin && key == "lat_0")
-    });
-    for parameter in kept {
+    let kept: Vec<&StepParameter> = step
+        .parameters
+        .iter()
+        .filter(|parameter| {
+            let key = parameter.key.as_str();
+            !PARAMETERS_OUTSIDE_THE_CONVERSION.contains(&key)
+                && !SPHERIFICATION_PARAMETERS.contains(&key)
+                && !(ignores_latitude_of_origin && key == "lat_0")
+        })
+        .collect();
+    for parameter in &kept {
         append_parameter(&mut definition, parameter);
     }
     let suppressed = PARAMETERS_SUPPRESSING_DEFAULT_ELLIPSOID
@@ -1021,10 +1025,19 @@ fn projection(step: &PipelineStep) -> Result<StepOperator, NotExecutable> {
     if !suppressed {
         definition.push_str(" +ellps=GRS80");
     }
-    let crs = Crs::from_proj_string(&definition).map_err(|error| match error {
+    let ProjStringCrs {
+        crs,
+        unread_parameters,
+        ..
+    } = read_proj_string(&definition, Proj4InitRules::Disabled).map_err(|error| match error {
         Error::Proj { code, reason } => refused_with(step, code, &reason),
         other => unported(step, &other.to_string()),
     })?;
+    for parameter in kept {
+        if !unread_parameters.contains(&parameter.key) {
+            parameter.mark_used();
+        }
+    }
     let projected = match crs {
         Crs::Projected(projected) => projected,
         other => {
@@ -1791,10 +1804,7 @@ fn global_parameters(text: &str, words: &[String]) -> Result<GlobalParameters, N
             });
         }
         let (key, value) = word.split_once('=').unwrap_or((word.as_str(), ""));
-        parameters.push(StepParameter {
-            key: key.to_string(),
-            value: value.to_string(),
-        });
+        parameters.push(StepParameter::new(key, value));
     }
     Ok(GlobalParameters {
         text_without_them,
@@ -1948,6 +1958,62 @@ fn creation_error(text: &str, error: NotExecutable) -> Error {
     }
 }
 
+fn unread_parameters(parameters: &[StepParameter]) -> Vec<String> {
+    let mut unread: Vec<String> = Vec::new();
+    for parameter in parameters {
+        let key = parameter.key.as_str();
+        let read = PARAMETERS_PROJ_READS.contains(&key)
+            || PARAMETERS_PROJ_ACCEPTS_UNREAD.contains(&key)
+            || parameters
+                .iter()
+                .any(|other| other.key == key && other.is_used());
+        if !read && !unread.iter().any(|earlier| earlier == key) {
+            unread.push(key.to_string());
+        }
+    }
+    unread
+}
+
+fn check_every_parameter_read(
+    steps: &[PipelineStep],
+    global_parameters: &[StepParameter],
+) -> Result<(), Error> {
+    let parameters_of_each_step = std::iter::once(("pipeline", global_parameters)).chain(
+        steps
+            .iter()
+            .map(|step| (step.name.as_str(), step.parameters.as_slice())),
+    );
+    for (projection, parameters) in parameters_of_each_step {
+        let unread = unread_parameters(parameters);
+        if !unread.is_empty() {
+            return Err(Error::UnreadProjStringParameters {
+                projection: projection.to_string(),
+                parameters: unread,
+            });
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "registry")]
+fn urn_proj_string(urn: &str) -> Result<String, Error> {
+    use crate::iso19111::authority_factory::{
+        OperationOrConversion, create_coordinate_operation_from_urn,
+    };
+    match create_coordinate_operation_from_urn(urn)? {
+        OperationOrConversion::Operation(operation) => super::proj_string_text(&operation),
+        OperationOrConversion::Conversion(conversion) => conversion.to_proj_string(),
+    }
+}
+
+#[cfg(not(feature = "registry"))]
+fn urn_proj_string(urn: &str) -> Result<String, Error> {
+    Err(Error::NoSuchAuthorityCode {
+        kind: "coordinate operation",
+        code: urn.to_string(),
+    })
+}
+
 impl ProjPipeline {
     pub fn new(text: &str) -> Result<Self, Error> {
         Self::created(text, Proj4InitRules::Disabled)
@@ -1964,11 +2030,7 @@ impl ProjPipeline {
             .get(..4)
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("urn:"));
         if is_urn {
-            let proj_string = match create_coordinate_operation_from_urn(text)? {
-                OperationOrConversion::Operation(operation) => super::proj_string_text(&operation)?,
-                OperationOrConversion::Conversion(conversion) => conversion.to_proj_string()?,
-            };
-            return Self::created(&proj_string, rules);
+            return Self::created(&urn_proj_string(text)?, rules);
         }
         let not_executable = |error: NotExecutable| creation_error(text, error);
         let words = words_with_whole_title(text)?;
@@ -1993,6 +2055,7 @@ impl ProjPipeline {
             rules,
         )
         .map_err(not_executable)?;
+        check_every_parameter_read(&parsed, &globals.parameters)?;
         // c_api.cpp pj_obj_create runs the PROJ string io.cpp PROJStringFormatter::toString writes, which keeps a pipeline with parameters before its first +step
         let executed_text = written(parsed);
         let is_pipeline =

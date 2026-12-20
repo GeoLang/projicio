@@ -98,15 +98,14 @@ pub(super) fn with_datum_parameters(step: &PipelineStep) -> Result<PipelineStep,
     let mut expanded = step.clone();
     // step_ellipsoid reads every +ellps given, where ell_set.cpp reads only the first
     if !step.has("ellps") {
-        expanded.parameters.push(StepParameter {
-            key: "ellps".to_string(),
-            value: datum.ellipsoid.to_string(),
-        });
+        expanded
+            .parameters
+            .push(StepParameter::new("ellps", datum.ellipsoid));
     }
-    expanded.parameters.push(StepParameter {
-        key: datum.parameter_key.to_string(),
-        value: datum.parameter_value.to_string(),
-    });
+    expanded.parameters.push(StepParameter::new(
+        datum.parameter_key,
+        datum.parameter_value,
+    ));
     Ok(expanded)
 }
 
@@ -229,18 +228,9 @@ impl Cs2csDatumShift {
             name: "helmert".to_string(),
             inverted: false,
             parameters: vec![
-                StepParameter {
-                    key: "exact".to_string(),
-                    value: String::new(),
-                },
-                StepParameter {
-                    key: "towgs84".to_string(),
-                    value: towgs84.to_string(),
-                },
-                StepParameter {
-                    key: "convention".to_string(),
-                    value: "position_vector".to_string(),
-                },
+                StepParameter::new("exact", ""),
+                StepParameter::new("towgs84", towgs84),
+                StepParameter::new("convention", "position_vector"),
             ],
         })?;
         let horizontal = if geocent {

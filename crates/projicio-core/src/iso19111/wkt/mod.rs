@@ -7,14 +7,18 @@ mod other_method;
 mod reader;
 mod writer;
 
+#[cfg(feature = "registry")]
 pub(super) use database::{
-    DatumSearchRow, canonicalize_name, ellipsoid_aliases, geodetic_datum_aliases_of_code,
-    geodetic_datum_aliases_of_name, geodetic_datum_official_name, geodetic_datum_rows,
+    DatumSearchRow, canonicalize_name, ellipsoid_aliases, geodetic_datum_rows,
+};
+pub(super) use database::{
+    geodetic_datum_aliases_of_code, geodetic_datum_aliases_of_name, geodetic_datum_official_name,
     geodetic_datums_named,
 };
 pub(super) use mappings::{
     MethodMapping, PARAM_NAME_CODES, PROJECTION_METHOD_MAPPINGS, ParamMapping,
 };
+pub(super) use methods::METHOD_TRANSVERSE_MERCATOR_SOUTH_ORIENTATED;
 pub(super) use methods::{
     METHOD_ALBERS_EQUAL_AREA, METHOD_AZIMUTHAL_EQUIDISTANT, METHOD_LAMBERT_AZIMUTHAL_EQUAL_AREA,
     METHOD_LAMBERT_CONIC_CONFORMAL_1SP, METHOD_LAMBERT_CONIC_CONFORMAL_2SP,
@@ -28,27 +32,35 @@ pub(crate) use methods::{
     mapping_for_method, method_epsg_code, parameter_si_value, parameter_value_in_unit,
     projection_by_name, projection_step_text,
 };
+#[cfg(feature = "registry")]
 pub(super) use methods::{
-    METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR, METHOD_TRANSVERSE_MERCATOR_SOUTH_ORIENTATED,
-    PARAMETER_FALSE_EASTING, parameter_measure, parameter_value_by_name_or_code,
+    METHOD_POPULAR_VISUALISATION_PSEUDO_MERCATOR, PARAMETER_FALSE_EASTING, parameter_measure,
+    parameter_value_by_name_or_code,
 };
 pub(crate) use node::as_double;
-pub(super) use node::{WktNode, is_space, strip_quotes};
+#[cfg(feature = "registry")]
+pub(super) use node::is_space;
+pub(super) use node::{WktNode, strip_quotes};
+#[cfg(feature = "registry")]
+pub(super) use other_method::PARAMETER_EASTING_FALSE_ORIGIN;
 pub(super) use other_method::{
-    PARAMETER_EASTING_FALSE_ORIGIN, conversion_from_mapping, conversion_from_method_code,
-    conversion_from_method_name,
+    conversion_from_mapping, conversion_from_method_code, conversion_from_method_name,
 };
 pub(crate) use reader::{UtmZone, utm_zone};
 pub(super) use reader::{
     axis, bound_crs_from_geoid_grids, bound_crs_from_nadgrids, bound_crs_from_towgs84,
-    correct_towgs84_rotation_signs, create_compound_crs_lax_named_by_components,
-    create_compound_crs_named_by_components, datum_with_greenwich_prime_meridian, easting_northing,
+    correct_towgs84_rotation_signs, datum_with_greenwich_prime_meridian, easting_northing,
     epsg_identifier, geocentric, grad, identified, interpolation_crs_from_epsg_code_parameter,
     is_epsg_code_for_interpolation_parameter, north_pole_easting_south_northing_south,
-    south_pole_easting_north_northing_north, starts_with_ignoring_case,
-    transformation_for_bound_crs, wgs84_datum, wgs84_geographic_3d_crs, wgs84_geographic_crs,
-    with_meridian,
+    south_pole_easting_north_northing_north, transformation_for_bound_crs, wgs84_datum,
+    wgs84_geographic_3d_crs, wgs84_geographic_crs, with_meridian,
 };
+#[cfg(feature = "registry")]
+pub(super) use reader::{
+    create_compound_crs_lax_named_by_components, create_compound_crs_named_by_components,
+    starts_with_ignoring_case,
+};
+#[cfg(feature = "registry")]
 pub(super) use writer::{demoted_projected_crs, esri_method_name_and_params};
 pub(crate) use writer::{interpolation_crs_parameter, nadgrids_filename, web_mercator_extension};
 

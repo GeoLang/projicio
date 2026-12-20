@@ -1,5 +1,8 @@
+mod approximation_grid;
+mod bounds;
 mod datum_transformation;
 mod ellipsoid;
+#[cfg(feature = "registry")]
 pub mod epsg;
 mod error;
 pub mod horizontal_shift_grid;
@@ -7,10 +10,17 @@ mod hypot;
 pub mod iso19111;
 pub mod operation_factory;
 mod projection;
+#[cfg(feature = "registry")]
 pub mod registry;
+#[cfg(not(feature = "registry"))]
+use without_registry::registry;
 mod sqlite_file;
 mod transform;
+#[cfg(not(feature = "registry"))]
+mod without_registry;
 
+pub use approximation_grid::ApproximationGrid;
+pub use bounds::{Bounds, Bounds3d};
 pub use datum_transformation::{
     DatumTransformation, GeocentricConversion, GeocentricCoord, GeodeticCoord, Helmert,
     geocentric_transformation_from_epsg_method, transformation_from_epsg_method,
@@ -20,7 +30,9 @@ pub use error::{Error, ProjErrorCode};
 pub use horizontal_shift_grid::grid_transformation_from_epsg_method;
 pub use operation_factory::CrsToCrsOptions;
 pub use projection::{Projection, from_epsg_method};
-pub use transform::{Transform, missing_grids, missing_grids_at, visualization_order_swaps_axes};
+pub use transform::{Jacobian, Transform, visualization_order_swaps_axes};
+#[cfg(feature = "registry")]
+pub use transform::{RECOMMENDED_DENSIFY_POINTS, missing_grids, missing_grids_at};
 
 /// A 2D coordinate.
 #[derive(Debug, Clone, Copy, PartialEq)]

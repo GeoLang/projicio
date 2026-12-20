@@ -162,3 +162,20 @@ jobs:
         run: cargo build -p projicio-wasm --target wasm32-unknown-unknown --release
       - name: Artifact size
         run: ls -l target/wasm32-unknown-unknown/release/projicio_wasm.wasm
+      - name: Build without the registry
+        run: cargo build -p projicio-wasm --target wasm32-unknown-unknown --release --no-default-features
+      - name: Artifact size without the registry
+        run: ls -l target/wasm32-unknown-unknown/release/projicio_wasm.wasm
+
+  without-registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy without the registry
+        run: cargo clippy -p projicio-core -p projicio-wasm --no-default-features --all-targets -- -D warnings
+      - name: Tests without the registry
+        run: cargo test -p projicio-core --no-default-features

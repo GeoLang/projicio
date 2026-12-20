@@ -1,1 +1,226 @@
-# gie cases with a height or time that projicio fails, one per line: a file under tests/data, the line of its expect or roundtrip, then the cause
+# gie cases projicio fails, one per line: a file under tests/data, the line of its expect or roundtrip, then the cause
+gigs/5101.1-jhs.gie 18 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 22 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 26 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 30 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 34 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 38 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 42 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 46 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 50 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 54 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 58 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 62 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 66 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 70 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 74 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 78 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 82 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 86 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 90 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 94 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 98 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 102 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 106 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 110 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 114 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 118 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 122 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 126 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 130 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 134 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 138 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 142 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 146 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 150 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 154 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 158 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 162 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 166 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 170 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 174 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 178 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 182 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 186 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 190 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 194 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 198 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 202 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 206 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 210 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 214 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 218 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 222 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 226 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 230 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 234 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 238 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 242 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 246 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 250 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 259 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 263 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 267 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 271 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 275 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 279 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 283 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 287 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 291 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 295 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 299 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 303 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 307 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 311 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 315 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 319 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 323 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 327 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 331 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 335 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 339 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 343 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 347 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 351 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 355 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 359 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 363 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 367 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 371 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 375 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 379 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 383 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 387 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 391 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 395 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 399 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 403 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 407 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 411 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 415 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 419 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 423 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 427 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 431 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 435 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 439 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 443 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 447 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 451 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 455 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 459 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 463 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 467 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 471 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 475 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 479 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 483 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 487 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 491 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 500 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 504 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 508 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 512 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 516 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 520 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 524 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 528 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 532 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 536 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 540 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 544 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 548 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 552 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 556 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 560 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 564 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 568 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 572 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 576 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 580 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 584 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 588 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 592 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 596 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 600 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 604 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 608 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 612 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 616 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 620 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 624 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 628 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 632 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 636 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 640 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 644 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 648 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 652 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 656 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 660 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 664 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 668 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 672 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 676 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 680 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 684 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 688 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 692 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 696 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 700 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 704 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 708 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 712 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 716 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 720 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 724 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 728 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+gigs/5101.1-jhs.gie 732 its etmerc step has the typo +no_def, which projicio raises on as a parameter etmerc does not read, where PROJ ignores it
+proj-gie/builtins.gie 1174 collg.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 1176 collg.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 1178 collg.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 1180 collg.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 1184 collg.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 1186 collg.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 1188 collg.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 1190 collg.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 2768 healpix.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 2770 healpix.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 2772 healpix.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 2774 healpix.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 2778 healpix.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 2780 healpix.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 2782 healpix.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 2784 healpix.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 4151 lcca.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 4153 lcca.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 4155 lcca.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 4157 lcca.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 4161 lcca.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 4163 lcca.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 4165 lcca.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 4167 lcca.cpp never reads its +lat_1 and +lat_2, which projicio raises on, where PROJ ignores them
+proj-gie/builtins.gie 4181 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4183 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4185 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4187 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4191 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4193 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4195 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4197 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4204 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4206 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4208 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4210 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4214 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4216 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4218 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4220 aea.cpp's leac setup never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4262 loxim.cpp never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4264 loxim.cpp never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4266 loxim.cpp never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4268 loxim.cpp never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4272 loxim.cpp never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4274 loxim.cpp never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4276 loxim.cpp never reads its +lat_2, which projicio raises on, where PROJ ignores it
+proj-gie/builtins.gie 4278 loxim.cpp never reads its +lat_2, which projicio raises on, where PROJ ignores it

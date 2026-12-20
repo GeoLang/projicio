@@ -12,6 +12,11 @@ categories = ["science::geo"]
 # crates.io refuses crates over 10 MB
 exclude = ["tests/data"]
 
+[features]
+default = ["registry"]
+# the embedded EPSG registry in data/epsg.bin and the code that searches it
+registry = []
+
 [dependencies]
 fearless_simd = "1.3.0"
 geotiff-reader = { package = "geolang-geotiff-reader", version = "0.3" }
@@ -29,3 +34,56 @@ criterion.workspace = true
 [[bench]]
 name = "projections"
 harness = false
+required-features = ["registry"]
+
+[[example]]
+name = "authority_factory_report"
+required-features = ["registry"]
+
+[[example]]
+name = "auto_identify_batch"
+required-features = ["registry"]
+
+[[example]]
+name = "candidate_operations_batch"
+required-features = ["registry"]
+
+[[example]]
+name = "cf_grid_mapping_batch"
+required-features = ["registry"]
+
+[[example]]
+name = "epsg_operation_batch"
+required-features = ["registry"]
+
+[[example]]
+name = "geokeys_batch"
+required-features = ["registry"]
+
+[[example]]
+name = "gie_report"
+required-features = ["registry"]
+
+[[example]]
+name = "grid_operation_batch"
+required-features = ["registry"]
+
+[[example]]
+name = "identify_batch"
+required-features = ["registry"]
+
+[[example]]
+name = "proj_string_batch"
+required-features = ["registry"]
+
+[[example]]
+name = "registry_records"
+required-features = ["registry"]
+
+[[example]]
+name = "transform_batch"
+required-features = ["registry"]
+
+[[example]]
+name = "wkt_round_trip"
+required-features = ["registry"]

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use super::authority_factory::{
-    create_coordinate_reference_system_of, create_ellipsoid_of, crs_code,
+    create_coordinate_reference_system_of, create_ellipsoid_of, crs_code, object_code,
 };
 use super::common::UnitOfMeasure;
 use super::coordinate_operation::CoordinateOperation;
@@ -14,7 +14,7 @@ use super::crs::{
     ProjectedCrs, VerticalCrs,
 };
 use super::datum::{
-    Ellipsoid, GeodeticDatum, GeodeticReferenceFrame, ensemble_name_to_non_ensemble_name,
+    DatumKind, Ellipsoid, GeodeticDatum, GeodeticReferenceFrame, ensemble_name_to_non_ensemble_name,
 };
 use super::metadata::{
     EPSG, Identifier, is_equivalent_name, is_equivalent_name_without_bigger_differences,
@@ -881,13 +881,6 @@ enum ObjectType {
     Conversion,
     Transformation,
     ConcatenatedOperation,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DatumKind {
-    Geodetic,
-    Vertical,
-    Engineering,
 }
 
 pub(crate) struct NameRow {
@@ -2627,4 +2620,56 @@ fn compound_of_identified_components(
         components,
     };
     Ok(Some((crs, confidence)))
+}
+pub(crate) fn epsg_projected_crs_codes_named(name: &str) -> Vec<(&'static str, &'static str)> {
+    objects_named(NameTable::ProjectedCrs, name, EPSG_NAME_SEARCH)
+        .into_iter()
+        .map(|row| (row.name, row.code))
+        .collect()
+}
+
+pub(crate) fn first_datum_named(
+    name: &str,
+) -> Result<Option<(DatumKind, ObjectCode<'static>)>, Error> {
+    let search = NameSearch {
+        authority: OperationAuthority::Any,
+        approximate: false,
+        limit: None,
+    };
+    let Some(found) = objects_named(NameTable::Datum, name, search)
+        .into_iter()
+        .next()
+    else {
+        return Ok(None);
+    };
+    let kind = found
+        .datum_kind()
+        .expect("the datum name table holds datums only");
+    Ok(Some((
+        kind,
+        object_code("datum", found.code_space, found.code)?,
+    )))
+}
+
+pub(crate) fn first_ellipsoid_named(name: &str) -> Result<Option<Ellipsoid>, Error> {
+    let search = NameSearch {
+        authority: OperationAuthority::Any,
+        approximate: true,
+        limit: Some(1),
+    };
+    let Some(row) = objects_named(NameTable::Ellipsoid, name, search)
+        .into_iter()
+        .next()
+    else {
+        return Ok(None);
+    };
+    create_ellipsoid_of(object_code("ellipsoid", row.code_space, row.code)?).map(Some)
+}
+
+pub(crate) fn only_full_epsg_match(crs: &Crs) -> Result<Option<Crs>, Error> {
+    let mut matches = crs.identify_in(OperationAuthority::Epsg)?;
+    if matches.len() == 1 && matches[0].confidence == 100 {
+        return Ok(Some(matches.remove(0).crs));
+    }
+    Ok(None)
 }

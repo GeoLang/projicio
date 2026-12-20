@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 // Parity against C PROJ, so that a change to projicio's math shows up as drift from a
 // reference implementation rather than only against the handful of published worked
 // examples the other tests carry.

@@ -70,6 +70,7 @@ impl OperationContext {
         }
     }
 
+    #[cfg(feature = "registry")]
     pub(crate) fn discard_if_missing_grid(&self) -> bool {
         matches!(
             self.grid_availability,
@@ -78,6 +79,7 @@ impl OperationContext {
         )
     }
 
+    #[cfg(feature = "registry")]
     pub(crate) fn consider_known_grids_as_available(&self) -> bool {
         self.grid_availability == GridAvailabilityUse::KnownAvailable
     }

@@ -24,11 +24,13 @@ use crate::iso19111::crs::{
     DerivedProjectedCrs, DerivedSingleBaseCrs, DerivedSingleCrs, DerivedVerticalCrs,
     GeodeticBaseCrs, GeodeticCrs, GeographicCrs, GeoidModel, ProjectedCrs, SingleCrs, VerticalCrs,
 };
+use crate::iso19111::datum::DatumKind;
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
     GeodeticReferenceFrame, ParametricDatum, PrimeMeridian, TemporalDatum, VerticalDatum,
     VerticalReferenceFrame, WKT1_GEOID_MODEL_DERIVED, guess_body_name,
 };
+use crate::iso19111::first_datum_named;
 use crate::iso19111::identify::registered_ensemble_code_named;
 use crate::iso19111::metadata::{
     EPSG, Extent, GeographicBoundingBox, Identifier, TemporalExtent, VerticalExtent,
@@ -42,8 +44,6 @@ use crate::iso19111::wkt::{
     interpolation_crs_from_epsg_code_parameter, is_epsg_code_for_interpolation_parameter,
     transformation_for_bound_crs,
 };
-use crate::iso19111::{DatumKind, NameSearch, NameTable, objects_named};
-use crate::operation_factory::OperationAuthority;
 use crate::registry::{self, ObjectCode};
 
 type Object = Map<String, Value>;
@@ -517,25 +517,13 @@ fn registered_member<Member>(
         }
     }
     let name = get_string(member, "name")?;
-    let search = NameSearch {
-        authority: OperationAuthority::Any,
-        approximate: false,
-        limit: None,
-    };
-    let Some(found) = objects_named(NameTable::Datum, &name, search)
-        .into_iter()
-        .next()
-    else {
+    let Some((found_kind, found_code)) = first_datum_named(&name)? else {
         return Ok(None);
     };
-    let found_kind = found
-        .datum_kind()
-        .expect("the datum name table holds datums only");
     if found_kind != kind {
         return Ok(Some(EnsembleMember::OtherKind(found_kind)));
     }
-    create_datum(object_code("datum", found.code_space, found.code)?)
-        .map(|datum| Some(EnsembleMember::Datum(datum)))
+    create_datum(found_code).map(|datum| Some(EnsembleMember::Datum(datum)))
 }
 
 fn should_contain(kind: DatumKind) -> Error {

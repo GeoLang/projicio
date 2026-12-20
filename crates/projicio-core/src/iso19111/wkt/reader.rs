@@ -53,15 +53,15 @@ use crate::iso19111::crs::{
     EngineeringCrs, GeodeticBaseCrs, GeodeticCrs, GeographicCrs, GeoidModel, ProjectedCrs,
     SingleCrs, VerticalCrs, Wkt1CompoundForm,
 };
+use crate::iso19111::crs_dimensions::promote_to_3d;
 use crate::iso19111::datum::{
     DatumEnsemble, DynamicFrame, EARTH, Ellipsoid, EllipsoidShape, EngineeringDatum, GeodeticDatum,
     GeodeticReferenceFrame, PROLEPTIC_GREGORIAN_CALENDAR, ParametricDatum, PrimeMeridian,
     TemporalDatum, UNKNOWN_ENGINEERING_DATUM, VerticalDatum, VerticalReferenceFrame,
     WKT1_GEOID_MODEL_DERIVED, ensemble_name_to_non_ensemble_name, guess_body_name,
 };
-use crate::iso19111::identify::{
-    EPSG_NAME_SEARCH, NameTable, objects_named, registered_ensemble_code_named,
-};
+use crate::iso19111::epsg_projected_crs_codes_named;
+use crate::iso19111::identify::registered_ensemble_code_named;
 use crate::iso19111::metadata::{
     EPSG, Extent, GeographicBoundingBox, Identifier, TemporalExtent, VerticalExtent,
     is_equivalent_name, versioned_authority_name,
@@ -80,7 +80,6 @@ use crate::iso19111::operation::{
 };
 use crate::iso19111::projjson::bound_crs_transformation_source;
 use crate::iso19111::remarks_with_proj_string_extension;
-use crate::operation_factory::promote_to_3d;
 use crate::registry::{self, OperationKind};
 
 // io.cpp MAX_PROPERTY_SIZE, the number of property maps one WKT may build
@@ -408,6 +407,7 @@ impl Crs {
         read_wkt(text, true)
     }
 
+    #[cfg(feature = "registry")]
     pub(crate) fn from_wkt_keeping_identifiers(text: &str) -> Result<Self, Error> {
         // proj_create_from_wkt with UNSET_IDENTIFIERS_IF_INCOMPATIBLE_DEF=NO, which gdal passes when it reads back its node tree
         read_wkt(text, false)
@@ -2843,9 +2843,8 @@ impl Parser {
         if let Some(registered) = identifier.and_then(registered_projected_crs) {
             return Ok(CoordinateSystem::Cartesian(registered.coordinate_system));
         }
-        let named = objects_named(NameTable::ProjectedCrs, projected_name, EPSG_NAME_SEARCH);
-        if let [row] = named.as_slice() {
-            let identifier = Identifier::new(row.code_space, row.code);
+        if let [(_, code)] = epsg_projected_crs_codes_named(projected_name).as_slice() {
+            let identifier = Identifier::new(EPSG, code);
             if let Some(registered) = registered_projected_crs(&identifier) {
                 return Ok(CoordinateSystem::Cartesian(registered.coordinate_system));
             }
@@ -3127,24 +3126,23 @@ impl Parser {
             && geographic.coordinate_system.axes.len() == 2
         {
             // EPSG v12.025 moved the Norway projected CRSs from ETRS89 to ETRS89-NOR [EUREF89], and later releases other national realizations
-            let candidate =
-                objects_named(NameTable::ProjectedCrs, &projected_name, EPSG_NAME_SEARCH)
-                    .into_iter()
-                    .filter(|row| row.name == projected_name)
-                    .filter_map(|row| registered_projected_crs(&Identifier::new(EPSG, row.code)))
-                    .filter_map(|candidate| match *candidate.base_crs {
-                        GeodeticBaseCrs::Geographic(candidate_base) => {
-                            Some((candidate.name, candidate_base))
-                        }
-                        GeodeticBaseCrs::Geodetic(_) => None,
-                    })
-                    .find(|(_, candidate_base)| {
-                        candidate_base.name != geographic.name
-                            && candidate_base.is_equivalent_to(
-                                &with_datum_alias_resolved(geographic, candidate_base),
-                                Criterion::EquivalentExceptAxisOrderGeogcrs,
-                            )
-                    });
+            let candidate = epsg_projected_crs_codes_named(&projected_name)
+                .into_iter()
+                .filter(|(name, _)| *name == projected_name)
+                .filter_map(|(_, code)| registered_projected_crs(&Identifier::new(EPSG, code)))
+                .filter_map(|candidate| match *candidate.base_crs {
+                    GeodeticBaseCrs::Geographic(candidate_base) => {
+                        Some((candidate.name, candidate_base))
+                    }
+                    GeodeticBaseCrs::Geodetic(_) => None,
+                })
+                .find(|(_, candidate_base)| {
+                    candidate_base.name != geographic.name
+                        && candidate_base.is_equivalent_to(
+                            &with_datum_alias_resolved(geographic, candidate_base),
+                            Criterion::EquivalentExceptAxisOrderGeogcrs,
+                        )
+                });
             if let Some((candidate_name, candidate_base)) = candidate {
                 properties.name = candidate_name;
                 base = GeodeticBaseCrs::Geographic(candidate_base);
@@ -3498,6 +3496,7 @@ fn properties_named_by_components(components: &[Crs]) -> Properties {
     }
 }
 
+#[cfg(feature = "registry")]
 pub(in crate::iso19111) fn create_compound_crs_named_by_components(
     components: Vec<Crs>,
 ) -> Result<Crs, Error> {

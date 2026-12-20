@@ -137,10 +137,12 @@ impl<'a> ProjectionParameters<'a> {
     fn value(&self, key: &str) -> Option<&'a str> {
         self.looked_up.borrow_mut().push(key.to_string());
         // param.cpp pj_param_exists reads the first parameter of a key
-        self.parameters
+        let parameter = self
+            .parameters
             .iter()
-            .find(|parameter| parameter.key == key)
-            .map(|parameter| parameter.value.as_str())
+            .find(|parameter| parameter.key == key)?;
+        parameter.mark_used();
+        Some(parameter.value.as_str())
     }
 
     fn has(&self, key: &str) -> bool {
@@ -691,10 +693,7 @@ mod tests {
     use super::*;
 
     fn parameter(key: &str, value: &str) -> StepParameter {
-        StepParameter {
-            key: key.to_string(),
-            value: value.to_string(),
-        }
+        StepParameter::new(key, value)
     }
 
     #[test]

@@ -1,7 +1,10 @@
 // adapted from PROJ src/grids.cpp, src/fwd.cpp and src/iso19111/operation/singleoperation.cpp (MIT), see LICENSES/PROJ-MIT.txt
 
+mod alternatives;
 mod defmodel;
 mod deformation;
+#[cfg(feature = "registry")]
+mod epsg_grid_operations;
 mod geotiff;
 mod grid;
 mod gridshift;
@@ -20,14 +23,14 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
-use crate::iso19111::authority_factory::{
-    create_coordinate_reference_system, create_coordinate_reference_system_of,
-};
 use crate::iso19111::{Criterion, Crs};
 use crate::projection::epsg_method::LambdaPhi;
 use crate::projection::epsg_method::math::prepare_angular_input;
-use crate::registry::{OperationCode, OperationKind};
-use crate::{DatumTransformation, Ellipsoid, Error, GeodeticCoord, ProjErrorCode, registry};
+use crate::{DatumTransformation, Ellipsoid, Error, GeodeticCoord, ProjErrorCode};
+pub(crate) use alternatives::{
+    grid_alternative, grid_alternative_for_file, load_saved_grid_alternatives,
+    saved_grid_alternative,
+};
 pub(crate) use defmodel::DeformationModel;
 use defmodel::MasterFile;
 use deformation::velocity_grid_set;
@@ -35,6 +38,8 @@ pub(crate) use deformation::{
     DeformationTime, VelocityGridShift, VelocityGrids, east_north_up_velocity_grids,
     horizontal_and_vertical_velocity_grids,
 };
+#[cfg(feature = "registry")]
+pub use epsg_grid_operations::{EpsgGridOperation, epsg_grid_operation};
 use geotiff::{
     GenericShiftGridSet, GeoTiffRaster, generic_shift_grids, horizontal_shift_grids,
     vertical_shift_grids,
@@ -153,7 +158,7 @@ struct AcceptedName<'a> {
 }
 
 fn accepted(file_name: &str) -> Vec<AcceptedName<'_>> {
-    let Some(alternative) = registry::grid_alternative_for_file(file_name) else {
+    let Some(alternative) = grid_alternative_for_file(file_name) else {
         return vec![AcceptedName {
             name: file_name,
             file_applies_in_reverse: false,
@@ -829,38 +834,6 @@ pub(crate) fn deformation_model(
     }
 }
 
-pub struct EpsgGridOperation {
-    pub method_code: u32,
-    // epsg's file names, by parameter code
-    pub grid_files: Vec<(u32, &'static str)>,
-    pub source_ellipsoid: Ellipsoid,
-    pub target_ellipsoid: Ellipsoid,
-    pub interpolation_crs: Option<InterpolationCrs>,
-}
-
-impl EpsgGridOperation {
-    pub fn grid_file(&self) -> Result<&'static str, Error> {
-        Ok(method_and_grid_file(self.method_code, &self.grid_files)?.1)
-    }
-
-    pub fn transformation(&self) -> Result<Box<dyn DatumTransformation + Send + Sync>, Error> {
-        grid_transformation_from_epsg_method(
-            self.method_code,
-            &self.grid_files,
-            &self.source_ellipsoid,
-            &self.target_ellipsoid,
-            self.interpolation_crs,
-        )
-    }
-}
-
-fn geographic_ellipsoid(crs: &Crs) -> Result<Ellipsoid, Error> {
-    let geographic = crs
-        .extract_geographic_crs()
-        .ok_or_else(|| Error::ProjectionError(format!("{} is not a geographic CRS", crs.name())))?;
-    Ok(Ellipsoid::from(geographic.datum().ellipsoid()))
-}
-
 pub(crate) fn interpolation_crs_side(
     interpolation: &Crs,
     source: &Crs,
@@ -880,41 +853,4 @@ pub(crate) fn interpolation_crs_side(
         "interpolation CRS {} is neither the source nor the target CRS",
         interpolation.name()
     )))
-}
-
-pub fn epsg_grid_operation(code: u32) -> Result<EpsgGridOperation, Error> {
-    let record = registry::coordinate_operation(OperationCode::Epsg(code)).ok_or_else(|| {
-        Error::NoSuchAuthorityCode {
-            kind: "coordinate operation",
-            code: format!("EPSG:{code}"),
-        }
-    })?;
-    let OperationKind::GridTransformation(parameters) = &record.kind else {
-        return Err(Error::ProjectionError(format!(
-            "EPSG:{code} is not a grid transformation"
-        )));
-    };
-    let source = create_coordinate_reference_system_of(record.source_crs_code)?;
-    let target = create_coordinate_reference_system_of(record.target_crs_code)?;
-    let interpolation_crs = parameters
-        .interpolation_crs_code
-        .map(|interpolation_code| {
-            interpolation_crs_side(
-                &create_coordinate_reference_system(interpolation_code)?,
-                &source,
-                &target,
-            )
-        })
-        .transpose()?;
-    Ok(EpsgGridOperation {
-        method_code: parameters.method.code,
-        grid_files: parameters
-            .grids
-            .iter()
-            .map(|grid| (grid.parameter_code, grid.file_name))
-            .collect(),
-        source_ellipsoid: geographic_ellipsoid(&source)?,
-        target_ellipsoid: geographic_ellipsoid(&target)?,
-        interpolation_crs,
-    })
 }

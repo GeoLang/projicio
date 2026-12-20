@@ -147,6 +147,7 @@ pub(in crate::iso19111) fn esri_alias_of_code(
     lookup(&esri_names().alias_by_code, table, &code_key(identifier))
 }
 
+#[cfg(feature = "registry")]
 pub(in crate::iso19111) struct EllipsoidAlias {
     pub(in crate::iso19111) alias: &'static str,
     pub(in crate::iso19111) official_name: &'static str,
@@ -154,6 +155,7 @@ pub(in crate::iso19111) struct EllipsoidAlias {
     pub(in crate::iso19111) code: &'static str,
 }
 
+#[cfg(feature = "registry")]
 pub(in crate::iso19111) fn ellipsoid_aliases() -> Vec<EllipsoidAlias> {
     // proj.db's ellipsoid aliases, all of them from ESRI
     esri_names().official_by_alias["ellipsoid"]
@@ -449,6 +451,7 @@ pub(in crate::iso19111) fn geodetic_datums_named(
         .collect()
 }
 
+#[cfg(feature = "registry")]
 pub(in crate::iso19111) fn geodetic_datum_rows() -> &'static [DatumSearchRow] {
     // every geodetic_datum name and alias in proj.db, ordered by deprecated, is_alias, length(name), name
     &datum_search().rows
@@ -541,7 +544,7 @@ mod registry_objects {
     use crate::iso19111::datum::GeodeticReferenceFrame;
     use crate::iso19111::first_epsg_geographic_crs_named;
     use crate::iso19111::metadata::{EPSG, Identifier};
-    use crate::registry::{self, GeodeticCrsType};
+    use crate::registry::GeodeticCrsType;
 
     fn epsg_code(identifier: &Identifier) -> Option<u32> {
         if identifier.code_space != EPSG {
@@ -603,15 +606,22 @@ mod registry_objects {
         }
     }
 
+    #[cfg(feature = "registry")]
     pub(in super::super) fn geodetic_datum_aliases(identifier: &Identifier) -> Vec<&'static str> {
         // DatabaseContext::getAliases(code, "geodetic_datum", "not EPSG_OLD") with the official name
         let Some(code) = epsg_code(identifier) else {
             return Vec::new();
         };
-        registry::datum_aliases(code)
+        crate::registry::datum_aliases(code)
             .iter()
             .map(|alias| alias.name)
             .collect()
+    }
+
+    #[cfg(not(feature = "registry"))]
+    pub(in super::super) fn geodetic_datum_aliases(_identifier: &Identifier) -> Vec<&'static str> {
+        // without the registry no datum has an alias, as in proj without proj.db
+        Vec::new()
     }
 }
 

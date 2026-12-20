@@ -561,6 +561,7 @@ fn is_geographic_crs(definition: &str) -> bool {
     let code = definition
         .strip_prefix("EPSG:")
         .and_then(|code| code.parse::<u32>().ok());
+    // TODO: without the registry crs_definition is None for every code, so a projected definition_crs is evaluated as geographic
     let Some(definition) = code.and_then(registry::crs_definition) else {
         return true;
     };

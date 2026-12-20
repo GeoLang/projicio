@@ -12,6 +12,7 @@ use super::crs::{
     CompoundCrs, Crs, DerivedGeodeticBaseCrs, DerivedGeographicCrs, GeodeticBaseCrs, GeodeticCrs,
     GeographicCrs, ProjectedCrs, VerticalCrs,
 };
+use super::crs_dimensions::promote_to_3d;
 use super::crs_proj_string::crs_proj4_definition;
 use super::datum::{
     EARTH, Ellipsoid, EllipsoidShape, GeodeticDatum, GeodeticReferenceFrame, PrimeMeridian,
@@ -34,7 +35,7 @@ use super::wkt::{
     wgs84_datum, wgs84_geographic_3d_crs, wgs84_geographic_crs, with_meridian,
 };
 use crate::datum_transformation::{GeocentricConversion, GeodeticCoord};
-use crate::operation_factory::{ProjPipeline, promote_to_3d};
+use crate::operation_factory::ProjPipeline;
 use crate::projection::by_proj_name::{
     ProjectionParameters, SetupError, latitude_of_origin_and_scale, parameters_read_by_setup,
 };
@@ -2095,6 +2096,10 @@ const METHOD_GEOCENTRIC_TOPOCENTRIC: i32 = 9836;
 const TOPOCENTRIC_ORIGIN_PARAMETERS: [&str; 6] = ["X_0", "Y_0", "Z_0", "lon_0", "lat_0", "h_0"];
 
 fn topocentric_origin(step: &Step, ellipsoid: &Ellipsoid) -> Result<[f64; 3], Error> {
+    // io.cpp buildProjectedCRS reads X_0, Y_0 and Z_0 through the topocentric method's mapping, and topocentric.cpp reads h_0
+    for key in TOPOCENTRIC_ORIGIN_PARAMETERS {
+        step.mark_used(key);
+    }
     let parameters: Vec<StepParameter> = step_parameters(step)
         .into_iter()
         .filter(|parameter| TOPOCENTRIC_ORIGIN_PARAMETERS.contains(&parameter.key.as_str()))
@@ -2257,8 +2262,8 @@ fn compound_crs_with_geoid_grid(
     }))
 }
 
-// init.cpp pj_init_ctx, ell_set.cpp and datum_set.cpp look these up whatever the projection
-const PARAMETERS_PROJ_READS: [&str; 39] = [
+// init.cpp pj_init_ctx, ell_set.cpp, datum_set.cpp and create.cpp look these up whatever the operation
+pub(crate) const PARAMETERS_PROJ_READS: [&str; 41] = [
     "no_defs",
     "init",
     "datum",
@@ -2298,7 +2303,12 @@ const PARAMETERS_PROJ_READS: [&str; 39] = [
     "vunits",
     "vto_meter",
     "pm",
+    "break_cs2cs_recursion",
+    "disable_grid_presence_check",
 ];
+
+// io.cpp reads +type=crs and +title= itself and skips +wktext, which no PROJ operation looks up
+pub(crate) const PARAMETERS_PROJ_ACCEPTS_UNREAD: [&str; 3] = ["type", "title", "wktext"];
 
 fn parameters_projection_reads(projection: &str) -> &'static [&'static str] {
     // the pj_param lookups of each projection's setup in PROJ's src/projections
@@ -2322,26 +2332,46 @@ fn parameters_projection_reads(projection: &str) -> &'static [&'static str] {
     }
 }
 
+fn proj_looks_up(step: &Step, key: &str) -> bool {
+    PARAMETERS_PROJ_READS.contains(&key)
+        || parameters_projection_reads(&step.name).contains(&key)
+        || (key == "geoid_crs" && step.has("geoidgrids"))
+        || step
+            .parameters
+            .iter()
+            .any(|parameter| parameter.key == key && parameter.read_by_projection.get())
+}
+
 fn kept_by_proj(step: &Step, index: usize) -> bool {
     // io.cpp createFromPROJString drops a repeated key and any key the PROJ object never looked up
     let key = step.parameters[index].key.as_str();
     let first_occurrence = step.parameters[..index]
         .iter()
         .all(|earlier| earlier.key != key);
-    first_occurrence
-        && (PARAMETERS_PROJ_READS.contains(&key)
-            || parameters_projection_reads(&step.name).contains(&key)
-            || (key == "geoid_crs" && step.has("geoidgrids"))
-            || step.parameters[index].read_by_projection.get())
+    first_occurrence && proj_looks_up(step, key)
+}
+
+fn unread_parameters(step: &Step) -> Vec<String> {
+    let mut unread: Vec<String> = Vec::new();
+    for parameter in &step.parameters {
+        let key = parameter.key.as_str();
+        let read = PARAMETERS_PROJ_ACCEPTS_UNREAD.contains(&key)
+            || proj_looks_up(step, key)
+            || step
+                .parameters
+                .iter()
+                .any(|other| other.key == key && other.used.get());
+        if !read && !unread.iter().any(|earlier| earlier == key) {
+            unread.push(key.to_string());
+        }
+    }
+    unread
 }
 
 fn step_parameters(step: &Step) -> Vec<StepParameter> {
     step.parameters
         .iter()
-        .map(|parameter| StepParameter {
-            key: parameter.key.clone(),
-            value: parameter.value.clone(),
-        })
+        .map(|parameter| StepParameter::new(&parameter.key, &parameter.value))
         .collect()
 }
 
@@ -2384,15 +2414,36 @@ fn mark_parameters_the_projection_reads(
 
 impl Crs {
     pub fn from_proj_string(text: &str) -> Result<Self, Error> {
-        read_proj_string(text, Proj4InitRules::Disabled)
+        crs_reading_every_parameter(text, Proj4InitRules::Disabled)
     }
 
     pub fn from_proj_string_with_proj4_init_rules(text: &str) -> Result<Self, Error> {
-        read_proj_string(text, Proj4InitRules::Enabled)
+        crs_reading_every_parameter(text, Proj4InitRules::Enabled)
     }
 }
 
-fn read_proj_string(text: &str, rules: Proj4InitRules) -> Result<Crs, Error> {
+fn crs_reading_every_parameter(text: &str, rules: Proj4InitRules) -> Result<Crs, Error> {
+    let ProjStringCrs {
+        crs,
+        projection,
+        unread_parameters,
+    } = read_proj_string(text, rules)?;
+    if !unread_parameters.is_empty() {
+        return Err(Error::UnreadProjStringParameters {
+            projection,
+            parameters: unread_parameters,
+        });
+    }
+    Ok(crs)
+}
+
+pub(crate) struct ProjStringCrs {
+    pub(crate) crs: Crs,
+    pub(crate) projection: String,
+    pub(crate) unread_parameters: Vec<String>,
+}
+
+pub(crate) fn read_proj_string(text: &str, rules: Proj4InitRules) -> Result<ProjStringCrs, Error> {
     let Parsed {
         mut step,
         named_by_init,
@@ -2475,10 +2526,16 @@ fn read_proj_string(text: &str, rules: Proj4InitRules) -> Result<Crs, Error> {
         },
     };
     let crs = bound_if_needed(&step, crs, ignore_nadgrids)?;
-    if geoid_grids.is_empty() {
-        return Ok(crs);
-    }
-    compound_crs_with_geoid_grid(&step, crs, geoid_grids)
+    let crs = if geoid_grids.is_empty() {
+        crs
+    } else {
+        compound_crs_with_geoid_grid(&step, crs, geoid_grids)?
+    };
+    Ok(ProjStringCrs {
+        crs,
+        unread_parameters: unread_parameters(&step),
+        projection: step.name,
+    })
 }
 
 fn parameters_text(parameters: &[Parameter]) -> String {
@@ -2494,7 +2551,11 @@ fn parameters_text(parameters: &[Parameter]) -> String {
         .collect()
 }
 
-fn crs_named_by_init(step: &Step, title: &str, rules: Proj4InitRules) -> Result<Crs, Error> {
+fn crs_named_by_init(
+    step: &Step,
+    title: &str,
+    rules: Proj4InitRules,
+) -> Result<ProjStringCrs, Error> {
     // io.cpp createFromPROJString reads the string its +init= expands to, after a title=
     let title_word = if title.is_empty() {
         String::new()
@@ -2531,7 +2592,11 @@ fn crs_named_by_init(step: &Step, title: &str, rules: Proj4InitRules) -> Result<
         !insignificant
     });
     if !has_significant_parameters {
-        return Ok(registry_crs_under_init(crs, title));
+        return Ok(ProjStringCrs {
+            crs: registry_crs_under_init(crs, title),
+            projection: init.clone(),
+            unread_parameters: Vec::new(),
+        });
     }
     let expanded = format!(
         "{title_word}{} {}",
@@ -2626,9 +2691,9 @@ fn proj_string_kept(step: &Step) -> String {
     // io.cpp createFromPROJString rebuilds projString_ from the step name and the parameters it keeps
     let parameters = (0..step.parameters.len())
         .filter(|index| kept_by_proj(step, *index))
-        .map(|index| StepParameter {
-            key: step.parameters[index].key.clone(),
-            value: step.parameters[index].value.clone(),
+        .map(|index| {
+            let parameter = &step.parameters[index];
+            StepParameter::new(&parameter.key, &parameter.value)
         })
         .collect();
     step_text(&PipelineStep {
@@ -2837,10 +2902,21 @@ mod tests {
         assert!(crs.remarks.is_empty());
     }
 
+    fn unread_parameters(text: &str) -> Vec<String> {
+        match Crs::from_proj_string(text) {
+            Err(Error::UnreadProjStringParameters { parameters, .. }) => parameters,
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+
     #[test]
     fn a_projection_without_mapping_keeps_the_parameters_its_setup_reads() {
         // proj990.sh projinfo "+proj=lsat +lsat=5 +path=10 +lat_ts=3 +ellps=GRS80 +type=crs" -o WKT2_2019 writes METHOD["PROJ lsat"] with lsat and path, and drops lat_ts
-        let crs = projected("+proj=lsat +lsat=5 +path=10 +lat_ts=3 +ellps=GRS80");
+        assert_eq!(
+            unread_parameters("+proj=lsat +lsat=5 +path=10 +lat_ts=3 +ellps=GRS80"),
+            ["lat_ts"]
+        );
+        let crs = projected("+proj=lsat +lsat=5 +path=10 +ellps=GRS80");
         assert_eq!(crs.conversion.method.name, "PROJ lsat");
         let names: Vec<&str> = crs
             .conversion
@@ -2882,14 +2958,13 @@ mod tests {
     }
 
     #[test]
-    fn a_parameter_proj_never_reads_is_dropped_and_one_it_keeps_goes_into_the_extension() {
+    fn a_parameter_proj_never_reads_raises_and_one_it_keeps_goes_into_the_extension() {
         // proj990.sh projinfo "+proj=utm +zone=32 +k=0.9996 +datum=WGS84 +lat_ts=5 +type=crs" -o WKT1_GDAL ends with EXTENSION["PROJ4","+proj=utm +zone=32 +k=0.9996 +datum=WGS84"]
-        assert!(
-            projected("+proj=utm +zone=32 +datum=WGS84 +lat_ts=5")
-                .remarks
-                .is_empty()
+        assert_eq!(
+            unread_parameters("+proj=utm +zone=32 +k=0.9996 +datum=WGS84 +lat_ts=5 +type=crs"),
+            ["lat_ts"]
         );
-        let crs = projected("+proj=utm +zone=32 +k=0.9996 +datum=WGS84 +lat_ts=5 +type=crs");
+        let crs = projected("+proj=utm +zone=32 +k=0.9996 +datum=WGS84 +type=crs");
         assert_eq!(
             proj_string_extension(&crs.remarks),
             Some("+proj=utm +zone=32 +k=0.9996 +datum=WGS84")
@@ -2978,7 +3053,7 @@ mod tests {
     }
 
     #[test]
-    fn approx_marks_tmerc_goes_into_the_utm_extension_and_on_lcc_is_dropped() {
+    fn approx_marks_tmerc_goes_into_the_utm_extension_and_on_lcc_raises() {
         // proj990.sh projinfo "+proj=lcc +approx +lat_1=40 +lat_2=50 +ellps=GRS80 +type=crs" -o WKT1_GDAL writes no EXTENSION, since lcc.cpp never reads +approx
         let tmerc = projected("+proj=tmerc +approx +lon_0=9 +ellps=GRS80");
         assert!(tmerc.conversion.method.approximate_transverse_mercator);
@@ -2989,10 +3064,9 @@ mod tests {
             proj_string_extension(&utm.remarks),
             Some("+proj=utm +zone=32 +approx +ellps=GRS80")
         );
-        assert!(
-            projected("+proj=lcc +approx +lat_1=40 +lat_2=50 +ellps=GRS80")
-                .remarks
-                .is_empty()
+        assert_eq!(
+            unread_parameters("+proj=lcc +approx +lat_1=40 +lat_2=50 +ellps=GRS80"),
+            ["approx"]
         );
     }
 

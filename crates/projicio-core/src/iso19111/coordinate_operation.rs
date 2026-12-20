@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::common::{Measure, ObjectDomain, UnitOfMeasure, epsg_code};
 use super::crs::Crs;
+#[cfg(feature = "registry")]
 use super::datum::Ellipsoid;
 use super::metadata::Identifier;
 use super::method_and_parameter_codes::{
@@ -19,9 +20,11 @@ use super::method_and_parameter_codes::{
     PARAMETER_ORDINATE_1_EVAL_POINT, PARAMETER_ORDINATE_2_EVAL_POINT,
     PARAMETER_UNIT_CONVERSION_SCALAR, PARAMETER_VERTICAL_OFFSET,
 };
+#[cfg(feature = "registry")]
+use super::operation::single_operations_are_equivalent;
 use super::operation::{
     Conversion, HelmertMethodKind, OperationMethod, OperationParameter, OperationParameterValue,
-    ParameterValue, Transformation, helmert_method_kind, single_operations_are_equivalent,
+    ParameterValue, Transformation, helmert_method_kind,
 };
 use super::proj_pipeline::{self, inverted_pipeline_text};
 use crate::Error;
@@ -352,6 +355,7 @@ impl CoordinateOperation {
     }
 }
 
+#[cfg(feature = "registry")]
 fn geodetic_source_ellipsoid(crs: &Crs) -> Option<&Ellipsoid> {
     match crs {
         Crs::Geographic(geographic) => Some(geographic.datum.ellipsoid()),
@@ -362,6 +366,7 @@ fn geodetic_source_ellipsoid(crs: &Crs) -> Option<&Ellipsoid> {
     }
 }
 
+#[cfg(feature = "registry")]
 fn single_operation_method_and_values(
     operation: &CoordinateOperation,
 ) -> Option<(&OperationMethod, &[OperationParameterValue])> {
@@ -382,6 +387,7 @@ fn single_operation_method_and_values(
     }
 }
 
+#[cfg(feature = "registry")]
 fn steps_are_equivalent(steps: &[CoordinateOperation], others: &[CoordinateOperation]) -> bool {
     steps.len() == others.len()
         && steps
@@ -391,6 +397,7 @@ fn steps_are_equivalent(steps: &[CoordinateOperation], others: &[CoordinateOpera
 }
 
 impl CoordinateOperation {
+    #[cfg(feature = "registry")]
     pub(crate) fn is_equivalent_to(&self, other: &Self) -> bool {
         // _isEquivalentTo under EQUIVALENT, where a concatenated operation equals only one of the same steps
         match (self, other) {
@@ -462,7 +469,7 @@ impl CoordinateOperation {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GridNeeded<'a> {
     pub file_name: &'a str,
-    pub alternative: Option<&'static crate::registry::GridAlternativeRecord<'static>>,
+    pub alternative: Option<&'static projicio_epsg_format::records::GridAlternativeRecord<'static>>,
 }
 
 impl CoordinateOperation {
@@ -502,7 +509,7 @@ impl CoordinateOperation {
             .into_iter()
             .map(|file_name| GridNeeded {
                 file_name,
-                alternative: crate::registry::grid_alternative_for_file(file_name),
+                alternative: crate::horizontal_shift_grid::grid_alternative_for_file(file_name),
             })
             .collect()
     }
@@ -1045,7 +1052,7 @@ impl Transformation {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "registry"))]
 mod tests {
     use super::*;
     use crate::iso19111::authority_factory::create_coordinate_operation;

@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 mod proj_data;
 
 use proj_data::proj_data_directory;

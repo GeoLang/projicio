@@ -1,6 +1,8 @@
 // adapted from PROJ src/iso19111/io.cpp (PROJStringSyntaxParser, PROJStringFormatter::startInversion, stopInversion, toString, getUsedGridNames and requiresPerCoordinateInputTime) (MIT), see LICENSES/PROJ-MIT.txt
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::proj_string::words_with_whole_title;
 use super::projjson::proj_to_string;
@@ -11,12 +13,40 @@ const UNITCONVERT_HORIZONTAL_KEYS: [&str; 2] = ["xy_in", "xy_out"];
 const UNITCONVERT_VERTICAL_KEYS: [&str; 2] = ["z_in", "z_out"];
 const UNITCONVERT_THREE_DIMENSIONAL_KEYS: [&str; 4] = ["xy_in", "z_in", "xy_out", "z_out"];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct StepParameter {
     pub(crate) key: String,
     // io.cpp Step::KeyValue holds an empty value for a parameter written without '='
     pub(crate) value: String,
+    // param.cpp pj_param marks the parameter it finds as used, and every clone of a parameter shares the mark
+    used: Arc<AtomicBool>,
 }
+
+impl StepParameter {
+    pub(crate) fn new(key: &str, value: &str) -> Self {
+        Self {
+            key: key.to_string(),
+            value: value.to_string(),
+            used: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub(crate) fn mark_used(&self) {
+        self.used.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn is_used(&self) -> bool {
+        self.used.load(Ordering::Relaxed)
+    }
+}
+
+impl PartialEq for StepParameter {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key && self.value == other.value
+    }
+}
+
+impl Eq for StepParameter {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PipelineStep {
@@ -27,10 +57,12 @@ pub(crate) struct PipelineStep {
 
 impl PipelineStep {
     pub(crate) fn value(&self, key: &str) -> Option<&str> {
-        self.parameters
+        let parameter = self
+            .parameters
             .iter()
-            .find(|parameter| parameter.key == key)
-            .map(|parameter| parameter.value.as_str())
+            .find(|parameter| parameter.key == key)?;
+        parameter.mark_used();
+        Some(parameter.value.as_str())
     }
 
     pub(crate) fn has(&self, key: &str) -> bool {
@@ -60,10 +92,7 @@ fn wrong_syntax(text: &str, reason: &str) -> Error {
 
 fn parameter(word: &str) -> StepParameter {
     let (key, value) = word.split_once('=').unwrap_or((word, ""));
-    StepParameter {
-        key: key.to_string(),
-        value: value.to_string(),
-    }
+    StepParameter::new(key, value)
 }
 
 pub(crate) fn parse_pipeline(text: &str) -> Result<Vec<PipelineStep>, Error> {
@@ -303,10 +332,7 @@ fn unitconvert_values<'a>(step: &'a PipelineStep, keys: &[&str]) -> Option<Vec<&
 fn unitconvert_parameters(keys: &[&str], values: &[&str]) -> Vec<StepParameter> {
     keys.iter()
         .zip(values)
-        .map(|(key, value)| StepParameter {
-            key: key.to_string(),
-            value: value.to_string(),
-        })
+        .map(|(key, value)| StepParameter::new(key, value))
         .collect()
 }
 
@@ -632,10 +658,7 @@ fn summed_helmert_translations(steps: &mut Vec<PipelineStep>, current: usize) ->
     steps[current - 1].parameters = ["x", "y", "z"]
         .iter()
         .zip(sum)
-        .map(|(key, value)| StepParameter {
-            key: key.to_string(),
-            value: proj_to_string(value, 15),
-        })
+        .map(|(key, value)| StepParameter::new(key, &proj_to_string(value, 15)))
         .collect();
     removed_current(steps, current)
 }
@@ -1014,6 +1037,7 @@ pub(crate) fn grid_names(text: &str) -> Vec<&str> {
     names
 }
 
+#[cfg(feature = "registry")]
 pub(crate) fn requires_per_coordinate_input_time(steps: &[PipelineStep]) -> bool {
     // io.cpp PROJStringFormatter::requiresPerCoordinateInputTime
     for step in steps {
@@ -1027,7 +1051,7 @@ pub(crate) fn requires_per_coordinate_input_time(steps: &[PipelineStep]) -> bool
     false
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "registry"))]
 mod tests {
     use super::*;
 

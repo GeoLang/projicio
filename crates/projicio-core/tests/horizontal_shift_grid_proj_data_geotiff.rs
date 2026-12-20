@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 mod cct_fixtures;
 mod proj_data;
 

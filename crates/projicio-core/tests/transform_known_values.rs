@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 // Known-value tests for national grids built from the embedded EPSG registry.
 //
 // The projection-only cases use a source CRS on the same datum as the target so

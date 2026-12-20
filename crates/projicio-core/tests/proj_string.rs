@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 use std::path::Path;
 
 use projicio_core::horizontal_shift_grid;
@@ -96,7 +98,11 @@ fn the_operation_through_a_proj_string_extension_writes_projinfos_pipeline() {
 #[test]
 fn wkt1_writes_the_proj_string_a_geographic_crs_keeps() {
     // proj990.sh projinfo "+proj=longlat +ellps=GRS80 +lat_ts=5 +k=2 +type=crs" -o WKT1_GDAL keeps +k, which pj_init reads, and drops +lat_ts
-    let crs = Crs::from_proj_string("+proj=longlat +ellps=GRS80 +lat_ts=5 +k=2 +type=crs").unwrap();
+    assert!(matches!(
+        Crs::from_proj_string("+proj=longlat +ellps=GRS80 +lat_ts=5 +k=2 +type=crs"),
+        Err(Error::UnreadProjStringParameters { parameters, .. }) if parameters == ["lat_ts"]
+    ));
+    let crs = Crs::from_proj_string("+proj=longlat +ellps=GRS80 +k=2 +type=crs").unwrap();
     let wkt = crs
         .to_wkt(WktDialect::Wkt1Gdal, WktLayout::SingleLine)
         .unwrap();
@@ -609,10 +615,9 @@ fn conversion_step_to_a_crs_with_a_kept_proj_string_is_written_as_projinfo_write
 }
 
 #[test]
-fn titles_of_operations_run_as_cct() {
+fn titles_of_operations_run_as_cct_and_title_words_nothing_reads_raise() {
     // echo "12 55 0 0" | proj990.sh cct -d 9 @<file with the definition>
     let without_south = [691875.632139661, 6098907.825005012, 0.0];
-    let south = [691875.632139661, 16098907.825005012, 0.0];
     for (definition, expected) in [
         ("+title=foo +proj=utm +zone=32", without_south),
         (
@@ -627,7 +632,6 @@ fn titles_of_operations_run_as_cct() {
             "+title=\"several south words\" +proj=utm +zone=32",
             without_south,
         ),
-        ("+proj=utm +zone=32 +title=several south words", south),
         (
             "+title=several south words +proj=pipeline +step +proj=utm +zone=32",
             without_south,
@@ -641,14 +645,6 @@ fn titles_of_operations_run_as_cct() {
             without_south,
         ),
         (
-            "+proj=pipeline +title=several south words +step +proj=utm +zone=32",
-            south,
-        ),
-        (
-            "+proj=pipeline +step +title=several south words +proj=utm +zone=32",
-            south,
-        ),
-        (
             "+proj=pipeline +step +proj=utm +zone=32 +title=\"several south words\"",
             without_south,
         ),
@@ -659,6 +655,29 @@ fn titles_of_operations_run_as_cct() {
             .forward([12_f64.to_radians(), 55_f64.to_radians(), 0.0, 0.0])
             .unwrap();
         assert_close([x, y, z], expected, 1e-6);
+    }
+    // proj990.sh cct reads the words after the first of these titles as parameters, and runs them as +south, which leaves +words unread
+    for (definition, projection) in [
+        ("+proj=utm +zone=32 +title=several south words", "utm"),
+        (
+            "+proj=pipeline +title=several south words +step +proj=utm +zone=32",
+            "pipeline",
+        ),
+        (
+            "+proj=pipeline +step +title=several south words +proj=utm +zone=32",
+            "utm",
+        ),
+    ] {
+        match ProjPipeline::new(definition) {
+            Err(Error::UnreadProjStringParameters {
+                projection: unread_in,
+                parameters,
+            }) => {
+                assert_eq!(unread_in, projection, "{definition}");
+                assert_eq!(parameters, ["words"], "{definition}");
+            }
+            other => panic!("{definition}: {:?}", other.err()),
+        }
     }
     // echo "600000 100000 0 0" | proj990.sh cct -d 9 @<file with the definition>
     let [longitude, latitude, ..] =
@@ -819,5 +838,58 @@ fn towgs84_rotations_copied_from_a_coordinate_frame_operation_change_sign() {
         converted(text, "EPSG:4326", [13.0, 47.0, 0.0]),
         [12.999345158, 46.999532475, 0.0],
         1e-9,
+    );
+}
+
+const GEOCENTRIC_WITH_TOWGS84: &str =
+    "+proj=geocent +ellps=GRS80 +towgs84=100,-50,30,1,-2,0.5,3 +type=crs";
+const GEOCENTRIC_POINT: [f64; 3] = [4_000_000.0, 1_000_000.0, 4_800_000.0];
+
+fn towgs84_position_vector_helmert([x, y, z]: [f64; 3]) -> [f64; 3] {
+    // IOGP Geomatics Guidance Note 7 part 2, position vector transformation, EPSG method 1033
+    let arc_second = (1.0_f64 / 3600.0).to_radians();
+    let (rotation_x, rotation_y, rotation_z) =
+        (1.0 * arc_second, -2.0 * arc_second, 0.5 * arc_second);
+    let scale = 1.0 + 3.0e-6;
+    [
+        scale * (x - rotation_z * y + rotation_y * z) + 100.0,
+        scale * (rotation_z * x + y - rotation_x * z) - 50.0,
+        scale * (-rotation_y * x + rotation_x * y + z) + 30.0,
+    ]
+}
+
+#[test]
+fn geocentric_towgs84_runs_its_helmert_to_wgs84_geocentric() {
+    assert_close(
+        converted(GEOCENTRIC_WITH_TOWGS84, "EPSG:4978", GEOCENTRIC_POINT),
+        towgs84_position_vector_helmert(GEOCENTRIC_POINT),
+        1e-6,
+    );
+}
+
+#[test]
+fn geocentric_towgs84_runs_its_helmert_to_wgs84_geographic() {
+    assert_close(
+        converted(GEOCENTRIC_WITH_TOWGS84, "EPSG:4979", GEOCENTRIC_POINT),
+        converted(
+            "EPSG:4978",
+            "EPSG:4979",
+            towgs84_position_vector_helmert(GEOCENTRIC_POINT),
+        ),
+        1e-8,
+    );
+}
+
+#[test]
+fn wgs84_geocentric_to_geocentric_towgs84_runs_the_inverse_helmert() {
+    // helmert.cpp inverts the small-angle rotation matrix with its transpose, which is off by under a millimetre here
+    assert_close(
+        converted(
+            "EPSG:4978",
+            GEOCENTRIC_WITH_TOWGS84,
+            towgs84_position_vector_helmert(GEOCENTRIC_POINT),
+        ),
+        GEOCENTRIC_POINT,
+        1e-3,
     );
 }

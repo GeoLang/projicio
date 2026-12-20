@@ -3,15 +3,13 @@
 use std::sync::Arc;
 
 use crate::Error;
-use crate::operation_factory::OperationAuthority;
 use crate::registry;
 
-use super::authority_factory::{create_ellipsoid_of, object_code};
 use super::common::{
     DEFAULT_MAX_RELATIVE_ERROR, Measure, ObjectDomain, UnitOfMeasure, names_are_equivalent,
 };
 use super::crs::Criterion;
-use super::identify::{NameSearch, NameTable, objects_named};
+use super::first_ellipsoid_named;
 use super::metadata::{EPSG, Identifier, is_equivalent_name};
 use super::wkt::{
     geodetic_datum_aliases_of_code, geodetic_datum_aliases_of_name, geodetic_datum_official_name,
@@ -37,6 +35,13 @@ pub fn datum_name_from_wkt1(name: &str) -> String {
         return datum.name.to_string();
     }
     name.to_string()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DatumKind {
+    Geodetic,
+    Vertical,
+    Engineering,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -74,14 +79,7 @@ pub(crate) fn guess_body_name(semi_major_axis: f64, ellipsoid_name: &str) -> Res
         return Ok(EARTH.to_string());
     }
     if !ellipsoid_name.is_empty() {
-        let search = NameSearch {
-            authority: OperationAuthority::Any,
-            approximate: true,
-            limit: Some(1),
-        };
-        if let Some(row) = objects_named(NameTable::Ellipsoid, ellipsoid_name, search).first() {
-            let ellipsoid =
-                create_ellipsoid_of(object_code("ellipsoid", row.code_space, row.code)?)?;
+        if let Some(ellipsoid) = first_ellipsoid_named(ellipsoid_name)? {
             if (semi_major_axis - ellipsoid.semi_major_axis.si_value()).abs()
                 < SAME_CELESTIAL_BODY_RELATIVE_ERROR * semi_major_axis
             {
@@ -363,6 +361,7 @@ impl GeodeticReferenceFrame {
         self.compared().is_equivalent_to(&other.compared())
     }
 
+    #[cfg(feature = "registry")]
     pub(crate) fn is_equivalent_without_aliases_to(&self, other: &Self) -> bool {
         // GeodeticReferenceFrame::_isEquivalentTo under EQUIVALENT with no DatabaseContext
         has_equivalent_name(&self.compared(), &other.compared()) && self.is_equivalent_to(other)

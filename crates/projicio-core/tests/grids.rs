@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 // Datum shift grids driving Transform.
 //
 // This is its own test binary on purpose. A registered grid stays registered for the life

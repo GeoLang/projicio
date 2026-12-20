@@ -50,7 +50,6 @@ use crate::iso19111::datum::{
     GeodeticReferenceFrame, ParametricDatum, PrimeMeridian, TemporalDatum, VerticalDatum,
     VerticalReferenceFrame,
 };
-use crate::iso19111::identify::{EPSG_NAME_SEARCH, NameTable, objects_named};
 use crate::iso19111::metadata::{Identifier, authority_and_version, is_equivalent_name};
 use crate::iso19111::method_and_parameter_codes::{
     HEIGHT_TO_GEOGRAPHIC_3D, METHOD_CHANGE_VERTICAL_UNIT,
@@ -64,7 +63,7 @@ use crate::iso19111::operation::{
 };
 use crate::iso19111::proj_string_extension;
 use crate::iso19111::projjson::{proj_to_string, rounded_epoch_in_decimal_year};
-use crate::operation_factory::OperationAuthority;
+use crate::iso19111::{epsg_projected_crs_codes_named, only_full_epsg_match};
 
 fn formatting_error(message: impl Into<String>) -> Error {
     Error::UnsupportedWkt(message.into())
@@ -89,6 +88,7 @@ impl Crs {
         Ok(formatter.into_string())
     }
 
+    #[cfg(feature = "registry")]
     pub(crate) fn to_non_strict_wkt_with_axes(&self, dialect: WktDialect) -> Result<String, Error> {
         // proj_as_wkt with OUTPUT_AXIS=YES, MULTILINE=NO and STRICT=NO, which gdal's OGRSpatialReference builds its node tree from
         let mut formatter = Formatter::new(dialect, WktLayout::SingleLine);
@@ -870,11 +870,7 @@ fn write_geodetic_crs(f: &mut Formatter, crs: &GeodeticCrsParts) -> Result<(), E
 
 fn registry_crs_identified_fully(crs: Crs) -> Result<Crs, Error> {
     // GeodeticCRS::_exportToWKT and ProjectedCRS::_exportToWKT take the registry CRS when identify finds only it, at 100%
-    let mut matches = crs.identify_in(OperationAuthority::Epsg)?;
-    if matches.len() == 1 && matches[0].confidence == 100 {
-        return Ok(matches.remove(0).crs);
-    }
-    Ok(crs)
+    Ok(only_full_epsg_match(&crs)?.unwrap_or(crs))
 }
 
 fn write_geographic_crs(f: &mut Formatter, crs: &GeographicCrs) -> Result<(), Error> {
@@ -1760,8 +1756,7 @@ fn write_derived_projected_crs(f: &mut Formatter, crs: &DerivedProjectedCrs) -> 
         .is_some_and(|axis| !axis.unit.has_same_name(&UnitOfMeasure::metre()))
         && base.identifiers.is_empty();
     if ambiguous_unit {
-        let known_base_crs =
-            objects_named(NameTable::ProjectedCrs, &base.name, EPSG_NAME_SEARCH).len() == 1;
+        let known_base_crs = epsg_projected_crs_codes_named(&base.name).len() == 1;
         if !known_base_crs {
             write_coordinate_system(f, "Cartesian", base_axes);
         }

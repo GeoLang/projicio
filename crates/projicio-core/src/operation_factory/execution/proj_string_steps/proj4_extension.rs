@@ -1,11 +1,14 @@
 // adapted from PROJ src/iso19111/operation/coordinateoperationfactory.cpp (createOperationsFromProj4Ext) and src/iso19111/crs.cpp (GeodeticCRS::_exportToPROJString, GeodeticCRS::addDatumInfoToPROJString, GeographicCRS::_exportToPROJString, ProjectedCRS::_exportToPROJString, ProjectedCRS::addUnitConvertAndAxisSwap, VerticalCRS::_exportToPROJString, CompoundCRS::_exportToPROJString, BoundCRS::_exportToPROJString, BoundCRS::getVDatumPROJ4GRIDS, DerivedGeographicCRS::_exportToPROJString) (MIT), see LICENSES/PROJ-MIT.txt
 
+#[cfg(feature = "registry")]
 use std::sync::Arc;
 
+#[cfg(feature = "registry")]
 use super::{
     GeographicAxes, ProjStringStep, from_radians, geographic_axes, pipeline_steps, to_radians,
 };
 use crate::iso19111::common::UnitOfMeasure;
+#[cfg(feature = "registry")]
 use crate::iso19111::coordinate_operation::build_operation_name;
 use crate::iso19111::coordinate_system::{AxisDirection, CoordinateSystemAxis};
 use crate::iso19111::crs_proj_string::{
@@ -16,13 +19,16 @@ use crate::iso19111::crs_proj_string::{
 use crate::iso19111::datum::GeodeticDatum;
 use crate::iso19111::method_and_parameter_codes::PARAMETER_GEOID_CORRECTION_FILE;
 use crate::iso19111::operation::ParameterValue;
-use crate::iso19111::proj_pipeline::{PipelineStep, parse_pipeline, written};
+#[cfg(feature = "registry")]
+use crate::iso19111::proj_pipeline::written;
+use crate::iso19111::proj_pipeline::{PipelineStep, parse_pipeline};
 use crate::iso19111::{
-    BoundCrs, CoordinateOperation, Crs, ProjStringOperation, ProjectedCrs, ProjectionStepCrs,
-    nadgrids_filename, proj_string_extension, proj_string_number, projection_step_text,
+    BoundCrs, Crs, ProjectedCrs, ProjectionStepCrs, nadgrids_filename, proj_string_extension,
+    proj_string_number, projection_step_text,
 };
+#[cfg(feature = "registry")]
+use crate::iso19111::{CoordinateOperation, ProjStringOperation};
 use crate::operation_factory::execution::exports_its_deriving_conversion;
-use crate::registry;
 use crate::{Ellipsoid, Error};
 
 fn bound_base(crs: &Crs) -> &Crs {
@@ -60,7 +66,7 @@ fn bound_datum_shift(bound: &BoundCrs) -> Result<DatumShift, Error> {
     }
     if let Some(grid) = nadgrids_filename(&bound.transformation) {
         // singleoperation.cpp substitutePROJAlternativeGridNames writes proj's name of an EPSG grid
-        let proj_grid = registry::grid_alternative(&grid)
+        let proj_grid = crate::horizontal_shift_grid::grid_alternative(&grid)
             .and_then(|alternative| alternative.proj_grid_name)
             .map_or(grid.clone(), str::to_string);
         return Ok(DatumShift::Nadgrids(proj_grid));
@@ -298,6 +304,7 @@ pub(crate) fn legacy_crs_steps(crs: &Crs) -> Result<Vec<PipelineStep>, Error> {
     Ok(steps)
 }
 
+#[cfg(feature = "registry")]
 fn geographic_unit_steps(
     crs: &Crs,
     unit_steps: fn(&GeographicAxes) -> Vec<ProjStringStep<'static>>,
@@ -314,6 +321,7 @@ fn geographic_unit_steps(
     pipeline_steps(&unit_steps(&axes), &[])
 }
 
+#[cfg(feature = "registry")]
 pub(crate) fn operation_through_proj_string_extensions(
     source: &Crs,
     target: &Crs,
@@ -340,7 +348,7 @@ pub(crate) fn operation_through_proj_string_extensions(
     }))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "registry"))]
 mod tests {
     use super::*;
     use crate::iso19111::authority_factory::{

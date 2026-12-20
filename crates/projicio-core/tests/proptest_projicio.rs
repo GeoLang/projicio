@@ -1,3 +1,5 @@
+#![cfg(feature = "registry")]
+
 use std::sync::OnceLock;
 
 use projicio_core::*;

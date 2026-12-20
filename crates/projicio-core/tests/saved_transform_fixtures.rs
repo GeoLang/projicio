@@ -24,16 +24,21 @@ fn a_saved_projection_converts_in_batches_without_the_registry() {
         Coord3d::new(-73.0, 45.0, 0.0),
     ];
     transform.convert_in_place(&mut points).unwrap();
-    assert_eq!(
-        points,
-        [
-            Coord3d::new(583959.372324085, 4507350.998243321, 0.0),
-            Coord3d::new(247943.8160740285, 1117356.4287052837, 5.0),
-            Coord3d::new(500000.0, 0.0, 0.0),
-            Coord3d::new(751627.9526344149, 6648830.038525909, 100.0),
-            Coord3d::new(657630.6407299502, 4984896.171271757, 0.0),
-        ]
-    );
+    let expected = [
+        Coord3d::new(583959.372324085, 4507350.998243321, 0.0),
+        Coord3d::new(247943.8160740285, 1117356.4287052837, 5.0),
+        Coord3d::new(500000.0, 0.0, 0.0),
+        Coord3d::new(751627.9526344149, 6648830.038525909, 100.0),
+        Coord3d::new(657630.6407299502, 4984896.171271757, 0.0),
+    ];
+    // points after the last full batch of four use the platform's libm, which differs by an ulp between msvc and glibc
+    for (got, expected) in points.iter().zip(expected) {
+        let largest_difference = [got.x - expected.x, got.y - expected.y, got.z - expected.z]
+            .into_iter()
+            .map(f64::abs)
+            .fold(0.0, f64::max);
+        assert!(largest_difference < 1e-9, "{got:?} against {expected:?}");
+    }
 }
 
 fn register_conus() {

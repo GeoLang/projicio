@@ -128,7 +128,13 @@ impl EsriNames {
 
 fn esri_names() -> &'static EsriNames {
     static NAMES: OnceLock<EsriNames> = OnceLock::new();
-    NAMES.get_or_init(|| EsriNames::parse(include_str!("../../../data/esri_names.tsv")))
+    NAMES.get_or_init(|| {
+        EsriNames::parse(if cfg!(feature = "registry") {
+            include_str!("../../../data/esri_names.tsv")
+        } else {
+            ""
+        })
+    })
 }
 
 fn lookup<V: Copy>(by_table: &ByTable<V>, table: &str, key: &str) -> Option<V> {
@@ -629,3 +635,17 @@ pub(super) use registry_objects::{
     geodetic_datum_aliases, geographic_crs_coordinate_system, registered_geodetic_datum,
     registered_geographic_crs_with_axes, registered_projected_crs,
 };
+
+#[cfg(all(test, not(feature = "registry")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_name_table_is_embedded_without_the_registry() {
+        assert!(geodetic_datums_named("World Geodetic System 1984", 1).is_empty());
+        assert_eq!(
+            official_name_from_esri_alias("D_WGS_1984", "geodetic_datum").map(|found| found.name),
+            None
+        );
+    }
+}

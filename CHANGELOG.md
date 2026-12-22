@@ -8,6 +8,16 @@ All notable changes to this project will be documented in this file.
   curves: misclosure, closure ratio, compass and transit rule adjustment, and area with curved
   sides, or the two sides that cross when the boundary crosses itself. It reads and writes Esri traverse files. `projicio traverse` checks one in a terminal, and
   projicio-wasm's `compute_traverse` plots a deed in a projected CRS.
+- 2026-12-22: A BoundCRS of a geographic or projected CRS with a geocentric hub runs its
+  transformation, which was ignored, as PROJ ignores it. A Helmert between a geographic 2D CRS
+  and a geocentric one no longer replaces the geocentric Z, or the height, with the third input
+  coordinate.
+- 2026-12-22: A saved transform writes each repeated object once and is version 2, so
+  EPSG:4326 to EPSG:32618 is 8.9 KB instead of 81 KB. Version 1 raises.
+- 2026-12-22: The build without the `registry` feature no longer embeds `esri_names.tsv`, so
+  `projicio_wasm.wasm` is 3.7 MB there instead of 5.0 MB.
+- 2026-12-22: `CoordinateMetadata::from_user_input` reads a CRS with a coordinate epoch, such as
+  `EPSG:7912@2010`.
 - `Transform::to_saved` and `Transform::from_saved` write and load a transform that converts bit
   for bit as the original, and the `registry` feature, on by default, can be turned off to build
   projicio-core and projicio-wasm without the embedded EPSG registry. `projicio save-transform`

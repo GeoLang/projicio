@@ -65,10 +65,16 @@ fn crs_from_user_input(text: &str, rules: Proj4InitRules) -> Result<Crs, Error> 
     Ok(metadata.crs)
 }
 
-pub(crate) struct CoordinateMetadata {
-    pub(crate) crs: Crs,
+pub struct CoordinateMetadata {
+    pub crs: Crs,
     // decimal years
-    pub(crate) coordinate_epoch: Option<f64>,
+    pub coordinate_epoch: Option<f64>,
+}
+
+impl CoordinateMetadata {
+    pub fn from_user_input(text: &str) -> Result<Self, Error> {
+        coordinate_metadata_from_user_input(text, Proj4InitRules::Disabled)
+    }
 }
 
 pub(crate) fn coordinate_metadata_from_user_input(

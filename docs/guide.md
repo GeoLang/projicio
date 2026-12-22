@@ -67,7 +67,8 @@ epochs as `cs2cs "EPSG:a@epoch" "EPSG:b@epoch"` does. `Transform::new` and `with
 `EPSG:a@epoch` as `cs2cs` does. With an epoch on one CRS, time-dependent operations run at that
 epoch, as with `at_epoch`, and with epochs on both they run as `between_epochs`. A static CRS
 with an epoch raises, and so does `at_epoch` given a CRS with an epoch. `Crs::from_user_input`
-raises for `EPSG:a@epoch`, since a `Crs` has no epoch.
+raises for `EPSG:a@epoch`, since a `Crs` has no epoch, and `CoordinateMetadata::from_user_input`
+returns the CRS with its epoch.
 `Transform::with_options(from, to, options)` takes the `CrsToCrsOptions` described under
 operation selection.
 
@@ -176,10 +177,12 @@ operations read. Each object is written with all its fields, and each number as 
 form that reads back to the same bits. Loading compiles the operations and computes their areas
 of use again, and searches for nothing. The JSON has PROJJSON's type names and nesting, but it is
 not PROJJSON: it holds fields PROJJSON has no place for, and `Crs::from_projjson` does not read
-it. It has `"version": 1`, and loading raises for any other version and for any missing field.
+it. It has `"version": 2`, and loading raises for any other version and for any missing field.
 
-Every operation repeats its CRSs in full, so EPSG:4326 to EPSG:32618 is 81 KB, 2.7 KB after
-gzip -9, and EPSG:4267 to EPSG:4269 with the conus grid registered is 25 KB, 2.8 KB after gzip.
+A CRS, datum or other object that repeats is written once, in the `shared` array, and
+`{"shared": n}` stands for entry n wherever it is used, inside later entries too. EPSG:4326 to
+EPSG:32618 is 8.9 KB, 1.8 KB after gzip -9, and EPSG:4267 to EPSG:4269 with the conus grid
+registered is 8.4 KB, 2.6 KB after gzip.
 
 Grids are not in the text, and are registered at run time as for any transform. Which grid
 operations a saved transform holds depends on the grids registered when it was saved. Loading
@@ -194,7 +197,7 @@ and `projicio transform --saved FILE` runs it on the points given or read from s
 ### Builds without the registry
 
 The `registry` feature of projicio-core, on by default, embeds the EPSG registry, `data/epsg.bin`
-and the name table beside it, and compiles the code that reads it. With `--no-default-features`
+and the two name tables beside it, and compiles the code that reads it. With `--no-default-features`
 projicio-core offers `Transform::from_saved`, conversion with the loaded transform (`convert`,
 `convert_in_place`, `convert_in_place_on_threads`, `convert_columns`, `jacobian` and
 `approximation_grid`), grid registration and `ProjPipeline::new`. It has no constructor of a
@@ -212,7 +215,7 @@ projicio-wasm passes its own `registry` feature, also on by default, to projicio
 without it, the module exports `register_grid`, `registered_grids` and the class
 `SavedTransform`, whose `convert_coordinates(xy)` converts a `Float64Array` of x,y pairs and
 `convert_columns(x, y)` converts two columns in place. Built for `wasm32-unknown-unknown` in
-release, `projicio_wasm.wasm` is 12.0 MB, 2.9 MB after gzip -9, and 5.0 MB, 1.25 MB after gzip,
+release, `projicio_wasm.wasm` is 12.3 MB, 3.0 MB after gzip -9, and 3.7 MB, 1.1 MB after gzip,
 without the registry.
 
 ```js
@@ -661,6 +664,7 @@ the reason.
 | PROJ string parameter that neither the step's setup nor `init.cpp` reads, such as `+proj=merc +lat_tss=10 +ellps=WGS84` | ignores it, and `projinfo` drops it from the CRS, as for `+proj=utm +zone=32 +lat_ts=5`, `+proj=lcc +approx`, `+proj=longlat +lat_ts=5` and `+proj=lsat +lat_ts=3` | raises `Error::UnreadProjStringParameters` with the projection and the parameters, for a CRS string and an operation alike. `+type`, `+title` and `+wktext` pass unread. The gie cases on `+proj=collg`, `healpix`, `lcca`, `leac` and `loxim` with a `+lat_1` or `+lat_2` they never read, and GIGS 5101.1's etmerc with the typo `+no_def`, are in `gie_known_failures.txt` |
 | Seven-value `+towgs84` whose rotations are copied from an EPSG Coordinate Frame transformation, such as EPSG:1024 | `projinfo` reverses the rotation signs, `cs2cs` uses the signs given | always reverses them |
 | `+proj=geocent` with `+towgs84`, such as `+proj=geocent +ellps=GRS80 +towgs84=100,-50,30,1,-2,0.5,3 +type=crs` to EPSG:4978, EPSG:4326 or another CRS with `+towgs84` | `cs2cs` prints `* * inf`, `projinfo` raises "Invalid nature of source and/or target CRS for Geographic/Geocentric conversion" | runs the `+towgs84` Helmert on the geocentric coordinates |
+| BoundCRS of a geographic or projected CRS whose hub is geocentric, such as one with TARGETCRS EPSG:4978 and the method Geocentric translations (geocentric domain) | ignores the transformation and runs a ballpark operation, so `cs2cs` returns the input latitude and longitude | runs the transformation |
 | `+proj=topocentric` in a unit other than the metre | converts the geocentric coordinates to that unit before the topocentric step, so the result is wrong | converts the topocentric result |
 | `+proj=topocentric` with its origin as `+lon_0`, `+lat_0` and `+h_0` | writes a geocentric origin of 0, 0, 0, and operations fail with "Mismatched units" | computes the geocentric origin |
 | `+proj=topocentric` with a parameter the CRS does not use, such as `+over` | keeps the string in the remarks, and operations from EPSG:4979 fail with "Mismatched units" | drops the parameter and converts |

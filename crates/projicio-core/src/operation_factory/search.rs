@@ -3234,7 +3234,7 @@ impl<'a> Search<'a> {
         target_geographic: &GeographicCrs,
         found: &mut Vec<CandidateOperation>,
     ) -> Result<(), Error> {
-        // proj's createOperationsBoundToGeog, without its Clarke 1866 grid case, and with the transformation of a geocentric base to a geocentric hub, which proj leaves out
+        // proj's createOperationsBoundToGeog, without its Clarke 1866 grid case, and with the transformation to a geocentric hub, which proj leaves out
         let hub = &*bound.target_crs;
         let hub_is_geographic = matches!(hub, Crs::Geographic(_));
         let hub_is_target_in_2d = matches!(hub, Crs::Geographic(hub) if is_2d_part_of_3d(ExtractedGeographicCrs::Geographic(hub), target_geographic));
@@ -3289,6 +3289,17 @@ impl<'a> Search<'a> {
                 .datum();
             if base_datum.reference_frame_is_equivalent_to(target_datum) {
                 *found = self.operations(base, target)?;
+                return Ok(());
+            }
+            if matches!(hub, Crs::Geodetic(_)) {
+                let transformation = transformation.with_crs(base_geographic, hub);
+                let lasts = self.operations(hub, target)?;
+                for first in self.operations(base, base_geographic)? {
+                    for last in &lasts {
+                        let steps = vec![first.clone(), transformation.clone(), last.clone()];
+                        found.extend(concatenate(steps, true)?);
+                    }
+                }
                 return Ok(());
             }
         }

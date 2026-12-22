@@ -788,7 +788,13 @@ impl ExecutableStep {
                 };
                 let mut output = target.native_from_geocentric(shifted);
                 if *keep_input_height {
-                    output[2] = native[2];
+                    // pipeline.cpp pop leaves the height as it is when no push came before
+                    match source {
+                        GeodeticEnd::Geographic { .. } => heights.push(native[2]),
+                        GeodeticEnd::Geocentric { .. } => {
+                            output[2] = heights.pop().unwrap_or(output[2]);
+                        }
+                    }
                 }
                 Ok(output)
             }

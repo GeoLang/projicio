@@ -120,7 +120,30 @@ fn a_saved_transform_of_another_version_raises() {
     let saved = Transform::new("EPSG:4326", "EPSG:3857")
         .unwrap()
         .to_saved()
-        .replace("\"version\":1", "\"version\":2");
+        .replace("\"version\":2", "\"version\":1");
     let error = Transform::from_saved(&saved).unwrap_err();
     assert!(error.to_string().contains("version"), "{error}");
+}
+
+#[test]
+fn a_saved_transform_writes_each_repeated_object_once() {
+    let saved = Transform::new("EPSG:4326", "EPSG:32618")
+        .unwrap()
+        .to_saved();
+    for name in [
+        "WGS 84 / UTM zone 18N",
+        "World Geodetic System 1984 ensemble",
+    ] {
+        let written = format!("\"name\":\"{name}\"");
+        assert_eq!(saved.matches(&written).count(), 1, "{name}");
+    }
+}
+
+#[test]
+fn a_saved_transform_with_a_reference_to_no_shared_object_raises() {
+    let saved = Transform::new("EPSG:4326", "EPSG:3857").unwrap().to_saved();
+    let broken = saved.replacen("{\"shared\":0}", "{\"shared\":1000}", 1);
+    assert_ne!(broken, saved);
+    let error = Transform::from_saved(&broken).unwrap_err();
+    assert!(error.to_string().contains("shared object 1000"), "{error}");
 }

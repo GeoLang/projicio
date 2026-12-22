@@ -31,7 +31,9 @@ pub(crate) mod saved;
 #[cfg(feature = "registry")]
 mod user_input;
 #[cfg(feature = "registry")]
-pub(crate) use user_input::{CoordinateMetadata, coordinate_metadata_from_user_input};
+pub use user_input::CoordinateMetadata;
+#[cfg(feature = "registry")]
+pub(crate) use user_input::coordinate_metadata_from_user_input;
 mod wkt;
 
 pub(crate) use proj_string::{

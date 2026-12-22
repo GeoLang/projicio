@@ -2778,6 +2778,81 @@ fn geographic_2d_bound_crs_converts_heights_to_and_from_geocentric_as_cs2cs() {
     }
 }
 
+const CLARKE_1866_GEOGRAPHIC_3D_CRS: &str = r#"GEOGCRS["my",DATUM["my datum",ELLIPSOID["Clarke 1866",6378206.4,294.978698213898,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]],CS[ellipsoidal,3],AXIS["latitude",north,ORDER[1],ANGLEUNIT["degree",0.0174532925199433]],AXIS["longitude",east,ORDER[2],ANGLEUNIT["degree",0.0174532925199433]],AXIS["ellipsoidal height",up,ORDER[3],LENGTHUNIT["metre",1]]]"#;
+const CLARKE_1866_UTM_ZONE_14N_CRS: &str = r#"PROJCRS["my zone 14",BASEGEOGCRS["my",DATUM["my datum",ELLIPSOID["Clarke 1866",6378206.4,294.978698213898,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]]],CONVERSION["UTM zone 14N",METHOD["Transverse Mercator",ID["EPSG",9807]],PARAMETER["Latitude of natural origin",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8801]],PARAMETER["Longitude of natural origin",-99,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8802]],PARAMETER["Scale factor at natural origin",0.9996,SCALEUNIT["unity",1],ID["EPSG",8805]],PARAMETER["False easting",500000,LENGTHUNIT["metre",1],ID["EPSG",8806]],PARAMETER["False northing",0,LENGTHUNIT["metre",1],ID["EPSG",8807]]],CS[Cartesian,2],AXIS["easting",east,ORDER[1],LENGTHUNIT["metre",1]],AXIS["northing",north,ORDER[2],LENGTHUNIT["metre",1]]]"#;
+
+#[test]
+fn bound_crs_with_a_geocentric_hub_runs_its_transformation() {
+    let bound_to_geocentric = |source: &str| {
+        Crs::from_wkt(&format!(
+            r#"BOUNDCRS[SOURCECRS[{source}],TARGETCRS[{}],ABRIDGEDTRANSFORMATION["my to WGS 84",METHOD["Geocentric translations (geocentric domain)",ID["EPSG",1031]],PARAMETER["X-axis translation",-8,ID["EPSG",8605]],PARAMETER["Y-axis translation",160,ID["EPSG",8606]],PARAMETER["Z-axis translation",176,ID["EPSG",8607]]]]"#,
+            crs(4978).to_wkt(WktDialect::Wkt2_2019, WktLayout::SingleLine).unwrap()
+        ))
+        .unwrap()
+    };
+    let geographic_2d = CLARKE_1866_GEOGRAPHIC_3D_CRS
+        .replace("CS[ellipsoidal,3]", "CS[ellipsoidal,2]")
+        .replace(
+            r#",AXIS["ellipsoidal height",up,ORDER[3],LENGTHUNIT["metre",1]]"#,
+            "",
+        );
+    let on_another_meridian = CLARKE_1866_GEOGRAPHIC_3D_CRS
+        .replace(r#"PRIMEM["Greenwich",0"#, r#"PRIMEM["my meridian",2.5"#);
+    // cs2cs 9.9.0 "<bound>" EPSG:4979 prints the input, as proj ignores the transformation, so the numbers are of the transformation alone:
+    // echo 40 -100 50 0 | cct 9.9.0 -d 9 'COORDINATEOPERATION["my to WGS 84",SOURCECRS[<source>],TARGETCRS[<EPSG:4978>],METHOD[..],PARAMETER[..]]', then cs2cs -f %.9f EPSG:4978 EPSG:4979
+    // echo 400000 4400000 50 | cs2cs 9.9.0 -f %.12f "<projected source>" "<its base>" comes first for the projected CRS
+    for (source, point, point_tolerance, geocentric, geographic) in [
+        (
+            CLARKE_1866_GEOGRAPHIC_3D_CRS,
+            [40.0, -100.0, 50.0],
+            DEGREE_TOLERANCE,
+            [-849646.728073419, -4818380.671765895, 4077995.881885295],
+            [40.000009483, -100.000417619, 14.784213480],
+        ),
+        (
+            &geographic_2d,
+            [40.0, -100.0, 50.0],
+            DEGREE_TOLERANCE,
+            [-849646.728073419, -4818380.671765895, 4077995.881885295],
+            [40.000009483, -100.000417619, 14.784213480],
+        ),
+        (
+            &on_another_meridian,
+            [40.0, -100.0, 50.0],
+            DEGREE_TOLERANCE,
+            [-638656.268171438, -4850855.209547993, 4077995.881885295],
+            [40.000017628, -97.500337445, 13.706421081],
+        ),
+        (
+            CLARKE_1866_UTM_ZONE_14N_CRS,
+            [400_000.0, 4_400_000.0, 50.0],
+            METRE_TOLERANCE,
+            [-866892.962296195, -4833682.51129952, 4056345.657872096],
+            [39.745939285, -100.167574653, 14.859279205],
+        ),
+    ] {
+        let bound = bound_to_geocentric(source);
+        for (target, expected) in [(crs(4978), geocentric), (crs(4979), geographic)] {
+            assert_within(
+                only_operation(&bound, &target).convert(point).unwrap(),
+                expected,
+                1e-7,
+            );
+            assert_within(
+                only_operation(&target, &bound).convert(expected).unwrap(),
+                point,
+                point_tolerance,
+            );
+        }
+        let [latitude, longitude, _] = only_operation(&bound, &crs(4326)).convert(point).unwrap();
+        assert_within(
+            [latitude, longitude, 0.0],
+            [geographic[0], geographic[1], 0.0],
+            DEGREE_TOLERANCE,
+        );
+    }
+}
+
 const AFFINE_SITE_CRS: &str = r#"ENGCRS["Rotated site grid",BASEENGCRS["Site grid",EDATUM["Site datum"]],DERIVINGCONVERSION["rotation",METHOD["Affine parametric transformation",ID["EPSG",9624]],PARAMETER["A0",100,LENGTHUNIT["metre",1],ID["EPSG",8623]],PARAMETER["A1",1,SCALEUNIT["coefficient",1],ID["EPSG",8624]],PARAMETER["A2",0.5,SCALEUNIT["coefficient",1],ID["EPSG",8625]],PARAMETER["B0",200,LENGTHUNIT["metre",1],ID["EPSG",8639]],PARAMETER["B1",-0.5,SCALEUNIT["coefficient",1],ID["EPSG",8640]],PARAMETER["B2",1,SCALEUNIT["coefficient",1],ID["EPSG",8641]]],CS[Cartesian,2],AXIS["(E)",east],AXIS["(N)",north],LENGTHUNIT["metre",1]]"#;
 
 #[test]

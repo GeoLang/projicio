@@ -1,32 +1,10 @@
 use std::path::Path;
 
 use projicio_core::horizontal_shift_grid::{accepted_names, register_from_directory};
-use projicio_core::iso19111::authority_factory::create_coordinate_reference_system;
-use projicio_core::iso19111::{CoordinateEpochs, Crs};
+use projicio_core::iso19111::{CoordinateEpochs, CoordinateMetadata, Crs};
 use projicio_core::operation_factory::{
     CrsToCrsOptions, GridAvailabilityUse, crs_to_crs_operations,
 };
-
-fn epsg_crs(text: &str) -> Result<Crs, String> {
-    let code = text
-        .strip_prefix("EPSG:")
-        .unwrap_or(text)
-        .parse()
-        .map_err(|_| format!("{text} is not an EPSG code"))?;
-    create_coordinate_reference_system(code).map_err(|e| e.to_string())
-}
-
-fn crs_and_coordinate_epoch(text: &str) -> Result<(Crs, Option<f64>), String> {
-    // cs2cs reads "EPSG:8254@2010" as a CRS at a coordinate epoch
-    let Some((code, epoch)) = text.split_once('@') else {
-        return Ok((epsg_crs(text)?, None));
-    };
-    let epoch = epoch
-        .trim()
-        .parse::<f64>()
-        .map_err(|_| format!("{text} has a non-numeric value after @"))?;
-    Ok((epsg_crs(code.trim())?, Some(epoch)))
-}
 
 pub struct OperationRequest {
     pub source: Crs,
@@ -42,9 +20,13 @@ pub fn operation_request(
     to: &str,
     epoch_column: Option<f64>,
 ) -> Result<OperationRequest, String> {
-    let (source, source_epoch) = crs_and_coordinate_epoch(from)?;
-    let (target, target_epoch) = crs_and_coordinate_epoch(to)?;
-    let (epoch, coordinate_epochs) = match (source_epoch, target_epoch, epoch_column) {
+    let source = CoordinateMetadata::from_user_input(from).map_err(|e| e.to_string())?;
+    let target = CoordinateMetadata::from_user_input(to).map_err(|e| e.to_string())?;
+    let (epoch, coordinate_epochs) = match (
+        source.coordinate_epoch,
+        target.coordinate_epoch,
+        epoch_column,
+    ) {
         (Some(source_epoch), Some(target_epoch), None) => (
             Some(source_epoch),
             Some(CoordinateEpochs {
@@ -62,8 +44,8 @@ pub fn operation_request(
         }
     };
     Ok(OperationRequest {
-        source,
-        target,
+        source: source.crs,
+        target: target.crs,
         epoch,
         coordinate_epochs,
     })

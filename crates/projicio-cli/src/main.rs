@@ -39,6 +39,33 @@ enum Commands {
         allow_negative_numbers = true
     )]
     Bounds(BoundsArguments),
+    #[command(
+        about = "Check that a traverse closes, from an Esri traverse file",
+        long_about = "Compute the points of an Esri traverse file, its misclosure at the EP point, its perimeter and closure ratio, and the area when EP is SP. Curves are measured along the arc. AD courses are not read"
+    )]
+    Traverse(TraverseArguments),
+}
+
+#[derive(clap::Args)]
+struct TraverseArguments {
+    #[arg(help = "Esri traverse file, with DT, DU, SP, EP, DD, TC and NC lines")]
+    file: PathBuf,
+    #[arg(
+        long,
+        help = "Length unit of the file: metre, foot, us-survey-foot, chain, rod or vara=<metres>"
+    )]
+    unit: projicio_survey::LengthUnit,
+    #[arg(
+        long,
+        help = "Spread the misclosure over the courses, and print the points and area after it"
+    )]
+    adjust: Option<AdjustmentRule>,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum AdjustmentRule {
+    Compass,
+    Transit,
 }
 
 #[derive(clap::Args)]
@@ -287,6 +314,66 @@ fn transform_bounds(arguments: BoundsArguments, options: projicio_core::CrsToCrs
     }
 }
 
+fn traverse_report(
+    text: &str,
+    unit: projicio_survey::LengthUnit,
+    adjust: Option<AdjustmentRule>,
+) -> Result<String, projicio_survey::Error> {
+    let file = projicio_survey::EsriTraverseFile::parse(text)?;
+    let end = file
+        .end
+        .ok_or(projicio_survey::Error::MissingTraverseFileLine { code: "EP" })?;
+    let entered = projicio_survey::Traverse::new(file.start, file.courses, end)?;
+    let adjusted = adjust
+        .map(|rule| {
+            entered.adjusted(match rule {
+                AdjustmentRule::Compass => projicio_survey::AdjustmentRule::Compass,
+                AdjustmentRule::Transit => projicio_survey::AdjustmentRule::Transit,
+            })
+        })
+        .transpose()?;
+    let shown = adjusted.as_ref().unwrap_or(&entered);
+
+    let mut lines: Vec<String> = shown
+        .points()
+        .iter()
+        .enumerate()
+        .map(|(index, point)| {
+            format!(
+                "point {} {:.4} {:.4}",
+                index + 1,
+                point.easting,
+                point.northing
+            )
+        })
+        .collect();
+    let misclosure = entered.misclosure();
+    let direction = misclosure
+        .direction()
+        .map_or("none".to_string(), |direction| direction.quadrant_bearing());
+    lines.push(format!(
+        "misclosure {:.4} {:.4}, length {:.4}, direction {direction}",
+        misclosure.easting,
+        misclosure.northing,
+        misclosure.length()
+    ));
+    lines.push(match entered.closure_ratio() {
+        Some(ratio) => format!("closure ratio 1:{ratio:.0}"),
+        None => "closure ratio none, the misclosure is zero".to_string(),
+    });
+    lines.push(format!("perimeter {:.4}", entered.perimeter()));
+    lines.push(match shown.area() {
+        Ok(area) => format!(
+            "area {area:.2} square units, {:.4} acres, {:.2} square metres",
+            unit.acres(area),
+            area * unit.metres().powi(2)
+        ),
+        Err(projicio_survey::NoArea::EndIsNotStart) => "area none, EP is not SP".to_string(),
+        Err(reason) => format!("area none, {reason}"),
+    });
+    Ok(lines.join("\n"))
+}
+
 fn main() {
     let cli = Cli::parse();
 
@@ -335,6 +422,15 @@ fn main() {
                 ..projicio_core::CrsToCrsOptions::default()
             };
             return transform_bounds(arguments, options);
+        }
+        Commands::Traverse(arguments) => {
+            let text = std::fs::read_to_string(&arguments.file)
+                .unwrap_or_else(|error| fail(format!("{}: {error}", arguments.file.display())));
+            match traverse_report(&text, arguments.unit, arguments.adjust) {
+                Ok(report) => println!("{report}"),
+                Err(error) => fail(error),
+            }
+            return;
         }
         Commands::SaveTransform(arguments) => {
             let options = projicio_core::CrsToCrsOptions {
@@ -429,4 +525,71 @@ fn main() {
         }
     }
     output.flush().unwrap_or_else(|error| fail(error));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // BLM, Specifications for Descriptions of Land, chapter III
+    const DEED_WITH_A_CURVE: &str = "DT QB
+DU DMS
+SP 1000 2000
+EP 1000 2000
+DD S0-16-0W 450.78
+DD S89-54-41W 1325.26
+DD N0-12-0E 823.02
+DD S78-48-0E 462.00
+TC R 419.43 D 42-57-0 R
+DD S35-51-0E 327.16
+DD N70-20-2E 447.26
+";
+
+    #[test]
+    fn a_traverse_report_has_the_points_misclosure_ratio_and_area() {
+        let foot = projicio_survey::LengthUnit::UsSurveyFoot;
+        let report = traverse_report(DEED_WITH_A_CURVE, foot, None).unwrap();
+        let lines: Vec<&str> = report.lines().collect();
+        assert_eq!(lines.len(), 12, "{report}");
+        assert_eq!(lines[1], "point 2 997.9020 1549.2249");
+        assert_eq!(lines[7], "point 8 999.9977 1999.9972");
+        assert_eq!(
+            lines[8],
+            "misclosure -0.0023 -0.0028, length 0.0036, direction S 38°43'57\" W"
+        );
+        assert_eq!(lines[10], "perimeter 4149.8927");
+        assert!(lines[11].contains(" 17.6419 acres"), "{report}");
+
+        let adjusted =
+            traverse_report(DEED_WITH_A_CURVE, foot, Some(AdjustmentRule::Compass)).unwrap();
+        let lines: Vec<&str> = adjusted.lines().collect();
+        assert_eq!(lines[7], "point 8 1000.0000 2000.0000");
+        assert!(lines[8].contains("length 0.0036"), "{adjusted}");
+    }
+
+    #[test]
+    fn a_traverse_report_has_the_reason_there_is_no_area() {
+        let area_line = |text: &str| {
+            let report =
+                traverse_report(text, projicio_survey::LengthUnit::UsSurveyFoot, None).unwrap();
+            report.lines().last().unwrap().to_string()
+        };
+        let mistyped = DEED_WITH_A_CURVE.replace("S35-51-0E 327.16", "S35-51-0W 827.16");
+        assert_eq!(
+            area_line(&mistyped),
+            "area none, course 2 and course 6 cross or overlap"
+        );
+        let elsewhere = DEED_WITH_A_CURVE.replace("EP 1000 2000", "EP 1000 2001");
+        assert_eq!(area_line(&elsewhere), "area none, EP is not SP");
+    }
+
+    #[test]
+    fn a_traverse_file_with_no_end_point_raises() {
+        let open = DEED_WITH_A_CURVE.replace("EP 1000 2000\n", "");
+        let report = traverse_report(&open, projicio_survey::LengthUnit::Metre, None);
+        assert_eq!(
+            report,
+            Err(projicio_survey::Error::MissingTraverseFileLine { code: "EP" })
+        );
+    }
 }

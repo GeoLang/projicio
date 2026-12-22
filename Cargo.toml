@@ -15,4 +15,5 @@ keywords = ["proj", "crs", "projection", "epsg", "geodesy"]
 proptest = "1"
 criterion = { version = "0.8", features = ["html_reports"] }
 projicio-core = { path = "crates/projicio-core", version = "0.9.0", default-features = false }
+projicio-survey = { path = "crates/projicio-survey", version = "0.9.0" }
 projicio-epsg-format = { path = "crates/projicio-epsg-format", version = "0.9.0" }

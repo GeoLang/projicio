@@ -816,6 +816,7 @@ version = "0.9.0"
 dependencies = [
  "clap",
  "projicio-core",
+ "projicio-survey",
 ]
 
 [[package]]
@@ -837,10 +838,20 @@ name = "projicio-epsg-format"
 version = "0.9.0"
 
 [[package]]
+name = "projicio-survey"
+version = "0.9.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "projicio-wasm"
 version = "0.9.0"
 dependencies = [
  "projicio-core",
+ "projicio-survey",
+ "serde",
+ "serde_json",
  "wasm-bindgen",
 ]
 

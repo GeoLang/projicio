@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 2026-12-22: `projicio-survey`, a new crate, computes traverses from bearings, distances and
+  curves: misclosure, closure ratio, compass and transit rule adjustment, and area with curved
+  sides, or the two sides that cross when the boundary crosses itself. It reads and writes Esri traverse files. `projicio traverse` checks one in a terminal, and
+  projicio-wasm's `compute_traverse` plots a deed in a projected CRS.
 - `Transform::to_saved` and `Transform::from_saved` write and load a transform that converts bit
   for bit as the original, and the `registry` feature, on by default, can be turned off to build
   projicio-core and projicio-wasm without the embedded EPSG registry. `projicio save-transform`

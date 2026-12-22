@@ -266,6 +266,80 @@ mean radius takes the celestial body proj.db gives that radius, and the prime me
 `Reference meridian` where `+pm` is absent, as `projinfo` reads it. A seven-value `+towgs84` that equals an
 EPSG Coordinate Frame transformation has its rotation signs reversed, as in `projinfo`.
 
+## Traverses
+
+`projicio traverse` reads an
+[Esri traverse file](https://pro.arcgis.com/en/pro-app/3.5/help/editing/traverse-file-format.htm)
+and checks that it closes on its EP point. This is the deed on page 21 of the BLM's
+[Specifications for Descriptions of Land](https://www.az.blm.gov/surveys/Library/2017%20Specs%20for%20Desc%20of%20Land.pdf),
+which prints 17.64 acres:
+
+```console
+$ cat deed.txt
+DT QB
+DU DMS
+SP 1000 2000
+EP 1000 2000
+DD S0-16-0W 450.78
+DD S89-54-41W 1325.26
+DD N0-12-0E 823.02
+DD S78-48-0E 462.00
+TC R 419.43 D 42-57-0 R
+DD S35-51-0E 327.16
+DD N70-20-2E 447.26
+
+$ projicio traverse deed.txt --unit us-survey-foot
+point 1 1000.0000 2000.0000
+...
+misclosure -0.0023 -0.0028, length 0.0036, direction S 38°43'57" W
+closure ratio 1:1143525
+perimeter 4149.8927
+area 768480.42 square units, 17.6419 acres, 71394.45 square metres
+```
+
+`--unit` is required, since the file does not name one: `metre`, `foot`, `us-survey-foot`,
+`chain`, `rod` or `vara=<metres>`. `--adjust compass` or `--adjust transit` spreads the
+misclosure over the courses. A curve is adjusted by its chord and keeps its radius. A file with an
+`AD` line raises, because Esri does not document which line its angle is turned from.
+
+A boundary that crosses itself or runs back along itself has no area. The area line names the
+first two sides that do, such as `area none, course 2 and course 6 cross or overlap`. Curves are
+compared as arcs, and the closing gap is the last side. A gap of at most one part in 5000 of the
+perimeter is not a side: the last course is taken to end at the start.
+
+A curve with more than two elements is checked: a radius, central angle and arc that disagree by
+more than their last written digits raise with the written and the computed value. A radius with
+only a chord gives the curve under 180 degrees.
+
+In the browser, projicio-wasm's `compute_traverse` takes and returns JSON. Directions, distances
+and curve elements are strings, as the deed has them. `start` is an easting and northing in the CRS,
+which must be projected, and the traverse closes on it. `points` and `drawnLine`, where a curve has
+a point every half degree, are in the CRS's units. The misclosure, perimeter and area are in `unit`.
+`area` is `{ squareUnits, acres, squareMetres }`, or `{ noAreaBecause }` when the boundary crosses
+itself. `closes` is whether the gap is at most one part in 5000.
+
+```js
+const input = {
+  crs: "EPSG:26850",
+  unit: "us-survey-foot",
+  start: [2624666, 656166],
+  azimuthsFrom: "north", // or "south"
+  packedAngles: false, // true reads 45.3040 as 45 degrees 30 minutes 40 seconds
+  adjustment: "compass", // or "transit", left out for none
+  courses: [
+    { type: "line", direction: "S 0°16'00\" W", distance: "450.78" },
+    { type: "tangentCurve", turn: "right", elements: { radius: "419.43", centralAngle: "42-57-00" } },
+    { type: "curve", turn: "left", chordDirection: "N 45 E", elements: { arc: "51.26", chord: "45" } },
+  ],
+};
+const { points, drawnLine, misclosure, closureRatio, perimeter, closes, area } =
+  JSON.parse(compute_traverse(JSON.stringify(input)));
+```
+
+`elements` has two or more of `radius`, `centralAngle`, `arc`, `chord`, `tangent` and
+`degreeOfCurve`, such as `{ definition: "arc", angle: "3°30'" }`, which needs a unit of feet.
+Distances are grid distances: no scale factor is applied.
+
 ## EPSG metadata
 
 Separately from what it can transform, projicio embeds what the EPSG dataset says about
@@ -672,6 +746,7 @@ that many degrees, so their cases fail here unless the error is under 0.28 micro
 ```
 projicio-core:         ISO 19111 CRS model, WKT, PROJJSON and PROJ string readers, EPSG registry, operation selection, projections, datum transforms and grids
 projicio-epsg-format:  binary layout of the embedded EPSG registry, with typed record decoding
+projicio-survey:       bearings, curves, traverses, closure and area, with no CRS
 projicio-cli:          command-line interface
 projicio-wasm:         WebAssembly bindings, built with wasm-pack build --target web
 ```

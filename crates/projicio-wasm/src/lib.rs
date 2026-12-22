@@ -1,5 +1,7 @@
 #[cfg(feature = "registry")]
 mod from_registry;
+#[cfg(feature = "registry")]
+mod traverse;
 
 use projicio_core::iso19111::Crs;
 use projicio_core::{Coord3d, Transform, horizontal_shift_grid};

@@ -71,8 +71,8 @@ converted to a national datum with these calls.
 - **collecta** publishes each point's height and accuracy. In phase 5 those
   accuracies are weights, except 0, which ODK Collect sends for a point placed
   by hand.
-- **verne** reports parcel fabrics by name and carries nothing of them. In
-  phase 3 it carries the COGO fields of the parcel lines.
+- **verne** loads the classes of a parcel fabric as ordinary datasets, with the
+  COGO fields of the lines, and reports what the fabric loses.
 
 ## 1. COGO
 
@@ -402,10 +402,10 @@ back in ViewTopia and ArcGIS.
       and `rotation`. `commitFeatureInserts` gets an optional native geometry
       and `native_srid`.
 - [x] "Open deed" rebuilds the course table from a parcel's saved lines.
-- [ ] verne: a fixture geodatabase with a parcel fabric's line class. Check
-      first whether its COGO fields and curved lines load today as an ordinary
-      class. geoplumb's `filegdb` source refuses curved segments, so arcs may
-      need densifying there. The report then lists what a fabric lost.
+- [x] verne: a fixture geodatabase with a parcel fabric's line class. The COGO
+      fields load as numbers, arcs load as straight segments at most 1 cm from
+      the arc, and the report lists what a fabric loses. Not tested on a
+      geodatabase ArcGIS wrote.
 
 ### Phase 4: legal descriptions and intersections (medium)
 

@@ -28,11 +28,11 @@ jobs:
   parity:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Cache PROJ
         id: proj-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ env.PROJ_PREFIX }}
           key: proj-${{ env.PROJ_VERSION }}-${{ runner.os }}-${{ runner.arch }}
@@ -68,8 +68,8 @@ jobs:
           # nonzero, there is no --version flag
           "$PROJICIO_CS2CS" -h 2>&1 | head -1 || true
 
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Parity tests
         run: cargo test -p projicio-core --test proj_parity -- --ignored

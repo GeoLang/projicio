@@ -109,3 +109,45 @@ fn a_saved_grid_alternative_unlike_the_known_one_raises() {
     let error = Transform::from_saved(&inverted).unwrap_err();
     assert!(error.to_string().contains("conus.las"), "{error}");
 }
+
+fn saved_with_shared_objects(shared: &[String]) -> String {
+    format!(
+        r#"{{"format":"projicio saved transform","version":2,"simd_batches":true,"operations":{{"grid_alternatives":[],"source_crs":{{"shared":{}}}}},"shared":[{}]}}"#,
+        shared.len() - 1,
+        shared.join(",")
+    )
+}
+
+#[test]
+fn a_saved_transform_whose_shared_objects_double_in_length_raises() {
+    let mut shared = vec!["{}".to_string()];
+    for index in 0..60 {
+        shared.push(format!(
+            r#"{{"first":{{"shared":{index}}},"second":{{"shared":{index}}}}}"#
+        ));
+    }
+    let error = Transform::from_saved(&saved_with_shared_objects(&shared)).unwrap_err();
+    assert!(error.to_string().contains("longer than"), "{error}");
+}
+
+fn saved_with_nested_bound_crs(count: usize) -> String {
+    let mut shared = vec!["{}".to_string()];
+    for index in 0..count {
+        shared.push(format!(
+            r#"{{"type":"BoundCRS","name":"","identifiers":[],"remarks":"","domains":[],"source_crs":{{"shared":{index}}}}}"#
+        ));
+    }
+    saved_with_shared_objects(&shared)
+}
+
+#[test]
+fn a_saved_transform_nested_too_deep_raises() {
+    let error = Transform::from_saved(&saved_with_nested_bound_crs(100_000)).unwrap_err();
+    assert!(error.to_string().contains("nested 65 deep"), "{error}");
+}
+
+#[test]
+fn a_saved_transform_nested_as_deep_as_allowed_is_read_to_its_innermost_object() {
+    let error = Transform::from_saved(&saved_with_nested_bound_crs(62)).unwrap_err();
+    assert!(error.to_string().contains("{} has no type"), "{error}");
+}

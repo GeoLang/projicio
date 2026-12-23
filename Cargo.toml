@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "2"
 
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/GeoLang/projicio"
@@ -14,6 +14,6 @@ keywords = ["proj", "crs", "projection", "epsg", "geodesy"]
 [workspace.dependencies]
 proptest = "1"
 criterion = { version = "0.8", features = ["html_reports"] }
-projicio-core = { path = "crates/projicio-core", version = "0.9.0", default-features = false }
-projicio-survey = { path = "crates/projicio-survey", version = "0.9.0" }
-projicio-epsg-format = { path = "crates/projicio-epsg-format", version = "0.9.0" }
+projicio-core = { path = "crates/projicio-core", version = "0.10.0", default-features = false }
+projicio-survey = { path = "crates/projicio-survey", version = "0.10.0" }
+projicio-epsg-format = { path = "crates/projicio-epsg-format", version = "0.10.0" }

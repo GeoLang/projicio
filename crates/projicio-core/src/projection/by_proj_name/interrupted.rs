@@ -89,6 +89,8 @@ impl ClassicProjection for Interrupted {
     }
 }
 
+const MAXIMUM_EQUAL_GORES: usize = 360;
+
 fn gore_sizes(parameters: &ProjectionParameters) -> Result<Vec<f64>, SetupError> {
     let sizes = match parameters.value("gores") {
         Some(text) => {
@@ -108,12 +110,12 @@ fn gore_sizes(parameters: &ProjectionParameters) -> Result<Vec<f64>, SetupError>
     }
     // interrupted.cpp makes a single size into that many gores of size 1, truncating it with static_cast<size_t>
     let count = sizes[0] as usize;
-    let mut equal_sizes = Vec::new();
-    equal_sizes.try_reserve_exact(count).map_err(|_| {
-        SetupError::Refused(format!("Invalid value for gores parameter: {count} gores"))
-    })?;
-    equal_sizes.resize(count, 1.0);
-    Ok(equal_sizes)
+    if count > MAXIMUM_EQUAL_GORES {
+        return Err(SetupError::Refused(format!(
+            "Invalid value for gores parameter: {count} gores, and {MAXIMUM_EQUAL_GORES} is the most"
+        )));
+    }
+    Ok(vec![1.0; count])
 }
 
 pub(super) fn interrupted(setup: &ProjectionSetup) -> Result<ProjNamedProjection, SetupError> {

@@ -240,7 +240,7 @@ fn user_writable_directory() -> PathBuf {
     base.join("proj")
 }
 
-fn proj_directories() -> Vec<PathBuf> {
+pub fn proj_directories() -> Vec<PathBuf> {
     // filemanager.cpp pj_get_default_searchpaths
     let mut directories = Vec::new();
     let skips_user_directory = env::var_os("PROJ_SKIP_READ_USER_WRITABLE_DIRECTORY")

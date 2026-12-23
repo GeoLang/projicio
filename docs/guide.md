@@ -133,6 +133,24 @@ each scanline span against its end points. Over EPSG:4326 to EPSG:3857 from 5°E
 50°N, a maximum error of 0.01 m gives 16384 cells. Over EPSG:32632 from 400000
 5000000 to 500000 5100000, 1e-7° gives 13224 cells.
 
+`cargo bench -p projicio-core --bench approximation_grid` times the grid against `convert` and
+`convert_in_place`. In ns per point, for 1,000,000 points in raster order on one Cortex-X925 core:
+
+| Transform | Maximum error | Cells | Build | Grid `convert` | `convert` | `convert_in_place` |
+|---|---|---|---|---|---|---|
+| EPSG:4326 to 3857 | 0.01 m | 16384 | 48 ms | 34.3 | 65.5 | 15.4 |
+| EPSG:4326 to 3857 | 1 m | 2048 | 5.0 ms | 24.1 | 65.5 | 15.4 |
+| EPSG:4326 to 32632 | 0.01 m | 228688 | 863 ms | 52.0 | 95.1 | 26.5 |
+| EPSG:4326 to 32632 | 1 m | 3072 | 9.8 ms | 24.9 | 95.1 | 26.5 |
+| EPSG:3857 to 32632 | 0.01 m | 262144 | 1.15 s | 56.0 | 140.8 | 134.8 |
+| EPSG:3857 to 32632 | 1 m | 4096 | 13.8 ms | 26.7 | 140.8 | 134.8 |
+| EPSG:32632 to 4326 | 1e-7° | 13224 | 43 ms | 31.8 | 95.8 | 33.2 |
+| EPSG:32632 to 4326 | 1e-5° | 256 | 0.68 ms | 16.7 | 95.8 | 33.2 |
+| EPSG:4289 to 4326 | 1e-7° | 64 | 0.15 ms | 11.9 | 124.9 | 125.2 |
+| EPSG:4289 to 4326 | 1e-5° | 64 | 0.15 ms | 12.4 | 124.9 | 125.2 |
+| EPSG:4267 to 4269 | 1e-7° | 956 | 1.9 ms | 20.0 | 121.6 | 66.3 |
+| EPSG:4267 to 4269 | 1e-5° | 64 | 0.09 ms | 12.1 | 121.6 | 66.3 |
+
 `projicio approximate --from A --to B --min-x .. --min-y .. --max-x .. --max-y ..
 --maximum-error E` reads points from stdin as `transform` does, prints the interpolated points
 and prints the number of cells to stderr. The wasm build exports the class `ApproximationGrid`,
@@ -193,6 +211,12 @@ name, or, without the registry, from the row an earlier saved transform loaded.
 
 `projicio save-transform --from A --to B` prints the text, with `--grid` registering grids first,
 and `projicio transform --saved FILE` runs it on the points given or read from stdin.
+
+Loading raises `Error::InvalidSavedTransform` where the text with every `{"shared": n}` written out
+is longer than 1000 times the text or longer than 1 GB, or where objects are nested more than 64
+deep. Of 64,761 transforms between EPSG CRSs, saved with every grid they name registered, the
+largest is EPSG:6649 to EPSG:5498: 1.8 MB of text, 371 MB written out, 204 times as long. Loading
+it takes 4.8 GB of memory. The deepest nests 19 deep.
 
 ### Builds without the registry
 

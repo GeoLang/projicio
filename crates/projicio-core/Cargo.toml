@@ -32,6 +32,11 @@ proptest.workspace = true
 criterion.workspace = true
 
 [[bench]]
+name = "approximation_grid"
+harness = false
+required-features = ["registry"]
+
+[[bench]]
 name = "projections"
 harness = false
 required-features = ["registry"]

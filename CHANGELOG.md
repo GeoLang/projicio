@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-23
+
+- 2026-12-23: `Transform::from_saved` raises where the text with its shared objects written out is
+  longer than 1000 times the text or than 1 GB, or where objects nest more than 64 deep. A few KB
+  of text could use all memory or overflow the stack.
+- 2026-12-23: `+proj=interrupted` raises for a single `+gores` above 360, which allocated that many
+  gores.
+- 2026-12-23: `horizontal_shift_grid::proj_directories` is public and returns the folders searched
+  for PROJ grids.
+- 2026-12-23: `cargo bench -p projicio-core --bench approximation_grid` times the approximation grid
+  against `convert` and `convert_in_place`.
 - 2026-12-22: `read_legal_description` no longer gives a new curve the turn or radius of the curve
   before it, and returns the clause as `Unread`. "Along said curve" and "continuing along the
   curve" still take them.

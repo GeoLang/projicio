@@ -66,3 +66,12 @@ fn interrupted_refuses_an_unknown_base_and_no_gores() {
         assert!(ProjPipeline::new(definition).is_err(), "{definition}");
     }
 }
+
+#[test]
+fn interrupted_refuses_more_than_360_equal_gores() {
+    pipeline("+proj=interrupted +base=sinu +gores=360");
+    let Err(error) = ProjPipeline::new("+proj=interrupted +base=sinu +gores=361") else {
+        panic!("361 gores were accepted");
+    };
+    assert!(error.to_string().contains("361 gores"), "{error}");
+}

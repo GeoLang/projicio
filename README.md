@@ -127,8 +127,8 @@ Guidance Note 7-2 examples, and CI compares with `cs2cs` every week.
 - Reads NTv2, NTv1, CTable2, GTX and PROJ GeoTIFF grids and PROJ's TIN files, registered at runtime from a path or from bytes
 - Identifies a CRS against the registry as `projinfo --identify` does
 - Includes EPSG v13.108 metadata: names, datums, areas of use and deprecation
-- Checks that a deed or traverse closes, with curves, compass and transit rule adjustment and area, from Esri traverse files
-- Adjusts a small survey network by least squares, with error ellipses and blunder tests, from STAR\*NET files
+- Checks that a deed or traverse closes, with curves, compass rule, transit rule and least squares adjustment and area, from Esri traverse files
+- Adjusts a small survey network by least squares, from grid or ground measurements, with error ellipses and blunder tests, from STAR\*NET files
 - Has a CLI and WebAssembly bindings
 
 The [guide](docs/guide.md) covers each of these in detail.

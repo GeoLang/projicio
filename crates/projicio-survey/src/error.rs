@@ -53,6 +53,12 @@ pub enum Error {
     #[error("{0} is not a projected CRS on a geographic one")]
     NotProjected(String),
 
+    #[error("{0}")]
+    UnreadCrs(String),
+
+    #[error("the axes of {0} do not point east and north")]
+    AxesNotEastAndNorth(String),
+
     #[error("the CRS does not convert this point: {0}")]
     Conversion(String),
 
@@ -138,6 +144,31 @@ pub enum Error {
         iterations: usize,
         largest_shift_metres: f64,
     },
+
+    #[error("{0} is not a height")]
+    NotAHeight(f64),
+
+    #[error(
+        "the network is in units of {metres_per_unit} m and {crs} in units of {grid_metres_per_unit} m, and ground measurements need the coordinates of the CRS"
+    )]
+    DifferentGridUnit {
+        crs: String,
+        grid_metres_per_unit: f64,
+        metres_per_unit: f64,
+    },
+
+    #[error(
+        "it is measured on the ground and station {station} has no height, so it needs an elevation there or one height for the whole project"
+    )]
+    NoHeightToReduceWith { station: String },
+
+    #[error(
+        "ground distances are reduced with the heights of the stations, and nothing fixes those heights: give an elevation or one height for the whole project"
+    )]
+    FreeHeights,
+
+    #[error("ground measurements with an azimuth need its north, grid or geodetic")]
+    NoAzimuthNorth,
 
     #[error("the traverse file has no {code} line")]
     MissingTraverseFileLine { code: &'static str },

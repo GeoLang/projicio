@@ -16,5 +16,5 @@ path = "src/main.rs"
 
 [dependencies]
 projicio-core = { workspace = true, features = ["registry"] }
-projicio-survey.workspace = true
+projicio-survey = { workspace = true, features = ["registry"] }
 clap = { version = "4", features = ["derive"] }

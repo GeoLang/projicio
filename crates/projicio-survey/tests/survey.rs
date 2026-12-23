@@ -1,7 +1,8 @@
 use projicio_survey::{
-    AdjustmentRule, AngleNotation, AzimuthReference, Course, Curve, CurveElements, DegreeOfCurve,
-    Direction, DirectionNotation, Error, EsriTraverseFile, LengthUnit, NoArea, Point, Side,
-    Traverse, Turn, WrittenValue, directions_from_angles, inverse, parse_angle,
+    AdjustmentRule, AngleNotation, AzimuthReference, Course, CourseErrors, Curve, CurveElements,
+    DegreeOfCurve, Direction, DirectionNotation, DistanceError, Error, EsriTraverseFile,
+    LengthUnit, NoArea, Point, Side, Traverse, Turn, WrittenValue, directions_from_angles, inverse,
+    parse_angle,
 };
 
 const NORTH_AZIMUTH: DirectionNotation = DirectionNotation {
@@ -143,6 +144,80 @@ fn a_closed_traverse_has_its_misclosure_and_ratio() {
     assert_near(misclosure.northing, -0.037, 0.0005);
     assert_near(misclosure.length(), 0.065, 0.0005);
     assert_near(traverse.closure_ratio().unwrap(), 130_000.0, 1000.0);
+}
+
+fn course_errors(constant: f64) -> CourseErrors {
+    CourseErrors {
+        distance: DistanceError {
+            constant,
+            parts_per_million: 5.0,
+        },
+        direction_radians: 10.0 * std::f64::consts::PI / 648_000.0,
+    }
+}
+
+#[test]
+fn least_squares_gives_the_coordinates_of_a_separate_solution() {
+    // a numpy solution with the closure as constraints, 0.02 ft, 5 ppm and 10 seconds
+    let traverse = five_sided_traverse(point(20000.0, 15000.0));
+    let adjusted = traverse
+        .adjusted(AdjustmentRule::LeastSquares(course_errors(0.02)))
+        .unwrap();
+    let expected = [
+        (21818.73410949, 13839.68756147),
+        (22810.21762887, 15248.32053479),
+        (21522.80339762, 15531.30731438),
+        (20531.46823423, 16704.65054963),
+        (20000.0, 15000.0),
+    ];
+    for (point, (easting, northing)) in adjusted.points()[1..].iter().zip(expected) {
+        assert_near(point.easting, easting, 1e-6);
+        assert_near(point.northing, northing, 1e-6);
+    }
+
+    let foot = 0.3048;
+    let in_metres = Traverse::new(
+        point(0.0, 0.0),
+        traverse
+            .courses()
+            .iter()
+            .map(|course| course.scaled(foot))
+            .collect(),
+        point(0.0, 0.0),
+    )
+    .unwrap()
+    .adjusted(AdjustmentRule::LeastSquares(course_errors(0.02)).scaled(foot))
+    .unwrap();
+    assert_near(in_metres.points()[1].easting, 1818.73410949 * foot, 1e-6);
+}
+
+#[test]
+fn least_squares_closes_an_open_traverse_on_its_end_and_keeps_the_radius() {
+    let rule = AdjustmentRule::LeastSquares(course_errors(0.02));
+    let end = point(300.05, 99.96);
+    let courses = vec![
+        line("90°00'00\"", 100.0),
+        Course::Curve {
+            curve: Curve::new(100.0, std::f64::consts::FRAC_PI_2).unwrap(),
+            turn: Turn::Left,
+            chord_direction: direction("45°00'00\""),
+        },
+        line("90°00'00\"", 100.0),
+    ];
+    let adjusted = Traverse::new(point(0.0, 0.0), courses, end)
+        .unwrap()
+        .adjusted(rule)
+        .unwrap();
+    assert!(adjusted.misclosure().length() < 1e-9);
+    let Course::Curve { curve, .. } = adjusted.courses()[1] else {
+        panic!("{:?}", adjusted.courses());
+    };
+    assert_eq!(curve.radius(), 100.0);
+    let single = Traverse::new(point(0.0, 0.0), vec![line("90°00'00\"", 100.0)], end).unwrap();
+    assert!(matches!(
+        single.adjusted(rule),
+        Err(Error::Course { course: 1, .. })
+    ));
 }
 
 #[test]

@@ -1,6 +1,7 @@
 use projicio_survey::{
     CoordinateConstraint, Datum, DistanceError, Error, InstrumentErrors, LengthUnit, Measurement,
-    Point, StarNetAdjustment, StarNetDimensions, StarNetFile, StarNetProject, Weight, inverse,
+    MeasurementSurface, Point, StarNetAdjustment, StarNetDimensions, StarNetFile, StarNetProject,
+    Weight, inverse,
 };
 
 const ARC_SECOND: f64 = std::f64::consts::PI / 648_000.0;
@@ -291,7 +292,9 @@ L 127-128 9.234 5280 0.14
 }
 
 fn adjusted(text: &str, project: StarNetProject) -> StarNetAdjustment {
-    parse(text, project).adjusted(Datum::FromStations).unwrap()
+    parse(text, project)
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
+        .unwrap()
 }
 
 #[test]
@@ -434,7 +437,7 @@ SS 1-2-4 90-00-00 100 290-00-00 1.6/1.5
 #[test]
 fn a_measured_station_without_coordinates_is_named() {
     let error = parse(TRAVERSES, PLANE)
-        .adjusted(Datum::FromStations)
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
         .unwrap_err();
     assert_eq!(
         error,

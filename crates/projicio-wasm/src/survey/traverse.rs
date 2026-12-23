@@ -1,7 +1,10 @@
-use projicio_survey::{AdjustmentRule, Course, EsriCogoFields, Point, Traverse};
+use projicio_survey::{
+    AdjustmentRule, Course, CourseErrors, DistanceError, EsriCogoFields, Point, Traverse,
+};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
+use super::network::{DistanceErrorInput, SECOND_RADIANS};
 use super::{CourseText, Settings, SettingsInput, course_from, json_for_js, parsed, point_from};
 
 const LARGEST_DRAWN_STEP_DEGREES: f64 = 0.5;
@@ -16,10 +19,18 @@ pub(super) struct TraverseInput {
 }
 
 #[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "camelCase")]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 enum Adjustment {
     Compass,
     Transit,
+    LeastSquares {
+        distance: DistanceErrorInput,
+        direction_seconds: f64,
+    },
 }
 
 #[derive(Serialize, Debug)]
@@ -109,6 +120,13 @@ impl DeedTraverse {
         let adjustment = input.adjustment.map(|adjustment| match adjustment {
             Adjustment::Compass => AdjustmentRule::Compass,
             Adjustment::Transit => AdjustmentRule::Transit,
+            Adjustment::LeastSquares {
+                distance,
+                direction_seconds,
+            } => AdjustmentRule::LeastSquares(CourseErrors {
+                distance: DistanceError::from(distance),
+                direction_radians: direction_seconds * SECOND_RADIANS,
+            }),
         });
         Ok(Self {
             shown: adjusted(entered.clone(), adjustment)?,
@@ -153,7 +171,10 @@ fn traverse_output(input: &str) -> Result<TraverseOutput, String> {
         .zip(&factors)
         .map(|(course, factor)| course.scaled(factor.value))
         .collect();
-    let on_grid = adjusted(traverse_of(grid_courses)?, deed.adjustment)?;
+    let adjustment_on_grid = deed
+        .adjustment
+        .map(|rule| rule.scaled(crs_units_per_deed_unit));
+    let on_grid = adjusted(traverse_of(grid_courses)?, adjustment_on_grid)?;
 
     let coordinates = |points: &[Point]| {
         points
@@ -264,6 +285,25 @@ mod tests {
         let last = output.drawn_line[output.drawn_line.len() - 1];
         assert!((last[0] - 800_000.0).abs() < 1e-6 && (last[1] - 200_000.0).abs() < 1e-6);
         assert!(output.misclosure.length > 0.003);
+    }
+
+    #[test]
+    fn a_least_squares_deed_is_the_same_in_metres_and_in_feet() {
+        let first_point = |crs: &str, metres_per_unit: f64| {
+            let mut input = deed_with_a_curve(crs, [0.0, 0.0]);
+            input["courses"][0]["distance"] = json!("451.78");
+            input["adjustment"] = json!({"leastSquares": {
+                "distance": {"constant": 0.5, "partsPerMillion": 5.0},
+                "directionSeconds": 60.0,
+            }});
+            let point = output(&input).points[1];
+            point.map(|coordinate| coordinate * metres_per_unit)
+        };
+        let in_metres = first_point("EPSG:26992", 1.0);
+        let in_feet = first_point("EPSG:26850", 1200.0 / 3937.0);
+        for (metres, feet) in in_metres.iter().zip(in_feet) {
+            assert!((metres - feet).abs() < 1e-6, "{metres} {feet}");
+        }
     }
 
     #[test]

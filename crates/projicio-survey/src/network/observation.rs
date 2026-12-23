@@ -226,16 +226,23 @@ impl Network {
         format!("{kind} {}", names.join("-"))
     }
 
+    pub(super) fn point_of(
+        &self,
+        points: &[Option<Point>],
+        station: usize,
+    ) -> Result<Point, Error> {
+        points[station].ok_or_else(|| Error::NoApproximateCoordinates {
+            station: self.stations[station].name.clone(),
+        })
+    }
+
     fn sight(&self, points: &[Option<Point>], from: usize, to: usize) -> Result<Sight, Error> {
-        let point_of = |station: usize| {
-            points[station].ok_or_else(|| Error::NoApproximateCoordinates {
-                station: self.stations[station].name.clone(),
-            })
-        };
         let (direction, distance) =
-            inverse(point_of(from)?, point_of(to)?).map_err(|_| Error::StationsAtOnePoint {
-                first: self.stations[from].name.clone(),
-                second: self.stations[to].name.clone(),
+            inverse(self.point_of(points, from)?, self.point_of(points, to)?).map_err(|_| {
+                Error::StationsAtOnePoint {
+                    first: self.stations[from].name.clone(),
+                    second: self.stations[to].name.clone(),
+                }
             })?;
         Ok(Sight {
             from,

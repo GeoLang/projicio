@@ -1,10 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::datum::datum_defects;
+use super::datum::{DatumPart, datum_defects};
+use super::ground::{GroundHeights, MeasurementSurface};
 use super::normal_equations::{CofactorRoot, Unsolvable, WeightedEquation, solved};
 use super::observation::{
     CoordinateConstraint, Measurement, Network, NetworkState, Parameter, StationCoordinate, Term,
-    Weight,
+    Weight, wrapped_to_half_turn,
 };
 use super::statistics::{
     ErrorEllipse, GlobalTest, GlobalTestResult, LARGEST_STANDARDIZED_RESIDUAL, PositionCovariance,
@@ -60,6 +61,7 @@ pub enum ObservationCheck {
 pub struct AdjustedObservation {
     pub quantity: ObservedQuantity,
     pub observed: f64,
+    pub grid_correction: Option<f64>,
     pub residual: f64,
     pub standard_error: Option<f64>,
     pub redundancy: Option<f64>,
@@ -68,7 +70,7 @@ pub struct AdjustedObservation {
 
 impl AdjustedObservation {
     pub fn adjusted(&self) -> f64 {
-        self.observed + self.residual
+        self.observed + self.grid_correction.unwrap_or(0.0) + self.residual
     }
 
     pub fn standardized_residual(&self) -> Option<f64> {
@@ -101,6 +103,7 @@ struct Equation {
     quantity: ObservedQuantity,
     weight: Weight,
     observed: f64,
+    grid_correction: Option<f64>,
     terms: Vec<Term>,
     observed_minus_computed: f64,
 }
@@ -114,8 +117,15 @@ const CONSTRAINT_ERROR_METRES: f64 = 0.001;
 const CONSTRAINT_ERROR_RADIANS: f64 = 1e-5;
 
 impl Network {
-    pub fn adjusted(&self, datum: Datum) -> Result<AdjustedNetwork, Error> {
+    pub fn adjusted(
+        &self,
+        datum: Datum,
+        surface: &MeasurementSurface,
+    ) -> Result<AdjustedNetwork, Error> {
         self.check_input()?;
+        if let MeasurementSurface::Ground(ground) = surface {
+            ground.check(self.metres_per_unit)?;
+        }
         let mut state = self.approximate_state()?;
         let weights = self.weights_with_centring(&state)?;
         let unknowns = self.unknowns();
@@ -132,8 +142,9 @@ impl Network {
         let mut iterations = 0;
         let (solution, inner_constraints) = loop {
             iterations += 1;
-            let equations = self.equations(&state, &weights)?;
-            let inner_constraints = self.inner_constraints(&equations, &unknowns, &state, datum)?;
+            let equations = self.equations(&state, &weights, surface)?;
+            let inner_constraints =
+                self.inner_constraints(&equations, &unknowns, &state, datum, surface)?;
             let solution = self.solved(&equations, &inner_constraints, &unknowns)?;
             let mut largest_shift: f64 = 0.0;
             for (parameter, unknown) in &unknowns {
@@ -155,7 +166,7 @@ impl Network {
             }
         };
 
-        let equations = self.equations(&state, &weights)?;
+        let equations = self.equations(&state, &weights, surface)?;
         let equation_count = equations
             .iter()
             .filter(|equation| equation.weight != Weight::Unweighted)
@@ -314,16 +325,29 @@ impl Network {
             .collect()
     }
 
-    fn equations(&self, state: &NetworkState, weights: &[Weight]) -> Result<Vec<Equation>, Error> {
+    fn equations(
+        &self,
+        state: &NetworkState,
+        weights: &[Weight],
+        surface: &MeasurementSurface,
+    ) -> Result<Vec<Equation>, Error> {
         let mut equations = Vec::with_capacity(self.observations.len());
         for (index, (observation, weight)) in self.observations.iter().zip(weights).enumerate() {
-            let linearized = self.linearized(&observation.measurement, state)?;
+            let measurement = &observation.measurement;
+            let linearized = self.linearized(measurement, state)?;
+            let grid_correction = self.grid_correction(surface, measurement, state)?;
+            let difference = linearized.observed_minus_computed + grid_correction.unwrap_or(0.0);
             equations.push(Equation {
                 quantity: ObservedQuantity::Observation(index),
                 weight: *weight,
-                observed: observation.measurement.observed(),
+                observed: measurement.observed(),
+                grid_correction,
                 terms: linearized.terms,
-                observed_minus_computed: linearized.observed_minus_computed,
+                observed_minus_computed: if measurement.is_angular() {
+                    wrapped_to_half_turn(difference)
+                } else {
+                    difference
+                },
             });
         }
         for (index, station) in self.stations.iter().enumerate() {
@@ -348,6 +372,7 @@ impl Network {
                     quantity,
                     weight: Weight::StandardError(standard_error),
                     observed: coordinate.value,
+                    grid_correction: None,
                     terms: vec![Term {
                         parameter,
                         derivative: 1.0,
@@ -366,6 +391,7 @@ impl Network {
         unknowns: &BTreeMap<Parameter, usize>,
         state: &NetworkState,
         datum: Datum,
+        surface: &MeasurementSurface,
     ) -> Result<Vec<WeightedEquation>, Error> {
         let rows: Vec<Vec<Term>> = equations
             .iter()
@@ -373,11 +399,20 @@ impl Network {
             .map(|equation| equation.terms.clone())
             .collect();
         let defects = datum_defects(&rows, unknowns, state);
+        let has_distances = self
+            .observations
+            .iter()
+            .any(|observation| matches!(observation.measurement, Measurement::Distance { .. }));
+        let reduces_with_station_heights = has_distances
+            && matches!(surface, MeasurementSurface::Ground(ground) if ground.heights == GroundHeights::Stations);
         for defect in &defects {
             let missing = defect.missing.clone();
             let stations = self.names(defect.stations.iter().copied());
             if datum == Datum::FromStations {
                 return Err(Error::IncompleteDatum { missing, stations });
+            }
+            if reduces_with_station_heights && missing.contains(&DatumPart::Height) {
+                return Err(Error::FreeHeights);
             }
             if !defect.is_whole_network {
                 return Err(Error::SeparateFreeNetwork { missing, stations });
@@ -597,6 +632,7 @@ fn adjusted_observation(
     let without_error = |check: ObservationCheck| AdjustedObservation {
         quantity: equation.quantity,
         observed: equation.observed,
+        grid_correction: equation.grid_correction,
         residual,
         standard_error: None,
         redundancy: None,

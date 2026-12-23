@@ -10,6 +10,9 @@ readme.workspace = true
 keywords = ["survey", "cogo", "traverse", "deed", "parcel"]
 categories = ["science::geo"]
 
+[features]
+registry = ["projicio-core/registry"]
+
 [dependencies]
 projicio-core.workspace = true
 serde_json = "1.0.150"

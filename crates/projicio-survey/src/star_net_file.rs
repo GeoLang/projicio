@@ -25,6 +25,12 @@ pub struct DistanceError {
     pub parts_per_million: f64,
 }
 
+impl DistanceError {
+    pub(crate) fn standard_error(&self, length: f64) -> f64 {
+        self.constant.hypot(self.parts_per_million * 1e-6 * length)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct InstrumentErrors {
     pub angle_radians: Option<f64>,
@@ -432,11 +438,9 @@ impl Reader {
             MeasuredField::Direction => instrument.direction_radians,
             MeasuredField::Azimuth => instrument.azimuth_radians,
             MeasuredField::Zenith => instrument.zenith_radians,
-            MeasuredField::Distance { length } => instrument.distance.map(|error| {
-                error
-                    .constant
-                    .hypot(error.parts_per_million * 1e-6 * length)
-            }),
+            MeasuredField::Distance { length } => instrument
+                .distance
+                .map(|error| error.standard_error(length)),
         }
     }
 
@@ -1007,7 +1011,9 @@ impl Reader {
         }
         // height differences are linear, so any approximate height gives the same result
         for observation in &self.network.observations {
-            if let Measurement::HeightDifference { from, to, .. } = observation.measurement {
+            if observation.weight != Weight::Unweighted
+                && let Measurement::HeightDifference { from, to, .. } = observation.measurement
+            {
                 for station in [from, to] {
                     self.network.stations[station]
                         .height

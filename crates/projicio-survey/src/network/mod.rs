@@ -1,10 +1,12 @@
 mod datum;
+mod ground;
 mod normal_equations;
 mod observation;
 mod solve;
 mod statistics;
 
 pub use datum::DatumPart;
+pub use ground::{AzimuthNorth, GroundHeights, GroundMeasurements, MeasurementSurface};
 pub use observation::{
     CentringErrors, CoordinateConstraint, Measurement, Network, Observation, Station,
     StationCoordinate, StationPosition, Weight,

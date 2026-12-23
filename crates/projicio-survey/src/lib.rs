@@ -11,6 +11,8 @@ mod legal_description;
 mod length_unit;
 mod line_factors;
 mod network;
+#[cfg(feature = "registry")]
+mod projected_crs;
 mod star_net_file;
 mod traverse;
 mod written_course;
@@ -32,16 +34,19 @@ pub use length_unit::LengthUnit;
 pub use line_factors::{GridPointFactors, Heights, LineFactors, ProjectedGrid, elevation_factor};
 pub use network::{
     AdjustedCoordinate, AdjustedNetwork, AdjustedObservation, AdjustedPosition, AdjustedStation,
-    CentringErrors, CoordinateConstraint, Datum, DatumPart, ErrorEllipse, GlobalTest,
-    GlobalTestResult, Measurement, Network, Observation, ObservationCheck, ObservedQuantity,
-    Station, StationCoordinate, StationPosition, Weight, chi_squared_quantile,
+    AzimuthNorth, CentringErrors, CoordinateConstraint, Datum, DatumPart, ErrorEllipse, GlobalTest,
+    GlobalTestResult, GroundHeights, GroundMeasurements, Measurement, MeasurementSurface, Network,
+    Observation, ObservationCheck, ObservedQuantity, Station, StationCoordinate, StationPosition,
+    Weight, chi_squared_quantile,
 };
+#[cfg(feature = "registry")]
+pub use projected_crs::projected_crs;
 pub use star_net_file::{
     DescribedObservation, DistanceError, InstrumentErrors, Sideshot, SideshotPoint,
     StarNetAdjustment, StarNetDimensions, StarNetFile, StarNetProject,
 };
 pub use traverse::{
-    AdjustmentRule, AngleTraverse, Course, DrawnLine, Misclosure, Point, Traverse,
+    AdjustmentRule, AngleTraverse, Course, CourseErrors, DrawnLine, Misclosure, Point, Traverse,
     directions_from_angles, inverse,
 };
 pub use written_course::{WrittenCourse, courses_between};

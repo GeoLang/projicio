@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 2026-12-23: `projicio adjust` and `adjustNetwork` take grid or ground measurements, and the choice
+  is required. Ground distances are reduced by the grid scale and elevation factor of their line, and
+  angles, directions and geodetic azimuths by the arc-to-chord correction.
+- 2026-12-23: `ProjectedGrid::arc_to_chord_radians` returns the t - T correction of a line on any
+  conformal projection.
+- 2026-12-23: `projicio traverse --adjust least-squares`, `compute_traverse` and
+  `AdjustmentRule::LeastSquares` adjust a traverse by least squares from standard errors for distances
+  and directions.
 - 2026-12-23: `projicio adjust` adjusts a survey network by least squares from a STAR\*NET data file,
   with the chi-squared test, error ellipses, redundancy numbers and a flag on suspect measurements.
   projicio-wasm exports `adjustNetwork`, and `projicio-survey` has `Network` and `StarNetFile`.

@@ -1,8 +1,8 @@
 use projicio_survey::{
     AdjustedNetwork, AdjustedPosition, CentringErrors, CoordinateConstraint, Datum, DatumPart,
-    Direction, Error, GlobalTestResult, Measurement, Network, Observation, ObservationCheck,
-    ObservedQuantity, Station, StationCoordinate, StationPosition, Weight, chi_squared_quantile,
-    parse_angle,
+    Direction, Error, GlobalTestResult, Measurement, MeasurementSurface, Network, Observation,
+    ObservationCheck, ObservedQuantity, Station, StationCoordinate, StationPosition, Weight,
+    chi_squared_quantile, parse_angle,
 };
 
 const FIXED: CoordinateConstraint = CoordinateConstraint::Fixed;
@@ -175,7 +175,9 @@ fn level_net(constraint_of_a: CoordinateConstraint) -> Network {
 
 #[test]
 fn a_level_net_has_the_heights_gama_gives_mikhails_example_7_4() {
-    let adjusted = level_net(FIXED).adjusted(Datum::FromStations).unwrap();
+    let adjusted = level_net(FIXED)
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
+        .unwrap();
     for (station, (name, expected)) in adjusted.stations[1..].iter().zip(LEVEL_HEIGHTS) {
         assert_eq!(station.name, name);
         assert_near(station.height.unwrap().value, expected, 6e-5);
@@ -214,7 +216,10 @@ fn traverse() -> Builder {
 
 #[test]
 fn a_traverse_fails_the_global_test_as_ghilanis_example_16_1_does() {
-    let adjusted = traverse().network.adjusted(Datum::FromStations).unwrap();
+    let adjusted = traverse()
+        .network
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
+        .unwrap();
     assert_position(&adjusted, "U", 1173.0886, 1099.9872);
     assert_eq!(adjusted.degrees_of_freedom, 3);
     let test = adjusted.global_test.unwrap();
@@ -316,7 +321,7 @@ fn assert_is_ghilanis_example_16_2(adjusted: &AdjustedNetwork) {
 fn a_network_has_the_coordinates_gama_gives_ghilanis_example_16_2() {
     let adjusted = oriented_quadrilateral(NEARLY_FIXED)
         .network
-        .adjusted(Datum::FromStations)
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
         .unwrap();
     assert_is_ghilanis_example_16_2(&adjusted);
     assert_eq!(adjusted.observations[17].check, ObservationCheck::Unchecked);
@@ -331,7 +336,7 @@ fn a_network_has_the_coordinates_gama_gives_ghilanis_example_16_2() {
 fn a_fixed_azimuth_is_met_exactly() {
     let adjusted = oriented_quadrilateral(Weight::Fixed)
         .network
-        .adjusted(Datum::FromStations)
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
         .unwrap();
     assert_is_ghilanis_example_16_2(&adjusted);
     let azimuth = adjusted.observations[17];
@@ -343,7 +348,7 @@ fn a_fixed_azimuth_is_met_exactly() {
 fn a_distance_half_a_metre_too_long_is_the_most_suspect() {
     let clean = oriented_quadrilateral(NEARLY_FIXED)
         .network
-        .adjusted(Datum::FromStations)
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
         .unwrap();
     for wrong in 0..6 {
         let mut network = oriented_quadrilateral(NEARLY_FIXED).network;
@@ -352,7 +357,9 @@ fn a_distance_half_a_metre_too_long_is_the_most_suspect() {
             panic!("the first six observations are distances");
         };
         *length += 0.5;
-        let adjusted = network.adjusted(Datum::FromStations).unwrap();
+        let adjusted = network
+            .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
+            .unwrap();
         let most_suspect = adjusted
             .observations
             .iter()
@@ -378,14 +385,20 @@ fn a_distance_half_a_metre_too_long_is_the_most_suspect() {
 #[test]
 fn an_unweighted_blunder_leaves_the_coordinates_alone() {
     let mut builder = oriented_quadrilateral(NEARLY_FIXED);
-    let without = builder.network.adjusted(Datum::FromStations).unwrap();
+    let without = builder
+        .network
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
+        .unwrap();
     let measurement = Measurement::Distance {
         from: 0,
         to: 1,
         length: 1650.0,
     };
     builder.observe(measurement, Weight::Unweighted);
-    let with = builder.network.adjusted(Datum::FromStations).unwrap();
+    let with = builder
+        .network
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
+        .unwrap();
     assert_eq!(with.stations, without.stations);
     assert_eq!(with.degrees_of_freedom, 12);
     let blunder = with.observations[18];
@@ -394,7 +407,7 @@ fn an_unweighted_blunder_leaves_the_coordinates_alone() {
 }
 
 fn missing_datum(network: &Network) -> (Vec<DatumPart>, Vec<String>) {
-    match network.adjusted(Datum::FromStations) {
+    match network.adjusted(Datum::FromStations, &MeasurementSurface::Grid) {
         Err(Error::IncompleteDatum { missing, stations }) => (missing, stations),
         other => panic!("{other:?}"),
     }
@@ -406,7 +419,9 @@ fn a_network_with_no_fixed_station_or_azimuth_needs_a_free_adjustment() {
     let (missing, stations) = missing_datum(&network);
     assert_eq!(missing, [DatumPart::Position, DatumPart::Orientation]);
     assert_eq!(stations, ["Q", "R", "S", "T"]);
-    let message = network.adjusted(Datum::FromStations).unwrap_err();
+    let message = network
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
+        .unwrap_err();
     assert!(
         message
             .to_string()
@@ -414,10 +429,12 @@ fn a_network_with_no_fixed_station_or_azimuth_needs_a_free_adjustment() {
         "{message}"
     );
 
-    let free = network.adjusted(Datum::InnerConstraints).unwrap();
+    let free = network
+        .adjusted(Datum::InnerConstraints, &MeasurementSurface::Grid)
+        .unwrap();
     let fixed = oriented_quadrilateral(Weight::Fixed)
         .network
-        .adjusted(Datum::FromStations)
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
         .unwrap();
     // the datum moves the coordinates and never the residuals
     assert_eq!(free.inner_constraints, 3);
@@ -511,7 +528,10 @@ fn a_free_distance_network_has_the_coordinates_gama_gives_hoepkes_example() {
         // gama's file has 1 mm for every distance
         builder.distance(from, to, length, 1.0);
     }
-    let adjusted = builder.network.adjusted(Datum::InnerConstraints).unwrap();
+    let adjusted = builder
+        .network
+        .adjusted(Datum::InnerConstraints, &MeasurementSurface::Grid)
+        .unwrap();
     for (name, _, _, easting, northing) in stations {
         assert_position(&adjusted, name, easting, northing);
     }
@@ -541,7 +561,10 @@ fn direction_sets_have_the_coordinates_gama_gives_bennings_example_8_3() {
     ] {
         builder.distance(from, to, length, 10.0);
     }
-    let adjusted = builder.network.adjusted(Datum::FromStations).unwrap();
+    let adjusted = builder
+        .network
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
+        .unwrap();
     assert_position(&adjusted, "3", -0.0100855, -0.0231397);
     assert_position(&adjusted, "4", 999.9904101, 0.0163266);
     assert_eq!(adjusted.degrees_of_freedom, 5);
@@ -601,7 +624,9 @@ fn a_part_of_the_network_with_no_tie_is_named() {
     assert_eq!(missing, [DatumPart::Orientation]);
     assert_eq!(stations, ["V"]);
     for network in [builder.network, hinged.network] {
-        let error = network.adjusted(Datum::InnerConstraints).unwrap_err();
+        let error = network
+            .adjusted(Datum::InnerConstraints, &MeasurementSurface::Grid)
+            .unwrap_err();
         assert!(
             matches!(error, Error::SeparateFreeNetwork { .. }),
             "{error}"
@@ -616,7 +641,7 @@ fn a_station_with_too_few_measurements_is_named() {
     builder.distance("S", "V", 768.0, 5.0);
     for datum in [Datum::FromStations, Datum::InnerConstraints] {
         assert_eq!(
-            builder.network.adjusted(datum),
+            builder.network.adjusted(datum, &MeasurementSurface::Grid),
             Err(Error::Undetermined {
                 stations: vec!["V".to_string()]
             })
@@ -629,7 +654,9 @@ fn a_second_fixed_measurement_of_one_quantity_raises() {
     let mut builder = oriented_quadrilateral(Weight::Fixed);
     builder.azimuth("R", "Q", "180-6-30", Weight::Fixed);
     assert_eq!(
-        builder.network.adjusted(Datum::FromStations),
+        builder
+            .network
+            .adjusted(Datum::FromStations, &MeasurementSurface::Grid),
         Err(Error::NothingLeftToFix {
             measurement: "azimuth R-Q".to_string()
         })
@@ -646,7 +673,10 @@ fn a_weighted_station_moves_and_is_checked() {
     };
     builder.benchmark("B", 9.99, weighted);
     builder.rise("A", "B", 10.0, 0.004);
-    let adjusted = builder.network.adjusted(Datum::FromStations).unwrap();
+    let adjusted = builder
+        .network
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
+        .unwrap();
     // the weighted mean, with weights 1/9 and 1/16
     let height = adjusted.stations[1].height.unwrap();
     assert_near(height.value, 9.99 + 0.01 * 9.0 / 25.0, 1e-12);
@@ -674,7 +704,10 @@ fn centring_errors_widen_short_sights() {
     for observation in &mut builder.network.observations {
         observation.centring = centring;
     }
-    let adjusted = builder.network.adjusted(Datum::FromStations).unwrap();
+    let adjusted = builder
+        .network
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
+        .unwrap();
     let error = |index: usize| adjusted.observations[index].standard_error.unwrap();
     assert_near(error(0), f64::sqrt(0.005_f64.powi(2) * 2.0), 1e-15);
     // STAR*NET V10 manual, appendix B.5: d3 / (d1 d2) times I and sqrt(d1^2 + d2^2) / (d1 d2) times T
@@ -689,7 +722,10 @@ fn measurements_without_redundancy_are_unchecked() {
     builder.point("B", 10.0, 90.0, FREE);
     builder.distance("A", "B", 100.0, 5.0);
     builder.azimuth("A", "B", "0-0-0", Weight::StandardError(ARC_SECOND));
-    let adjusted = builder.network.adjusted(Datum::FromStations).unwrap();
+    let adjusted = builder
+        .network
+        .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
+        .unwrap();
     assert_position(&adjusted, "B", 0.0, 100.0);
     assert_eq!(adjusted.degrees_of_freedom, 0);
     assert_eq!(adjusted.global_test, None);
@@ -704,7 +740,7 @@ fn faulty_input_raises() {
         let mut network = traverse().network;
         change(&mut network);
         network
-            .adjusted(Datum::FromStations)
+            .adjusted(Datum::FromStations, &MeasurementSurface::Grid)
             .unwrap_err()
             .to_string()
     };

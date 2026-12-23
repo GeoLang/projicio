@@ -48,7 +48,7 @@ enum Commands {
     Traverse(TraverseArguments),
     #[command(
         about = "Adjust a survey network by least squares, from a STAR*NET data file",
-        long_about = "Adjust a survey network by least squares, from a STAR*NET data file. Prints sigma zero with its 95% chi-squared interval, each station with its standard errors and error ellipse, and each measurement with its residual. A residual over 3.29 of its standard deviations is marked SUSPECT. Distances and angles are taken as grid values. Each measured station needs a C line with approximate coordinates"
+        long_about = "Adjust a survey network by least squares, from a STAR*NET data file. Prints sigma zero with its 95% chi-squared interval, each station with its standard errors and error ellipse, and each measurement with its residual. A residual over 3.29 of its standard deviations is marked SUSPECT. --measurements is grid when distances and angles are reduced already, and ground when they are as measured. Each measured station needs a C line with approximate coordinates"
     )]
     Adjust(adjust::AdjustArguments),
 }
@@ -67,12 +67,45 @@ struct TraverseArguments {
         help = "Spread the misclosure over the courses, and print the points and area after it"
     )]
     adjust: Option<AdjustmentRule>,
+    #[arg(long, value_parser = adjust::error_size, required_if_eq("adjust", "least-squares"), help = "Standard error of a course's distance, for least squares")]
+    distance_error: Option<f64>,
+    #[arg(long, value_parser = adjust::error_size, requires = "distance_error", default_value_t = 0.0, help = "Parts per million of the distance, added to --distance-error as the root of the sum of squares")]
+    distance_ppm: f64,
+    #[arg(long, value_parser = adjust::error_size, required_if_eq("adjust", "least-squares"), help = "Standard error of a course's direction in seconds, for least squares")]
+    direction_error: Option<f64>,
+}
+
+impl TraverseArguments {
+    fn adjustment_rule(&self) -> Result<Option<projicio_survey::AdjustmentRule>, String> {
+        let rule = match (self.adjust, self.distance_error, self.direction_error) {
+            (None, None, None) => return Ok(None),
+            (Some(AdjustmentRule::Compass), None, None) => projicio_survey::AdjustmentRule::Compass,
+            (Some(AdjustmentRule::Transit), None, None) => projicio_survey::AdjustmentRule::Transit,
+            (Some(AdjustmentRule::LeastSquares), Some(constant), Some(direction_seconds)) => {
+                projicio_survey::AdjustmentRule::LeastSquares(projicio_survey::CourseErrors {
+                    distance: projicio_survey::DistanceError {
+                        constant,
+                        parts_per_million: self.distance_ppm,
+                    },
+                    direction_radians: direction_seconds * adjust::SECOND_RADIANS,
+                })
+            }
+            _ => {
+                return Err(
+                    "--distance-error and --direction-error are for --adjust least-squares, which needs both"
+                        .to_string(),
+                );
+            }
+        };
+        Ok(Some(rule))
+    }
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
 enum AdjustmentRule {
     Compass,
     Transit,
+    LeastSquares,
 }
 
 #[derive(clap::Args)]
@@ -324,21 +357,14 @@ fn transform_bounds(arguments: BoundsArguments, options: projicio_core::CrsToCrs
 fn traverse_report(
     text: &str,
     unit: projicio_survey::LengthUnit,
-    adjust: Option<AdjustmentRule>,
+    adjust: Option<projicio_survey::AdjustmentRule>,
 ) -> Result<String, projicio_survey::Error> {
     let file = projicio_survey::EsriTraverseFile::parse(text)?;
     let end = file
         .end
         .ok_or(projicio_survey::Error::MissingTraverseFileLine { code: "EP" })?;
     let entered = projicio_survey::Traverse::new(file.start, file.courses, end)?;
-    let adjusted = adjust
-        .map(|rule| {
-            entered.adjusted(match rule {
-                AdjustmentRule::Compass => projicio_survey::AdjustmentRule::Compass,
-                AdjustmentRule::Transit => projicio_survey::AdjustmentRule::Transit,
-            })
-        })
-        .transpose()?;
+    let adjusted = adjust.map(|rule| entered.adjusted(rule)).transpose()?;
     let shown = adjusted.as_ref().unwrap_or(&entered);
 
     let mut lines: Vec<String> = shown
@@ -433,7 +459,10 @@ fn main() {
         Commands::Traverse(arguments) => {
             let text = std::fs::read_to_string(&arguments.file)
                 .unwrap_or_else(|error| fail(format!("{}: {error}", arguments.file.display())));
-            match traverse_report(&text, arguments.unit, arguments.adjust) {
+            let rule = arguments
+                .adjustment_rule()
+                .unwrap_or_else(|error| fail(error));
+            match traverse_report(&text, arguments.unit, rule) {
                 Ok(report) => println!("{report}"),
                 Err(error) => fail(error),
             }
@@ -577,8 +606,12 @@ DD N70-20-2E 447.26
         assert_eq!(lines[10], "perimeter 4149.8927");
         assert!(lines[11].contains(" 17.6419 acres"), "{report}");
 
-        let adjusted =
-            traverse_report(DEED_WITH_A_CURVE, foot, Some(AdjustmentRule::Compass)).unwrap();
+        let adjusted = traverse_report(
+            DEED_WITH_A_CURVE,
+            foot,
+            Some(projicio_survey::AdjustmentRule::Compass),
+        )
+        .unwrap();
         let lines: Vec<&str> = adjusted.lines().collect();
         assert_eq!(lines[7], "point 8 1000.0000 2000.0000");
         assert!(lines[8].contains("length 0.0036"), "{adjusted}");
@@ -608,5 +641,35 @@ DD N70-20-2E 447.26
             report,
             Err(projicio_survey::Error::MissingTraverseFileLine { code: "EP" })
         );
+    }
+
+    #[derive(Parser)]
+    struct TestCli {
+        #[command(flatten)]
+        arguments: TraverseArguments,
+    }
+
+    fn adjustment_rule(options: &str) -> Result<Option<projicio_survey::AdjustmentRule>, String> {
+        let words = ["traverse", "deed.txt", "--unit", "us-survey-foot"]
+            .into_iter()
+            .chain(options.split_whitespace());
+        TestCli::try_parse_from(words)
+            .map_err(|error| error.to_string())?
+            .arguments
+            .adjustment_rule()
+    }
+
+    #[test]
+    fn a_least_squares_traverse_needs_its_standard_errors() {
+        let rule =
+            adjustment_rule("--adjust least-squares --distance-error 0.02 --direction-error 10")
+                .unwrap();
+        let foot = projicio_survey::LengthUnit::UsSurveyFoot;
+        let report = traverse_report(DEED_WITH_A_CURVE, foot, rule).unwrap();
+        assert!(report.contains("point 8 1000.0000 2000.0000"), "{report}");
+        let missing = adjustment_rule("--adjust least-squares --distance-error 0.02").unwrap_err();
+        assert!(missing.contains("--direction-error"), "{missing}");
+        let unused = adjustment_rule("--adjust compass --distance-error 0.02").unwrap_err();
+        assert!(unused.contains("least-squares"), "{unused}");
     }
 }

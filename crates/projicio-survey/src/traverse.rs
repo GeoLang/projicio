@@ -1,6 +1,10 @@
 use std::f64::consts::PI;
 
-use crate::{Curve, Direction, Error, Turn};
+use crate::{
+    CentringErrors, CoordinateConstraint, Curve, Datum, Direction, DistanceError, Error,
+    Measurement, MeasurementSurface, Network, Observation, Station, StationCoordinate,
+    StationPosition, Turn, Weight,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Point {
@@ -80,10 +84,32 @@ pub struct DrawnLine {
     pub course_ends: Vec<usize>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CourseErrors {
+    pub distance: DistanceError,
+    pub direction_radians: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AdjustmentRule {
     Compass,
     Transit,
+    LeastSquares(CourseErrors),
+}
+
+impl AdjustmentRule {
+    pub fn scaled(self, factor: f64) -> Self {
+        match self {
+            Self::Compass | Self::Transit => self,
+            Self::LeastSquares(errors) => Self::LeastSquares(CourseErrors {
+                distance: DistanceError {
+                    constant: errors.distance.constant * factor,
+                    ..errors.distance
+                },
+                ..errors
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -141,6 +167,11 @@ impl Leg {
     fn latitude(&self) -> f64 {
         self.chord_length * self.chord_direction.azimuth_radians().cos()
     }
+}
+
+struct CorrectionShares {
+    departure: f64,
+    latitude: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -255,35 +286,159 @@ impl Traverse {
         (misclosure > 0.0).then(|| self.perimeter() / misclosure)
     }
 
-    pub fn adjusted(&self, rule: AdjustmentRule) -> Result<Self, Error> {
+    fn least_squares_chords(&self, errors: CourseErrors) -> Result<Vec<Point>, Error> {
+        let course_count = self.legs.len();
+        if course_count == 1 {
+            return Err(Error::Course {
+                course: 1,
+                reason: "a single course has no point to adjust".to_string(),
+            });
+        }
+        let station = |index: usize, point: Point, constraint: CoordinateConstraint| Station {
+            name: (index + 1).to_string(),
+            position: Some(StationPosition {
+                easting: StationCoordinate {
+                    value: point.easting,
+                    constraint,
+                },
+                northing: StationCoordinate {
+                    value: point.northing,
+                    constraint,
+                },
+            }),
+            height: None,
+        };
+        let mut stations = vec![station(0, self.points[0], CoordinateConstraint::Fixed)];
+        stations.extend(
+            (1..course_count)
+                .map(|index| station(index, self.points[index], CoordinateConstraint::Free)),
+        );
+        let end = if self.is_loop() {
+            0
+        } else {
+            stations.push(station(course_count, self.end, CoordinateConstraint::Fixed));
+            course_count
+        };
+        let observations = self
+            .legs
+            .iter()
+            .enumerate()
+            .flat_map(|(from, leg)| {
+                let to = if from + 1 == course_count {
+                    end
+                } else {
+                    from + 1
+                };
+                let length = leg.chord_length;
+                [
+                    (
+                        Measurement::Distance { from, to, length },
+                        errors.distance.standard_error(length),
+                    ),
+                    (
+                        Measurement::Azimuth {
+                            from,
+                            to,
+                            azimuth: leg.chord_direction,
+                        },
+                        errors.direction_radians,
+                    ),
+                ]
+            })
+            .map(|(measurement, standard_error)| Observation {
+                measurement,
+                weight: Weight::StandardError(standard_error),
+                centring: CentringErrors::default(),
+            })
+            .collect();
+        let network = Network {
+            metres_per_unit: 1.0,
+            stations,
+            direction_set_stations: Vec::new(),
+            observations,
+        };
+        let adjusted = network.adjusted(Datum::FromStations, &MeasurementSurface::Grid)?;
+        let mut points: Vec<Point> = adjusted
+            .stations
+            .iter()
+            .filter_map(|station| station.position)
+            .map(|position| Point {
+                easting: position.easting.value,
+                northing: position.northing.value,
+            })
+            .collect();
+        if self.is_loop() {
+            points.push(points[0]);
+        }
+        Ok(points
+            .windows(2)
+            .map(|ends| Point {
+                easting: ends[1].easting - ends[0].easting,
+                northing: ends[1].northing - ends[0].northing,
+            })
+            .collect())
+    }
+
+    fn chords_less_misclosure(&self, shares: impl Fn(&Leg) -> CorrectionShares) -> Vec<Point> {
+        let misclosure = self.misclosure();
+        self.legs
+            .iter()
+            .map(|leg| {
+                let CorrectionShares {
+                    departure,
+                    latitude,
+                } = shares(leg);
+                Point {
+                    easting: leg.departure() - misclosure.easting * departure,
+                    northing: leg.latitude() - misclosure.northing * latitude,
+                }
+            })
+            .collect()
+    }
+
+    fn compass_rule_chords(&self) -> Vec<Point> {
+        let perimeter = self.perimeter();
+        self.chords_less_misclosure(|leg| {
+            let share = leg.length() / perimeter;
+            CorrectionShares {
+                departure: share,
+                latitude: share,
+            }
+        })
+    }
+
+    fn transit_rule_chords(&self) -> Result<Vec<Point>, Error> {
         let misclosure = self.misclosure();
         let total = |size: fn(&Leg) -> f64| self.legs.iter().map(size).sum::<f64>();
         let departure_sizes = total(|leg| leg.departure().abs());
         let latitude_sizes = total(|leg| leg.latitude().abs());
-        let perimeter = self.perimeter();
-        if rule == AdjustmentRule::Transit {
-            for (axis, sizes, misclosure) in [
-                ("easting", departure_sizes, misclosure.easting),
-                ("northing", latitude_sizes, misclosure.northing),
-            ] {
-                if sizes == 0.0 && misclosure != 0.0 {
-                    return Err(Error::NothingToCorrect { axis, misclosure });
-                }
+        for (axis, sizes, misclosure) in [
+            ("easting", departure_sizes, misclosure.easting),
+            ("northing", latitude_sizes, misclosure.northing),
+        ] {
+            if sizes == 0.0 && misclosure != 0.0 {
+                return Err(Error::NothingToCorrect { axis, misclosure });
             }
         }
         let share = |size: f64, sizes: f64| if size == 0.0 { 0.0 } else { size / sizes };
+        Ok(self.chords_less_misclosure(|leg| CorrectionShares {
+            departure: share(leg.departure().abs(), departure_sizes),
+            latitude: share(leg.latitude().abs(), latitude_sizes),
+        }))
+    }
+
+    pub fn adjusted(&self, rule: AdjustmentRule) -> Result<Self, Error> {
+        let chords = match rule {
+            AdjustmentRule::Compass => self.compass_rule_chords(),
+            AdjustmentRule::Transit => self.transit_rule_chords()?,
+            AdjustmentRule::LeastSquares(errors) => self.least_squares_chords(errors)?,
+        };
         let courses = self
             .legs
             .iter()
+            .zip(chords)
             .enumerate()
-            .map(|(index, leg)| {
-                let (departure_share, latitude_share) = match rule {
-                    AdjustmentRule::Compass => (leg.length() / perimeter, leg.length() / perimeter),
-                    AdjustmentRule::Transit => (
-                        share(leg.departure().abs(), departure_sizes),
-                        share(leg.latitude().abs(), latitude_sizes),
-                    ),
-                };
+            .map(|(index, (leg, chord))| {
                 let in_course = |error: Error| Error::Course {
                     course: index + 1,
                     reason: error.to_string(),
@@ -292,11 +447,7 @@ impl Traverse {
                     easting: 0.0,
                     northing: 0.0,
                 };
-                let corrected = Point {
-                    easting: leg.departure() - misclosure.easting * departure_share,
-                    northing: leg.latitude() - misclosure.northing * latitude_share,
-                };
-                let (direction, distance) = inverse(origin, corrected).map_err(in_course)?;
+                let (direction, distance) = inverse(origin, chord).map_err(in_course)?;
                 Ok(match leg.curve {
                     None => Course::Line {
                         direction,

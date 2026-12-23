@@ -1,7 +1,7 @@
 use projicio_core::iso19111::Crs;
 use projicio_core::{Coord3d, Transform};
 
-use crate::{Error, Point};
+use crate::{Error, Point, inverse};
 
 const LONGEST_LINE_WITHOUT_A_MIDPOINT_METRES: f64 = 5000.0;
 // Transform::jacobian differences two converted points, which is good to about 1e-10
@@ -37,6 +37,8 @@ pub struct GridPointFactors {
     pub gaussian_mean_radius_metres: f64,
 }
 
+const SCALE_GRADIENT_STEP_METRES: f64 = 1000.0;
+
 pub struct ProjectedGrid {
     to_geographic: Transform,
     metres_per_grid_unit: f64,
@@ -64,6 +66,14 @@ impl ProjectedGrid {
             eccentricity_squared: 1.0 - (semi_minor_metres / semi_major_metres).powi(2),
             to_geographic,
         })
+    }
+
+    pub fn crs_name(&self) -> &str {
+        self.to_geographic.source_crs().name()
+    }
+
+    pub fn metres_per_grid_unit(&self) -> f64 {
+        self.metres_per_grid_unit
     }
 
     pub fn factors_at(&self, point: Point) -> Result<GridPointFactors, Error> {
@@ -151,5 +161,27 @@ impl ProjectedGrid {
             ),
             convergence_radians: mean(|factors| factors.convergence_radians),
         })
+    }
+
+    pub fn arc_to_chord_radians(&self, from: Point, to: Point) -> Result<f64, Error> {
+        // NOAA Manual NOS NGS 5 has t = geodetic azimuth - convergence + (t - T), and this is t - T
+        let (direction, length) = inverse(from, to)?;
+        let (east, north) = direction.azimuth_radians().sin_cos();
+        let step = SCALE_GRADIENT_STEP_METRES / self.metres_per_grid_unit;
+        let relative_scale_change_to_the_right = |along: f64| {
+            let scale_at = |right: f64| {
+                let point = Point {
+                    easting: from.easting + along * east + right * north,
+                    northing: from.northing + along * north - right * east,
+                };
+                Ok::<f64, Error>(self.factors_at(point)?.grid_scale)
+            };
+            let (right, left) = (scale_at(step)?, scale_at(-step)?);
+            Ok::<f64, Error>((right - left) / (step * (right + left)))
+        };
+        let at_start = relative_scale_change_to_the_right(0.0)?;
+        let at_middle = relative_scale_change_to_the_right(length / 2.0)?;
+        // geodesics curve towards the lower scale, and Simpson's rule averages that curve weighted by the distance left
+        Ok(-length * (at_start + 2.0 * at_middle) / 6.0)
     }
 }

@@ -33,7 +33,8 @@ struct CornersInput {
 }
 
 fn deed_units_per_crs_unit(crs: &str, unit: &str) -> Result<f64, String> {
-    Ok(metres_per_unit(&projected_crs(crs)?) / length_unit(unit)?.metres())
+    let crs = projected_crs(crs).map_err(|error| error.to_string())?;
+    Ok(metres_per_unit(&crs) / length_unit(unit)?.metres())
 }
 
 fn texts(

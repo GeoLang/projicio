@@ -1,11 +1,8 @@
-use projicio_core::Transform;
-use projicio_core::iso19111::Crs;
-use projicio_core::iso19111::coordinate_system::AxisDirection;
 use projicio_core::iso19111::crs::ProjectedCrs;
 use projicio_survey::{
     AngleNotation, AzimuthReference, Course, Curve, CurveElements, DegreeOfCurve, Direction,
     DirectionNotation, Heights, LengthUnit, LineFactors, Point, ProjectedGrid, Turn, WrittenCourse,
-    WrittenValue, angle_text, parse_angle,
+    WrittenValue, angle_text, parse_angle, projected_crs,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -80,7 +77,7 @@ const LARGEST_PROJECT_FACTOR_DIFFERENCE: f64 = 0.01;
 impl Settings {
     fn new(input: SettingsInput) -> Result<Self, String> {
         let unit = length_unit(&input.unit)?;
-        let crs = projected_crs(&input.crs)?;
+        let crs = projected_crs(&input.crs).map_err(|error| error.to_string())?;
         let angle = if input.packed_angles {
             AngleNotation::PackedDegreesMinutesSeconds
         } else {
@@ -103,10 +100,7 @@ impl Settings {
                 unit,
             }) => {
                 let metres = length_unit(&unit)?.metres();
-                let geographic = Crs::from((*crs.base_crs).clone()).to_projjson();
-                let to_geographic =
-                    Transform::new(&input.crs, &geographic).map_err(|error| error.to_string())?;
-                let grid = ProjectedGrid::new(to_geographic).map_err(|error| error.to_string())?;
+                let grid = ProjectedGrid::of_crs(&input.crs).map_err(|error| error.to_string())?;
                 GroundToGrid::Heights {
                     grid: Box::new(grid),
                     heights: Heights {
@@ -310,25 +304,6 @@ impl CurveElementsText {
             tangent: length(elements.tangent_length),
         }
     }
-}
-
-fn projected_crs(crs_text: &str) -> Result<ProjectedCrs, String> {
-    let crs = Crs::from_user_input(crs_text).map_err(|error| error.to_string())?;
-    let Crs::Projected(projected) = crs else {
-        return Err(format!("{} is not a projected CRS", crs.name()));
-    };
-    let axes = &projected.coordinate_system.axes;
-    let directions: Vec<AxisDirection> = axes.iter().map(|axis| axis.direction).collect();
-    let points_east_and_north = directions.len() == 2
-        && directions.contains(&AxisDirection::East)
-        && directions.contains(&AxisDirection::North);
-    if !points_east_and_north {
-        return Err(format!(
-            "the axes of {} do not point east and north",
-            projected.name
-        ));
-    }
-    Ok(projected)
 }
 
 fn curve_from(

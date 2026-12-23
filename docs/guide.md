@@ -326,8 +326,10 @@ area 768480.42 square units, 17.6419 acres, 71394.45 square metres
 
 `--unit` is required, since the file does not name one: `metre`, `foot`, `us-survey-foot`,
 `chain`, `rod` or `vara=<metres>`. `--adjust compass` or `--adjust transit` spreads the
-misclosure over the courses. A curve is adjusted by its chord and keeps its radius. A file with an
-`AD` line raises, because Esri does not document which line its angle is turned from.
+misclosure over the courses. `--adjust least-squares` weights each course by
+`--distance-error`, with `--distance-ppm`, in the unit of the file, and `--direction-error` in
+seconds. A curve is adjusted by its chord and keeps its radius. A file with an `AD` line raises,
+because Esri does not document which line its angle is turned from.
 
 A boundary that crosses itself or runs back along itself has no area. The area line names the
 first two sides that do, such as `area none, course 2 and course 6 cross or overlap`. Curves are
@@ -359,6 +361,7 @@ const input = {
   settings,
   start: [2624666, 656166],
   adjustment: "compass", // or "transit", left out for none
+  // or { leastSquares: { distance: { constant: 0.02, partsPerMillion: 5 }, directionSeconds: 10 } }
   courses: [
     { type: "line", direction: "S 0°16'00\" W", distance: "450.78" },
     { type: "tangentCurve", turn: "right", elements: { radius: "419.43", centralAngle: "42-57-00" } },
@@ -394,6 +397,14 @@ hundredths. `intersect_loci({ settings, first, second })` returns no, one or two
 The grid scale is the mean of both ends, with the middle in Simpson's rule on a line over 5 km. The
 elevation factor is R / (R + H + N), R being the Gaussian mean radius, H the height above the geoid
 and N the geoid height. The caller supplies N. A CRS that is not conformal raises.
+
+`arc_to_chord_radians(from, to)` returns the arc-to-chord correction t - T at `from`, with the sign
+of [NOAA Manual NOS NGS 5](https://geodesy.noaa.gov/library/pdfs/NOAA_Manual_NOS_NGS_0005.pdf):
+
+    grid azimuth = geodetic azimuth - convergence + (t - T)
+
+It is 0 along the central meridian of a transverse Mercator grid and -30 seconds on a line 50 km
+north from 45° N, 3° east of it.
 
 ### Legal descriptions
 
@@ -441,7 +452,7 @@ A R-Q-U 240-00-00
 A U-R-S 150-00-00
 A S-U-T 240-01-00
 
-$ projicio adjust traverse.dat --unit metre --dimensions 2 --angle-error 30
+$ projicio adjust traverse.dat --unit metre --dimensions 2 --measurements grid --angle-error 30
 degrees of freedom 3, iterations 3
 sigma zero 1.8187, above the 95% interval 0.268 to 1.765
 coordinate errors are scaled by sigma zero, 1.8187
@@ -472,7 +483,29 @@ refraction.
 **Approximate coordinates.** Each station with an angle, distance or azimuth needs a `C` line with
 approximate coordinates. They are not computed from the measurements. Heights need none.
 
-**Grid values.** Distances and angles are taken as grid values, so reduce ground distances first.
+**Grid or ground.** `--measurements grid` takes distances and angles that are on the grid already.
+`--measurements ground` takes them as measured and reduces them at each iteration:
+
+```console
+$ projicio adjust network.dat --unit metre --dimensions 2 --angle-error 1 --measurements ground \
+    --crs EPSG:26915 --height 1000 --geoid-height -30 --azimuths-from geodetic
+```
+
+- A horizontal distance is multiplied by the grid scale and the elevation factor of its line, as in
+  [Ground distances](#ground-distances). A direction gets its arc-to-chord correction, and an angle
+  the difference between those of its two sights.
+- `--crs` is the projected CRS of the coordinates, which must be in `--unit`.
+- `--height` is one height above the geoid for all lines. Without it, each line has the mean of its
+  stations' heights, from the file or the levelling. A line with no height raises with its station.
+- `--geoid-height` is the height of the geoid above the ellipsoid. It is 0 when the other heights
+  are above the ellipsoid. Both heights are in `--unit`.
+- `--azimuths-from` is `grid` or `geodetic`, and a file with a bearing or azimuth raises without it.
+  A geodetic azimuth is reduced by the convergence and the arc-to-chord correction, and a grid one is
+  not changed. An angle a traverse turns from a grid bearing gets no correction, since the bearing
+  has no station at its far end.
+
+The report has the grid correction of each measurement. Sideshots are reduced too. The deflection
+of the vertical is not corrected.
 
 **The datum.** A network where nothing fixes the position, orientation, scale or height raises and
 names what is missing and for which stations. `--free` adjusts it with inner constraints, which keep
@@ -497,6 +530,9 @@ const input = {
   unit: "metre",
   dimensions: 2, // or 3
   free: false,
+  measurements: { type: "grid" },
+  // or, with height left out to use the heights of the stations and azimuthsFrom when there are none
+  // { type: "ground", crs: "EPSG:26915", height: 1000, geoidHeight: -30, azimuthsFrom: "geodetic" }
   // each is left out when the file has its own standard errors
   defaultErrors: {
     angleSeconds: 5,
@@ -515,13 +551,16 @@ const { globalTest, errorScale, stations, observations, sideshots } =
 Each of `stations` has `easting`, `northing` and `height` with an `eastingStandardError` and so on,
 which is 0 for a fixed coordinate and null for one no measurement reaches, and `ellipse` and
 `ellipse95` with `semiMajor`, `semiMinor` and `majorAzimuth` in degrees. Each of `observations` has
-its `line` in the file, `observed`, `adjusted`, `residual`, `standardError`, `redundancy`,
+its `line` in the file, `observed`, `gridCorrection`, `adjusted`, `residual`, `standardError`, `redundancy`,
 `standardizedResidual` and a `status` of `accepted`, `suspect`, `unchecked`, `unweighted` or
-`fixed`. When `isAngle` is true the values are in degrees, and the residual and standard error in
-seconds. `residual` is adjusted minus observed.
+`fixed`. When `isAngle` is true the values are in degrees, and the grid correction, residual and
+standard error in seconds. `observed` is the value in the file. `adjusted` is on the grid, and is
+`observed` plus `gridCorrection` plus `residual`. `gridCorrection` is null for a value that is not
+reduced.
 
 In Rust, `Network` takes the stations and measurements without a file, and
-`Network::adjusted(datum)` returns the same results.
+`Network::adjusted(datum, &surface)` returns the same results. `MeasurementSurface` is `Grid` or
+`Ground`, with a `ProjectedGrid`.
 
 ## EPSG metadata
 

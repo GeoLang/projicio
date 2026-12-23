@@ -1,9 +1,9 @@
 use serde_json::{Map, Value, json};
 
-use super::StarNetFile;
+use super::{Sideshot, StarNetFile};
 use crate::{
-    AdjustedCoordinate, AdjustedNetwork, Datum, Error, ErrorEllipse, GlobalTestResult, Measurement,
-    ObservationCheck, ObservedQuantity, Point, inverse,
+    AdjustedCoordinate, AdjustedNetwork, Datum, Direction, Error, ErrorEllipse, GlobalTestResult,
+    Measurement, MeasurementSurface, ObservationCheck, ObservedQuantity, Point, inverse,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,9 +36,66 @@ fn ellipse_json(ellipse: &ErrorEllipse) -> Value {
     })
 }
 
+fn point_along(from: Point, direction: Direction, distance: f64) -> Point {
+    let (east, north) = direction.azimuth_radians().sin_cos();
+    Point {
+        easting: from.easting + distance * east,
+        northing: from.northing + distance * north,
+    }
+}
+
+struct SideshotStations {
+    at: Point,
+    backsight: Point,
+    height_at: Option<f64>,
+}
+
+// one reduction leaves up to 0.3 mm on a 10 km sideshot
+const SIDESHOT_REDUCTIONS: usize = 2;
+
+fn sideshot_point(
+    sideshot: &Sideshot,
+    stations: &SideshotStations,
+    surface: &MeasurementSurface,
+    metres_per_unit: f64,
+) -> Result<Point, Error> {
+    let SideshotStations {
+        at,
+        backsight,
+        height_at,
+    } = *stations;
+    let (to_backsight, _) = inverse(at, backsight)?;
+    let direction = to_backsight.turned_right(sideshot.clockwise_radians);
+    let mut point = point_along(at, direction, sideshot.distance);
+    let MeasurementSurface::Ground(ground) = surface else {
+        return Ok(point);
+    };
+    let height_there = height_at
+        .zip(sideshot.rise)
+        .map(|(height, rise)| height + rise);
+    let heights_metres =
+        [height_at, height_there].map(|height| height.map(|height| height * metres_per_unit));
+    let backsight_correction = ground.grid.arc_to_chord_radians(at, backsight)?;
+    for _ in 0..SIDESHOT_REDUCTIONS {
+        let factor = ground
+            .combined_factor(at, point, heights_metres)?
+            .ok_or_else(|| Error::NoHeightToReduceWith {
+                station: sideshot.name.clone(),
+            })?;
+        let correction = ground.grid.arc_to_chord_radians(at, point)? - backsight_correction;
+        point = point_along(
+            at,
+            direction.turned_right(correction),
+            sideshot.distance * factor,
+        );
+    }
+    Ok(point)
+}
+
 fn sideshot_points(
     file: &StarNetFile,
     network: &AdjustedNetwork,
+    surface: &MeasurementSurface,
 ) -> Result<Vec<SideshotPoint>, Error> {
     file.sideshots
         .iter()
@@ -57,31 +114,35 @@ fn sideshot_points(
                     })
                     .ok_or_else(|| in_line(format!("station {} has no coordinates", station.name)))
             };
-            let at = point_of(sideshot.at)?;
-            let (backsight, _) = inverse(at, point_of(sideshot.backsight)?)
+            let height_at = network.stations[sideshot.at]
+                .height
+                .map(|height| height.value);
+            let stations = SideshotStations {
+                at: point_of(sideshot.at)?,
+                backsight: point_of(sideshot.backsight)?,
+                height_at,
+            };
+            let point = sideshot_point(sideshot, &stations, surface, file.network.metres_per_unit)
                 .map_err(|error| in_line(error.to_string()))?;
-            let azimuth = backsight
-                .turned_right(sideshot.clockwise_radians)
-                .azimuth_radians();
-            let height_at = network.stations[sideshot.at].height;
             Ok(SideshotPoint {
                 name: sideshot.name.clone(),
-                point: Point {
-                    easting: at.easting + sideshot.distance * azimuth.sin(),
-                    northing: at.northing + sideshot.distance * azimuth.cos(),
-                },
+                point,
                 height: height_at
                     .zip(sideshot.rise)
-                    .map(|(height, rise)| height.value + rise),
+                    .map(|(height, rise)| height + rise),
             })
         })
         .collect()
 }
 
 impl StarNetFile {
-    pub fn adjusted(self, datum: Datum) -> Result<StarNetAdjustment, Error> {
-        let network = self.network.adjusted(datum)?;
-        let sideshots = sideshot_points(&self, &network)?;
+    pub fn adjusted(
+        self,
+        datum: Datum,
+        surface: &MeasurementSurface,
+    ) -> Result<StarNetAdjustment, Error> {
+        let network = self.network.adjusted(datum, surface)?;
+        let sideshots = sideshot_points(&self, &network, surface)?;
         Ok(StarNetAdjustment {
             file: self,
             network,
@@ -168,6 +229,7 @@ impl StarNetAdjustment {
                     "line": described.line,
                     "isAngle": described.is_angular,
                     "observed": observation.observed * value_unit,
+                    "gridCorrection": observation.grid_correction.map(|correction| correction * error_unit),
                     "adjusted": observation.adjusted() * value_unit,
                     "residual": observation.residual * error_unit,
                     "standardError": observation.standard_error.map(|error| error * error_unit),

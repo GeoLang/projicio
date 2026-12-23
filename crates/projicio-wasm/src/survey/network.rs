@@ -1,5 +1,6 @@
 use projicio_survey::{
-    CentringErrors, Datum, DistanceError, InstrumentErrors, StarNetDimensions, StarNetFile,
+    AzimuthNorth, CentringErrors, Datum, DistanceError, GroundHeights, GroundMeasurements,
+    InstrumentErrors, MeasurementSurface, ProjectedGrid, StarNetDimensions, StarNetFile,
     StarNetProject,
 };
 use serde::Deserialize;
@@ -15,7 +16,32 @@ struct NetworkInput {
     unit: String,
     dimensions: u8,
     free: bool,
+    measurements: MeasurementsInput,
     default_errors: DefaultErrorsInput,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum MeasurementsInput {
+    Grid {},
+    Ground {
+        crs: String,
+        height: Option<f64>,
+        geoid_height: f64,
+        azimuths_from: Option<AzimuthsFromInput>,
+    },
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+enum AzimuthsFromInput {
+    Grid,
+    Geodetic,
 }
 
 #[derive(Deserialize)]
@@ -30,11 +56,20 @@ struct DefaultErrorsInput {
     centring: Option<CentringInput>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct DistanceErrorInput {
+pub(super) struct DistanceErrorInput {
     constant: f64,
     parts_per_million: f64,
+}
+
+impl From<DistanceErrorInput> for DistanceError {
+    fn from(input: DistanceErrorInput) -> Self {
+        Self {
+            constant: input.constant,
+            parts_per_million: input.parts_per_million,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -44,7 +79,33 @@ struct CentringInput {
     target: f64,
 }
 
-const SECOND_RADIANS: f64 = std::f64::consts::PI / 648_000.0;
+pub(super) const SECOND_RADIANS: f64 = std::f64::consts::PI / 648_000.0;
+
+fn measurement_surface(
+    input: MeasurementsInput,
+    metres_per_unit: f64,
+) -> Result<MeasurementSurface, String> {
+    let MeasurementsInput::Ground {
+        crs,
+        height,
+        geoid_height,
+        azimuths_from,
+    } = input
+    else {
+        return Ok(MeasurementSurface::Grid);
+    };
+    Ok(MeasurementSurface::Ground(Box::new(GroundMeasurements {
+        grid: ProjectedGrid::of_crs(&crs).map_err(|error| error.to_string())?,
+        heights: height.map_or(GroundHeights::Stations, |height| GroundHeights::Project {
+            above_geoid_metres: height * metres_per_unit,
+        }),
+        geoid_metres: geoid_height * metres_per_unit,
+        azimuths_from: azimuths_from.map(|north| match north {
+            AzimuthsFromInput::Grid => AzimuthNorth::Grid,
+            AzimuthsFromInput::Geodetic => AzimuthNorth::Geodetic,
+        }),
+    })))
+}
 
 fn adjusted_network(input: &str) -> Result<Value, String> {
     let input: NetworkInput = parsed(input)?;
@@ -62,10 +123,7 @@ fn adjusted_network(input: &str) -> Result<Value, String> {
             direction_radians: radians(errors.direction_seconds),
             azimuth_radians: radians(errors.azimuth_seconds),
             zenith_radians: radians(errors.zenith_seconds),
-            distance: errors.distance.map(|distance| DistanceError {
-                constant: distance.constant,
-                parts_per_million: distance.parts_per_million,
-            }),
+            distance: errors.distance.map(DistanceError::from),
             levelling_per_root_section: errors.levelling,
             centring: errors
                 .centring
@@ -75,13 +133,14 @@ fn adjusted_network(input: &str) -> Result<Value, String> {
                 }),
         },
     };
+    let surface = measurement_surface(input.measurements, project.unit.metres())?;
     let datum = if input.free {
         Datum::InnerConstraints
     } else {
         Datum::FromStations
     };
     StarNetFile::parse(&input.star_net_file, project)
-        .and_then(|file| file.adjusted(datum))
+        .and_then(|file| file.adjusted(datum, &surface))
         .map(|adjustment| adjustment.to_json())
         .map_err(|error| error.to_string())
 }
@@ -116,6 +175,7 @@ A S-U-T 240-01-00
             "unit": "metre",
             "dimensions": 2,
             "free": false,
+            "measurements": {"type": "grid"},
             "defaultErrors": {"angleSeconds": 30.0},
         })
     }
@@ -163,5 +223,55 @@ A S-U-T 240-01-00
         four_dimensions["dimensions"] = json!(4);
         let error = adjusted_network(&four_dimensions.to_string()).unwrap_err();
         assert!(error.contains("must be 2 or 3"), "{error}");
+    }
+
+    #[test]
+    fn ground_measurements_are_reduced_to_the_grid_of_the_crs() {
+        // GeographicLib 2.7 has 50 km at azimuth 0 from 45 N 90 W to the point at 734586.6288, 5037309.0324
+        let mut input = input();
+        input["starNetFile"] = json!(
+            "C A 4987329.504579 736446.026103 ! !\nC B 5037349 734546\nB A-B 0-00-00 1\nD A-B 50007.60394 0.01\n"
+        );
+        let ground = json!({
+            "type": "ground",
+            "crs": "EPSG:26915",
+            "height": 1000.0,
+            "geoidHeight": -30.0,
+            "azimuthsFrom": "geodetic",
+        });
+        input["measurements"] = ground.clone();
+        let output = adjusted_network(&input.to_string()).unwrap();
+        let easting = output["stations"][1]["easting"].as_f64().unwrap();
+        assert!((easting - 734586.6288).abs() < 0.002, "{easting}");
+        let correction = output["observations"][0]["gridCorrection"]
+            .as_f64()
+            .unwrap();
+        // the convergence is 2.12229972 degrees and t - T is -29.8901 seconds
+        assert!(
+            (correction + 7640.279 + 29.890).abs() < 0.01,
+            "{correction}"
+        );
+
+        let raised = |measurements: Value| {
+            let mut input = input.clone();
+            input["measurements"] = measurements;
+            adjusted_network(&input.to_string()).unwrap_err()
+        };
+        for (field, reason) in [
+            ("crs", "missing field `crs`"),
+            ("geoidHeight", "missing field `geoidHeight`"),
+            ("height", "station A has no height"),
+            ("azimuthsFrom", "grid or geodetic"),
+        ] {
+            let mut measurements = ground.clone();
+            measurements.as_object_mut().unwrap().remove(field);
+            let error = raised(measurements);
+            assert!(error.contains(reason), "{error}");
+        }
+        let error = raised(json!({"type": "grid", "crs": "EPSG:26915"}));
+        assert!(error.contains("unknown field `crs`"), "{error}");
+        input.as_object_mut().unwrap().remove("measurements");
+        let error = adjusted_network(&input.to_string()).unwrap_err();
+        assert!(error.contains("missing field `measurements`"), "{error}");
     }
 }

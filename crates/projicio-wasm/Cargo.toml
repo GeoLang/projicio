@@ -13,7 +13,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = ["registry"]
-registry = ["projicio-core/registry", "dep:projicio-survey", "dep:serde", "dep:serde_json"]
+registry = ["projicio-core/registry", "dep:projicio-survey", "projicio-survey/registry", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 projicio-core.workspace = true

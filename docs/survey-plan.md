@@ -430,9 +430,9 @@ squares option.
 - [x] `adjustNetwork(json)` in `projicio-wasm`.
 - [ ] A results layer in the plugin with ellipses drawn at a scale the user
       sets.
-- [ ] The reduction of distances to the grid and the t-T of angles. Until then
-      distances and angles are taken as grid values.
-- [ ] A least squares option for `Traverse`.
+- [x] The reduction of distances to the grid and the t-T of angles, when the user
+      says the measurements are on the ground.
+- [x] A least squares option for `Traverse`.
 - [ ] Accuracies from collecta points as coordinate weights.
 
 ### Phase 6: exchange with DynAdjust (medium)
@@ -586,6 +586,17 @@ Phase 5, with values from the results stored in GNU Gama 2.31's
       over the a priori one, 5 degrees of freedom.
 - [x] Inner constraints, `Hoepke_Distance_free`: eight free stations and 27
       distances give σ 4.9544, 14 degrees of freedom and Gama's coordinates.
+- [x] The t-T of 20 km lines 1° and 2° from the central parallel is that of table
+      3.1 in NOAA Manual NOS NGS 5: 5.67", 3.83", 11.44", 7.91", and 0 along a
+      meridian. UTM, MGA and Wisconsin South lines of up to 100 km, 3° from the
+      central meridian, are within 0.01" of GeographicLib's `GeodSolve` azimuths
+      less PROJ's convergence. The largest is 59.62".
+- [x] A triangle with sides of 40 to 50 km, with GeographicLib's angles and its
+      lengths raised to 970 m, has PROJ's coordinates within 2 mm.
+- [x] The observed angles of the NGS traverse get the manual's corrections within
+      0.1", and its first length is that of the manual's factors at point 1.
+- [x] Least squares on problem 10.7 gives the coordinates of a separate numpy
+      solution.
 - [x] The STAR\*NET traverse sample in the MicroSurvey summary parses to its
       four measured courses. An unknown code raises with its line number.
 

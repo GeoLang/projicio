@@ -25,6 +25,61 @@ pub enum Course {
     },
 }
 
+impl Course {
+    pub fn scaled(self, factor: f64) -> Self {
+        match self {
+            Self::Line {
+                direction,
+                distance,
+            } => Self::Line {
+                direction,
+                distance: distance * factor,
+            },
+            Self::TangentCurve { curve, turn } => Self::TangentCurve {
+                curve: curve.scaled(factor),
+                turn,
+            },
+            Self::Curve {
+                curve,
+                turn,
+                chord_direction,
+            } => Self::Curve {
+                curve: curve.scaled(factor),
+                turn,
+                chord_direction,
+            },
+        }
+    }
+
+    pub fn turned_right(self, radians: f64) -> Self {
+        match self {
+            Self::Line {
+                direction,
+                distance,
+            } => Self::Line {
+                direction: direction.turned_right(radians),
+                distance,
+            },
+            Self::TangentCurve { .. } => self,
+            Self::Curve {
+                curve,
+                turn,
+                chord_direction,
+            } => Self::Curve {
+                curve,
+                turn,
+                chord_direction: chord_direction.turned_right(radians),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnLine {
+    pub points: Vec<Point>,
+    pub course_ends: Vec<usize>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdjustmentRule {
     Compass,
@@ -56,6 +111,10 @@ pub(crate) struct Leg {
 }
 
 impl Leg {
+    pub fn end_tangent(&self) -> Direction {
+        self.chord_direction.turned_right(self.half_turn_right())
+    }
+
     fn length(&self) -> f64 {
         self.curve
             .map_or(self.chord_length, |(curve, _)| curve.arc_length())
@@ -124,9 +183,7 @@ fn legs_of(courses: &[Course]) -> Result<Vec<Leg>, Error> {
                     course: index + 1,
                     reason: "a tangent curve needs a course before it".to_string(),
                 })?;
-                let tangent = previous
-                    .chord_direction
-                    .turned_right(previous.half_turn_right());
+                let tangent = previous.end_tangent();
                 let mut leg = Leg {
                     chord_direction: tangent,
                     chord_length: curve.chord_length(),
@@ -256,8 +313,9 @@ impl Traverse {
         Self::new(self.points[0], courses, self.end)
     }
 
-    pub fn drawn_line(&self, largest_step_radians: f64) -> Vec<Point> {
+    pub fn drawn_line(&self, largest_step_radians: f64) -> DrawnLine {
         let mut line = vec![self.points[0]];
+        let mut course_ends = Vec::with_capacity(self.legs.len());
         for ((leg, start), end) in self.legs.iter().zip(&self.points).zip(&self.points[1..]) {
             if let Some((curve, _)) = leg.curve {
                 let radius = curve.radius();
@@ -274,9 +332,13 @@ impl Traverse {
                     });
                 }
             }
+            course_ends.push(line.len());
             line.push(*end);
         }
-        line
+        DrawnLine {
+            points: line,
+            course_ends,
+        }
     }
 }
 

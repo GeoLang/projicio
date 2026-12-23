@@ -314,20 +314,26 @@ A curve with more than two elements is checked: a radius, central angle and arc 
 more than their last written digits raise with the written and the computed value. A radius with
 only a chord gives the curve under 180 degrees.
 
-In the browser, projicio-wasm's `compute_traverse` takes and returns JSON. Directions, distances
-and curve elements are strings, as the deed has them. `start` is an easting and northing in the CRS,
-which must be projected, and the traverse closes on it. `points` and `drawnLine`, where a curve has
-a point every half degree, are in the CRS's units. The misclosure, perimeter and area are in `unit`.
-`area` is `{ squareUnits, acres, squareMetres }`, or `{ noAreaBecause }` when the boundary crosses
-itself. `closes` is whether the gap is at most one part in 5000.
+### In the browser
+
+projicio-wasm's `compute_traverse` takes and returns JSON. Directions, distances and curve elements
+are strings, as the deed has them. `start` is an easting and northing in the CRS, which must be
+projected, and the traverse closes on it.
 
 ```js
-const input = {
+const settings = {
   crs: "EPSG:26850",
   unit: "us-survey-foot",
-  start: [2624666, 656166],
   azimuthsFrom: "north", // or "south"
   packedAngles: false, // true reads 45.3040 as 45 degrees 30 minutes 40 seconds
+  rotation: "0°30'16\"", // turns every bearing to the right, left out for none
+  // left out when the distances are grid distances
+  groundDistances: { type: "heights", aboveGeoid: 865, geoid: -100, unit: "us-survey-foot" },
+  // or { type: "projectFactor", factor: 0.99995 }
+};
+const input = {
+  settings,
+  start: [2624666, 656166],
   adjustment: "compass", // or "transit", left out for none
   courses: [
     { type: "line", direction: "S 0°16'00\" W", distance: "450.78" },
@@ -335,13 +341,59 @@ const input = {
     { type: "curve", turn: "left", chordDirection: "N 45 E", elements: { arc: "51.26", chord: "45" } },
   ],
 };
-const { points, drawnLine, misclosure, closureRatio, perimeter, closes, area } =
+const { points, drawnLine, courses, misclosure, closureRatio, perimeter, closes, area } =
   JSON.parse(compute_traverse(JSON.stringify(input)));
 ```
 
 `elements` has two or more of `radius`, `centralAngle`, `arc`, `chord`, `tangent` and
 `degreeOfCurve`, such as `{ definition: "arc", angle: "3°30'" }`, which needs a unit of feet.
-Distances are grid distances: no scale factor is applied.
+
+`points` and `drawnLine`, where a curve has a point every half degree, are on the grid in the CRS's
+units. The misclosure, perimeter and area are the deed's, in `unit`, so ground distances leave them
+as they are. `area` is `{ squareUnits, acres, squareMetres }`, or `{ noAreaBecause }` when the
+boundary crosses itself. `closes` is whether the gap is at most one part in 5000.
+
+Each of `courses` has ArcGIS's COGO fields: `direction` in degrees, the chord's for a curve, then
+`distance`, or `radius` and `arcLength`, in the CRS's units. A negative radius curves left. `scale`
+is the factor from ground to grid, and `drawnEnd` is the index in `drawnLine` where the course ends.
+
+`courses_from_cogo_fields({ crs, unit, lines })` returns the courses of such lines, and
+`courses_between_points({ crs, unit, points })` those of a drawn parcel, in whole seconds and
+hundredths. `intersect_loci({ settings, first, second })` returns no, one or two points, each of
+`first` and `second` being `{ type: "line", through, direction }` or
+`{ type: "circle", center, radius }`. All three take and return JSON.
+
+### Ground distances
+
+`ProjectedGrid::new(transform)` takes the transform from a projected CRS to its geographic CRS.
+`line_factors(from, to, heights)` returns the grid scale, the elevation factor and the convergence.
+The grid scale is the mean of both ends, with the middle in Simpson's rule on a line over 5 km. The
+elevation factor is R / (R + H + N), R being the Gaussian mean radius, H the height above the geoid
+and N the geoid height. The caller supplies N. A CRS that is not conformal raises.
+
+### Legal descriptions
+
+`write_legal_description(courses, unit)` rounds the courses to whole seconds and hundredths, and the
+closure it states is that of the rounded courses. `write_description` is the same in projicio-wasm,
+for the input of `compute_traverse`.
+
+`read_legal_description(text, unit)` splits an English description at each "thence", at a semicolon
+with a bearing after it, and at the numbers of a list of "following courses". Every part of the text
+comes back in order, with how it was read:
+
+| Reading | Part |
+|---|---|
+| `Introduction` | before the first "thence" |
+| `TieCourse` | from a point of commencement to the point of beginning, not on the boundary |
+| `ListHeading` | before the numbered courses |
+| `Course` | one bearing and one distance, or a curve with two elements |
+| `Unread` | anything else after a "thence", with the reason |
+| `Remark` | a paragraph after the last course |
+
+A clause with two bearings, two distances, a fraction, another unit than the deed's or a bearing
+that is not a chord's in a curve is `Unread`. A curve takes the turn and the radius it does not
+state from the clause before it, and is tangent unless it has a chord bearing.
+`read_description({ text, unit })` in projicio-wasm returns the same as JSON.
 
 ## EPSG metadata
 
@@ -750,7 +802,7 @@ that many degrees, so their cases fail here unless the error is under 0.28 micro
 ```
 projicio-core:         ISO 19111 CRS model, WKT, PROJJSON and PROJ string readers, EPSG registry, operation selection, projections, datum transforms and grids
 projicio-epsg-format:  binary layout of the embedded EPSG registry, with typed record decoding
-projicio-survey:       bearings, curves, traverses, closure and area, with no CRS
+projicio-survey:       bearings, curves, traverses, closure, area, grid factors and legal descriptions
 projicio-cli:          command-line interface
 projicio-wasm:         WebAssembly bindings, built with wasm-pack build --target web
 ```

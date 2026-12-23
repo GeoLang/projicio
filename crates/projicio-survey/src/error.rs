@@ -39,6 +39,35 @@ pub enum Error {
     )]
     NothingToCorrect { axis: &'static str, misclosure: f64 },
 
+    #[error("the two directions are parallel, so their lines have no single crossing")]
+    ParallelDirections,
+
+    #[error("the two circles are the same")]
+    SameCircle,
+
+    #[error("the radius is {0}, and it must be above zero")]
+    NoRadius(f64),
+
+    #[error("{0} is not a projected CRS on a geographic one")]
+    NotProjected(String),
+
+    #[error("the CRS does not convert this point: {0}")]
+    Conversion(String),
+
+    #[error(
+        "{crs} is not conformal, so its scale depends on the direction: at {easting}, {northing} it is {along_easting} along the easting and {along_northing} along the northing"
+    )]
+    NotConformal {
+        crs: String,
+        easting: f64,
+        northing: f64,
+        along_easting: f64,
+        along_northing: f64,
+    },
+
+    #[error("the description has no \"thence\", so it has no courses to read")]
+    NoThence,
+
     #[error("line {line}: {reason}")]
     TraverseFile { line: usize, reason: String },
 

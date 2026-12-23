@@ -1,6 +1,6 @@
 [package]
 name = "projicio-survey"
-description = "Survey computation: bearings, curves, traverses, closure and area"
+description = "Survey computation: bearings, curves, traverses, closure, area, grid factors and legal descriptions"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,4 +11,8 @@ keywords = ["survey", "cogo", "traverse", "deed", "parcel"]
 categories = ["science::geo"]
 
 [dependencies]
+projicio-core.workspace = true
 thiserror = "2"
+
+[dev-dependencies]
+projicio-core = { workspace = true, features = ["registry"] }

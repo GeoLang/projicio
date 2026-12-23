@@ -269,6 +269,13 @@ impl Curve {
         Ok(curve)
     }
 
+    pub(crate) fn scaled(&self, factor: f64) -> Self {
+        Self {
+            radius: self.radius * factor,
+            ..*self
+        }
+    }
+
     pub(crate) fn with_chord_length(&self, chord_length: f64) -> Result<Self, Error> {
         if chord_length > 2.0 * self.radius {
             return Err(impossible(format!(

@@ -1,4 +1,4 @@
-use crate::written_value::TextReader;
+use crate::written_value::{TextReader, shortest_decimals};
 use crate::{Error, WrittenValue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +18,36 @@ pub fn parse_angle(text: &str, notation: AngleNotation) -> Result<WrittenValue, 
     reader.skip_spaces();
     reader.expect_end()?;
     Ok(angle)
+}
+
+const MOST_SECONDS_DECIMALS: usize = 6;
+
+pub fn angle_text(radians: f64) -> String {
+    let seconds = radians.to_degrees() * 3600.0;
+    let decimals = shortest_decimals(seconds, MOST_SECONDS_DECIMALS);
+    degrees_minutes_seconds_text(radians, 1, decimals)
+}
+
+pub(crate) fn degrees_minutes_seconds_text(
+    radians: f64,
+    degrees_width: usize,
+    seconds_decimals: usize,
+) -> String {
+    let parts_per_second = 10_u64.pow(seconds_decimals as u32);
+    let parts = (radians.to_degrees() * 3600.0 * parts_per_second as f64).round() as u64;
+    let total_seconds = parts / parts_per_second;
+    let fraction = parts % parts_per_second;
+    let decimals = if seconds_decimals == 0 {
+        String::new()
+    } else {
+        format!(".{fraction:0seconds_decimals$}")
+    };
+    format!(
+        "{:0degrees_width$}°{:02}'{:02}{decimals}\"",
+        total_seconds / 3600,
+        total_seconds / 60 % 60,
+        total_seconds % 60,
+    )
 }
 
 pub(crate) fn read_angle(
@@ -69,17 +99,20 @@ struct AnglePart {
     marks: &'static [&'static str],
 }
 
-const SECONDS_MARKS: &[&str] = &["\"", "″", "”", "''", "′′", "’’"];
+const SECONDS_MARKS: &[&str] = &[
+    "\"", "″", "”", "''", "′′", "’’", "seconds", "second", "sec.", "sec",
+];
+pub(crate) const DEGREE_MARKS: &[&str] = &["°", "º", "degrees", "degree", "deg.", "deg"];
 const ANGLE_PARTS: [AnglePart; 3] = [
     AnglePart {
         name: "degrees",
         per_degree: 1.0,
-        marks: &["°", "º"],
+        marks: DEGREE_MARKS,
     },
     AnglePart {
         name: "minutes",
         per_degree: 60.0,
-        marks: &["'", "′", "’"],
+        marks: &["'", "′", "’", "minutes", "minute", "min.", "min"],
     },
     AnglePart {
         name: "seconds",

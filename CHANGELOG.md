@@ -8,6 +8,11 @@ All notable changes to this project will be documented in this file.
   curves: misclosure, closure ratio, compass and transit rule adjustment, and area with curved
   sides, or the two sides that cross when the boundary crosses itself. It reads and writes Esri traverse files. `projicio traverse` checks one in a terminal, and
   projicio-wasm's `compute_traverse` plots a deed in a projected CRS.
+- 2026-12-22: `projicio-survey` has the grid scale, convergence and elevation factor of a line, reads
+  and writes legal descriptions, finds the crossings of directions and distances, and converts
+  courses to and from ArcGIS's COGO fields. projicio-wasm takes ground distances and a bearing
+  rotation, and exports `read_description`, `write_description`, `intersect_loci`,
+  `courses_from_cogo_fields` and `courses_between_points`.
 - 2026-12-22: A BoundCRS of a geographic or projected CRS with a geocentric hub runs its
   transformation, which was ignored, as PROJ ignores it. A Helmert between a geographic 2D CRS
   and a geocentric one no longer replaces the geocentric Z, or the height, with the third input

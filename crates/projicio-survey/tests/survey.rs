@@ -531,7 +531,9 @@ fn a_drawn_curve_stays_on_its_circle_and_ends_on_the_traverse_points() {
     .unwrap();
     assert_near(traverse.points()[2].easting, 100.0, 1e-9);
     assert_near(traverse.points()[2].northing, 150.0, 1e-9);
-    let drawn = traverse.drawn_line(5.0_f64.to_radians());
+    let drawn_line = traverse.drawn_line(5.0_f64.to_radians());
+    assert_eq!(drawn_line.course_ends, [1, 19]);
+    let drawn = drawn_line.points;
     assert_eq!(drawn.len(), 2 + 18);
     assert_eq!(drawn[drawn.len() - 1], traverse.points()[2]);
     for point in &drawn[1..] {

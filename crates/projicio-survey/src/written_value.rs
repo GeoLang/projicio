@@ -19,12 +19,46 @@ impl WrittenValue {
         Ok(length)
     }
 
+    pub fn shortest(value: f64) -> Self {
+        let decimals = shortest_decimals(value, MOST_LENGTH_DECIMALS);
+        Self {
+            value: format!("{value:.decimals$}")
+                .parse()
+                .expect("a formatted number"),
+            last_digit: 0.1_f64.powi(decimals as i32),
+        }
+    }
+
+    pub(crate) fn rounded_to_hundredths(value: f64) -> Self {
+        Self {
+            value: format!("{value:.2}").parse().expect("a formatted number"),
+            last_digit: 0.01,
+        }
+    }
+
+    pub fn to_text(self) -> String {
+        let decimals = (-self.last_digit.log10()).round() as usize;
+        format!("{:.decimals$}", self.value)
+    }
+
     pub(crate) fn scaled(self, factor: f64) -> Self {
         Self {
             value: self.value * factor,
             last_digit: self.last_digit * factor,
         }
     }
+}
+
+const MOST_LENGTH_DECIMALS: usize = 9;
+
+pub(crate) fn shortest_decimals(value: f64, most: usize) -> usize {
+    let tolerance = 0.5 * 0.1_f64.powi(most as i32);
+    (0..most)
+        .find(|decimals| {
+            let scale = 10_f64.powi(*decimals as i32);
+            ((value * scale).round() / scale - value).abs() < tolerance
+        })
+        .unwrap_or(most)
 }
 
 #[derive(Clone, Copy)]
@@ -35,7 +69,11 @@ pub(crate) struct TextReader<'a> {
 
 impl<'a> TextReader<'a> {
     pub fn new(text: &'a str) -> Self {
-        Self { text, offset: 0 }
+        Self::starting_at(text, 0)
+    }
+
+    pub fn starting_at(text: &'a str, offset: usize) -> Self {
+        Self { text, offset }
     }
 
     pub fn offset(&self) -> usize {

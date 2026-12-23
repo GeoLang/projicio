@@ -1,6 +1,6 @@
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::angle::read_angle;
+use crate::angle::{angle_text, degrees_minutes_seconds_text, read_angle};
 use crate::written_value::TextReader;
 use crate::{AngleNotation, Error};
 
@@ -41,14 +41,22 @@ impl Direction {
 
     pub fn parse_quadrant_bearing(text: &str, angle: AngleNotation) -> Result<Self, Error> {
         let mut reader = TextReader::new(text);
-        let from_south = take_side(&mut reader, ["north", "n"], ["south", "s"])?;
+        let direction = Self::read_quadrant_bearing(&mut reader, angle)?;
+        reader.expect_end()?;
+        Ok(direction)
+    }
+
+    pub(crate) fn read_quadrant_bearing(
+        reader: &mut TextReader,
+        angle: AngleNotation,
+    ) -> Result<Self, Error> {
+        let from_south = take_side(reader, ["north", "n"], ["south", "s"])?;
         let start = reader.offset();
-        let bearing = read_angle(&mut reader, angle)?.value;
+        let bearing = read_angle(reader, angle)?.value;
         if bearing > FRAC_PI_2 {
             return Err(reader.error_at(start, "a bearing is at most 90 degrees"));
         }
-        let to_west = take_side(&mut reader, ["east", "e"], ["west", "w"])?;
-        reader.expect_end()?;
+        let to_west = take_side(reader, ["east", "e"], ["west", "w"])?;
         Ok(Self::from_azimuth_radians(match (from_south, to_west) {
             (false, false) => bearing,
             (true, false) => PI - bearing,
@@ -104,13 +112,20 @@ impl Direction {
 
     pub fn quadrant_bearing(self) -> String {
         let quadrant = self.quadrant();
-        let total_seconds = (quadrant.bearing_radians.to_degrees() * 3600.0).round() as u32;
         format!(
-            "{} {}°{:02}'{:02}\" {}",
+            "{} {} {}",
             quadrant.north_south,
-            total_seconds / 3600,
-            total_seconds / 60 % 60,
-            total_seconds % 60,
+            degrees_minutes_seconds_text(quadrant.bearing_radians, 1, 0),
+            quadrant.east_west
+        )
+    }
+
+    pub fn quadrant_bearing_with_decimal_seconds(self) -> String {
+        let quadrant = self.quadrant();
+        format!(
+            "{} {} {}",
+            quadrant.north_south,
+            angle_text(quadrant.bearing_radians),
             quadrant.east_west
         )
     }

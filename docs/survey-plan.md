@@ -14,9 +14,8 @@ Phases 1 and 2 are cheap enough to build without one. The others wait.
 
 ## Where the code goes
 
-A crate, `crates/projicio-survey`, in the projicio workspace. It depends on no
-GeoLang crate until phase 3, whose line factors need `projicio-core` with
-`default-features = false`.
+A crate, `crates/projicio-survey`, in the projicio workspace. Its line factors
+need `projicio-core` with `default-features = false`.
 
 - **Not projicio-core.** That crate is a port of PROJ, and its proofs compare
   it with PROJ's output. PROJ has no traverse, deed or adjustment, so none of
@@ -195,7 +194,7 @@ pub struct LineFactors { pub grid_scale: f64, pub elevation: f64, pub convergenc
 
 The grid scale is the mean of the two ends, and for a line over 5 km the
 Simpson mean with the midpoint. A CRS that is not conformal raises, since its
-scale depends on the direction. The user can enter one project factor in place
+scale depends on the direction. The user enters H and N. The user can enter one project factor in place
 of the computed ones. A deed's bearings can also be rotated by one angle, for a
 basis of bearings that is not grid north.
 
@@ -209,7 +208,9 @@ Reading one is limited to a grammar. Each "thence" clause must have a direction
 and a distance, or a curve with two elements. Calls to monuments, documents and
 neighbours are kept as the clause's text and not interpreted. A clause that
 does not parse is returned with its text for the user to fill in, and the deed
-does not plot until every clause has a course. There is no LLM in this crate.
+does not plot until every clause has a course. Text that is not a course, such
+as the way from a point of commencement to the point of beginning, is returned
+too. There is no LLM in this crate.
 Sibyl could rewrite a scan into clauses, and this parser would then check them.
 
 ### File formats
@@ -391,15 +392,15 @@ parcel on the map. A surveyor can run the same check in a terminal.
 A user enters ground distances, saves a parcel, and the deed's numbers come
 back in ViewTopia and ArcGIS.
 
-- [ ] `line_factors.rs`: grid scale, convergence, elevation factor, project
+- [x] `line_factors.rs`: grid scale, convergence, elevation factor, project
       factor and bearing rotation.
-- [ ] A "Ground distances" switch with a height or a project factor in the
+- [x] A "Ground distances" switch with a height or a project factor in the
       plugin.
-- [ ] Save to ptolemy: a polygon in one dataset and one line per course in
+- [x] Save to ptolemy: a polygon in one dataset and one line per course in
       another. Lines have Esri's five COGO fields plus `is_ground`, `scale`
       and `rotation`. `commitFeatureInserts` gets an optional native geometry
       and `native_srid`.
-- [ ] "Open deed" rebuilds the course table from a parcel's saved lines.
+- [x] "Open deed" rebuilds the course table from a parcel's saved lines.
 - [ ] verne: a fixture geodatabase with a parcel fabric's line class. Check
       first whether its COGO fields and curved lines load today as an ordinary
       class. geoplumb's `filegdb` source refuses curved segments, so arcs may
@@ -410,10 +411,10 @@ back in ViewTopia and ArcGIS.
 A user pastes a legal description and gets a plot, or draws a parcel and gets
 the text.
 
-- [ ] `legal_description.rs`: writer and clause parser.
-- [ ] `intersection.rs`: line and line, line and circle, circle and circle.
-- [ ] A "Paste description" box that fills the table and marks unread clauses.
-- [ ] A "Copy description" button and an "Intersect" row in the plugin.
+- [x] `legal_description.rs`: writer and clause parser.
+- [x] `intersection.rs`: line and line, line and circle, circle and circle.
+- [x] A "Paste description" box that fills the table and marks unread clauses.
+- [x] A "Copy description" button and an "Intersect" row in the plugin.
 
 ### Phase 5: adjust a small network (large)
 
@@ -530,11 +531,11 @@ match its azimuth and length, which give 228.579.
 
 Phase 3:
 
-- [ ] Point 1 of the NGS example, 42°33'00.01150" N, 89°15'56.24590" W, in
+- [x] Point 1 of the NGS example, 42°33'00.01150" N, 89°15'56.24590" W, in
       EPSG:32154: grid scale 1.0000420 and convergence 0°30'16.5". Point 6,
       42°31'37.32888" N, 89°05'58.04271" W: 1.0000480 and 0°37'07.5". PROJ's
       `proj -VS` gives the same.
-- [ ] With R 20,906,000 ft, H 865 ft and N -100 ft the elevation factor is
+- [x] With R 20,906,000 ft, H 865 ft and N -100 ft the elevation factor is
       0.9999634, and with a mean scale of 1.0000450 the combined factor is
       1.0000084. Ground 4805.468 m becomes grid 4805.508 m.
 - [ ] A saved parcel read back from ptolemy has native coordinates equal bit
@@ -542,16 +543,16 @@ Phase 3:
 
 Phase 4:
 
-- [ ] The full text of the BLM deed, monument and document calls included,
+- [x] The full text of the BLM deed, monument and document calls included,
       parses to the courses above. Writing them and parsing the result gives
       the same courses.
-- [ ] Two directions, problem 11.12, recomputed: from A (2084.274, 5579.124)
+- [x] Two directions, problem 11.12, recomputed: from A (2084.274, 5579.124)
       and B (3012.870, 3589.315) with angle BAP 310°20'25" and ABP 44°21'58",
       P is (3568.763, 5172.375).
-- [ ] Direction and distance, problem 11.13, recomputed: azimuth 98°25'00" from
+- [x] Direction and distance, problem 11.13, recomputed: azimuth 98°25'00" from
       (1248.16, 3133.35) and 2657.45 ft from (1509.15, 1101.89) give
       (3560.56, 2791.19) within 0.01, and a second point.
-- [ ] Two distances, problem 11.15, recomputed: 798.25 ft from
+- [x] Two distances, problem 11.15, recomputed: 798.25 ft from
       (3548.53, 2836.49) and 1253.64 ft from (4184.62, 1753.52) give
       (4330.13, 2998.69) and (3026.23, 2232.83).
 

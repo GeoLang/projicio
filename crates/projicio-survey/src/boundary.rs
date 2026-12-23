@@ -1,6 +1,9 @@
 use std::f64::consts::TAU;
 use std::fmt;
 
+use crate::intersection::{
+    Circle, Line, Offset, circle_crossings, line_and_circle_crossings, line_crossing,
+};
 use crate::{Point, Traverse};
 
 // the FGCC's third order class II traverses close within one part in 5000
@@ -21,47 +24,6 @@ impl fmt::Display for Side {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Offset {
-    east: f64,
-    north: f64,
-}
-
-impl Offset {
-    fn between(from: Point, to: Point) -> Self {
-        Self {
-            east: to.easting - from.easting,
-            north: to.northing - from.northing,
-        }
-    }
-
-    fn from(self, point: Point, scale: f64) -> Point {
-        Point {
-            easting: point.easting + self.east * scale,
-            northing: point.northing + self.north * scale,
-        }
-    }
-
-    fn turned_left(self) -> Self {
-        Self {
-            east: -self.north,
-            north: self.east,
-        }
-    }
-
-    fn length(self) -> f64 {
-        self.east.hypot(self.north)
-    }
-
-    fn dot(self, other: Self) -> f64 {
-        self.east * other.east + self.north * other.north
-    }
-
-    fn cross(self, other: Self) -> f64 {
-        self.east * other.north - self.north * other.east
-    }
-}
-
 struct Path {
     side: Side,
     from: Point,
@@ -69,14 +31,16 @@ struct Path {
     right_turn_radians: f64,
 }
 
-struct Circle {
-    center: Point,
-    radius: f64,
-}
-
 impl Path {
     fn chord(&self) -> Offset {
         Offset::between(self.from, self.to)
+    }
+
+    fn line(&self) -> Line {
+        Line {
+            through: self.from,
+            along: self.chord(),
+        }
     }
 
     fn middle(&self) -> Point {
@@ -120,9 +84,11 @@ impl Path {
 
     fn shared_points(&self, other: &Self, tolerance: f64) -> Vec<Point> {
         let crossings = match (self.circle(), other.circle()) {
-            (None, None) => line_crossing(self, other),
-            (None, Some(circle)) => line_and_circle_crossings(self, &circle),
-            (Some(circle), None) => line_and_circle_crossings(other, &circle),
+            (None, None) => line_crossing(&self.line(), &other.line())
+                .into_iter()
+                .collect(),
+            (None, Some(circle)) => line_and_circle_crossings(&self.line(), &circle),
+            (Some(circle), None) => line_and_circle_crossings(&other.line(), &circle),
             (Some(circle), Some(other_circle)) => circle_crossings(&circle, &other_circle),
         };
         // sides that run along each other have no single crossing, and one contains a point of the other
@@ -134,47 +100,6 @@ impl Path {
             .filter(|point| self.includes(*point, tolerance) && other.includes(*point, tolerance))
             .collect()
     }
-}
-
-fn line_crossing(first: &Path, second: &Path) -> Vec<Point> {
-    let (first_chord, second_chord) = (first.chord(), second.chord());
-    let cross = first_chord.cross(second_chord);
-    if cross == 0.0 {
-        return Vec::new();
-    }
-    let between_starts = Offset::between(first.from, second.from);
-    vec![first_chord.from(first.from, between_starts.cross(second_chord) / cross)]
-}
-
-fn line_and_circle_crossings(line: &Path, circle: &Circle) -> Vec<Point> {
-    let chord = line.chord();
-    let length = chord.length();
-    let to_center = Offset::between(line.from, circle.center);
-    let across = chord.cross(to_center) / length;
-    if across.abs() > circle.radius {
-        return Vec::new();
-    }
-    let along = chord.dot(to_center) / length;
-    let half = (circle.radius.powi(2) - across.powi(2)).sqrt();
-    [along - half, along + half]
-        .map(|along| chord.from(line.from, along / length))
-        .to_vec()
-}
-
-fn circle_crossings(first: &Circle, second: &Circle) -> Vec<Point> {
-    let centers = Offset::between(first.center, second.center);
-    let distance = centers.length();
-    let along =
-        (first.radius.powi(2) - second.radius.powi(2) + distance.powi(2)) / (2.0 * distance);
-    // no crossing gives an along past the first circle, and one shared centre gives NaN or infinity
-    if along.is_nan() || along.abs() > first.radius {
-        return Vec::new();
-    }
-    let half = (first.radius.powi(2) - along.powi(2)).sqrt();
-    let foot = centers.from(first.center, along / distance);
-    [-half, half]
-        .map(|half| centers.turned_left().from(foot, half / distance))
-        .to_vec()
 }
 
 impl Traverse {

@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 2026-12-23: `projicio adjust` adjusts a survey network by least squares from a STAR\*NET data file,
+  with the chi-squared test, error ellipses, redundancy numbers and a flag on suspect measurements.
+  projicio-wasm exports `adjustNetwork`, and `projicio-survey` has `Network` and `StarNetFile`.
+- 2026-12-23: `Transform::from_saved` raises for a compound CRS with fewer than two components or
+  components that cannot be combined, and for a coordinate system with a wrong number of axes. Some
+  of these panicked.
+- 2026-12-23: `+proj=unitconvert +t_in=yyyymmdd` converts dates far in the future at once, and raises
+  for dates past 2^53 and for a point without a time, where it did not return.
+
 ## [0.10.0] - 2026-12-23
 
 - 2026-12-23: `Transform::from_saved` raises where the text with its shared objects written out is

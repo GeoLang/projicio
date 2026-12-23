@@ -842,6 +842,7 @@ name = "projicio-survey"
 version = "0.10.0"
 dependencies = [
  "projicio-core",
+ "serde_json",
  "thiserror",
 ]
 

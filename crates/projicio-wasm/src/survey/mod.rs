@@ -12,6 +12,7 @@ use wasm_bindgen::prelude::*;
 
 mod description;
 mod intersection;
+mod network;
 mod saved_courses;
 mod traverse;
 

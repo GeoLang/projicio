@@ -421,6 +421,108 @@ a curve before it only when it continues that curve, as in "along said curve" or
 the curve". A new curve without them is `Unread`. A curve is tangent unless it has a chord bearing.
 `read_description({ text, unit })` in projicio-wasm returns the same as JSON.
 
+## Survey networks
+
+`projicio adjust` adjusts a network by least squares from a
+[STAR\*NET data file](https://helpdesk.microsurvey.com/article/1120/35). This is example 16.1 of
+Ghilani's *Adjustment Computations*, where the measurements disagree by more than their standard
+errors allow, with the values GNU Gama stores for it:
+
+```console
+$ cat traverse.dat
+C Q  800   1000   ! !
+C R 1000   1000   ! !
+C S 1186.5 1223   ! !
+C T 1186.5 1400   ! !
+C U 1100   1173.2
+D R-U   200 0.05
+D U-S   100 0.08
+A R-Q-U 240-00-00
+A U-R-S 150-00-00
+A S-U-T 240-01-00
+
+$ projicio adjust traverse.dat --unit metre --dimensions 2 --angle-error 30
+degrees of freedom 3, iterations 3
+sigma zero 1.8187, above the 95% interval 0.268 to 1.765
+coordinate errors are scaled by sigma zero, 1.8187
+station Q 1000.0000 800.0000, standard errors fixed fixed
+...
+station U 1173.0886 1099.9872, standard errors 0.0419 0.0526, ellipse 0.0657 by 0.0145 at 37.9°, 95% 0.2873 by 0.0634
+line 6 distance R-U 200.0000, residual -0.1072, standard error 0.0500, redundancy 0.548, standardized 2.90
+line 7 distance U-S 100.0000, residual -0.1221, standard error 0.0800, redundancy 0.800, standardized 1.71
+line 8 angle R-Q-U 240°00'00", residual -48.67", standard error 30.00", redundancy 0.717, standardized 1.92
+line 9 angle U-R-S 150°00'00", residual -17.16", standard error 30.00", redundancy 0.348, standardized 0.97
+line 10 angle S-U-T 240°01'00", residual 5.83", standard error 30.00", redundancy 0.588, standardized 0.25
+```
+
+`--unit` is the length unit of the project and `--dimensions` is 2 or 3. Neither is in the file, nor
+are STAR\*NET's default standard errors, which `--angle-error`, `--direction-error`,
+`--azimuth-error`, `--zenith-error`, `--distance-error` with `--distance-ppm`, `--levelling-error`,
+`--instrument-centring` and `--target-centring` set. A line that needs a default one raises when it
+is not set. `--json` prints JSON.
+
+**What is read.** `C`, `E`, `A`, `D`, `B`, `M`, `BM`, `L`, `DB`, `DN`, `DE`, `TB`, `T`, `TE` and `SS`
+lines, the weight codes `!`, `*` and `&`, and the options `.UNITS`, `.ORDER`, `.2D`, `.3D` and
+`.LWEIGHT`. Any other line raises with its number. Angles are in degrees, minutes and seconds or
+packed as `DDD.MMSS`, unless `.UNITS GONS` is given. Coordinates are northing then easting, unless
+`.ORDER EN` is given. In a 3D line the slope distance and zenith angle become a horizontal distance
+at the mean height of its ends and a height difference, corrected for the curvature of the earth and
+refraction.
+
+**Approximate coordinates.** Each station with an angle, distance or azimuth needs a `C` line with
+approximate coordinates. They are not computed from the measurements. Heights need none.
+
+**Grid values.** Distances and angles are taken as grid values, so reduce ground distances first.
+
+**The datum.** A network where nothing fixes the position, orientation, scale or height raises and
+names what is missing and for which stations. `--free` adjusts it with inner constraints, which keep
+the centre and orientation of the approximate coordinates, when its stations are one connected
+network. A station with too few measurements raises with its name. A network over 3000 unknowns
+raises too.
+
+**The tests.** Sigma zero is compared with its two-sided 95% chi-squared interval. A measurement
+whose residual is over 3.29 of the residual's standard deviations is marked `SUSPECT`. One blunder
+often makes several measurements suspect, so the report ends with the largest. A measurement with no
+redundancy is `unchecked`, since no test can find an error in it.
+
+**The errors.** Standard errors and ellipses are from the standard errors given, and are scaled by
+sigma zero when it is above its interval. The report says which. The 95% ellipse is from the
+chi-squared distribution in the first case and from the F distribution in the second.
+
+`adjustNetwork` in projicio-wasm takes and returns JSON:
+
+```js
+const input = {
+  starNetFile: text,
+  unit: "metre",
+  dimensions: 2, // or 3
+  free: false,
+  // each is left out when the file has its own standard errors
+  defaultErrors: {
+    angleSeconds: 5,
+    directionSeconds: 5,
+    azimuthSeconds: 5,
+    zenithSeconds: 10,
+    distance: { constant: 0.003, partsPerMillion: 2 },
+    levelling: 0.002, // per root kilometre, or per root mile when the unit is a foot
+    centring: { instrument: 0.0015, target: 0.0015 },
+  },
+};
+const { globalTest, errorScale, stations, observations, sideshots } =
+  JSON.parse(adjustNetwork(JSON.stringify(input)));
+```
+
+Each of `stations` has `easting`, `northing` and `height` with an `eastingStandardError` and so on,
+which is 0 for a fixed coordinate and null for one no measurement reaches, and `ellipse` and
+`ellipse95` with `semiMajor`, `semiMinor` and `majorAzimuth` in degrees. Each of `observations` has
+its `line` in the file, `observed`, `adjusted`, `residual`, `standardError`, `redundancy`,
+`standardizedResidual` and a `status` of `accepted`, `suspect`, `unchecked`, `unweighted` or
+`fixed`. When `isAngle` is true the values are in degrees, and the residual and standard error in
+seconds. `residual` is adjusted minus observed.
+
+In Rust, `Network` takes the stations and measurements without a file, and
+`Network::adjusted(datum)` returns the same results.
+
 ## EPSG metadata
 
 Separately from what it can transform, projicio embeds what the EPSG dataset says about
@@ -828,7 +930,7 @@ that many degrees, so their cases fail here unless the error is under 0.28 micro
 ```
 projicio-core:         ISO 19111 CRS model, WKT, PROJJSON and PROJ string readers, EPSG registry, operation selection, projections, datum transforms and grids
 projicio-epsg-format:  binary layout of the embedded EPSG registry, with typed record decoding
-projicio-survey:       bearings, curves, traverses, closure, area, grid factors and legal descriptions
+projicio-survey:       bearings, curves, traverses, closure, area, grid factors, network adjustment and legal descriptions
 projicio-cli:          command-line interface
 projicio-wasm:         WebAssembly bindings, built with wasm-pack build --target web
 ```

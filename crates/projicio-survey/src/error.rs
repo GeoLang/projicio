@@ -1,5 +1,7 @@
 use thiserror::Error;
 
+use crate::DatumPart;
+
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum Error {
     #[error("{text:?}, character {position}: {reason}")]
@@ -71,6 +73,72 @@ pub enum Error {
     #[error("line {line}: {reason}")]
     TraverseFile { line: usize, reason: String },
 
+    #[error("line {line}: {reason}")]
+    StarNetFile { line: usize, reason: String },
+
+    #[error("station {name} is in the network twice")]
+    RepeatedStation { name: String },
+
+    #[error("{measurement} has one station twice")]
+    MeasurementToItself { measurement: String },
+
+    #[error("{measurement}: {reason}")]
+    Measurement { measurement: String, reason: String },
+
+    #[error("station {station}: {reason}")]
+    Station { station: String, reason: String },
+
+    #[error("station {station} is measured and has no approximate coordinates")]
+    NoApproximateCoordinates { station: String },
+
+    #[error("station {station} is levelled and has no approximate height")]
+    NoApproximateHeight { station: String },
+
+    #[error("stations {first} and {second} have the same coordinates")]
+    StationsAtOnePoint { first: String, second: String },
+
+    #[error("the network has {unknowns} unknowns, and {largest} is the most this solver takes")]
+    TooManyUnknowns { unknowns: usize, largest: usize },
+
+    #[error("the network has no measurement or weighted coordinate to adjust")]
+    NothingToAdjust,
+
+    #[error(
+        "nothing fixes the {} of {}, so the network needs fixed coordinates or measurements that do, or a free adjustment",
+        joined(.missing),
+        .stations.join(", ")
+    )]
+    IncompleteDatum {
+        missing: Vec<DatumPart>,
+        stations: Vec<String>,
+    },
+
+    #[error(
+        "a free adjustment takes one connected network, and nothing ties the {} of {} to the other stations",
+        joined(.missing),
+        .stations.join(", ")
+    )]
+    SeparateFreeNetwork {
+        missing: Vec<DatumPart>,
+        stations: Vec<String>,
+    },
+
+    #[error("the measurements do not determine {}", .stations.join(", "))]
+    Undetermined { stations: Vec<String> },
+
+    #[error(
+        "{measurement} is held fixed, and the fixed coordinates and other fixed measurements already give it a value"
+    )]
+    NothingLeftToFix { measurement: String },
+
+    #[error(
+        "the coordinates still move by {largest_shift_metres} m after {iterations} iterations, so the approximate coordinates are too far off or a measurement is wrong"
+    )]
+    NoConvergence {
+        iterations: usize,
+        largest_shift_metres: f64,
+    },
+
     #[error("the traverse file has no {code} line")]
     MissingTraverseFileLine { code: &'static str },
 
@@ -78,4 +146,12 @@ pub enum Error {
         "{0:?} is not a length unit, the units are metre, foot, us-survey-foot, chain, rod and vara=<metres>"
     )]
     UnknownLengthUnit(String),
+}
+
+fn joined(parts: &[DatumPart]) -> String {
+    let names: Vec<String> = parts.iter().map(DatumPart::to_string).collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => names.join(""),
+    }
 }

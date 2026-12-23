@@ -276,7 +276,8 @@ phase 6 writes DynAdjust's input and reads its output.
 - **Reliability**: the redundancy number of each observation. One with none is
   marked unchecked, since no test can find an error in it.
 - **Error ellipses**: semi-major, semi-minor and azimuth per station, at one
-  sigma and at 95%. The output says which variance factor scaled them.
+  sigma and at 95%. The output says which variance factor scaled them: sigma
+  zero when it is above its interval, and otherwise 1.
 
 ### Size of the solve
 
@@ -294,7 +295,7 @@ alternative.
 
 - **STAR\*NET `.dat`** first, as field software exports it. The subset is `C`,
   `E`, `A`, `D`, `B`, `M`, `BM`, `L`, `DB`/`DN`/`DE`, `TB`/`T`/`TE`, `SS`,
-  the `!`, `*` and `&` weight codes, and the `.UNITS`, `.ORDER`, `.2D` and
+  the `!`, `*` and `&` weight codes, and the `.UNITS`, `.ORDER`, `.2D`, `.3D` and
   `.LWEIGHT` options
   ([summary](https://helpdesk.microsurvey.com/article/1120/35)). Any other
   line raises with its number. The 3D forms with slope distance and zenith
@@ -422,12 +423,16 @@ A user uploads a STAR\*NET file and gets adjusted points, suspect
 measurements and error ellipses on the map. It also gives a traverse its least
 squares option.
 
-- [ ] `network/observation.rs`, `network/solve.rs` and
+- [x] `network/observation.rs`, `network/solve.rs` and
       `network/statistics.rs`.
-- [ ] `star_net_file.rs`.
-- [ ] `projicio adjust <file>` with a text report and JSON output.
-- [ ] `adjustNetwork(json)` in `projicio-wasm`, and a results layer in the
-      plugin with ellipses drawn at a scale the user sets.
+- [x] `star_net_file.rs`.
+- [x] `projicio adjust <file>` with a text report and JSON output.
+- [x] `adjustNetwork(json)` in `projicio-wasm`.
+- [ ] A results layer in the plugin with ellipses drawn at a scale the user
+      sets.
+- [ ] The reduction of distances to the grid and the t-T of angles. Until then
+      distances and angles are taken as grid values.
+- [ ] A least squares option for `Traverse`.
 - [ ] Accuracies from collecta points as coordinate weights.
 
 ### Phase 6: exchange with DynAdjust (medium)
@@ -559,24 +564,29 @@ Phase 4:
 Phase 5, with values from the results stored in GNU Gama 2.31's
 `tests/gama-local/input`. All three networks were recomputed.
 
-- [ ] Levelling, Mikhail 1976 example 7.4, `mikhail-7.4`: A fixed at 800 and
+- [x] Levelling, Mikhail 1976 example 7.4, `mikhail-7.4`: A fixed at 800 and
       eight height differences weighted by distance give B 825.2206,
       C 835.5354, D 809.5339, E 830.8460, with 4 degrees of freedom.
-- [ ] Traverse, Ghilani 2010 example 16.1, `Ghilani16_1_Traverse`: U is
+- [x] Traverse, Ghilani 2010 example 16.1, `Ghilani16_1_Traverse`: U is
       (1173.0886, 1099.9872), variance factor σ 1.8187, 3 degrees of freedom.
       The 95% interval for σ is 0.268 to 1.765, so the global test fails. The
       standard deviations are 41.9 and 52.6 mm. The ellipse, computed from
       Gama's covariance, is 65.7 by 14.5 mm at azimuth 37.9 degrees.
-- [ ] Network, Ghilani 2010 example 16.2,
+- [x] Network, Ghilani 2010 example 16.2,
       `Ghilani16_2_DistanceAngleAzimuth_fix`: six distances, eleven angles and
       an azimuth give R (1003.0572, 2640.0051), S (2323.0626, 2638.4742) and
       T (2661.7386, 1096.0867), σ 0.3526, 12 degrees of freedom, interval
       0.606 to 1.395.
-- [ ] That network with one distance made 0.5 m longer flags that distance
+- [x] That network with one distance made 0.5 m longer flags that distance
       with the largest standardized residual.
-- [ ] That network with no fixed station and no azimuth raises unless a free
+- [x] That network with no fixed station and no azimuth raises unless a free
       adjustment is asked for.
-- [ ] The STAR\*NET traverse sample in the MicroSurvey summary parses to its
+- [x] Direction sets, Benning 2011 example 8-3, `Benning83_DistanceDirection_fix`:
+      point 3 is (-0.0101, -0.0231) and point 4 (999.9904, 0.0163), σ 0.4575
+      over the a priori one, 5 degrees of freedom.
+- [x] Inner constraints, `Hoepke_Distance_free`: eight free stations and 27
+      distances give σ 4.9544, 14 degrees of freedom and Gama's coordinates.
+- [x] The STAR\*NET traverse sample in the MicroSurvey summary parses to its
       four measured courses. An unknown code raises with its line number.
 
 Phase 6:

@@ -128,6 +128,7 @@ Guidance Note 7-2 examples, and CI compares with `cs2cs` every week.
 - Identifies a CRS against the registry as `projinfo --identify` does
 - Includes EPSG v13.108 metadata: names, datums, areas of use and deprecation
 - Checks that a deed or traverse closes, with curves, compass and transit rule adjustment and area, from Esri traverse files
+- Adjusts a small survey network by least squares, with error ellipses and blunder tests, from STAR\*NET files
 - Has a CLI and WebAssembly bindings
 
 The [guide](docs/guide.md) covers each of these in detail.

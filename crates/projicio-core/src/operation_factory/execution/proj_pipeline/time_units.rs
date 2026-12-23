@@ -100,16 +100,31 @@ fn modified_julian_date_to_decimal_year(modified_julian_date: f64) -> Result<f64
     Ok(year as f64 + (modified_julian_date - year_start) / days_in_year(year) as f64)
 }
 
-fn year_month_day_to_modified_julian_date(date: f64) -> f64 {
+fn leap_days_before(year: i64) -> i64 {
+    let years = year - 1;
+    years.div_euclid(4) - years.div_euclid(100) + years.div_euclid(400)
+}
+
+fn year_month_day_to_modified_julian_date(date: f64) -> Result<f64, Error> {
+    // f64 skips whole numbers past 2 to the 53, so such dates have no day
+    if date.abs() > 2_f64.powi(f64::MANTISSA_DIGITS as i32) {
+        return Err(Error::ProjectionError(format!(
+            "unitconvert: {date} is too large for a YYYYMMDD date"
+        )));
+    }
     let year = (date / 10000.0).floor() as i64;
     let month = ((date - (year * 10000) as f64) / 100.0).floor() as i64;
     let day = (date - (year * 10000) as f64 - (month * 100) as f64).floor() as i64;
     // unitconvert.cpp passes the month and day as unsigned, so a negative month reads as December and a negative day as the month's last
-    let days_before_year: i64 = (1859..year).map(days_in_year).sum();
-    day_number_in_year(year, month as u64, day as u64) as f64
+    let days_before_year = if year > 1859 {
+        (year - 1859) * 365 + leap_days_before(year) - leap_days_before(1859)
+    } else {
+        0
+    };
+    Ok(day_number_in_year(year, month as u64, day as u64) as f64
         + days_before_year as f64
         + 13.0
-        + 31.0
+        + 31.0)
 }
 
 fn modified_julian_date_to_year_month_day(modified_julian_date: f64) -> Result<f64, Error> {
@@ -149,11 +164,11 @@ impl TimeUnit {
         }
     }
 
-    fn modified_julian_date_of(self, time: f64) -> f64 {
+    fn modified_julian_date_of(self, time: f64) -> Result<f64, Error> {
         match self {
-            Self::ModifiedJulianDate => time,
-            Self::DecimalYear => decimal_year_to_modified_julian_date(time),
-            Self::GpsWeek => GPS_WEEK_EPOCH + time * 7.0,
+            Self::ModifiedJulianDate => Ok(time),
+            Self::DecimalYear => Ok(decimal_year_to_modified_julian_date(time)),
+            Self::GpsWeek => Ok(GPS_WEEK_EPOCH + time * 7.0),
             Self::YearMonthDay => year_month_day_to_modified_julian_date(time),
         }
     }
@@ -179,7 +194,7 @@ impl TimeConversion {
     pub(super) fn forward(&self, time: f64) -> Result<f64, Error> {
         // unitconvert.cpp forward_4d
         let time = match self.input {
-            Some(unit) => unit.modified_julian_date_of(time),
+            Some(unit) => unit.modified_julian_date_of(time)?,
             None => time,
         };
         match self.output {
@@ -191,7 +206,7 @@ impl TimeConversion {
     pub(super) fn inverse(&self, time: f64) -> Result<f64, Error> {
         // unitconvert.cpp reverse_4d
         let time = match self.output {
-            Some(unit) => unit.modified_julian_date_of(time),
+            Some(unit) => unit.modified_julian_date_of(time)?,
             None => time,
         };
         match self.input {
@@ -283,6 +298,35 @@ mod tests {
     }
 
     #[test]
+    fn dates_far_in_the_future_convert_at_once() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let to_modified_julian_date = "+proj=unitconvert +t_in=yyyymmdd +t_out=mjd";
+            for cycles in [1.0, 249_999_995.0] {
+                let date = (2000.0 + 400.0 * cycles) * 10_000.0 + 101.0;
+                sender
+                    .send((cycles, time_forward(to_modified_julian_date, date)))
+                    .unwrap();
+            }
+        });
+        let ten_seconds = std::time::Duration::from_secs(10);
+        for expected_cycles in [1.0, 249_999_995.0] {
+            let (cycles, converted) = receiver.recv_timeout(ten_seconds).unwrap();
+            // 400 Gregorian years are 146097 days, and 20000101 is modified Julian date 51544
+            assert_eq!(cycles, expected_cycles);
+            assert_eq!(converted, 51_544.0 + 146_097.0 * cycles);
+        }
+    }
+
+    #[test]
+    fn dates_without_a_day_are_refused() {
+        let pipeline = ProjPipeline::new("+proj=unitconvert +t_in=yyyymmdd +t_out=mjd").unwrap();
+        for time in [1e300, -1e300, f64::INFINITY] {
+            assert!(pipeline.forward([0.0, 0.0, 0.0, time]).is_err(), "{time}");
+        }
+    }
+
+    #[test]
     fn unknown_time_unit_is_refused() {
         assert!(ProjPipeline::new("+proj=unitconvert +t_in=fortnight").is_err());
     }
@@ -323,6 +367,7 @@ mod tests {
         let after = local_modified_julian_date();
         let modified_julian_date = super::TimeUnit::DecimalYear
             .modified_julian_date_of(decimal_year)
+            .unwrap()
             .round() as i64;
         assert!(
             (before..=after).contains(&modified_julian_date),

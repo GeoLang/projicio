@@ -3,6 +3,8 @@ use std::path::PathBuf;
 
 use clap::Parser;
 
+mod adjust;
+
 #[derive(Parser)]
 #[command(name = "projicio", about = "Coordinate transformation CLI")]
 struct Cli {
@@ -44,6 +46,11 @@ enum Commands {
         long_about = "Compute the points of an Esri traverse file, its misclosure at the EP point, its perimeter and closure ratio, and the area when EP is SP. Curves are measured along the arc. AD courses are not read"
     )]
     Traverse(TraverseArguments),
+    #[command(
+        about = "Adjust a survey network by least squares, from a STAR*NET data file",
+        long_about = "Adjust a survey network by least squares, from a STAR*NET data file. Prints sigma zero with its 95% chi-squared interval, each station with its standard errors and error ellipse, and each measurement with its residual. A residual over 3.29 of its standard deviations is marked SUSPECT. Distances and angles are taken as grid values. Each measured station needs a C line with approximate coordinates"
+    )]
+    Adjust(adjust::AdjustArguments),
 }
 
 #[derive(clap::Args)]
@@ -428,6 +435,16 @@ fn main() {
                 .unwrap_or_else(|error| fail(format!("{}: {error}", arguments.file.display())));
             match traverse_report(&text, arguments.unit, arguments.adjust) {
                 Ok(report) => println!("{report}"),
+                Err(error) => fail(error),
+            }
+            return;
+        }
+        Commands::Adjust(arguments) => {
+            let text = std::fs::read_to_string(&arguments.file)
+                .unwrap_or_else(|error| fail(format!("{}: {error}", arguments.file.display())));
+            match arguments.adjusted(&text) {
+                Ok(adjustment) if arguments.json => println!("{}", adjustment.to_json()),
+                Ok(adjustment) => println!("{}", adjust::text_report(&adjustment)),
                 Err(error) => fail(error),
             }
             return;

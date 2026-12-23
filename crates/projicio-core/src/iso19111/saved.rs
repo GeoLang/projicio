@@ -1,3 +1,4 @@
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use serde_json::{Map, Number, Value};
@@ -47,7 +48,7 @@ pub(crate) fn saved_field<T: Saved>(object: &Map<String, Value>, key: &str) -> R
 }
 
 macro_rules! saved_struct {
-    ($type:ident $(<$($generic:ident),+>)? { $($field:ident),+ $(,)? }) => {
+    ($type:ident $(<$($generic:ident),+>)? { $($field:ident),+ $(,)? } $(, $check:expr)?) => {
         impl$(<$($generic: $crate::iso19111::saved::Saved),+>)? $crate::iso19111::saved::Saved
             for $type$(<$($generic),+>)?
         {
@@ -59,9 +60,11 @@ macro_rules! saved_struct {
 
             fn from_saved(value: &serde_json::Value) -> Result<Self, String> {
                 let object = $crate::iso19111::saved::saved_object(value)?;
-                Ok(Self {
+                let read = Self {
                     $($field: $crate::iso19111::saved::saved_field(object, stringify!($field))?,)+
-                })
+                };
+                $($check(&read)?;)?
+                Ok(read)
             }
         }
     };
@@ -411,27 +414,53 @@ saved_struct!(CoordinateSystemAxis {
     range_meaning,
     meridian
 });
-saved_struct!(EllipsoidalCs { identifiers, axes });
-saved_struct!(CartesianCs { identifiers, axes });
-saved_struct!(SphericalCs { identifiers, axes });
+
+fn check_axis_count(
+    axes: &[CoordinateSystemAxis],
+    allowed: RangeInclusive<usize>,
+) -> Result<(), String> {
+    if allowed.contains(&axes.len()) {
+        return Ok(());
+    }
+    Err(format!("{} axes, not {allowed:?}", axes.len()))
+}
+
+saved_struct!(EllipsoidalCs { identifiers, axes }, |read: &Self| {
+    check_axis_count(&read.axes, 2..=3)
+});
+saved_struct!(CartesianCs { identifiers, axes }, |read: &Self| {
+    check_axis_count(&read.axes, 2..=3)
+});
+saved_struct!(SphericalCs { identifiers, axes }, |read: &Self| {
+    check_axis_count(&read.axes, 2..=3)
+});
 saved_enum!(GeodeticCs {
     Cartesian => "Cartesian",
     Spherical => "spherical",
 });
-saved_struct!(VerticalCs { identifiers, axes });
-saved_struct!(AffineCs { identifiers, axes });
+saved_struct!(VerticalCs { identifiers, axes }, |read: &Self| {
+    check_axis_count(&read.axes, 1..=1)
+});
+saved_struct!(AffineCs { identifiers, axes }, |read: &Self| {
+    check_axis_count(&read.axes, 2..=3)
+});
 saved_struct!(OrdinalCs { identifiers, axes });
 saved_names!(TemporalCsType {
     DateTime => "TemporalDateTime",
     Count => "TemporalCount",
     Measure => "TemporalMeasure",
 });
-saved_struct!(TemporalCs {
-    identifiers,
-    axes,
-    temporal_type
+saved_struct!(
+    TemporalCs {
+        identifiers,
+        axes,
+        temporal_type
+    },
+    |read: &Self| check_axis_count(&read.axes, 1..=1)
+);
+saved_struct!(ParametricCs { identifiers, axes }, |read: &Self| {
+    check_axis_count(&read.axes, 1..=1)
 });
-saved_struct!(ParametricCs { identifiers, axes });
 saved_enum!(CoordinateSystem {
     Ellipsoidal => "ellipsoidal",
     Cartesian => "Cartesian",
@@ -610,13 +639,18 @@ saved_struct!(VerticalCrs {
     coordinate_system,
     geoid_models
 });
-saved_struct!(CompoundCrs {
-    name,
-    identifiers,
-    remarks,
-    domains,
-    components
-});
+saved_struct!(
+    CompoundCrs {
+        name,
+        identifiers,
+        remarks,
+        domains,
+        components
+    },
+    |read: &Self| {
+        CompoundCrs::check_components(&read.components).map_err(|error| error.to_string())
+    }
+);
 saved_struct!(SingleCrs<Datum, Cs> {
     name,
     identifiers,

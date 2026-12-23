@@ -151,3 +151,65 @@ fn a_saved_transform_nested_as_deep_as_allowed_is_read_to_its_innermost_object()
     let error = Transform::from_saved(&saved_with_nested_bound_crs(62)).unwrap_err();
     assert!(error.to_string().contains("{} has no type"), "{error}");
 }
+
+fn edited_projection(edit: impl Fn(&mut serde_json::Value)) -> String {
+    let mut saved: serde_json::Value =
+        serde_json::from_str(&fixture_text("epsg_4326_to_32618.json")).unwrap();
+    edit(&mut saved);
+    saved.to_string()
+}
+
+#[test]
+fn a_saved_compound_crs_with_no_components_raises() {
+    let saved = edited_projection(|saved| {
+        saved["operations"]["chooses_by_area"] = true.into();
+        saved["operations"]["source_crs"] = serde_json::json!({
+            "type": "CompoundCRS",
+            "name": "",
+            "identifiers": [],
+            "remarks": "",
+            "domains": [],
+            "components": [],
+        });
+    });
+    let error = Transform::from_saved(&saved).unwrap_err();
+    assert!(
+        error.to_string().contains("at least 2 components"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_saved_crs_with_no_axes_raises() {
+    for crs in ["source_crs", "target_crs"] {
+        let saved = edited_projection(|saved| {
+            let index = saved["operations"][crs]["shared"].as_u64().unwrap() as usize;
+            saved["shared"][index]["coordinate_system"]["axes"] = serde_json::json!([]);
+        });
+        let error = Transform::from_saved(&saved).unwrap_err();
+        assert!(error.to_string().contains("0 axes"), "{error}");
+    }
+}
+
+#[test]
+fn a_saved_geocentric_crs_with_no_axes_raises() {
+    let saved = edited_projection(|saved| {
+        let index = saved["operations"]["source_crs"]["shared"]
+            .as_u64()
+            .unwrap() as usize;
+        let datum = saved["shared"][index]["datum"].clone();
+        saved["operations"]["chooses_by_area"] = true.into();
+        saved["operations"]["source_crs"] = serde_json::json!({
+            "type": "GeodeticCRS",
+            "name": "",
+            "identifiers": [],
+            "remarks": "",
+            "domains": [],
+            "deprecated": false,
+            "datum": datum,
+            "coordinate_system": {"type": "Cartesian", "identifiers": [], "axes": []},
+        });
+    });
+    let error = Transform::from_saved(&saved).unwrap_err();
+    assert!(error.to_string().contains("0 axes"), "{error}");
+}

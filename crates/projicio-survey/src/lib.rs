@@ -10,6 +10,8 @@ mod intersection;
 mod legal_description;
 mod length_unit;
 mod line_factors;
+mod network;
+mod star_net_file;
 mod traverse;
 mod written_course;
 mod written_value;
@@ -28,6 +30,16 @@ pub use legal_description::{
 };
 pub use length_unit::LengthUnit;
 pub use line_factors::{GridPointFactors, Heights, LineFactors, ProjectedGrid, elevation_factor};
+pub use network::{
+    AdjustedCoordinate, AdjustedNetwork, AdjustedObservation, AdjustedPosition, AdjustedStation,
+    CentringErrors, CoordinateConstraint, Datum, DatumPart, ErrorEllipse, GlobalTest,
+    GlobalTestResult, Measurement, Network, Observation, ObservationCheck, ObservedQuantity,
+    Station, StationCoordinate, StationPosition, Weight, chi_squared_quantile,
+};
+pub use star_net_file::{
+    DescribedObservation, DistanceError, InstrumentErrors, Sideshot, SideshotPoint,
+    StarNetAdjustment, StarNetDimensions, StarNetFile, StarNetProject,
+};
 pub use traverse::{
     AdjustmentRule, AngleTraverse, Course, DrawnLine, Misclosure, Point, Traverse,
     directions_from_angles, inverse,

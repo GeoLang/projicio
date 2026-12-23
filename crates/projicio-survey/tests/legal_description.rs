@@ -214,6 +214,85 @@ fn a_curve_takes_its_turn_and_radius_from_the_clause_before_it() {
     assert_eq!(chord_direction, direction("S 45° E"));
 }
 
+const CURVE_TO_THE_LEFT: &str =
+    "Thence along a curve to the left with a radius of 50.00 feet and an arc of 20.00 feet; ";
+
+#[test]
+fn a_new_curve_takes_no_turn_or_radius_from_the_curve_before_it() {
+    let no_turn = "the curve turns neither to the left nor to the right";
+    let no_radius = "a curve needs two of its elements, 1 given";
+    for (clause, expected) in [
+        (
+            "thence along a curve with a radius of 60 feet and an arc of 30 feet",
+            no_turn,
+        ),
+        (
+            "thence along a 60 foot radius curve, an arc distance of 30 feet",
+            no_turn,
+        ),
+        (
+            "thence along a curve to the right, an arc distance of 30 feet",
+            no_radius,
+        ),
+        (
+            "thence leaving said curve along a curve to the right, an arc distance of 30 feet",
+            no_radius,
+        ),
+        (
+            "thence along the curve of Mill Road to the right, an arc distance of 30 feet",
+            no_radius,
+        ),
+        (
+            "thence along a curve to the right, the chord of which bears N 45° E, 30 feet",
+            no_radius,
+        ),
+        (
+            "thence N 10° E, 100 feet to the beginning of a curve; thence along said curve with a radius of 60 feet and an arc of 30 feet",
+            no_turn,
+        ),
+        (
+            "thence along a curve with a radius of 60 feet and an arc of 30 feet; thence along said curve, an arc distance of 10 feet",
+            no_turn,
+        ),
+    ] {
+        let clauses = read(&format!("{CURVE_TO_THE_LEFT}{clause}"));
+        let ClauseReading::Unread { reason } = &clauses.last().unwrap().reading else {
+            panic!("{clause:?} was read");
+        };
+        assert!(reason.starts_with(expected), "{clause:?}: {reason}");
+    }
+}
+
+#[test]
+fn a_curve_continues_in_the_next_clause() {
+    for clause in [
+        "thence continuing along said curve, an arc distance of 30.00 feet",
+        "thence along the arc of said curve 30.00 feet",
+        "thence continuing along the curve, an arc distance of 30.00 feet",
+        "thence continuing along the arc, 30.00 feet",
+        "thence along the same curve, an arc distance of 30.00 feet to the beginning of a curve to be described",
+    ] {
+        let clauses = read(&format!("{CURVE_TO_THE_LEFT}{clause}"));
+        let [_, Course::TangentCurve { curve, turn }] = courses(&clauses)[..] else {
+            panic!("{clauses:?}");
+        };
+        assert_eq!((curve.radius(), turn), (50.0, Turn::Left), "{clause}");
+        assert!((curve.arc_length() - 30.0).abs() < 1e-9, "{clause}");
+    }
+}
+
+#[test]
+fn a_curve_announced_by_a_line_has_the_turn_and_radius_given_there() {
+    let clauses = read(
+        "Thence N 10° E, 100.00 feet to the beginning of a curve to the left having a radius of 50.00 feet; \
+         thence along a curve, an arc distance of 30.00 feet",
+    );
+    let [_, Course::TangentCurve { curve, turn }] = courses(&clauses)[..] else {
+        panic!("{clauses:?}");
+    };
+    assert_eq!((curve.radius(), turn), (50.0, Turn::Left));
+}
+
 #[test]
 fn courses_separated_by_semicolons_read_without_a_thence_each() {
     let clauses = read("Thence N 10° E, 100 feet; S 20° E, 200 feet; and N 5° W 30 feet.");

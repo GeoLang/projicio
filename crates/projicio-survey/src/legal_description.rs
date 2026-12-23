@@ -67,6 +67,7 @@ pub fn read_legal_description(
     for (index, segment) in segments.iter().enumerate() {
         let (clause, remark) = split_remark(segment.text);
         let items = Items::read(clause, segment.body);
+        let announced_curve = curve_ahead.for_clause(&items);
         let reading = match &segment.announced_courses {
             Some(AnnouncedCourses {
                 count: Some(count),
@@ -78,10 +79,10 @@ pub fn read_legal_description(
                 Err("courses are announced and none is numbered".to_string())
             }
             Some(_) => Ok(ClauseReading::ListHeading),
-            None => read_course(&items, &curve_ahead, unit).map(ClauseReading::Course),
+            None => read_course(&items, &announced_curve, unit).map(ClauseReading::Course),
         }
         .unwrap_or_else(|reason| ClauseReading::Unread { reason });
-        curve_ahead = curve_ahead.after(&items);
+        curve_ahead = announced_curve.after(&items);
         clauses.push(DescriptionClause {
             text: clause.to_string(),
             reading: if index < tie_count {
@@ -284,9 +285,21 @@ struct CurveAhead {
     radius: Option<WrittenValue>,
     is_reverse: bool,
     is_nontangent: bool,
+    is_already_followed: bool,
 }
 
 impl CurveAhead {
+    fn for_clause(self, items: &Items) -> Self {
+        if self.is_already_followed && !items.continues_a_curve() {
+            return Self {
+                turn: None,
+                radius: None,
+                ..self
+            };
+        }
+        self
+    }
+
     fn after(&self, items: &Items) -> Self {
         if !(items.has_word("curve") || items.has_word("curvature")) {
             return Self::default();
@@ -304,6 +317,7 @@ impl CurveAhead {
             radius: radius.or(self.radius),
             is_reverse: items.has_word("reverse"),
             is_nontangent: items.is_nontangent(),
+            is_already_followed: items.follows_a_curve(),
         }
     }
 }
@@ -336,6 +350,76 @@ impl Items<'_> {
                 let is_negated = items[0].is_word("non") || items[0].is_word("not");
                 is_negated && items[1..].iter().any(|item| item.is_word("tangent"))
             })
+    }
+
+    fn follows_a_curve(&self) -> bool {
+        let Ok(directions) = self.directions() else {
+            return true;
+        };
+        directions.first().is_none_or(|&(direction, _)| {
+            self.label_before(direction) == Some(Label::Chord)
+                || self.curve_word().is_some_and(|curve| curve < direction)
+        })
+    }
+
+    fn continues_a_curve(&self) -> bool {
+        let all = self.all();
+        let is_measure = |item: &Item| {
+            matches!(
+                item.kind,
+                ItemKind::Length { .. } | ItemKind::BadLength(_) | ItemKind::Angle(_)
+            )
+        };
+        let positions = |word: &str| -> Vec<usize> {
+            (0..all.len())
+                .filter(|&index| all[index].is_word(word))
+                .collect()
+        };
+        let mut curves = positions("curve");
+        if curves.is_empty() {
+            curves = positions("arc");
+            curves.retain(|&arc| {
+                !all.get(arc + 1)
+                    .is_some_and(|next| next.is_word("distance") || next.is_word("length"))
+            });
+        }
+        let first_measure = all.iter().position(is_measure).unwrap_or(all.len());
+        // "a 50 foot radius curve" has its first measure before the curve
+        let named_first = curves
+            .partition_point(|&curve| curve < first_measure)
+            .max(1)
+            .min(curves.len());
+        !curves.is_empty()
+            && curves[..named_first]
+                .iter()
+                .all(|&curve| self.is_an_earlier_curve(curve))
+    }
+
+    fn is_an_earlier_curve(&self, curve: usize) -> bool {
+        let is_continuing = ["continue", "continues", "continuing"]
+            .iter()
+            .any(|word| self.has_word(word));
+        self.all()[..curve]
+            .iter()
+            .rev()
+            .take_while(|item| !matches!(item.kind, ItemKind::Punctuation(mark) if mark != '-'))
+            .find_map(|item| match &item.kind {
+                ItemKind::Word(word) => match word.as_str() {
+                    "said" | "aforesaid" | "aforementioned" | "same" => Some(true),
+                    // "along the curve of Mill Road" is another curve
+                    "the" => Some(is_continuing),
+                    "a" | "an" | "another" => Some(false),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unwrap_or(false)
+    }
+
+    fn curve_word(&self) -> Option<usize> {
+        self.all()
+            .iter()
+            .position(|item| item.is_word("curve") || item.is_word("arc"))
     }
 
     fn turn(&self) -> Option<Turn> {
@@ -413,11 +497,7 @@ fn read_course(
     unit: LengthUnit,
 ) -> Result<WrittenCourse, String> {
     let directions = items.directions()?;
-    let curve_word = items
-        .all()
-        .iter()
-        .position(|item| item.is_word("curve") || item.is_word("arc"));
-    let written = match (&directions[..], curve_word) {
+    let written = match (&directions[..], items.curve_word()) {
         ([], None) => return Err("it has no direction".to_string()),
         ([], Some(_)) => read_curve(items, None, curve_ahead, unit)?,
         (&[(index, direction)], _) if items.label_before(index) == Some(Label::Chord) => {

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 2026-12-22: `read_legal_description` no longer gives a new curve the turn or radius of the curve
+  before it, and returns the clause as `Unread`. "Along said curve" and "continuing along the
+  curve" still take them.
 - 2026-12-22: `projicio-survey`, a new crate, computes traverses from bearings, distances and
   curves: misclosure, closure ratio, compass and transit rule adjustment, and area with curved
   sides, or the two sides that cross when the boundary crosses itself. It reads and writes Esri traverse files. `projicio traverse` checks one in a terminal, and

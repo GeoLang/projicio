@@ -392,7 +392,9 @@ comes back in order, with how it was read:
 
 A clause with two bearings, two distances, a fraction, another unit than the deed's or a bearing
 that is not a chord's in a curve is `Unread`. A curve takes the turn and the radius it does not
-state from the clause before it, and is tangent unless it has a chord bearing.
+state from the line before it, as in "to the beginning of a curve to the left". It takes them from
+a curve before it only when it continues that curve, as in "along said curve" or "continuing along
+the curve". A new curve without them is `Unread`. A curve is tangent unless it has a chord bearing.
 `read_description({ text, unit })` in projicio-wasm returns the same as JSON.
 
 ## EPSG metadata

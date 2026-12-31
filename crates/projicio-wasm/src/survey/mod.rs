@@ -169,7 +169,7 @@ fn point_from([easting, northing]: [f64; 2]) -> Point {
     Point { easting, northing }
 }
 
-fn metres_per_unit(crs: &ProjectedCrs) -> f64 {
+pub(crate) fn metres_per_unit(crs: &ProjectedCrs) -> f64 {
     crs.coordinate_system.axes[0].unit.conversion_to_si
 }
 

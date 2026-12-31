@@ -100,6 +100,9 @@ includes the jump, and a stencil across the edge of a grid cell mixes the slopes
 build exports `transform_jacobians(from, to, coordinates)`, which returns nine values per x,y
 pair, row by row.
 
+The wasm build exports `metres_per_projected_unit(crs)` for coordinates in another unit than the
+CRS. It returns `undefined` for a CRS that is not projected.
+
 ### Approximation grid for raster warping
 
 `approximation_grid(bounds, maximum_error)` builds an `ApproximationGrid` over a `Bounds` box in

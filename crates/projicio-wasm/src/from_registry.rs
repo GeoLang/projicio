@@ -1,6 +1,8 @@
+use projicio_core::iso19111::Crs;
 use projicio_core::{Bounds, Coord3d, CrsToCrsOptions, RECOMMENDED_DENSIFY_POINTS, Transform};
 use wasm_bindgen::prelude::*;
 
+use super::survey::metres_per_unit;
 use super::{converted_pairs, coordinate_pairs, horizontal};
 
 fn horizontal_transform(
@@ -73,6 +75,21 @@ pub fn transform_jacobians(from: &str, to: &str, coordinates: &[f64]) -> Result<
         ]);
     }
     Ok(result)
+}
+
+fn projected_unit_metres(crs: &Crs) -> Option<f64> {
+    match crs {
+        Crs::Projected(projected) => Some(metres_per_unit(projected)),
+        Crs::Bound(bound) => projected_unit_metres(&bound.source_crs),
+        Crs::Compound(compound) => compound.components.iter().find_map(projected_unit_metres),
+        _ => None,
+    }
+}
+
+#[wasm_bindgen]
+pub fn metres_per_projected_unit(crs: &str) -> Result<Option<f64>, JsError> {
+    let crs = Crs::from_user_input(crs).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(projected_unit_metres(&crs))
 }
 
 #[wasm_bindgen]
@@ -219,6 +236,7 @@ pub fn explain_operation(from: &str, to: &str, x: f64, y: f64) -> Result<Operati
 mod tests {
     use super::*;
     use crate::is_geocentric_or_vertical;
+    use projicio_core::iso19111::{WktDialect, WktLayout};
 
     #[test]
     fn test_batch_utm_to_lonlat() {
@@ -257,6 +275,34 @@ mod tests {
             );
             assert_eq!(jacobian[8], 1.0, "{jacobian:?}");
         }
+    }
+
+    #[test]
+    fn a_projected_crs_has_the_metres_of_its_unit_and_a_geographic_one_has_none() {
+        let us_survey_foot = 1200.0 / 3937.0;
+        let utm_in_kilometres = "+proj=utm +zone=32 +datum=WGS84 +units=km +type=crs";
+        for (crs, expected) in [
+            ("EPSG:32632", Some(1.0)),
+            ("EPSG:2272", Some(us_survey_foot)),
+            ("EPSG:2272+5703", Some(us_survey_foot)),
+            (utm_in_kilometres, Some(1000.0)),
+            ("EPSG:4326", None),
+            ("EPSG:4979", None),
+        ] {
+            let metres = metres_per_projected_unit(crs).unwrap();
+            assert_eq!(metres.is_some(), expected.is_some(), "{crs}");
+            if let (Some(metres), Some(expected)) = (metres, expected) {
+                assert!((metres / expected - 1.0).abs() < 1e-12, "{crs}: {metres}");
+            }
+        }
+        let well_known_text = Crs::from_user_input("EPSG:2272")
+            .unwrap()
+            .to_wkt(WktDialect::Wkt2_2019, WktLayout::SingleLine)
+            .unwrap();
+        let metres = metres_per_projected_unit(&well_known_text)
+            .unwrap()
+            .unwrap();
+        assert!((metres / us_survey_foot - 1.0).abs() < 1e-12, "{metres}");
     }
 
     #[test]

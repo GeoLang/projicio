@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- 2026-12-31: `projicio-wasm` exports `metres_per_projected_unit`, the unit of a projected CRS.
 - 2026-12-23: `projicio adjust` and `adjustNetwork` take grid or ground measurements, and the choice
   is required. Ground distances are reduced by the grid scale and elevation factor of their line, and
   angles, directions and geodetic azimuths by the arc-to-chord correction.
